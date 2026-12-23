@@ -2,7 +2,7 @@
 
 Masaüstü harita ve inşaat CAD programı. Çekirdek Rust, uygulama Tauri 2 (TypeScript + React, WebGPU / WebGL2).
 
-**Şu anki sürüm (Aşama 2):** DXF ve DWG (R13–2018; 2007 dışında) açma, kaydırma, yakınlaştırma, tümünü göster, katman aç/kapa, imleç koordinatı.
+**Şu anki sürüm (Aşama 3):** DXF ve DWG (R13–2018) açma, kaydırma, yakınlaştırma, tümünü göster, katman aç/kapa, imleç koordinatı.
 
 ## Kurulum paketi
 GitHub → **Actions** → son başarılı **CI** → **Artifacts** → `PegaXCad-msi`.

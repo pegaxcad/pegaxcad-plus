@@ -38,7 +38,7 @@ fun main(args: Array<String>) {
 private fun surum(b: ByteArray) = String(b, 0, minOf(6, b.size), Charsets.ISO_8859_1)
 private fun eskiDwg(b: ByteArray) = surum(b) in setOf("AC1012", "AC1014", "AC1015")
 /** Rust'ın doğrudan okuduğu sürümler. */
-private fun dogrudan(b: ByteArray) = eskiDwg(b) || surum(b) in setOf("AC1018", "AC1024", "AC1027", "AC1032")
+private fun dogrudan(b: ByteArray) = eskiDwg(b) || surum(b) in setOf("AC1018", "AC1021", "AC1024", "AC1027", "AC1032")
 
 private fun cevir(out: File, ad: String, b: ByteArray) {
     val t0 = System.nanoTime()

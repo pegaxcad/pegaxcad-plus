@@ -1,4 +1,4 @@
-//! DWG okuma (R13–2018) ve yazma (R2000). Şartname: `kaynak/kotlin/Dwg*.kt`. Şimdilik 2007 dışındaki sürümler okunur.
+//! DWG okuma (R13–2018) ve yazma (R2000). Şartname: `kaynak/kotlin/Dwg*.kt`.
 //!
 //! Dosya yapısı kodu ACadSharp'tan (MIT, © 2021 Albert Domenech) uyarlanmıştır; lisans metni
 //! [`ACADSHARP_LICENSE`] ile her dağıtıma girer. GPL lisanslı kaynaklara (LibreDWG vb.) bakılmaz.
@@ -10,6 +10,7 @@ mod dxf;
 mod file;
 mod object;
 mod ole;
+mod r2007;
 mod text;
 
 use file::{File, Version};
@@ -22,7 +23,7 @@ pub const ACADSHARP_LICENSE: &str = include_str!("../../../third_party/ACadSharp
 #[derive(Debug, PartialEq)]
 pub enum Error {
     NotDwg,
-    /// Henüz okunmayan sürüm (adı: "2010", "R12"…).
+    /// Okunmayan sürüm (adı: "R11/R12", "R10"…).
     Unsupported(String),
     /// Dosya yapısı bozuk. Tek tek bozuk nesneler hata değildir, atlanır.
     Corrupt(&'static str),
@@ -32,7 +33,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::NotDwg => f.write_str("dosya DWG değil"),
-            Error::Unsupported(v) => write!(f, "DWG {v} henüz okunmuyor"),
+            Error::Unsupported(v) => write!(f, "DWG {v} okunmuyor"),
             Error::Corrupt(e) => write!(f, "bozuk DWG: {e}"),
         }
     }
@@ -81,6 +82,7 @@ pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<(), Error> {
         b"AC1014" => Version::R14,
         b"AC1015" => Version::R2000,
         b"AC1018" => Version::R2004,
+        b"AC1021" => Version::R2007,
         b"AC1024" => Version::R2010,
         b"AC1027" => Version::R2013,
         b"AC1032" => Version::R2018,
@@ -103,7 +105,7 @@ mod tests {
 
     #[test]
     fn recognises_versions() {
-        assert_eq!(read(b"AC1021 xxxx").unwrap_err(), Error::Unsupported("2007".into()));
+        assert_eq!(read(b"AC1009 xxxx").unwrap_err(), Error::Unsupported("R11/R12".into()));
         assert_eq!(read(b"AC1.50").unwrap_err(), Error::Unsupported("R2.x".into()));
         assert_eq!(read(b"0\nSECTION").unwrap_err(), Error::NotDwg);
         assert!(matches!(read(b"AC1015"), Err(Error::Corrupt(_))));

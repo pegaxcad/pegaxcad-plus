@@ -1,5 +1,5 @@
 //! Dosya yapısı: sınıflar, çizim değişkenleri, nesne haritası. Bölümler R13–2000'de dosyada olduğu gibi, 2004'ten sonra
-//! sıkıştırılmış sayfalardadır ([`crate::container`]).
+//! sıkıştırılmış sayfalardadır ([`crate::container`], 2007: [`crate::r2007`]).
 
 use crate::bits::{Bad, Bits, Res};
 use crate::container::{Container, Paged};
@@ -18,6 +18,8 @@ pub enum Version {
     R2000,
     /// 2004 (AC1018)
     R2004,
+    /// 2007 (AC1021)
+    R2007,
     /// 2010 (AC1024)
     R2010,
     /// 2013 (AC1027)
@@ -29,7 +31,7 @@ pub enum Version {
 impl Version {
     /// Metinler ayrı akışta, UTF-16.
     pub fn unicode(self) -> bool {
-        self >= Version::R2010
+        self >= Version::R2007
     }
 }
 
@@ -109,7 +111,7 @@ impl<'a> File<'a> {
 
     fn open_paged(data: &'a [u8], version: Version, charset: Charset) -> Res<Self> {
         let maintenance = *data.get(0x0B).ok_or(Bad("veri sonu aşıldı"))?;
-        let c = Container::open(data)?;
+        let c = Container::open(data, version == Version::R2007)?;
         let classes = match c.section("AcDb:Classes")? {
             Some(b) => read_classes(Bits::new(&b, SENTINEL * 8), version, maintenance, &charset),
             None => HashMap::new(),

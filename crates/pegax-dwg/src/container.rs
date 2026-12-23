@@ -1,10 +1,11 @@
 //! 2004+ dosya kabı (AC1018, AC1024, AC1027, AC1032): şifreli başlık, sayfa haritası, bölüm haritası ve LZ77 ile
-//! sıkıştırılmış sayfalar. ACadSharp'tan (MIT) uyarlanmıştır.
+//! sıkıştırılmış sayfalar. ACadSharp'tan (MIT) uyarlanmıştır. 2007'nin kabı farklıdır: [`crate::r2007`].
 //!
 //! Nesne bölümü bütün olarak açılmaz: 43 MB'lık dosyada 622 MB tutabilir. Sayfalar gerektikçe çözülür ([`Paged`]).
 
 use crate::bits::{Bad, Res};
 use crate::file::Bytes;
+use crate::r2007;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -23,23 +24,31 @@ fn i32_at(b: &[u8], at: usize) -> Res<i32> {
 fn u32_at(b: &[u8], at: usize) -> Res<usize> {
     i32_at(b, at).map(|v| v as u32 as usize)
 }
-fn u64_at(b: &[u8], at: usize) -> Res<usize> {
+pub fn u64_at(b: &[u8], at: usize) -> Res<usize> {
     let v = u32_at(b, at)? as u64 | (u32_at(b, at + 4)? as u64) << 32;
     usize::try_from(v).ok().filter(|v| *v < 1 << 48).ok_or(Bad("geçersiz konum"))
 }
 
 /// Bölümün bir parçası: çözülmüş verideki yeri ve sayfasının dosyadaki yeri.
 #[derive(Clone, Copy)]
-struct Page {
-    offset: usize,
-    seek: Option<usize>,
+pub struct Page {
+    pub offset: usize,
+    pub seek: Option<usize>,
+    pub packing: Packing,
 }
 
-struct Section {
-    size: usize,
-    page_size: usize,
-    compressed: bool,
-    pages: Vec<Page>,
+#[derive(Clone, Copy)]
+pub enum Packing {
+    Raw,
+    Lz77,
+    /// 2007: sıkıştırılmış ve çözülmüş boy
+    R2007(usize, usize),
+}
+
+pub struct Section {
+    pub size: usize,
+    pub page_size: usize,
+    pub pages: Vec<Page>,
 }
 
 pub struct Container<'a> {
@@ -48,7 +57,12 @@ pub struct Container<'a> {
 }
 
 impl<'a> Container<'a> {
-    pub fn open(data: &'a [u8]) -> Res<Self> {
+    pub fn open(data: &'a [u8], r2007: bool) -> Res<Self> {
+        let sections = if r2007 { r2007::sections(data)? } else { Self::sections(data)? };
+        Ok(Container { data, sections })
+    }
+
+    fn sections(data: &[u8]) -> Res<HashMap<String, Section>> {
         // 0x80: 0x6C baytlık şifreli başlık (doğrusal eşlik üreteci)
         let mut head = data.get(0x80..0x80 + 0x6C).ok_or(Bad("veri sonu aşıldı"))?.to_vec();
         let mut seed = 1u32;
@@ -84,19 +98,19 @@ impl<'a> Container<'a> {
         let mut sections = HashMap::new();
         let mut q = 20;
         for _ in 0..i32_at(&map, 0)? {
-            let mut s =
-                Section { size: u64_at(&map, q)?, page_size: u32_at(&map, q + 12)?, compressed: i32_at(&map, q + 20)? == 2, pages: vec![] };
+            let mut s = Section { size: u64_at(&map, q)?, page_size: u32_at(&map, q + 12)?, pages: vec![] };
+            let packing = if i32_at(&map, q + 20)? == 2 { Packing::Lz77 } else { Packing::Raw };
             let name = map.get(q + 32..q + 96).ok_or(Bad("veri sonu aşıldı"))?;
             let name = String::from_utf8_lossy(name.split(|b| *b == 0).next().unwrap_or(name)).into_owned();
             let n = i32_at(&map, q + 8)?;
             q += 96;
             for _ in 0..n {
-                s.pages.push(Page { offset: u64_at(&map, q + 8)?, seek: seeks.get(&i32_at(&map, q)?).copied() });
+                s.pages.push(Page { offset: u64_at(&map, q + 8)?, seek: seeks.get(&i32_at(&map, q)?).copied(), packing });
                 q += 16;
             }
             sections.insert(name, s);
         }
-        Ok(Container { data, sections })
+        Ok(sections)
     }
 
     /// Küçük bölümün bütün içeriği.
@@ -112,7 +126,7 @@ impl<'a> Container<'a> {
                 out.resize(p.offset, 0);
             }
             if let Some(seek) = p.seek {
-                read_page(self.data, seek, s.compressed, &mut out, MAX_SECTION)?;
+                read_page(self.data, seek, p.packing, &mut out, MAX_SECTION)?;
             }
         }
         Ok(Some(out))
@@ -130,9 +144,11 @@ impl<'a> Container<'a> {
 }
 
 /// Sayfanın çözülmüş verisini `out`'a ekler.
-fn read_page(data: &[u8], seek: usize, compressed: bool, out: &mut Vec<u8>, max: usize) -> Res<()> {
-    if compressed {
-        return decompress(data, seek + PAGE_HEADER, out, max);
+fn read_page(data: &[u8], seek: usize, packing: Packing, out: &mut Vec<u8>, max: usize) -> Res<()> {
+    match packing {
+        Packing::Raw => {}
+        Packing::Lz77 => return decompress(data, seek + PAGE_HEADER, out, max),
+        Packing::R2007(packed, size) => return r2007::read_page(data, seek, packed, size, out),
     }
     // veri boyu, sayfanın yerine bağlı maskeyle saklanır
     let n = (i32_at(data, seek + 8)? ^ 0x4164_536B ^ seek as i32).max(0) as usize;
@@ -158,7 +174,8 @@ impl Paged<'_> {
         } else {
             let mut out = Vec::with_capacity(self.section.page_size.min(1 << 16));
             let max = (2 * self.section.page_size).max(1 << 20); // bozuk sayfa belleği doldurmasın
-            let ok = self.section.pages[i].seek.is_some_and(|s| read_page(self.data, s, self.section.compressed, &mut out, max).is_ok());
+            let page = self.section.pages[i];
+            let ok = page.seek.is_some_and(|s| read_page(self.data, s, page.packing, &mut out, max).is_ok());
             c.truncate(CACHE - 1);
             c.insert(0, (i, ok.then(|| Rc::new(out))));
         }
@@ -320,8 +337,8 @@ mod tests {
             data[seek + 8..seek + 12].copy_from_slice(&(4 ^ 0x4164_536B ^ seek as i32).to_le_bytes());
             data[seek + 32..seek + 36].copy_from_slice(body);
         }
-        let pages = [(0, 0), (8, 36)].map(|(offset, seek)| Page { offset, seek: Some(seek) }).to_vec();
-        let section = Section { size: 14, page_size: 4, compressed: false, pages };
+        let pages = [(0, 0), (8, 36)].map(|(offset, seek)| Page { offset, seek: Some(seek), packing: Packing::Raw }).to_vec();
+        let section = Section { size: 14, page_size: 4, pages };
         let c = Container { data: &data, sections: HashMap::from([("x".into(), section)]) };
         assert_eq!(c.section("x").unwrap().unwrap(), b"abcd\0\0\0\0efgh");
         let p = c.paged("x").unwrap().unwrap();

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Sentetik DWG üreteci (R13–2018; 2007 dışında): gerçek dosyalarda bulunmayan durumların örnekleri.
+"""Sentetik DWG üreteci (R13–2018): gerçek dosyalarda bulunmayan durumların örnekleri.
 
 Çıktı: testdata/sentetik-r13.dwg … sentetik-r2018.dwg (her çalıştırmada bayt bayt aynı).
 Yalnız okuyucu sınaması içindir: sağlama toplamları ve okuyucunun kullanmadığı bölümler sıfırdır, AutoCAD açmaz.
@@ -375,6 +375,178 @@ class Container:
         return bytes(head).ljust(0x80, b"\0") + self.body
 
 
+# ------------------------------------------------------------------ 2007 kabı: kendi sıkıştırması, serpiştirilmiş sayfalar
+
+# n baytlık değişmez blokta çıktının k. baytının kaynaktaki yeri (satır n)
+LZ2007_ORDER = [bytes.fromhex(x) for x in """
+00
+0100
+020100
+00010203
+0400010203
+050102030400
+06050102030400
+0001020304050607
+080001020304050607
+09010203040506070800
+0a09010203040506070800
+08090a0b0001020304050607
+0c08090a0b0001020304050607
+0d090a0b0c010203040506070800
+0e0d090a0b0c010203040506070800
+08090a0b0c0d0e0f0001020304050607
+090a0b0c0d0e0f10080001020304050607
+11090a0b0c0d0e0f10010203040506070800
+12111008090a0b0c0d0e0f0001020304050607
+1011121308090a0b0c0d0e0f0001020304050607
+141011121308090a0b0c0d0e0f0001020304050607
+15141011121308090a0b0c0d0e0f0001020304050607
+1615141011121308090a0b0c0d0e0f0001020304050607
+101112131415161708090a0b0c0d0e0f0001020304050607
+11121314151617181008090a0b0c0d0e0f0001020304050607
+1911121314151617181008090a0b0c0d0e0f0001020304050607
+1a1911121314151617181008090a0b0c0d0e0f0001020304050607
+18191a1b101112131415161708090a0b0c0d0e0f0001020304050607
+1c18191a1b101112131415161708090a0b0c0d0e0f0001020304050607
+1d1c18191a1b101112131415161708090a0b0c0d0e0f0001020304050607
+1e1a1b1c1d12131415161718190a0b0c0d0e0f101102030405060708090100
+""".split("\n")[:-1]]
+
+
+def lz2007(d):
+    """2007 eşleşme biçimlerinin hepsini kullanan açgözlü sıkıştırıcı."""
+    out, seen, i, lit = bytearray(), {}, 0, 0
+    last = None  # önceki eşleşmenin, sonraki değişmez sayısını (1–7) taşıyan baytı
+    chained = False  # önceki öğe de eşleşme
+
+    def literals(a, b):
+        n = b - a
+        if n == 0:
+            return
+        if n < 8 and last is None:
+            out.extend([0x20, 9, 9, n])
+        elif n < 8:
+            out[last] |= n
+        elif n < 0x17:
+            out.append(n - 8)
+        else:
+            out.append(0x0F)
+            n -= 0x17
+            out.append(min(n, 0xFF))
+            if n >= 0xFF:
+                n -= 0xFF
+                while n >= 0xFFFF:
+                    out.extend([0xFF, 0xFF])
+                    n -= 0xFFFF
+                out.extend(struct.pack("<H", n))
+        while b - a >= 32:
+            out.extend(d[a + 24 : a + 32] + d[a + 16 : a + 24] + d[a + 8 : a + 16] + d[a : a + 8])
+            a += 32
+        part = bytearray(b - a)
+        for k, at in enumerate(LZ2007_ORDER[b - a]):
+            part[at] = d[a + k]
+        out.extend(part)
+
+    while i < len(d):
+        key = d[i : i + 4]
+        j = seen.get(key, -1) if len(key) == 4 else -1
+        seen[key] = i
+        dist = i - j
+        if j < 0 or dist > 0xFFFF:
+            i += 1
+            continue
+        n = 4
+        while i + n < len(d) and d[j + n] == d[i + n]:
+            n += 1
+        literals(lit, i)
+        chained = last is not None and lit == i
+        o = dist - 1
+        if n <= (14 if chained else 15) and o < 0x200:
+            out.extend([n << 4 | o & 15, o >> 4 << 3])
+        elif n <= 18 and o < 0x2000:
+            out.extend([0x10 | n - 3, o & 0xFF, o >> 8 << 3])
+        elif 19 <= n <= 50 and o < 0x1000:
+            k = n - 19
+            out.extend([(0xF0 if chained else 0) | k & 15, o & 0xFF, k >> 4 << 7 | o >> 8 << 3])
+        elif n < 0x100:
+            out.extend([0x20 | n & 7, dist & 0xFF, dist >> 8, n & 0xF8])
+        else:
+            n = min(n, 0x100 + 0xFFFF)
+            k = n - 0x100
+            out.extend([0x28 | k & 7, o & 0xFF, o >> 8, k >> 3 & 0xFF, k >> 11 << 3])
+        last = len(out) - 1
+        for k in range(i + 1, min(i + n, len(d) - 3)):
+            seen[d[k : k + 4]] = k
+        i += n
+        lit = i
+    literals(lit, len(d))
+    return bytes(out)
+
+
+def interleave(data, block):
+    """Reed–Solomon bloklarına serpiştirir. Hata düzeltme baytları gerçek değildir (okuyucu kullanmaz)."""
+    n = max(1, -(-len(data) // block))
+    data = data.ljust(n * block, b"\xEE")
+    out = bytearray(b"\xDD" * (n * 255))
+    for i in range(n):
+        out[i : n * block : n] = data[block * i : block * (i + 1)]
+    return bytes(out)
+
+
+class Container2007(Container):
+    PAGE = 0x7400
+
+    def __init__(self, compress=True):
+        super().__init__(compress)
+        self.at = 0x480
+        if not compress:
+            self.PAGE = 0x400  # nesne haritası da birkaç sayfaya bölünsün
+
+    def pack(self, data):
+        packed = lz2007(data) if self.compress else data
+        return packed if len(packed) < len(data) else data
+
+    def section(self, name, data):
+        pages = []
+        for off in range(0, len(data), self.PAGE):
+            part = data[off : off + self.PAGE]
+            if not any(part):
+                continue  # sıfır sayfa yazılmaz
+            packed = self.pack(part)
+            number = len(self.pages) + 1
+            pages.append((off, len(part), number, len(part), len(packed), 0, 0))
+            self.add(number, interleave(packed.ljust(-(-len(packed) // 8) * 8, b"\xCC"), 251))
+            if len(self.pages) == 2:
+                self.add(len(self.pages) + 1, bytes(64), gap=True)
+        self.sections.append((name, len(data), pages))
+
+    def system(self, data, repeat):
+        packed = self.pack(data)
+        return len(packed), interleave(packed.ljust(-(-len(packed) // 8) * 8, b"\xCC") * repeat, 239)
+
+    def finish(self):
+        m = b""
+        for name, size, pages in [("", 0, [])] + self.sections:
+            name = name.encode("utf-16le") + b"\0\0" if name else b""
+            m += struct.pack("<8Q", size, self.PAGE, 0, 0, len(name), 0, 4, len(pages)) + name
+            # dosyada sıra karışık olabilir
+            m += b"".join(struct.pack("<7Q", *p) for p in reversed(pages))
+        f = [0] * 34
+        map_id = f[24] = len(self.pages) + 1
+        f[25], f[27] = len(m), 2
+        f[22], page = self.system(m, 2)
+        self.add(map_id, page)
+        f[7] = self.at - 0x480
+        m = b"".join(struct.pack("<Qq", p[1], p[0]) for p in self.pages)
+        f[11], f[3] = len(m), 3
+        f[10], page = self.system(m, 3)
+        self.add(map_id + 1, page)
+        head = struct.pack("<34Q", *f)
+        packed = lz2007(head) if self.compress else b""
+        head = interleave((bytes(24) + struct.pack("<ii", len(packed), 0) + (packed or head)).ljust(3 * 239, b"\0"), 239)
+        return head.ljust(0x400, b"\0") + self.body
+
+
 # ------------------------------------------------------------------ DWG
 
 
@@ -383,7 +555,8 @@ class Dwg:
 
     def __init__(self, version, maintenance=0):
         self.v, self.maintenance = version, maintenance
-        self.paged, self.wide = version >= 1018, version >= 1024  # 2004+ kabı; ayrı metin akışı
+        self.paged, self.wide = version >= 1018, version >= 1021  # 2004+ kabı; ayrı metin akışı
+        self.v10 = version >= 1024
         self.old = version < 1015
         self.objects = []  # (tutamaç, baytlar)
         self.next = 0x30
@@ -401,7 +574,7 @@ class Dwg:
 
         def build(rl):
             o = Bits()
-            if not self.wide:
+            if not self.v10:
                 o.bs(kind)
             elif kind < 256:
                 o.bb(0), o.rc(kind)
@@ -409,7 +582,7 @@ class Dwg:
                 o.bb(1), o.rc(kind - 0x1F0)
             else:
                 o.bb(2), o.rs(kind)
-            if not self.old and not self.wide:
+            if not self.old and not self.v10:
                 o.rl(rl)
             o.h(h, 0)
             for data in eed:
@@ -419,13 +592,14 @@ class Dwg:
             if self.old:
                 o.rl(rl)
             o.b += body.b
+            if self.wide:
+                o.t = body.t
+                o.text_end()
             return o
 
         o = build(len(build(0).b))
         size = b""
-        if self.wide:
-            o.t = body.t
-            o.text_end()
+        if self.v10:
             size = modular(-(-(len(o.b) + len(handles.b)) // 8) * 8 - len(o.b))
         o.b += handles.b
         data = o.bytes()
@@ -473,7 +647,7 @@ class Dwg:
         body, hs, pre = Bits(self.wide), Bits(), Bits()
         pre.bit(preview)
         if preview:
-            (pre.bll if self.wide else pre.rl)(len(preview)), pre.raw(preview)
+            (pre.bll if self.v10 else pre.rl)(len(preview)), pre.raw(preview)
         body.bb(mode)
         if mode == OWNED:
             # göreli tutamaç kodları da sınansın
@@ -515,7 +689,7 @@ class Dwg:
             body.bb(3 if visual else 0)
             if visual:
                 hs.h(visual)
-            if self.wide:
+            if self.v10:
                 body.bit(visual, 0, visual)
                 if visual:
                     hs.h(visual), hs.h(visual)
@@ -581,7 +755,7 @@ class Dwg:
                 for v in (gen, ha, va):
                     if v:
                         o.bs(v)
-            if kind != 1 and self.wide:
+            if kind != 1 and self.v10:
                 o.rc(0)
                 if self.v >= 1032:
                     o.rc(4 if lines else 1)
@@ -751,7 +925,7 @@ class Dwg:
                                 o.rd(*c)
                                 if rat:
                                     o.bd(0.7)
-                            if self.wide:
+                            if self.v10:
                                 o.bl(fit)
                                 if fit:
                                     o.rd(*[1.0, 2.0] * (fit + 2))
@@ -862,7 +1036,7 @@ class Dwg:
     # ---- dosya
     @property
     def long_size(self):
-        return self.wide and self.maintenance > 3 or self.v >= 1032
+        return self.v10 and self.maintenance > 3 or self.v >= 1032
 
     def header(self, ltscale, plinegen):
         o, r14, r2004 = Bits(self.wide), self.old, self.paged
@@ -906,7 +1080,7 @@ class Dwg:
         b = o.bytes()
         return struct.pack("<I", len(b)) + head + b
 
-    def save(self, path, ltscale, plinegen, extra_map=()):
+    def save(self, path, ltscale, plinegen, extra_map=(), compress=True):
         """extra_map: nesnesi olmayan (dosya dışını gösteren) harita girdileri."""
         n = 3
         start = 0x19 + 9 * n + 2 + 16
@@ -940,7 +1114,7 @@ class Dwg:
         maps.append(chunk)
         m = b"".join(struct.pack(">H", len(c) + 2) + c + b"\0\0" for c in maps) + b"\0\2\0\0"
         if self.paged:
-            c = Container(compress=self.v != 1024)
+            c = (Container2007 if self.v == 1021 else Container)(compress)
             for name, data in (("AcDb:Header", bytes(16) + self.header(ltscale, plinegen)), ("AcDb:Classes", bytes(16) + self.classes()), ("AcDb:Handles", m), ("AcDb:AcDbObjects", body)):
                 c.section(name, data)
             head = f"AC{self.v}".encode().ljust(0x0B, b"\0") + bytes([self.maintenance, 3]) + bytes(6) + struct.pack("<H", 33)
@@ -1183,16 +1357,18 @@ def drawing(version, maintenance=0):
 
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent.parent / "testdata")
-    for name, version, lts, gen, maintenance in (
-        ("r13", 1012, 2.5, 0, 0),
-        ("r14", 1014, 0.0, 1, 0),
-        ("r2000", 1015, 0.75, 1, 0),
-        ("r2004", 1018, 1.25, 1, 0),
-        ("r2010", 1024, 3.5, 1, 6),
-        ("r2013", 1027, 0.4, 0, 0),
-        ("r2018", 1032, 5.0, 1, 0),
+    for name, version, lts, gen, maintenance, compress in (
+        ("r13", 1012, 2.5, 0, 0, None),
+        ("r14", 1014, 0.0, 1, 0, None),
+        ("r2000", 1015, 0.75, 1, 0, None),
+        ("r2004", 1018, 1.25, 1, 0, True),
+        ("r2007", 1021, 1.75, 1, 50, True),
+        ("r2007-ham", 1021, 2.25, 0, 0, False),
+        ("r2010", 1024, 3.5, 1, 6, False),
+        ("r2013", 1027, 0.4, 0, 0, True),
+        ("r2018", 1032, 5.0, 1, 0, True),
     ):
-        drawing(version, maintenance).save(out / f"sentetik-{name}.dwg", lts, gen, [(0x0FFF_FFFF, 0x7FFF_FFFF), (0x0FFF_FFFF + 1, -5)])
+        drawing(version, maintenance).save(out / f"sentetik-{name}.dwg", lts, gen, [(0x0FFF_FFFF, 0x7FFF_FFFF), (0x0FFF_FFFF + 1, -5)], compress)
 
 
 main()

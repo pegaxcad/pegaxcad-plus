@@ -1,4 +1,4 @@
-//! Nesne çözme (R13–2018; 2007 dışında). Grup kodlarının ekleniş sırası hakemle aynıdır; çıktı sırası odur.
+//! Nesne çözme (R13–2018). Grup kodlarının ekleniş sırası hakemle aynıdır; çıktı sırası odur.
 
 use crate::bits::{utf16, Bad, Bits, Res};
 use crate::file::{object_head, File, Version};
@@ -311,15 +311,20 @@ impl<'a> Object<'a> {
             o.bs()?
         };
         let Some(kind) = Type::new(kind, f) else { return Ok(None) };
-        let (mut hs, mut tx) = (o.clone(), None);
+        let mut ob = Object { kind, version: f.version, cs: &f.charset, hs: o.clone(), o, tx: None, start };
         if f.version >= Version::R2010 {
             // sırasıyla veri, metin ve tutamaç akışları; sağlama dışarıda
-            hs.pos = (len as u64 - 2) * 8;
-            hs.pos = hs.pos.checked_sub(handle_bits).ok_or(Bad("tutamaç akışı"))?;
-            let mut t = o.clone();
-            tx = t.seek_text(hs.pos.checked_sub(1).ok_or(Bad("metin akışı"))?)?.then_some(t);
+            ob.hs.pos = ((len as u64 - 2) * 8).checked_sub(handle_bits).ok_or(Bad("tutamaç akışı"))?;
+            ob.open_text()?;
         }
-        Ok(Some(Object { kind, version: f.version, cs: &f.charset, hs, o, tx, start }))
+        Ok(Some(ob))
+    }
+
+    /// Metin akışı, tutamaç akışının hemen önünde biter.
+    fn open_text(&mut self) -> Res<()> {
+        let mut t = self.hs.clone();
+        self.tx = t.seek_text(self.hs.pos.checked_sub(1).ok_or(Bad("metin akışı"))?)?.then_some(t);
+        Ok(())
     }
 
     fn since(&self, v: Version) -> bool {
@@ -337,8 +342,11 @@ impl<'a> Object<'a> {
 
     /// Tutamaç ve genişletilmiş veri (EED atlanır).
     fn data_common(&mut self) -> Res<u64> {
-        if matches!(self.version, Version::R2000 | Version::R2004) {
+        if matches!(self.version, Version::R2000 | Version::R2004 | Version::R2007) {
             self.hs.pos = self.start + self.o.rlu()?;
+            if self.version == Version::R2007 {
+                self.open_text()?;
+            }
         }
         let h = self.o.handle(0)?;
         loop {

@@ -42,7 +42,7 @@ try {
         invoke: async (cmd, args) => {
           if (cmd === "plugin:dialog|open") return window.sonraki;
           if (cmd !== "open_drawing") throw new Error(cmd);
-          if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "2007" };
+          if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
           return (await fetch("/__cizim")).arrayBuffer();
         },
       };
@@ -123,7 +123,7 @@ try {
   // hata iletisi; açık çizim kaybolmaz
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
   await page.getByRole("button", { name: "Aç", exact: true }).click();
-  await page.getByRole("alert").getByText(/^DWG 2007 sürümü henüz okunamıyor/).waitFor();
+  await page.getByRole("alert").getByText(/^DWG R11\/R12 sürümü okunamıyor/).waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   assert.deepEqual(problems, []);
