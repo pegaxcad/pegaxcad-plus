@@ -1,0 +1,128 @@
+/**
+ * Arayüz uçtan uca testi: gerçek DXF → Rust çekirdeği → ikili tampon → derlenmiş arayüz (Chromium).
+ * Yalnız Tauri IPC'si taklit edilir. Önce: npm run build ve cargo build --release -p pegax-dxf --example ekran
+ * CIZICI=webgpu ile WebGPU yolu denenir. EKRAN=<klasör> verilirse ekran görüntüleri yazılır.
+ */
+import assert from "node:assert/strict";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { preview } from "vite";
+
+const { chromium } = createRequire(import.meta.url)("playwright");
+const root = join(import.meta.dirname, "../..");
+const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
+const engine = process.env.CIZICI ?? "webgl2";
+const port = engine === "webgpu" ? 4178 : 4179;
+const shots = process.env.EKRAN;
+
+const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
+execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
+
+const server = await preview({ root: join(root, "app"), preview: { port } });
+const args = engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
+const browser = await chromium.launch({ args });
+try {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  await page.route("**/__cizim", (r) => r.fulfill({ body: readFileSync(bin), contentType: "application/octet-stream" }));
+  await page.addInitScript(
+    ([engine, file]) => {
+      localStorage.setItem("cizici", engine);
+      window.sonraki = `C:\\Projeler\\${file}`;
+      window.__TAURI_INTERNALS__ = {
+        invoke: async (cmd, args) => {
+          if (cmd === "plugin:dialog|open") return window.sonraki;
+          if (cmd !== "open_drawing") throw new Error(cmd);
+          if (args.path === "bozuk.dxf") throw { code: "not_dxf", detail: "" };
+          return (await fetch("/__cizim")).arrayBuffer();
+        },
+      };
+    },
+    [engine, file],
+  );
+  if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
+  await page.goto(`http://localhost:${port}`);
+  const footer = page.locator("footer");
+  const shot = (n) => shots && page.screenshot({ path: join(shots, `${engine}-${n}.png`) });
+  /** Tuvalin (yazısız) zeminden farklı piksel sayısı. */
+  const ink = async () => {
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    const png = (await page.locator(".canvas").screenshot()).toString("base64");
+    return page.evaluate(async (b64) => {
+      const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
+      const c = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
+      c.drawImage(bmp, 0, 0);
+      const p = c.getImageData(0, 0, bmp.width, bmp.height).data;
+      let n = 0;
+      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - 0x11) + Math.abs(p[i + 1] - 0x14) + Math.abs(p[i + 2] - 0x17) > 30) n++;
+      return n;
+    }, png);
+  };
+  const cursor = async () => (await page.locator("footer output").allInnerTexts()).map(Number);
+
+  await page.getByRole("heading", { name: "Açık çizim yok" }).waitFor();
+  await shot("bos");
+  await page.keyboard.press("Control+o");
+  await page.locator("aside li").first().waitFor();
+  await footer.getByText(engine === "webgpu" ? "WebGPU" : "WebGL2").waitFor();
+  assert.equal(await page.locator("header .file").innerText(), file);
+  const full = await ink();
+  assert.ok(full > 500, `çizim görünmüyor: ${full}`);
+  await shot("tumu");
+
+  // imleç koordinatı; yakınlaştırınca imlecin altındaki nokta yerinde kalır
+  await page.mouse.move(800, 400);
+  const a = await cursor();
+  assert.ok(a.every(Number.isFinite), `koordinat yok: ${a}`);
+  for (let i = 0; i < 4; i++) await page.mouse.wheel(0, -240);
+  await page.mouse.move(801, 400);
+  await page.mouse.move(800, 400);
+  const b = await cursor();
+  assert.ok(Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.002, `yakınlaştırma kaydırdı: ${a} → ${b}`);
+  await shot("yakin");
+
+  // kaydırma: tutulan nokta imleçle gider
+  await page.mouse.down({ button: "middle" });
+  await page.mouse.move(700, 450, { steps: 5 });
+  await page.mouse.up({ button: "middle" });
+  const c = await cursor();
+  assert.ok(Math.hypot(a[0] - c[0], a[1] - c[1]) < 0.002, `kaydırma tutmadı: ${a} → ${c}`);
+
+  // tümünü göster: başlangıç görünümüne döner
+  await page.keyboard.press("Home");
+  await page.mouse.move(801, 400);
+  await page.mouse.move(800, 400);
+  const d = await cursor();
+  assert.ok(Math.hypot(a[0] - d[0], a[1] - d[1]) < 0.002, `tümünü göster: ${a} → ${d}`);
+
+  // katmanlar
+  await page.getByRole("button", { name: "Tümünü kapat" }).click();
+  assert.equal(await ink(), 0, "kapalı katmanlar çiziliyor");
+  await page.getByRole("button", { name: "Tümünü aç" }).click();
+  const all = await ink();
+  assert.ok(all >= full, `katmanlar geri gelmedi: ${all} < ${full}`);
+  // tek katman kapatılınca görüntü değişir
+  const box = page.getByLabel(`${process.env.KATMAN ?? "IMAR_PARSEL"} katmanını aç/kapat`);
+  const before = await page.locator(".canvas").screenshot();
+  await box.uncheck();
+  await ink(); // kare tamamlansın
+  assert.ok(!before.equals(await page.locator(".canvas").screenshot()), "tek katman kapatma etkisiz");
+  await box.check();
+
+  // hata iletisi; açık çizim kaybolmaz
+  await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
+  await page.getByRole("button", { name: "Aç", exact: true }).click();
+  await page.getByRole("alert").getByText("Bu dosya bir DXF çizimi değil.").waitFor();
+  assert.equal(await page.locator("header .file").innerText(), file);
+
+  assert.deepEqual(problems, []);
+  console.log(`✓ arayüz (${engine}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi`);
+} finally {
+  await browser.close();
+  await server.close();
+}

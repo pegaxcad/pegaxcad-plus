@@ -1,0 +1,76 @@
+name: CI
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust testleri
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --exclude pegaxcad --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --exclude pegaxcad --locked
+
+  diferansiyel:
+    name: Kotlin hakemiyle diferansiyel test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pegax
+          key: hakem-${{ hashFiles('referans/**', 'kaynak/kotlin/**') }}
+          restore-keys: hakem-
+      - uses: Swatinem/rust-cache@v2
+      - run: ./diff-test.sh
+
+  arayuz:
+    name: Arayüz testi
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: cargo build --release --locked -p pegax-dxf --example ekran
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      - run: npx playwright install --with-deps chromium
+        working-directory: app
+      - run: npm test
+        working-directory: app
+
+  windows:
+    name: Windows kurulum paketi (.msi)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npx tauri build --bundles msi
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PegaXCad-msi
+          path: target/release/bundle/msi/*.msi
+          if-no-files-found: error

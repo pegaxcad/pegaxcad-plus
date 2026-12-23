@@ -6,7 +6,7 @@
 //! bölümler: 8 bayta hizalı, küçük-uçlu → tarayıcıda kopyasız TypedArray, doğrudan ekran kartına
 //! ```
 
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, TextItem};
 
 pub const MAGIC: &[u8; 4] = b"PXG1";
 
@@ -35,8 +35,10 @@ pub enum Section {
     PointLayers,
     /// f32×9: x, y (yerel), yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği
     TextGeometry,
-    /// i32×6: katman, renk, yatay, düşey, bayrak (1 MTEXT, 2 serif), yazı no
+    /// i32×8: katman, renk, yatay, düşey, bayrak (1 MTEXT, 2 serif), yazı no, ilk paragraf, paragraf sayısı (0: biçimsiz)
     TextAttributes,
+    /// f64×5: ilk satır girintisi, sol girinti, hiza (−1 bağlantıya göre), yükseklik çarpanı, renk ARGB (0 yazının rengi)
+    Paragraphs,
     /// u32: n+1 bayt konumu
     StringOffsets,
     /// UTF-8
@@ -76,22 +78,37 @@ impl Writer {
     }
 }
 
+fn paragraphs(t: &TextItem) -> Vec<[f64; 5]> {
+    let len = |v: &Option<Vec<f64>>| v.as_ref().map_or(0, Vec::len);
+    let n = len(&t.para_first).max(len(&t.para_height)).max(t.para_color.as_ref().map_or(0, Vec::len));
+    let f = |v: &Option<Vec<f64>>, i: usize, def| v.as_ref().map_or(def, |v| v[i]);
+    let k = |v: &Option<Vec<i32>>, i: usize, def| v.as_ref().map_or(def, |v| v[i]) as f64;
+    (0..n)
+        .map(|i| {
+            [f(&t.para_first, i, 0.0), f(&t.para_left, i, 0.0), k(&t.para_align, i, -1), f(&t.para_height, i, 1.0), k(&t.para_color, i, 0)]
+        })
+        .collect()
+}
+
 pub fn encode(d: &Drawing) -> Vec<u8> {
     let mut st = Strings::default();
-    let layers: Vec<i32> =
-        d.layers.iter().flat_map(|l| [l.color, l.visible as i32, l.count as i32, st.add(&l.name)]).collect();
+    let layers: Vec<i32> = d.layers.iter().flat_map(|l| [l.color, l.visible as i32, l.count as i32, st.add(&l.name)]).collect();
+    let mut paras: Vec<[f64; 5]> = vec![];
     let text_attrs: Vec<i32> = d
         .texts
         .iter()
-        .flat_map(|t| [t.layer as i32, t.color, t.h_align, t.v_align, t.mtext as i32 | (t.serif as i32) << 1, st.add(&t.text)])
+        .flat_map(|t| {
+            let first = paras.len();
+            paras.extend(paragraphs(t));
+            let flags = t.mtext as i32 | (t.serif as i32) << 1;
+            [t.layer as i32, t.color, t.h_align, t.v_align, flags, st.add(&t.text), first as i32, (paras.len() - first) as i32]
+        })
         .collect();
     st.at.push(st.bytes.len() as u32);
 
     let v = d.view_box();
     let b = d.bounds;
-    let meta = [
-        d.origin[0], d.origin[1], b.min[0], b.min[1], b.max[0], b.max[1], v.min[0], v.min[1], v.max[0], v.max[1],
-    ];
+    let meta = [d.origin[0], d.origin[1], b.min[0], b.min[1], b.max[0], b.max[1], v.min[0], v.min[1], v.max[0], v.max[1]];
     let mut w = Writer { out: Vec::with_capacity(64 + SECTIONS * 8 + d.segment_count() * 16 + st.bytes.len()) };
     w.out.extend_from_slice(MAGIC);
     w.out.extend_from_slice(&(SECTIONS as u32).to_le_bytes());
@@ -142,6 +159,7 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
             .map(f32::to_le_bytes),
     );
     w.section(Section::TextAttributes, i(text_attrs));
+    w.section(Section::Paragraphs, paras.iter().flatten().map(|v| v.to_le_bytes()));
     w.section(Section::StringOffsets, st.at.iter().map(|v| v.to_le_bytes()));
     w.section(Section::StringBytes, st.bytes.iter().map(|b| [*b]));
     w.out

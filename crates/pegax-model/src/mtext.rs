@@ -74,19 +74,13 @@ fn clean_mtext(prot: &str) -> String {
     let t = t.replace("\\P", "\n");
     let t = FORMAT.replace_all(&t, "");
     let t = TOGGLE.replace_all(&t, "");
-    t.replace("\\~", " ")
-        .replace('\t', "  ")
-        .replace(['{', '}'], "")
-        .replace('\u{1}', "\\")
-        .replace('\u{2}', "{")
-        .replace('\u{3}', "}")
+    t.replace("\\~", " ").replace('\t', "  ").replace(['{', '}'], "").replace('\u{1}', "\\").replace('\u{2}', "{").replace('\u{3}', "}")
 }
 
 /// Paragraf özellikleri sonraki paragraflara taşınır (AutoCAD gibi).
 pub fn parse(src: &str) -> MText {
     let prot = src.replace("\\\\", "\u{1}").replace("\\{", "\u{2}").replace("\\}", "\u{3}");
-    let width_factor =
-        WIDTH.captures(&prot).and_then(|c| parse_f64(&c[1])).filter(|w| (0.1..=10.0).contains(w)).unwrap_or(1.0);
+    let width_factor = WIDTH.captures(&prot).and_then(|c| parse_f64(&c[1])).filter(|w| (0.1..=10.0).contains(w)).unwrap_or(1.0);
     let serif = FONT.captures(&prot).is_some_and(|c| {
         let f = c[1].to_lowercase();
         f.contains("times")

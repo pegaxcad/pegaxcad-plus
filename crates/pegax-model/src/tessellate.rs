@@ -251,8 +251,7 @@ impl<'a> Tess<'a> {
         let (f, ints, kind) = (e.f(), e.ints(), e.kind());
         // normal: (0,0,−1) → ayna; eğikse tam OCS dönüşümü (çizgi, nokta, 3B yüzey dünya koordinatlıdır)
         let (n, elev) = e.normal().unwrap_or(([0.0, 0.0, 1.0], 0.0));
-        let tilted = (n[0].abs() > 1e-9 || n[1].abs() > 1e-9)
-            && !matches!(kind, Kind::Line | Kind::Point | Kind::Face3d | Kind::Polyline);
+        let tilted = (n[0].abs() > 1e-9 || n[1].abs() > 1e-9) && !matches!(kind, Kind::Line | Kind::Point | Kind::Face3d | Kind::Polyline);
         let flip = !tilted && n[2] < 0.0;
         let tfo = if tilted { tf.then(&Affine::ocs(n, elev)) } else { *tf };
         let pat = st.lt.map(|lt| Pattern {
@@ -386,7 +385,15 @@ impl<'a> Tess<'a> {
 
     // ------------------------------------------------------------ çoklu çizgiler
 
-    fn bulge_path(&mut self, v: impl ExactSizeIterator<Item = [f64; 3]>, closed: bool, flip: bool, tf: &Affine, st: &Style, pat: Option<Pattern>) {
+    fn bulge_path(
+        &mut self,
+        v: impl ExactSizeIterator<Item = [f64; 3]>,
+        closed: bool,
+        flip: bool,
+        tf: &Affine,
+        st: &Style,
+        pat: Option<Pattern>,
+    ) {
         let v: Vec<[f64; 3]> = v.collect();
         let n = v.len();
         if n < 2 {
@@ -450,8 +457,7 @@ impl<'a> Tess<'a> {
             self.mesh(&p, &fc, tf, st, pat);
         } else {
             let flip = flags & 8 == 0 && down;
-            let vs: Vec<[f64; 3]> =
-                (0..nv).filter(|k| vflags[*k] & 16 == 0).map(|k| [f[4 * k], f[4 * k + 1], f[4 * k + 3]]).collect();
+            let vs: Vec<[f64; 3]> = (0..nv).filter(|k| vflags[*k] & 16 == 0).map(|k| [f[4 * k], f[4 * k + 1], f[4 * k + 3]]).collect();
             self.bulge_path(vs.into_iter(), flags & 1 != 0, flip, tf, st, pat);
         }
     }
@@ -753,7 +759,18 @@ impl<'a> Tess<'a> {
     /// desen baştan uygulanır. Koşu bir desen boyundan kısaysa ya da çok fazla kesik çıkacaksa (çok küçük ölçek) AutoCAD
     /// gibi düz çizilir. Yazılı öğeler (GRO, TML…) koşu doğrultusunda yazı olur. Kesikler gerçek köşe sayılmaz.
     #[allow(clippy::too_many_arguments)]
-    fn dash_path(&mut self, mut w: Vec<f64>, n: usize, closed: bool, real: &Real, lt: &LineType, sc: f64, plinegen: bool, st: &Style, b: usize) {
+    fn dash_path(
+        &mut self,
+        mut w: Vec<f64>,
+        n: usize,
+        closed: bool,
+        real: &Real,
+        lt: &LineType,
+        sc: f64,
+        plinegen: bool,
+        st: &Style,
+        b: usize,
+    ) {
         if closed && n > 2 {
             w.extend([w[0], w[1]]);
         }

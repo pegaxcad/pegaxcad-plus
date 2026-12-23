@@ -2,13 +2,13 @@
 
 use crate::num;
 use crate::record::Rec;
+use pegax_geom::arc::arc_points;
 use pegax_model::color::{aci, true_color};
 use pegax_model::document::{Common, FLAG_HIDDEN, FLAG_PAPER};
 use pegax_model::hatch::Hatch;
 use pegax_model::mtext::parse_f64;
 use pegax_model::text::trim;
 use pegax_model::{Block, Document, EntityTable, Kind, Layer, LineType, LineTypeElement, NameId};
-use pegax_geom::arc::arc_points;
 use std::collections::HashMap;
 
 /// Hatalı dosyada belleği koruyan sınırlar (hakemle aynı).
@@ -104,9 +104,7 @@ impl Reader {
         self.close_block();
         self.doc.ensure_layer0();
         for c in std::mem::take(&mut self.clips) {
-            let find = |dict: &String, name: &str| {
-                self.dicts.get(dict)?.iter().find(|(n, _)| n == name).map(|(_, h)| h)
-            };
+            let find = |dict: &String, name: &str| self.dicts.get(dict)?.iter().find(|(n, _)| n == name).map(|(_, h)| h);
             let clip = c
                 .dict
                 .as_ref()

@@ -27,10 +27,8 @@ pub fn int(s: &str) -> Option<i32> {
     Some(if neg { -v } else { v })
 }
 
-const POW10: [f64; 23] = [
-    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20,
-    1e21, 1e22,
-];
+const POW10: [f64; 23] =
+    [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22];
 
 /// Ondalık sayı. Olağan biçim ("[-]123.456") tek bölmeyle doğru yuvarlanır; diğerleri tam çözücüye gider.
 pub fn real(s: &str) -> Option<f64> {
@@ -82,7 +80,9 @@ mod tests {
 
     #[test]
     fn reals_match_exact_parser() {
-        for s in ["434077.4745804798", "-0.1", "4188031.270115923", "1e-7", "2.112904634703292E+29", "123456789012345678901234.5", ".5", "7."] {
+        for s in
+            ["434077.4745804798", "-0.1", "4188031.270115923", "1e-7", "2.112904634703292E+29", "123456789012345678901234.5", ".5", "7."]
+        {
             assert_eq!(real(s), s.parse().ok(), "{s}");
         }
         assert_eq!(real(" 1.5D "), Some(1.5));

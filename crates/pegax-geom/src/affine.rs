@@ -64,8 +64,7 @@ impl Affine {
         }
         let (nx, ny, nz) = (n[0] / l, n[1] / l, n[2] / l);
         // Ax = (|nx|,|ny| < 1/64 ise Wy, değilse Wz) × N
-        let (mut ax, mut ay, mut az) =
-            if nx.abs() < 1.0 / 64.0 && ny.abs() < 1.0 / 64.0 { (nz, 0.0, -nx) } else { (-ny, nx, 0.0) };
+        let (mut ax, mut ay, mut az) = if nx.abs() < 1.0 / 64.0 && ny.abs() < 1.0 / 64.0 { (nz, 0.0, -nx) } else { (-ny, nx, 0.0) };
         let la = (ax * ax + ay * ay + az * az).sqrt();
         ax /= la;
         ay /= la;

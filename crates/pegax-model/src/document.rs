@@ -443,13 +443,7 @@ impl Document {
     }
     /// "0" katmanı her çizimde vardır.
     pub fn ensure_layer0(&mut self) {
-        self.layer_or_insert("0", || Layer {
-            name: "0".into(),
-            color: crate::color::WHITE,
-            visible: true,
-            lineweight: -3,
-            linetype: None,
-        });
+        self.layer_or_insert("0", || Layer { name: "0".into(), color: crate::color::WHITE, visible: true, lineweight: -3, linetype: None });
     }
 
     pub fn set_line_type(&mut self, l: LineType) {

@@ -55,7 +55,18 @@ mod tests {
     /// AutoCAD'in yayımlanmış tablosundan değerler.
     #[test]
     fn autocad_reference_colors() {
-        for (i, rgb) in [(1, 0xFF0000), (5, 0x0000FF), (7, 0xFFFFFF), (10, 0xFF0000), (30, 0xFF7F00), (40, 0xFFBF00), (80, 0x3FFF00u32), (90, 0x00FF00), (170, 0x0000FF), (12, 0xBD0000)] {
+        for (i, rgb) in [
+            (1, 0xFF0000),
+            (5, 0x0000FF),
+            (7, 0xFFFFFF),
+            (10, 0xFF0000),
+            (30, 0xFF7F00),
+            (40, 0xFFBF00),
+            (80, 0x3FFF00u32),
+            (90, 0x00FF00),
+            (170, 0x0000FF),
+            (12, 0xBD0000),
+        ] {
             let got = aci(i) as u32 & 0xFFFFFF;
             for s in [0, 8, 16] {
                 let d = (got >> s & 255) as i32 - (rgb >> s & 255) as i32;

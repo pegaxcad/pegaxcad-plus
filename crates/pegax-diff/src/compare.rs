@@ -109,8 +109,7 @@ impl<R: Read> Compare<R> {
     /// Sıradaki basit değer (sayı, true/false/null).
     fn token(&mut self) -> &str {
         self.buf.clear();
-        loop {
-            let Ok(b) = self.r.fill_buf() else { break };
+        while let Ok(b) = self.r.fill_buf() {
             let n = b.iter().position(|c| matches!(c, b',' | b']' | b'}')).unwrap_or(b.len());
             self.buf.extend_from_slice(&b[..n]);
             let end = n < b.len() || b.is_empty();

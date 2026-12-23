@@ -1,13 +1,13 @@
 [workspace]
 resolver = "2"
-members = ["crates/*"]
+members = ["crates/*", "app/src-tauri"]
 # Çekirdek arayüzden bağımsızdır: `cargo test` WebKit/GTK istemez. Uygulama: `cargo … -p pegaxcad`.
-default-members = ["crates/*"]
+default-members = ["crates/*", "app/src-tauri"]
 
 [workspace.package]
 version = "0.1.0"
 edition = "2021"
-rust-version = "1.80"
+rust-version = "1.85"
 license = "LicenseRef-Proprietary"
 publish = false
 
