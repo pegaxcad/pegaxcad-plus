@@ -52,6 +52,6 @@ li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowr
 }
 
 footer { display: flex; gap: 20px; padding: 4px 12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
-.coord { color: var(--muted); white-space: nowrap; }
-.coord output { display: inline-block; min-width: 96px; color: var(--text); user-select: text; }
+.coord { display: flex; align-items: baseline; gap: 5px; color: var(--muted); white-space: nowrap; }
+.coord output { min-width: 96px; color: var(--text); user-select: text; }
 .right { margin-left: auto; display: flex; gap: 20px; color: var(--muted); white-space: nowrap; }

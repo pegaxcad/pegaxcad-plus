@@ -55,6 +55,9 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
+      - run: npm test
+        working-directory: app
+        env: { CIZICI: webgpu }
 
   windows:
     name: Windows kurulum paketi (.msi)

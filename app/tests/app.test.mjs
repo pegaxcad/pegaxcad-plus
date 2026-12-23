@@ -5,13 +5,12 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { mkdtempSync, readFileSync } from "node:fs";
-import { createRequire } from "node:module";
+import { createReadStream, mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { chromium } from "playwright";
 import { preview } from "vite";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
 const root = join(import.meta.dirname, "../..");
 const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
 const engine = process.env.CIZICI ?? "webgl2";
@@ -21,7 +20,11 @@ const shots = process.env.EKRAN;
 const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
 execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
 
-const server = await preview({ root: join(root, "app"), preview: { port } });
+const drawing = {
+  name: "cizim",
+  configurePreviewServer: (s) => void s.middlewares.use("/__cizim", (_, res) => createReadStream(bin).pipe(res)),
+};
+const server = await preview({ root: join(root, "app"), preview: { port }, plugins: [drawing] });
 const args = engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
 const browser = await chromium.launch({ args });
 try {
@@ -29,7 +32,6 @@ try {
   const problems = [];
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  await page.route("**/__cizim", (r) => r.fulfill({ body: readFileSync(bin), contentType: "application/octet-stream" }));
   await page.addInitScript(
     ([engine, file]) => {
       localStorage.setItem("cizici", engine);
@@ -70,7 +72,7 @@ try {
   await page.keyboard.press("Control+o");
   await page.locator("aside li").first().waitFor();
   await footer.getByText(engine === "webgpu" ? "WebGPU" : "WebGL2").waitFor();
-  assert.equal(await page.locator("header .file").innerText(), file);
+  assert.equal(await page.locator("header .file").innerText(), basename(file));
   const full = await ink();
   assert.ok(full > 500, `çizim görünmüyor: ${full}`);
   await shot("tumu");
@@ -107,7 +109,7 @@ try {
   const all = await ink();
   assert.ok(all >= full, `katmanlar geri gelmedi: ${all} < ${full}`);
   // tek katman kapatılınca görüntü değişir
-  const box = page.getByLabel(`${process.env.KATMAN ?? "IMAR_PARSEL"} katmanını aç/kapat`);
+  const box = page.getByLabel(`${process.env.KATMAN ?? "IMAR_PARSEL"} katmanını aç/kapat`, { exact: true });
   const before = await page.locator(".canvas").screenshot();
   await box.uncheck();
   await ink(); // kare tamamlansın
@@ -118,7 +120,7 @@ try {
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
   await page.getByRole("button", { name: "Aç", exact: true }).click();
   await page.getByRole("alert").getByText("Bu dosya bir DXF çizimi değil.").waitFor();
-  assert.equal(await page.locator("header .file").innerText(), file);
+  assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   assert.deepEqual(problems, []);
   console.log(`✓ arayüz (${engine}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi`);
