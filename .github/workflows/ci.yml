@@ -40,6 +40,7 @@ jobs:
   arayuz:
     name: Arayüz testi
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -51,7 +52,8 @@ jobs:
         working-directory: app
       - run: npm run build
         working-directory: app
-      - run: npx playwright install --with-deps chromium
+      # indirme ara sıra takılıyor: süre sınırı ve yeniden deneme
+      - run: for k in 1 2 3; do timeout -k 10 150 npx playwright install --with-deps chromium && exit 0; done; exit 1
         working-directory: app
       - run: npm test
         working-directory: app
