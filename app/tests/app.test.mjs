@@ -73,6 +73,8 @@ try {
   await page.keyboard.press("Control+o");
   await page.locator("aside li").first().waitFor();
   await footer.getByText({ webgpu: "WebGPU", webgl2: "WebGL2", otomatik: /WebGPU|WebGL2/ }[engine]).waitFor();
+  // WebGPU ilk karelerden sonra kopabilir: geçiş olacaksa bitmesi beklenir (olmazsa WebGPU ile sürer)
+  if (engine === "otomatik") await footer.getByText("WebGL2").waitFor({ timeout: 5000 }).catch(() => {});
   assert.equal(await page.locator("header .file").innerText(), basename(file));
   const full = await ink();
   assert.ok(full > 500, `çizim görünmüyor: ${full}`);
