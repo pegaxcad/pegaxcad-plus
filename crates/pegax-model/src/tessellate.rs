@@ -1,0 +1,941 @@
+//! Belge → ekran verisi. Şartname: `DxfParser.kt` › `Parser.emit` ve yardımcıları.
+
+use crate::color::{aci, true_color, WHITE};
+use crate::document::{Document, EntRef, EntityTable, Kind, LineType, NameId};
+use crate::drawing::*;
+use crate::mtext;
+use crate::text::trim;
+use pegax_geom::arc::{arc_points, bulge_arc};
+use pegax_geom::clip::{clip_segment, inside_all};
+use pegax_geom::math::{atan2, cos, hypot, sin, to_degrees};
+use pegax_geom::triangulate::ear_clip;
+use pegax_geom::Affine;
+use std::collections::{HashMap, HashSet};
+use std::f64::consts::PI;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Options {
+    /// Kapalıysa bütün çizgiler düz çizilir.
+    pub line_types: bool,
+}
+
+impl Default for Options {
+    fn default() -> Self {
+        Options { line_types: true }
+    }
+}
+
+const DASH_LIMIT: u64 = 6_000_000;
+const MAX_LT_TEXTS: usize = 200_000;
+const OLE_LABEL: &str = "Gömülü tablo (OLE / Excel)";
+
+pub fn tessellate(doc: &Document, opt: Options) -> Drawing {
+    let mut t = Tess::new(doc, opt);
+    t.emit(&doc.entities, 0..doc.entities.len(), &Affine::IDENTITY, &Inherited { color: None, layer: None, lw: 0, lt: None }, 0);
+    t.finish()
+}
+
+/// Çözülmüş görünüm.
+#[derive(Clone, Copy)]
+struct Style {
+    color: i32,
+    layer: u32,
+    lw: i32,
+    lt: Option<u32>,
+    lts: f64,
+}
+
+/// Blok yerleşiminden içeriğe geçen özellikler.
+struct Inherited {
+    color: Option<i32>,
+    layer: Option<u32>,
+    lw: i32,
+    lt: Option<u32>,
+}
+
+/// Belgedeki katman adının çizimdeki karşılığı.
+#[derive(Clone, Copy)]
+struct NameInfo {
+    layer: Option<u32>,
+    is_zero: bool,
+}
+
+#[derive(Clone, Copy)]
+enum LtRef {
+    ByLayer,
+    ByBlock,
+    Fixed(Option<u32>),
+}
+
+/// Yolun hangi köşeleri gerçek (yakalanabilir).
+enum Real<'a> {
+    All,
+    None,
+    Mask(&'a [bool]),
+    /// yalnız ilk ve son
+    Ends(usize),
+}
+
+impl Real<'_> {
+    fn at(&self, i: usize) -> bool {
+        match self {
+            Real::All => true,
+            Real::None => false,
+            Real::Mask(m) => m.get(i).copied().unwrap_or(false),
+            Real::Ends(n) => i == 0 || i + 1 == *n,
+        }
+    }
+}
+
+/// Geçerli çizgi deseni.
+#[derive(Clone, Copy)]
+struct Pattern {
+    lt: u32,
+    scale: f64,
+    plinegen: bool,
+}
+
+struct Tess<'a> {
+    doc: &'a Document,
+    opt: Options,
+    layers: Vec<DrawLayer>,
+    layer_index: HashMap<String, u32>,
+    /// katman sırası → çizgi tipi
+    layer_lt: Vec<Option<u32>>,
+    names: Vec<NameInfo>,
+    lt_refs: Vec<LtRef>,
+    zero: NameInfo,
+
+    bounds: Bounds,
+    origin: Option<[f64; 2]>,
+    buckets: Vec<RawBucket>,
+    bucket_index: HashMap<(u32, u8, i32), usize>,
+    fills: Vec<Fill>,
+    fill_index: HashMap<(u32, i32, bool, bool), usize>,
+    texts: Vec<TextItem>,
+    /// Çizgi tipi yazıları: sonda çizim boyutuna göre süzülür.
+    lt_texts: Vec<TextItem>,
+    points: Points,
+    centers: Vec<[f64; 2]>,
+    center_layers: Vec<u32>,
+    refs: Vec<BlockRef>,
+    tin: pegax_tin::Builder,
+    tin_full: bool,
+    count: u32,
+
+    /// etkin XCLIP sınırları (dünya koordinatı); iç içe kırpmada hepsinin içi
+    clips: Vec<Vec<f64>>,
+    group: i32,
+    source: i32,
+    dash_segs: u64,
+}
+
+impl<'a> Tess<'a> {
+    fn new(doc: &'a Document, opt: Options) -> Self {
+        let layers: Vec<DrawLayer> = doc
+            .layers
+            .iter()
+            .map(|l| DrawLayer { name: l.name.clone(), color: l.color, visible: l.visible, lineweight: l.lineweight, count: 0 })
+            .collect();
+        let layer_index = layers.iter().enumerate().map(|(i, l)| (l.name.to_uppercase(), i as u32)).collect();
+        let lt_refs = doc
+            .names()
+            .iter()
+            .map(|n| match n.as_str() {
+                "BYLAYER" => LtRef::ByLayer,
+                "BYBLOCK" => LtRef::ByBlock,
+                "CONTINUOUS" => LtRef::Fixed(None),
+                n => LtRef::Fixed(doc.line_type_id(n)),
+            })
+            .collect();
+        Tess {
+            doc,
+            opt,
+            layer_lt: doc.layers.iter().map(|l| l.linetype.as_deref().and_then(|n| doc.line_type_id(n))).collect(),
+            layers,
+            layer_index,
+            names: doc.names().iter().map(|n| NameInfo { layer: None, is_zero: n == "0" }).collect(),
+            zero: NameInfo { layer: None, is_zero: true },
+            lt_refs,
+            bounds: Bounds::default(),
+            origin: None,
+            buckets: vec![],
+            bucket_index: HashMap::new(),
+            fills: vec![],
+            fill_index: HashMap::new(),
+            texts: vec![],
+            lt_texts: vec![],
+            points: Points::default(),
+            centers: vec![],
+            center_layers: vec![],
+            refs: vec![],
+            tin: Default::default(),
+            tin_full: false,
+            count: 0,
+            clips: vec![],
+            group: -1,
+            source: -1,
+            dash_segs: 0,
+        }
+    }
+
+    /// Çizimdeki katman; tabloda yoksa ilk kullanımda eklenir (beyaz, görünür).
+    fn layer(&mut self, id: NameId) -> (u32, bool) {
+        let info = if id == NameId::NONE { self.zero } else { self.names[id.0 as usize] };
+        if let Some(l) = info.layer {
+            return (l, info.is_zero);
+        }
+        let name = self.doc.name(id).unwrap_or("0");
+        let layers = &mut self.layers;
+        let l = *self.layer_index.entry(name.to_uppercase()).or_insert_with(|| {
+            layers.push(DrawLayer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, count: 0 });
+            layers.len() as u32 - 1
+        });
+        self.layer_lt.resize(self.layers.len(), None);
+        let slot = if id == NameId::NONE { &mut self.zero } else { &mut self.names[id.0 as usize] };
+        slot.layer = Some(l);
+        (l, slot.is_zero)
+    }
+
+    /// Nesnenin görünümü; çizilmeyecekse `None`.
+    fn style(&mut self, e: &EntRef, inh: &Inherited) -> Option<Style> {
+        if e.is_hidden() {
+            return None;
+        }
+        let (own, zero) = self.layer(e.layer());
+        // "0" katmanı blok içinde yerleşiminkini alır
+        let from_block = zero && inh.layer.is_some();
+        let layer = if let (true, Some(l)) = (zero, inh.layer) { l } else { own };
+        let own_layer = &self.layers[own as usize];
+        let color = match (e.true_color(), e.color()) {
+            (Some(c), _) => true_color(c as i32),
+            (_, 0) => inh.color.unwrap_or(WHITE),
+            (_, 256) => inh.color.filter(|_| zero).unwrap_or(own_layer.color),
+            (_, c) if c < 0 => return None,
+            (_, c) => aci(c),
+        };
+        let lw = match e.lineweight().unwrap_or(-1) {
+            w if w >= 0 => w,
+            -2 => inh.lw,
+            -1 if from_block => inh.lw,
+            -1 => own_layer.lineweight.max(0),
+            _ => 0,
+        };
+        let r = if e.linetype() == NameId::NONE { LtRef::ByLayer } else { self.lt_refs[e.linetype().0 as usize] };
+        let lt = match r {
+            LtRef::ByLayer if from_block => inh.lt,
+            LtRef::ByLayer => self.layer_lt[own as usize],
+            LtRef::ByBlock => inh.lt,
+            LtRef::Fixed(l) => l,
+        };
+        Some(Style { color, layer, lw, lt, lts: e.linetype_scale() })
+    }
+
+    fn emit(&mut self, table: &'a EntityTable, range: std::ops::Range<usize>, tf: &Affine, inh: &Inherited, depth: u32) {
+        for i in range {
+            let e = table.get(i);
+            if depth == 0 {
+                self.source = e.source() as i32;
+            }
+            if e.is_paper() {
+                continue;
+            }
+            if let Some(st) = self.style(&e, inh) {
+                self.entity(&e, tf, &st, inh.lt, depth);
+            }
+        }
+    }
+
+    /// `block_lt`: içinde bulunulan blok yerleşiminin çizgi tipi.
+    fn entity(&mut self, e: &EntRef<'a>, tf: &Affine, st: &Style, block_lt: Option<u32>, depth: u32) {
+        let (f, ints, kind) = (e.f(), e.ints(), e.kind());
+        // normal: (0,0,−1) → ayna; eğikse tam OCS dönüşümü (çizgi, nokta, 3B yüzey dünya koordinatlıdır)
+        let (n, elev) = e.normal().unwrap_or(([0.0, 0.0, 1.0], 0.0));
+        let tilted = (n[0].abs() > 1e-9 || n[1].abs() > 1e-9)
+            && !matches!(kind, Kind::Line | Kind::Point | Kind::Face3d | Kind::Polyline);
+        let flip = !tilted && n[2] < 0.0;
+        let tfo = if tilted { tf.then(&Affine::ocs(n, elev)) } else { *tf };
+        let pat = st.lt.map(|lt| Pattern {
+            lt,
+            scale: st.lts,
+            plinegen: matches!(kind, Kind::LwPolyline | Kind::Polyline) && (self.doc.plinegen || ints[0] & 128 != 0),
+        });
+        match kind {
+            Kind::Line => {
+                self.path(&[f[0], f[1], f[3], f[4]], false, false, tf, st, Real::All, pat);
+                self.counted(st);
+            }
+            Kind::LwPolyline => self.bulge_path(f[1..].chunks_exact(3).map(|v| [v[0], v[1], v[2]]), ints[0] & 1 != 0, flip, &tfo, st, pat),
+            Kind::Polyline => self.old_polyline(f, ints, n[2] < 0.0, tf, st, pat),
+            Kind::Hatch => self.hatch(e, flip, &tfo, st),
+            Kind::Circle => {
+                self.path(&arc_points(f[0], f[1], f[3], 0.0, 360.0), true, flip, &tfo, st, Real::None, pat);
+                self.center(f[0], f[1], flip, &tfo, st);
+                self.counted(st);
+            }
+            Kind::Arc => {
+                let (s, mut end) = (f[4], f[5]);
+                if end <= s {
+                    end += 360.0;
+                }
+                let p = arc_points(f[0], f[1], f[3], s, end);
+                self.path(&p, false, flip, &tfo, st, Real::Ends(p.len() / 2), pat);
+                self.center(f[0], f[1], flip, &tfo, st);
+                self.counted(st);
+            }
+            Kind::Face3d => {
+                let q = [f[0], f[1], f[3], f[4], f[6], f[7], f[9], f[10]];
+                self.path(&q, true, false, tf, st, Real::All, None);
+                self.counted(st);
+                // arazi modeli: 1-2-3 (+ dört köşeliyse 1-3-4)
+                let w = |k: usize| [tf.x(f[3 * k], f[3 * k + 1]), tf.y(f[3 * k], f[3 * k + 1]), f[3 * k + 2]];
+                let quad = (q[6] - q[4]).abs() > 1e-9 || (q[7] - q[5]).abs() > 1e-9;
+                self.terrain([w(0), w(1), w(2)], quad.then(|| w(3)), st);
+            }
+            Kind::Solid | Kind::Trace => {
+                // köşe sırası 1-2-4-3; AutoCAD'deki gibi dolu (tarama değil, içerik)
+                let q = [f[0], f[1], f[3], f[4], f[9], f[10], f[6], f[7]];
+                self.fill(&q, flip, &tfo, st, true, true);
+                self.path(&q, true, flip, &tfo, st, Real::All, None);
+                self.counted(st);
+            }
+            Kind::Leader => {
+                if f.len() >= 4 {
+                    self.path(&f[..f.len() & !1], false, false, &tfo, st, Real::All, None);
+                    self.counted(st);
+                }
+            }
+            Kind::Ellipse => self.ellipse(f, &tfo, st, pat),
+            Kind::Spline => {
+                let (ctl, fit) = f.split_at(ints[1] as usize);
+                let src = if fit.len() >= 4 { fit } else { ctl };
+                if src.len() >= 4 {
+                    let p = &src[..src.len() & !1];
+                    self.path(p, ints[0] & 1 != 0, false, &tfo, st, Real::Ends(p.len() / 2), pat);
+                    self.counted(st);
+                }
+            }
+            Kind::Point => {
+                let (x, y) = (tf.x(f[0], f[1]), tf.y(f[0], f[1]));
+                if self.clipped_out(x, y) {
+                    return;
+                }
+                self.points.xy.push([x, y]);
+                self.points.layer.push(st.layer);
+                self.points.name.push(e.str(0).map(str::to_owned));
+                self.points.code.push(e.str(1).map(str::to_owned));
+                self.points.z.push(if f[2].is_finite() && f[2] != 0.0 { f[2] as f32 } else { f32::NAN });
+                self.grow(x, y);
+                self.counted(st);
+            }
+            Kind::Text | Kind::Attrib => self.text(f, ints, e.str(0).unwrap_or(""), &tfo, st),
+            Kind::MText => self.mtext(f, ints, e.str(0).unwrap_or(""), &tfo, st),
+            Kind::Insert => {
+                let frozen = self.doc.name(e.layer()).is_some_and(|n| self.doc.frozen.contains(&n.to_uppercase()));
+                if !frozen {
+                    self.insert(e, flip, &tfo, st, depth);
+                }
+            }
+            Kind::Ole2Frame => {
+                // gömülü OLE nesnesi (çoğunlukla Excel tablosu): içerik çizilemez; çerçeve ve etiket
+                let (x1, y1, x2, y2) = (f[0], f[1], f[2], f[3]);
+                if (x2 - x1).abs() > 1e-6 && (y2 - y1).abs() > 1e-6 {
+                    self.path(&[x1, y1, x2, y1, x2, y2, x1, y2], true, false, tf, st, Real::All, None);
+                    self.path(&[x1, y1, x2, y2], false, false, tf, st, Real::All, None);
+                    let h = (x2 - x1).abs().min((y2 - y1).abs()) * 0.07;
+                    let (cx, cy) = ((x1 + x2) / 2.0, (y1 + y2) / 2.0);
+                    self.text(&[cx, cy, 0.0, h, 0.0, 1.0, 0.0, cx, cy], &[1, 2, 1], OLE_LABEL, tf, st);
+                    self.counted(st);
+                }
+            }
+            Kind::Dimension => {
+                let doc = self.doc;
+                if let Some(b) = e.str(0).and_then(|n| doc.block(n)).filter(|_| depth < 10) {
+                    // hakemle aynı: ölçünün kendi çizgi tipi içeriğe geçmez, çevredeki yerleşiminki geçer
+                    let inh = Inherited { color: Some(st.color), layer: Some(st.layer), lw: st.lw, lt: block_lt };
+                    self.emit(&doc.block_entities, b.entities.start as usize..b.entities.end as usize, tf, &inh, depth + 1);
+                }
+            }
+            Kind::Other => {}
+        }
+    }
+
+    fn counted(&mut self, st: &Style) {
+        self.count += 1;
+        self.layers[st.layer as usize].count += 1;
+    }
+
+    fn grow(&mut self, x: f64, y: f64) {
+        if !x.is_nan() && !y.is_nan() {
+            self.bounds.grow(x, y);
+        }
+    }
+
+    fn clipped_out(&self, x: f64, y: f64) -> bool {
+        !self.clips.is_empty() && !inside_all(&self.clips, x, y)
+    }
+
+    fn center(&mut self, x: f64, y: f64, flip: bool, tf: &Affine, st: &Style) {
+        let px = if flip { -x } else { x };
+        let (wx, wy) = (tf.x(px, y), tf.y(px, y));
+        if !self.clipped_out(wx, wy) {
+            self.centers.push([wx, wy]);
+            self.center_layers.push(st.layer);
+        }
+    }
+
+    // ------------------------------------------------------------ çoklu çizgiler
+
+    fn bulge_path(&mut self, v: impl ExactSizeIterator<Item = [f64; 3]>, closed: bool, flip: bool, tf: &Affine, st: &Style, pat: Option<Pattern>) {
+        let v: Vec<[f64; 3]> = v.collect();
+        let n = v.len();
+        if n < 2 {
+            return;
+        }
+        let mut out = Vec::with_capacity(n * 2);
+        let mut real = Vec::with_capacity(n);
+        out.extend(&v[0][..2]);
+        real.push(true);
+        for s in 0..if closed { n } else { n - 1 } {
+            let j = (s + 1) % n;
+            let (p, q) = (v[s], v[j]);
+            if p[2].abs() > 1e-9 {
+                bulge_arc(p[0], p[1], q[0], q[1], p[2], &mut out);
+                real.resize(out.len() / 2, false);
+            }
+            if j != 0 {
+                out.extend(&q[..2]);
+                real.push(true);
+            }
+        }
+        self.path(&out, closed, flip, tf, st, Real::Mask(&real), pat);
+        self.counted(st);
+    }
+
+    fn old_polyline(&mut self, f: &[f64], ints: &[i32], down: bool, tf: &Affine, st: &Style, pat: Option<Pattern>) {
+        let flags = ints[0];
+        let nv = f.len() / 4;
+        let vflags = &ints[3..3 + nv];
+        let v = |k: usize| [f[4 * k], f[4 * k + 1], f[4 * k + 2]];
+        if flags & 64 != 0 {
+            // çok yüzlü ağ: köşeler (70 & 64) + yüzler (71–74; 1'den, eksi: görünmez kenar)
+            let faces = &ints[3 + nv..];
+            let mut p = Vec::new();
+            let mut fc = Vec::new();
+            for (k, fl) in vflags.iter().enumerate() {
+                if fl & 64 != 0 {
+                    p.push(v(k));
+                } else if fl & 128 != 0 {
+                    fc.push([0, 1, 2, 3].map(|q| {
+                        let i = faces[4 * k + q];
+                        (i.wrapping_abs().wrapping_sub(1), i > 0)
+                    }));
+                }
+            }
+            self.mesh(&p, &fc, tf, st, pat);
+        } else if flags & 16 != 0 {
+            // ızgara ağ: M × N köşe; 70 & 1 M yönünde, 70 & 32 N yönünde kapalı
+            let (m, n) = (ints[1], ints[2]);
+            if m < 2 || n < 2 || (nv as i64) < m as i64 * n as i64 {
+                return;
+            }
+            let p: Vec<_> = (0..(m * n) as usize).map(v).collect();
+            let mut fc = Vec::new();
+            for i in 0..if flags & 1 != 0 { m } else { m - 1 } {
+                for j in 0..if flags & 32 != 0 { n } else { n - 1 } {
+                    let (i2, j2) = ((i + 1) % m, (j + 1) % n);
+                    fc.push([i * n + j, i * n + j2, i2 * n + j2, i2 * n + j].map(|k| (k, true)));
+                }
+            }
+            self.mesh(&p, &fc, tf, st, pat);
+        } else {
+            let flip = flags & 8 == 0 && down;
+            let vs: Vec<[f64; 3]> =
+                (0..nv).filter(|k| vflags[*k] & 16 == 0).map(|k| [f[4 * k], f[4 * k + 1], f[4 * k + 3]]).collect();
+            self.bulge_path(vs.into_iter(), flags & 1 != 0, flip, tf, st, pat);
+        }
+    }
+
+    /// Ağ yüzleri: görünen kenarlar bir kez çizgi, yüzler arazi modeline (1-2-3, dörtgense 1-3-4).
+    fn mesh(&mut self, p: &[[f64; 3]], faces: &[[(i32, bool); 4]], tf: &Affine, st: &Style, pat: Option<Pattern>) {
+        if p.is_empty() {
+            return;
+        }
+        let mut seen = HashSet::new();
+        let mut any = false;
+        for f in faces {
+            let (mut c, mut vis, mut k) = ([0usize; 4], [false; 4], 0);
+            for (q, (i, v)) in f.iter().enumerate() {
+                if *i < 0 || *i as usize >= p.len() {
+                    continue;
+                }
+                let i = *i as usize;
+                if (k > 0 && i == c[k - 1]) || (q == 3 && k > 0 && i == c[0]) {
+                    continue;
+                }
+                (c[k], vis[k]) = (i, *v);
+                k += 1;
+            }
+            if k < 3 {
+                continue;
+            }
+            any = true;
+            for e in 0..k {
+                let (a, b) = (c[e], c[(e + 1) % k]);
+                if vis[e] && seen.insert((a.min(b), a.max(b))) {
+                    self.path(&[p[a][0], p[a][1], p[b][0], p[b][1]], false, false, tf, st, Real::All, pat);
+                }
+            }
+            let w = |i: usize| [tf.x(p[i][0], p[i][1]), tf.y(p[i][0], p[i][1]), p[i][2]];
+            self.terrain([w(c[0]), w(c[1]), w(c[2])], (k == 4).then(|| w(c[3])), st);
+        }
+        if any {
+            self.counted(st);
+        }
+    }
+
+    fn terrain(&mut self, t: [[f64; 3]; 3], fourth: Option<[f64; 3]>, st: &Style) {
+        let [a, b, c] = t;
+        if self.tin_full || self.clipped_out((a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0) {
+            return;
+        }
+        let mut r = self.tin.add(t, st.layer);
+        if let (Ok(()), Some(d)) = (r, fourth) {
+            r = self.tin.add([a, c, d], st.layer);
+        }
+        self.tin_full = r.is_err();
+    }
+
+    fn ellipse(&mut self, f: &[f64], tf: &Affine, st: &Style, pat: Option<Pattern>) {
+        let (cx, cy, mx, my, ratio, t0, mut t1) = (f[0], f[1], f[3], f[4], f[6], f[7], f[8]);
+        if t1 <= t0 {
+            t1 += 2.0 * PI;
+        }
+        let full = (t1 - t0 - 2.0 * PI).abs() < 1e-9;
+        let steps = (((t1 - t0) / (2.0 * PI) * 72.0).ceil() as i32).max(8);
+        let count = if full { steps } else { steps + 1 };
+        let mut p = Vec::with_capacity(count as usize * 2);
+        for i in 0..count {
+            let t = t0 + (t1 - t0) * i as f64 / steps as f64;
+            p.push(cx + mx * cos(t) - ratio * my * sin(t));
+            p.push(cy + my * cos(t) + ratio * mx * sin(t));
+        }
+        let real = if full { Real::None } else { Real::Ends(count as usize) };
+        self.path(&p, full, false, tf, st, real, pat);
+        self.center(cx, cy, false, tf, st);
+        self.counted(st);
+    }
+
+    // ------------------------------------------------------------ yazı
+
+    fn text(&mut self, f: &[f64], ints: &[i32], raw: &str, tf: &Affine, st: &Style) {
+        let (mut x, mut y, h, mut rot, x2, y2) = (f[0], f[1], f[3], f[4], f[7], f[8]);
+        let (mut ha, mut va, second) = (ints[0], ints[1], ints[2] != 0);
+        let wf = if f[5] < 0.05 || f[5] > 20.0 { 1.0 } else { f[5] };
+        let obl = if f[6] > 180.0 { f[6] - 360.0 } else { f[6] }.clamp(-80.0, 80.0);
+        let mut fit = 0.0;
+        if (ha == 3 || ha == 5) && second {
+            // iki nokta arasına: bağlantı ilk nokta, yön ve genişlik iki noktadan
+            let (ax, ay, bx, by) = (tf.x(x, y), tf.y(x, y), tf.x(x2, y2), tf.y(x2, y2));
+            fit = hypot(bx - ax, by - ay);
+            if fit > 1e-9 {
+                rot = to_degrees(atan2(by - ay, bx - ax)) - tf.rot_deg();
+            }
+            va = 0;
+        } else {
+            if (ha == 4 || ha != 0 || va != 0) && second {
+                (x, y) = (x2, y2);
+            }
+            if ha == 4 {
+                (ha, va) = (1, 2);
+            }
+        }
+        if !(0..=5).contains(&ha) {
+            ha = 0;
+        }
+        if !(0..=3).contains(&va) {
+            va = 0;
+        }
+        let t = mtext::clean_common(raw);
+        let t = t.trim_matches(['\n', ' ']).to_owned();
+        self.push_text(x, y, h, rot, t, tf, st, |t| {
+            (t.h_align, t.v_align, t.width_factor, t.oblique_deg, t.fit_width) = (ha, va, wf, obl, fit);
+        });
+    }
+
+    fn mtext(&mut self, f: &[f64], ints: &[i32], raw: &str, tf: &Affine, st: &Style) {
+        let m = mtext::parse(raw);
+        let rot = if ints[1] != 0 { to_degrees(atan2(f[8], f[7])) } else { f[4] };
+        let at = ints[0].clamp(1, 9);
+        let k = tf.scale().abs();
+        let t = mtext::clean_common(&m.text);
+        let t = t.trim_end_matches(['\n', ' ']).to_owned();
+        self.push_text(f[0], f[1], f[3], rot, t, tf, st, |t| {
+            t.mtext = true;
+            t.h_align = (at - 1) % 3;
+            t.v_align = 3 - (at - 1) / 3;
+            t.width_factor = m.width_factor;
+            t.wrap_width = f[5] * k;
+            t.line_spacing = f[6].clamp(0.25, 4.0);
+            let scaled = |v: Option<Vec<f64>>| v.map(|v| v.into_iter().map(|x| x * k).collect());
+            t.para_first = scaled(m.first);
+            t.para_left = scaled(m.left);
+            t.para_align = m.align;
+            t.para_height = m.heights;
+            t.para_color = m.colors;
+            t.serif = m.serif;
+        });
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn push_text(&mut self, x: f64, y: f64, h: f64, rot: f64, text: String, tf: &Affine, st: &Style, set: impl FnOnce(&mut TextItem)) {
+        if text.chars().all(crate::text::is_space) {
+            return;
+        }
+        let (wx, wy) = (tf.x(x, y), tf.y(x, y));
+        if self.clipped_out(wx, wy) {
+            return;
+        }
+        if self.group >= 0 {
+            self.refs[self.group as usize].bbox.grow(wx, wy);
+        }
+        let mut t = plain_text(wx, wy, h * tf.scale().abs(), rot + tf.rot_deg(), text, st, self.source);
+        set(&mut t);
+        self.texts.push(t);
+        self.grow(wx, wy);
+        self.counted(st);
+    }
+
+    // ------------------------------------------------------------ blok yerleşimi
+
+    fn insert(&mut self, e: &EntRef<'a>, flip: bool, tf: &Affine, st: &Style, depth: u32) {
+        let doc = self.doc;
+        let (f, ints) = (e.f(), e.ints());
+        let Some(name) = e.str(0).filter(|_| depth <= 10) else { return };
+        let Some(blk) = doc.block(name) else { return };
+        let (x, y, sx, sy, rot, cs, rs) = (f[0], f[1], f[3], f[4], f[6], f[7], f[8]);
+        let (cols, rows) = (ints[0].clamp(1, 50), ints[1].clamp(1, 50));
+        let base = Affine::translate(x, y).then(&Affine::rotate(rot));
+        let tail = Affine::scaling(sx, sy).then(&Affine::translate(-blk.base[0], -blk.base[1]));
+        let clip = e.clip();
+        let prev = self.group;
+        if depth == 0 {
+            // model alanındaki yerleşim: seçimde tek nesne (iç içe bloklar dahil)
+            self.refs.push(BlockRef {
+                name: name.to_owned(),
+                layer: st.layer,
+                x: tf.x(x, y),
+                y: tf.y(x, y),
+                rot_deg: rot + tf.rot_deg(),
+                sx,
+                sy,
+                clipped: clip.is_some(),
+                bbox: Bounds::default(),
+                segs: 0,
+            });
+            self.group = self.refs.len() as i32 - 1;
+        }
+        let inh = Inherited { color: Some(st.color), layer: Some(st.layer), lw: st.lw, lt: st.lt };
+        for ci in 0..cols {
+            for ri in 0..rows {
+                let mut m = base.then(&Affine::translate(ci as f64 * cs, ri as f64 * rs)).then(&tail);
+                if flip {
+                    m = Affine::scaling(-1.0, 1.0).then(&m);
+                }
+                let t = tf.then(&m);
+                if let Some(c) = clip {
+                    self.clips.push(c.chunks_exact(2).flat_map(|p| [t.x(p[0], p[1]), t.y(p[0], p[1])]).collect());
+                }
+                self.emit(&doc.block_entities, blk.entities.start as usize..blk.entities.end as usize, &t, &inh, depth + 1);
+                if clip.is_some() {
+                    self.clips.pop();
+                }
+            }
+        }
+        self.group = prev;
+    }
+
+    // ------------------------------------------------------------ tarama ve dolgu
+
+    fn hatch(&mut self, e: &EntRef<'a>, flip: bool, tf: &Affine, st: &Style) {
+        let Some(h) = e.hatch() else { return };
+        // gradyan dolgu: ilk rengiyle düz dolgu
+        let st = &h.grad_color.map_or(*st, |color| Style { color, lt: None, lts: 1.0, ..*st });
+        if h.solid {
+            h.loops.iter().for_each(|p| self.fill(p, flip, tf, st, true, false));
+        } else {
+            h.pattern(|x1, y1, x2, y2| self.path(&[x1, y1, x2, y2], false, flip, tf, st, Real::None, None));
+        }
+    }
+
+    fn fill(&mut self, p: &[f64], flip: bool, tf: &Affine, st: &Style, solid: bool, keep: bool) {
+        let w = transform(p, flip, tf);
+        w.chunks_exact(2).for_each(|q| self.grow(q[0], q[1]));
+        let [ox, oy] = *self.origin.get_or_insert([w[0].floor(), w[1].floor()]);
+        let t = ear_clip(&w);
+        if t.is_empty() {
+            return;
+        }
+        let fills = &mut self.fills;
+        let fi = *self.fill_index.entry((st.layer, st.color, solid, keep)).or_insert_with(|| {
+            fills.push(Fill { layer: st.layer, color: st.color, solid, keep, tris: vec![], source: Runs::default() });
+            fills.len() - 1
+        });
+        for t in t.chunks_exact(3) {
+            let [a, b, c] = [t[0], t[1], t[2]].map(|i| [w[2 * i as usize], w[2 * i as usize + 1]]);
+            if self.clipped_out((a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0) {
+                continue;
+            }
+            let l = |p: [f64; 2]| [(p[0] - ox) as f32, (p[1] - oy) as f32];
+            let (a, b, c) = (l(a), l(b), l(c));
+            let f = &mut self.fills[fi];
+            f.tris.push([a[0], a[1], b[0], b[1], c[0], c[1]]);
+            f.source.push(self.source);
+        }
+    }
+
+    // ------------------------------------------------------------ çizgi parçaları
+
+    #[allow(clippy::too_many_arguments)]
+    fn path(&mut self, p: &[f64], closed: bool, flip: bool, tf: &Affine, st: &Style, real: Real, pat: Option<Pattern>) {
+        let n = p.len() / 2;
+        if n < 2 {
+            return;
+        }
+        let w = transform(p, flip, tf);
+        self.origin.get_or_insert([w[0].floor(), w[1].floor()]);
+        let buckets = &mut self.buckets;
+        let b = *self.bucket_index.entry((st.layer, st.lw as u8, st.color)).or_insert_with(|| {
+            buckets.push(RawBucket::new(st.layer, st.color, st.lw));
+            buckets.len() - 1
+        });
+        if let Some(pt) = pat.filter(|_| self.opt.line_types && self.dash_segs < DASH_LIMIT) {
+            let lt = &self.doc.line_types()[pt.lt as usize];
+            let sc = self.doc.linetype_scale * pt.scale * tf.scale().abs();
+            if lt.total * sc > 1e-9 {
+                self.dash_path(w, n, closed, &real, lt, sc, pt.plinegen, st, b);
+                return;
+            }
+        }
+        for i in 0..if closed && n > 2 { n } else { n - 1 } {
+            let j = (i + 1) % n;
+            let fl = real.at(i) as u8 | (real.at(j) as u8) << 1;
+            let (ax, ay, bx, by) = (w[2 * i], w[2 * i + 1], w[2 * j], w[2 * j + 1]);
+            if self.clips.is_empty() {
+                self.put(b, ax, ay, bx, by, fl);
+                continue;
+            }
+            // XCLIP: yalnızca sınır içindeki kısımlar; kesim noktası gerçek köşe sayılmaz
+            for (t0, t1) in clip_segment(&self.clips, ax, ay, bx, by) {
+                let ff = (if t0 == 0.0 { fl & 1 } else { 0 }) | (if t1 == 1.0 { fl & 2 } else { 0 });
+                let (dx, dy) = (bx - ax, by - ay);
+                self.put(b, ax + dx * t0, ay + dy * t0, ax + dx * t1, ay + dy * t1, ff);
+            }
+        }
+    }
+
+    #[inline]
+    fn put(&mut self, b: usize, x1: f64, y1: f64, x2: f64, y2: f64, fl: u8) {
+        let [ox, oy] = self.origin.unwrap_or_default();
+        let s = [(x1 - ox) as f32, (y1 - oy) as f32, (x2 - ox) as f32, (y2 - oy) as f32];
+        self.buckets[b].add(s, fl, self.group, self.source);
+        self.grow(x1, y1);
+        self.grow(x2, y2);
+        if self.group >= 0 {
+            let r = &mut self.refs[self.group as usize];
+            r.bbox.grow(x1, y1);
+            r.bbox.grow(x2, y2);
+            r.segs += 1;
+        }
+    }
+
+    /// Çizgi tipi deseni: yol gerçek köşelerden koşulara bölünür (PLINEGEN açıksa / daire-yay ise tek koşu); her koşuda
+    /// desen baştan uygulanır. Koşu bir desen boyundan kısaysa ya da çok fazla kesik çıkacaksa (çok küçük ölçek) AutoCAD
+    /// gibi düz çizilir. Yazılı öğeler (GRO, TML…) koşu doğrultusunda yazı olur. Kesikler gerçek köşe sayılmaz.
+    #[allow(clippy::too_many_arguments)]
+    fn dash_path(&mut self, mut w: Vec<f64>, n: usize, closed: bool, real: &Real, lt: &LineType, sc: f64, plinegen: bool, st: &Style, b: usize) {
+        if closed && n > 2 {
+            w.extend([w[0], w[1]]);
+        }
+        let m = w.len() / 2;
+        let is_real = |i: usize| match real {
+            Real::All => true,
+            r => i < n && r.at(i),
+        };
+        let mut cuts = vec![0];
+        if !plinegen {
+            cuts.extend((1..m - 1).filter(|i| is_real(*i)));
+        }
+        cuts.push(m - 1);
+        let pat = lt.total * sc;
+        for c in cuts.windows(2) {
+            let mut wk = Walker { p: &w, a: c[0], b: c[1], i: c[0], acc: 0.0 };
+            let mut len = 0.0;
+            for i in c[0]..c[1] {
+                len += wk.seg_len(i);
+            }
+            // desen çizgiye göre çok küçükse kesikler ekranda zaten birleşir: düz çizilir
+            if len < pat || len / pat > 300.0 || !self.clips.is_empty() {
+                for i in c[0]..c[1] {
+                    self.put(b, w[2 * i], w[2 * i + 1], w[2 * i + 2], w[2 * i + 3], is_real(i) as u8 | (is_real(i + 1) as u8) << 1);
+                }
+                continue;
+            }
+            let mut d = 0.0;
+            let mut guard = 0;
+            while d < len && guard < 200_000 {
+                guard += 1;
+                for el in &lt.elements {
+                    if d >= len {
+                        break;
+                    }
+                    let l = el.len.abs() * sc;
+                    if el.len > 0.0 {
+                        self.dash(&mut wk, d, len.min(d + l), b);
+                    } else if el.len == 0.0 {
+                        self.dash(&mut wk, d, len.min(d + pat * 0.004 + 1e-9), b);
+                    }
+                    if let Some(tx) = el.text.as_deref().filter(|t| el.flags & 2 != 0 && !trim(t).is_empty()) {
+                        let (px, py, dir) = wk.locate(d);
+                        let ang = if el.flags & 1 != 0 { el.rot } else { dir + el.rot };
+                        let (ca, sa) = (cos(dir), sin(dir));
+                        let (ox, oy) = (el.dx * sc, el.dy * sc);
+                        let (tx_, ty_) = (px + ox * ca - oy * sa, py + ox * sa + oy * ca);
+                        let h = if el.scale > 1e-9 { el.scale } else { 1.0 } * sc;
+                        // okunur yön: yazı sola bakıyorsa 180° çevrilir; sağa hizalı + normal yönde h kaydırma aynı yeri kaplar
+                        let flip = cos(ang) < -1e-6;
+                        let (rx, ry) = if flip { (tx_ - sin(ang) * h, ty_ + cos(ang) * h) } else { (tx_, ty_) };
+                        if self.lt_texts.len() < MAX_LT_TEXTS {
+                            let deg = to_degrees(if flip { ang + PI } else { ang });
+                            let mut t = plain_text(rx, ry, h, deg, trim(tx).to_owned(), st, self.source);
+                            t.h_align = if flip { 2 } else { 0 };
+                            self.lt_texts.push(t);
+                        }
+                    }
+                    d += l;
+                }
+            }
+        }
+    }
+
+    fn dash(&mut self, wk: &mut Walker, d0: f64, d1: f64, b: usize) {
+        let mut d = d0;
+        while d < d1 - 1e-12 {
+            let (px, py, _) = wk.locate(d);
+            let e = if wk.i < wk.b - 1 { d1.min(wk.acc + wk.seg_len(wk.i)) } else { d1 };
+            let (qx, qy, _) = wk.locate(e);
+            self.put(b, px, py, qx, qy, 0);
+            self.dash_segs += 1;
+            if e <= d + 1e-12 {
+                break;
+            }
+            d = e;
+        }
+    }
+
+    fn finish(mut self) -> Drawing {
+        if !self.lt_texts.is_empty() && !self.bounds.is_empty() {
+            // ölçüt: olağan yazıların ortanca yüksekliğinin %2'si (yoksa çizim köşegeninin milyonda ikisi)
+            let min_h = if self.texts.len() >= 5 {
+                let mut hs: Vec<f64> = self.texts.iter().map(|t| t.height).collect();
+                hs.sort_unstable_by(f64::total_cmp);
+                hs[hs.len() / 2] * 0.02
+            } else {
+                let b = &self.bounds;
+                hypot(b.max[0] - b.min[0], b.max[1] - b.min[1]) * 2e-6
+            };
+            self.texts.extend(self.lt_texts.into_iter().filter(|t| t.height >= min_h));
+        }
+        let origin = self.origin.unwrap_or_default();
+        for f in &mut self.fills {
+            if f.tris.is_empty() {
+                f.source = Runs::single(-1, 0);
+            }
+        }
+        Drawing {
+            origin,
+            bounds: self.bounds,
+            layers: self.layers,
+            buckets: finish_buckets(self.buckets, &self.bounds, origin),
+            fills: self.fills,
+            texts: self.texts,
+            points: self.points,
+            centers: self.centers,
+            center_layers: self.center_layers,
+            block_refs: self.refs,
+            tin: self.tin.build(),
+            entity_count: self.count,
+        }
+    }
+}
+
+fn transform(p: &[f64], flip: bool, tf: &Affine) -> Vec<f64> {
+    let mut w = Vec::with_capacity(p.len() + 2);
+    for q in p.chunks_exact(2) {
+        let x = if flip { -q[0] } else { q[0] };
+        w.push(tf.x(x, q[1]));
+        w.push(tf.y(x, q[1]));
+    }
+    w
+}
+
+fn plain_text(x: f64, y: f64, height: f64, rot_deg: f64, text: String, st: &Style, source: i32) -> TextItem {
+    TextItem {
+        x,
+        y,
+        height,
+        rot_deg,
+        text,
+        color: st.color,
+        layer: st.layer,
+        h_align: 0,
+        v_align: 0,
+        width_factor: 1.0,
+        oblique_deg: 0.0,
+        mtext: false,
+        wrap_width: 0.0,
+        line_spacing: 1.0,
+        fit_width: 0.0,
+        para_first: None,
+        para_left: None,
+        para_align: None,
+        para_height: None,
+        para_color: None,
+        serif: false,
+        source,
+    }
+}
+
+/// Koşu boyunca uzaklık → nokta / doğrultu.
+struct Walker<'a> {
+    p: &'a [f64],
+    a: usize,
+    b: usize,
+    i: usize,
+    acc: f64,
+}
+
+impl Walker<'_> {
+    fn seg_len(&self, i: usize) -> f64 {
+        hypot(self.p[2 * i + 2] - self.p[2 * i], self.p[2 * i + 3] - self.p[2 * i + 1])
+    }
+    fn locate(&mut self, d: f64) -> (f64, f64, f64) {
+        while self.i > self.a && d < self.acc {
+            self.i -= 1;
+            self.acc -= self.seg_len(self.i);
+        }
+        while self.i < self.b - 1 {
+            let l = self.seg_len(self.i);
+            if self.acc + l >= d {
+                break;
+            }
+            self.acc += l;
+            self.i += 1;
+        }
+        let k = 2 * self.i;
+        let (x0, y0, x1, y1) = (self.p[k], self.p[k + 1], self.p[k + 2], self.p[k + 3]);
+        let l = self.seg_len(self.i);
+        let t = if l > 0.0 { ((d - self.acc) / l).clamp(0.0, 1.0) } else { 0.0 };
+        (x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, atan2(y1 - y0, x1 - x0))
+    }
+}

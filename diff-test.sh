@@ -1,0 +1,14 @@
+#!/usr/bin/env bash
+# Diferansiyel test: Kotlin hakemi (JVM) ↔ Rust. Fark varsa çıkış kodu 1.
+# Kullanım: ./diff-test.sh [dosya…]   (varsayılan: testdata içindeki bütün çizimler)
+# Gerekenler: Rust, JDK 21, curl, unzip. Kotlin derleyicisi ilk çalıştırmada ~/.cache/pegax altına iner.
+set -euo pipefail
+export LC_ALL=C.UTF-8
+cd "$(dirname "$0")"
+cikti=target/hakem
+rm -rf "$cikti" && mkdir -p "$cikti"
+[ $# -gt 0 ] || set -- testdata/*.*
+referans/calistir.sh --derle
+# dosya başına ayrı JVM, aynı anda en çok 3 (büyük DWG'ler ~2-3 GB kullanır)
+printf '%s\0' "$@" | xargs -0 -P 3 -n 1 referans/calistir.sh "$cikti"
+cargo run --release --quiet -p pegax-diff -- "$cikti" testdata

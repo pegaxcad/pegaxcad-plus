@@ -1,0 +1,13 @@
+[package]
+name = "pegax-dwg"
+description = "DWG okuma R13-2018, yazma R2000 (ACadSharp'tan uyarlama, MIT)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]

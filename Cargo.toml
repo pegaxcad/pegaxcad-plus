@@ -1,0 +1,35 @@
+[workspace]
+resolver = "2"
+members = ["crates/*"]
+# Çekirdek arayüzden bağımsızdır: `cargo test` WebKit/GTK istemez. Uygulama: `cargo … -p pegaxcad`.
+default-members = ["crates/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.80"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.dependencies]
+pegax-geom = { path = "crates/pegax-geom" }
+pegax-model = { path = "crates/pegax-model" }
+pegax-graph = { path = "crates/pegax-graph" }
+pegax-dxf = { path = "crates/pegax-dxf" }
+pegax-tin = { path = "crates/pegax-tin" }
+libm = "0.2"
+robust = "1"
+regex = "1"
+memchr = "2"
+memmap2 = "0.9"
+encoding_rs = "0.8"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+lto = "thin"
+
+# Diferansiyel test yüz MB'larca veriyi karşılaştırır; hata ayıklama derlemesinde de makul hızda olsun.
+[profile.dev]
+opt-level = 1

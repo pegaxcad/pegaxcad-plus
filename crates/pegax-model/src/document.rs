@@ -1,0 +1,487 @@
+use crate::hatch::Hatch;
+use std::collections::{HashMap, HashSet};
+use std::ops::Range;
+
+/// Adlar tablosundaki sıra ([`Document::name`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub struct NameId(pub u32);
+
+impl NameId {
+    pub const NONE: NameId = NameId(u32::MAX);
+}
+
+/// Katman tablosu kaydı.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Layer {
+    pub name: String,
+    /// ARGB
+    pub color: i32,
+    pub visible: bool,
+    /// 1/100 mm; −3 varsayılan
+    pub lineweight: i32,
+    /// çizgi tipi adı (büyük harf)
+    pub linetype: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineTypeElement {
+    /// + çizgi, − boşluk, 0 nokta
+    pub len: f64,
+    /// DXF 74: 1 mutlak açı, 2 yazı, 4 şekil
+    pub flags: i32,
+    pub scale: f64,
+    pub rot: f64,
+    pub dx: f64,
+    pub dy: f64,
+    pub text: Option<String>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineType {
+    pub name: String,
+    pub total: f64,
+    pub elements: Vec<LineTypeElement>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Block {
+    /// büyük harf ad (anahtar)
+    pub name: String,
+    pub base: [f64; 2],
+    /// [`Document::block_entities`] içindeki aralık
+    pub entities: Range<u32>,
+}
+
+/// Nesne türü. Yorumlar [`EntRef::f`] / [`EntRef::ints`] / [`EntRef::str`] düzenidir.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[repr(u8)]
+pub enum Kind {
+    /// Tanınmayan tür; s0 = DXF adı. Kaybolmaz, çizilmez.
+    Other,
+    /// f: x1,y1,z1,x2,y2,z2
+    Line,
+    /// f: kot, (x,y,bulge)…; i: bayrak
+    LwPolyline,
+    /// f: (x,y,z,bulge)…; i: bayrak, M, N, köşe bayrakları…, (bayrak&64 ise) köşe başına 4 yüz indisi
+    Polyline,
+    /// f: x,y,z,r
+    Circle,
+    /// f: x,y,z,r,başlangıç°,bitiş°
+    Arc,
+    /// f: x,y,z (kot yoksa NaN); s: ad, kod
+    Point,
+    /// f: 4×(x,y,z); i: kenar bayrağı
+    Face3d,
+    /// f: 4×(x,y,z), köşe sırası 1-2-4-3
+    Solid,
+    Trace,
+    /// f: x,y,z,yükseklik,açı°,genişlik çarpanı,eğim°,x2,y2; i: yatay, düşey, 2. nokta var; s: yazı
+    Text,
+    Attrib,
+    /// f: x,y,z,yükseklik,açı°,sarma genişliği,satır aralığı,yön x,yön y; i: bağlantı 1–9, yön var; s: ham yazı
+    MText,
+    /// f: x,y,z,sx,sy,sz,açı°,sütun aralığı,satır aralığı; i: sütun, satır; s: blok adı
+    Insert,
+    /// s: blok adı
+    Dimension,
+    /// f: merkez xyz, büyük eksen xyz, oran, t0, t1
+    Ellipse,
+    /// f: kontrol x,y… sonra geçiş x,y…; i: bayrak, kontrol sayısı (değer)
+    Spline,
+    /// f: x,y…
+    Leader,
+    /// f: x1,y1,x2,y2
+    Ole2Frame,
+    /// f: kot; [`EntRef::hatch`]
+    Hatch,
+}
+
+impl Kind {
+    pub fn from_dxf(s: &str) -> Kind {
+        use Kind::*;
+        match s {
+            "LINE" => Line,
+            "LWPOLYLINE" => LwPolyline,
+            "POLYLINE" => Polyline,
+            "CIRCLE" => Circle,
+            "ARC" => Arc,
+            "POINT" => Point,
+            "3DFACE" => Face3d,
+            "SOLID" => Solid,
+            "TRACE" => Trace,
+            "TEXT" => Text,
+            "ATTRIB" => Attrib,
+            "MTEXT" => MText,
+            "INSERT" => Insert,
+            "DIMENSION" => Dimension,
+            "ELLIPSE" => Ellipse,
+            "SPLINE" => Spline,
+            "LEADER" => Leader,
+            "OLE2FRAME" => Ole2Frame,
+            "HATCH" => Hatch,
+            _ => Other,
+        }
+    }
+
+    fn dxf_name(self) -> &'static str {
+        use Kind::*;
+        match self {
+            Other => "",
+            Line => "LINE",
+            LwPolyline => "LWPOLYLINE",
+            Polyline => "POLYLINE",
+            Circle => "CIRCLE",
+            Arc => "ARC",
+            Point => "POINT",
+            Face3d => "3DFACE",
+            Solid => "SOLID",
+            Trace => "TRACE",
+            Text => "TEXT",
+            Attrib => "ATTRIB",
+            MText => "MTEXT",
+            Insert => "INSERT",
+            Dimension => "DIMENSION",
+            Ellipse => "ELLIPSE",
+            Spline => "SPLINE",
+            Leader => "LEADER",
+            Ole2Frame => "OLE2FRAME",
+            Hatch => "HATCH",
+        }
+    }
+}
+
+pub const FLAG_PAPER: u8 = 1;
+pub const FLAG_HIDDEN: u8 = 2;
+
+/// Bütün nesnelerin ortak özellikleri.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Common {
+    /// katman adı (dosyadaki yazımıyla); kayıtta katman yoksa [`NameId::NONE`] ("0" sayılır)
+    pub layer: NameId,
+    /// ACI: 0 bloktan, 256 katmandan, eksi: çizilmez
+    pub color: i32,
+    /// 0xRRGGBB
+    pub true_color: Option<u32>,
+    /// 1/100 mm; −1 katmandan, −2 bloktan
+    pub lineweight: Option<i32>,
+    /// çizgi tipi adı (büyük harf)
+    pub linetype: NameId,
+    pub linetype_scale: f64,
+    pub flags: u8,
+    /// dışa doğru normal (DXF 210) ve OCS kotu
+    pub normal: [f64; 3],
+    pub elevation: f64,
+}
+
+const NO_LW: i32 = i32::MIN;
+const NO_COLOR: u32 = u32::MAX;
+const NO_STR: u32 = u32::MAX;
+
+/// Nesneler, sütun düzeninde (SoA). Sık alanlar sıkı dizilerde, nadir alanlar (normal, kırpma, tarama…) seyrek tablolarda.
+#[derive(Clone, Debug)]
+pub struct EntityTable {
+    kind: Vec<Kind>,
+    flags: Vec<u8>,
+    layer: Vec<NameId>,
+    color: Vec<i32>,
+    true_color: Vec<u32>,
+    lineweight: Vec<i32>,
+    linetype: Vec<NameId>,
+    source: Vec<u32>,
+    // havuz sınırları: n+1 değer
+    f_at: Vec<u32>,
+    i_at: Vec<u32>,
+    s_at: Vec<u32>,
+    f: Vec<f64>,
+    i: Vec<i32>,
+    /// `text` içindeki (başlangıç, uzunluk); uzunluk NO_STR = değer yok
+    s: Vec<(u32, u32)>,
+    text: String,
+    linetype_scale: HashMap<u32, f64>,
+    normal: HashMap<u32, ([f64; 3], f64)>,
+    clip: HashMap<u32, Box<[f64]>>,
+    hatch: HashMap<u32, Box<Hatch>>,
+}
+
+impl Default for EntityTable {
+    fn default() -> Self {
+        EntityTable {
+            kind: vec![],
+            flags: vec![],
+            layer: vec![],
+            color: vec![],
+            true_color: vec![],
+            lineweight: vec![],
+            linetype: vec![],
+            source: vec![],
+            f_at: vec![0],
+            i_at: vec![0],
+            s_at: vec![0],
+            f: vec![],
+            i: vec![],
+            s: vec![],
+            text: String::new(),
+            linetype_scale: HashMap::new(),
+            normal: HashMap::new(),
+            clip: HashMap::new(),
+            hatch: HashMap::new(),
+        }
+    }
+}
+
+fn u(n: usize) -> u32 {
+    u32::try_from(n).expect("nesne havuzu 2^32 sınırını aştı")
+}
+
+impl EntityTable {
+    pub fn len(&self) -> usize {
+        self.kind.len()
+    }
+    pub fn is_empty(&self) -> bool {
+        self.kind.is_empty()
+    }
+    pub fn get(&self, i: usize) -> EntRef<'_> {
+        assert!(i < self.len());
+        EntRef { t: self, i }
+    }
+    pub fn iter(&self) -> impl Iterator<Item = EntRef<'_>> {
+        (0..self.len()).map(|i| EntRef { t: self, i })
+    }
+
+    // --- Yazma: değerler havuzlara eklenir, `finish` nesneyi kapatır.
+
+    pub fn push_f(&mut self, v: f64) {
+        self.f.push(v);
+    }
+    pub fn push_fs(&mut self, v: &[f64]) {
+        self.f.extend_from_slice(v);
+    }
+    pub fn push_i(&mut self, v: i32) {
+        self.i.push(v);
+    }
+    pub fn push_str(&mut self, parts: Option<&[&str]>) {
+        let at = u(self.text.len());
+        let len = match parts {
+            None => NO_STR,
+            Some(p) => {
+                p.iter().for_each(|x| self.text.push_str(x));
+                u(self.text.len()) - at
+            }
+        };
+        self.s.push((at, len));
+    }
+    /// Açık nesnenin (henüz kapanmamış) sayıları.
+    pub fn open_f(&mut self) -> &mut [f64] {
+        &mut self.f[*self.f_at.last().unwrap() as usize..]
+    }
+    /// Açık nesneyi kapatır; sırasını döndürür. `source`: dosyadaki kayıt sırası.
+    pub fn finish(&mut self, kind: Kind, c: &Common, source: u32) -> u32 {
+        let id = u(self.kind.len());
+        self.kind.push(kind);
+        self.flags.push(c.flags);
+        self.layer.push(c.layer);
+        self.color.push(c.color);
+        self.true_color.push(c.true_color.unwrap_or(NO_COLOR));
+        self.lineweight.push(c.lineweight.unwrap_or(NO_LW));
+        self.linetype.push(c.linetype);
+        self.source.push(source);
+        self.f_at.push(u(self.f.len()));
+        self.i_at.push(u(self.i.len()));
+        self.s_at.push(u(self.s.len()));
+        if c.linetype_scale != 1.0 {
+            self.linetype_scale.insert(id, c.linetype_scale);
+        }
+        if c.normal != [0.0, 0.0, 1.0] {
+            self.normal.insert(id, (c.normal, c.elevation));
+        }
+        id
+    }
+    pub fn set_hatch(&mut self, id: u32, h: Hatch) {
+        self.hatch.insert(id, Box::new(h));
+    }
+    /// XCLIP sınırı (blok tanımı koordinatı, x,y…).
+    pub fn set_clip(&mut self, id: u32, c: Vec<f64>) {
+        self.clip.insert(id, c.into());
+    }
+}
+
+/// Tablodaki bir nesneye bakış.
+#[derive(Clone, Copy)]
+pub struct EntRef<'a> {
+    t: &'a EntityTable,
+    i: usize,
+}
+
+impl<'a> EntRef<'a> {
+    pub fn kind(&self) -> Kind {
+        self.t.kind[self.i]
+    }
+    /// DXF tür adı.
+    pub fn type_name(&self) -> &'a str {
+        match self.kind() {
+            Kind::Other => self.str(0).unwrap_or(""),
+            k => k.dxf_name(),
+        }
+    }
+    pub fn layer(&self) -> NameId {
+        self.t.layer[self.i]
+    }
+    pub fn color(&self) -> i32 {
+        self.t.color[self.i]
+    }
+    pub fn true_color(&self) -> Option<u32> {
+        Some(self.t.true_color[self.i]).filter(|c| *c != NO_COLOR)
+    }
+    pub fn lineweight(&self) -> Option<i32> {
+        Some(self.t.lineweight[self.i]).filter(|c| *c != NO_LW)
+    }
+    pub fn linetype(&self) -> NameId {
+        self.t.linetype[self.i]
+    }
+    pub fn linetype_scale(&self) -> f64 {
+        self.t.linetype_scale.get(&(self.i as u32)).copied().unwrap_or(1.0)
+    }
+    pub fn is_paper(&self) -> bool {
+        self.t.flags[self.i] & FLAG_PAPER != 0
+    }
+    pub fn is_hidden(&self) -> bool {
+        self.t.flags[self.i] & FLAG_HIDDEN != 0
+    }
+    /// Dosyadaki kayıt sırası (ENTITIES bölümünde; VERTEX/SEQEND dahil sayılır).
+    pub fn source(&self) -> u32 {
+        self.t.source[self.i]
+    }
+    /// Normal ve OCS kotu; (0,0,1) ise `None`.
+    pub fn normal(&self) -> Option<([f64; 3], f64)> {
+        self.t.normal.get(&(self.i as u32)).copied()
+    }
+    pub fn clip(&self) -> Option<&'a [f64]> {
+        self.t.clip.get(&(self.i as u32)).map(|b| &**b)
+    }
+    pub fn hatch(&self) -> Option<&'a Hatch> {
+        self.t.hatch.get(&(self.i as u32)).map(|b| &**b)
+    }
+    /// Sayılar; düzen için bkz. [`Kind`].
+    pub fn f(&self) -> &'a [f64] {
+        &self.t.f[self.t.f_at[self.i] as usize..self.t.f_at[self.i + 1] as usize]
+    }
+    pub fn ints(&self) -> &'a [i32] {
+        &self.t.i[self.t.i_at[self.i] as usize..self.t.i_at[self.i + 1] as usize]
+    }
+    pub fn str(&self, k: usize) -> Option<&'a str> {
+        let r = &self.t.s[self.t.s_at[self.i] as usize..self.t.s_at[self.i + 1] as usize];
+        let (at, len) = *r.get(k)?;
+        (len != NO_STR).then(|| &self.t.text[at as usize..(at + len) as usize])
+    }
+}
+
+/// Okunmuş çizim belgesi.
+#[derive(Clone, Debug)]
+pub struct Document {
+    names: Vec<String>,
+    name_index: HashMap<String, NameId>,
+    pub layers: Vec<Layer>,
+    layer_index: HashMap<String, u32>,
+    /// dondurulmuş katmanlar (büyük harf): bu katmandaki blok yerleşimi içeriğiyle birlikte gizlenir
+    pub frozen: HashSet<String>,
+    line_types: Vec<LineType>,
+    line_type_index: HashMap<String, u32>,
+    pub linetype_scale: f64,
+    pub plinegen: bool,
+    blocks: Vec<Block>,
+    block_index: HashMap<String, u32>,
+    /// bütün blok tanımlarının nesneleri (tek tablo; binlerce küçük blokta tablo başına yük olmaz)
+    pub block_entities: EntityTable,
+    /// model + kâğıt alanı nesneleri, dosya sırasıyla
+    pub entities: EntityTable,
+}
+
+impl Default for Document {
+    fn default() -> Self {
+        Document {
+            names: vec![],
+            name_index: HashMap::new(),
+            layers: vec![],
+            layer_index: HashMap::new(),
+            frozen: HashSet::new(),
+            line_types: vec![],
+            line_type_index: HashMap::new(),
+            linetype_scale: 1.0,
+            plinegen: false,
+            blocks: vec![],
+            block_index: HashMap::new(),
+            block_entities: EntityTable::default(),
+            entities: EntityTable::default(),
+        }
+    }
+}
+
+impl Document {
+    pub fn intern(&mut self, s: &str) -> NameId {
+        if let Some(i) = self.name_index.get(s) {
+            return *i;
+        }
+        let i = NameId(u(self.names.len()));
+        self.names.push(s.to_owned());
+        self.name_index.insert(s.to_owned(), i);
+        i
+    }
+    pub fn name(&self, i: NameId) -> Option<&str> {
+        self.names.get(i.0 as usize).map(|s| s.as_str())
+    }
+    pub fn names(&self) -> &[String] {
+        &self.names
+    }
+
+    /// Katman (büyük/küçük harf ayrımsız); yoksa `new` ile eklenir.
+    pub fn layer_or_insert(&mut self, name: &str, new: impl FnOnce() -> Layer) -> usize {
+        let layers = &mut self.layers;
+        *self.layer_index.entry(name.to_uppercase()).or_insert_with(|| {
+            layers.push(new());
+            u(layers.len()) - 1
+        }) as usize
+    }
+    /// "0" katmanı her çizimde vardır.
+    pub fn ensure_layer0(&mut self) {
+        self.layer_or_insert("0", || Layer {
+            name: "0".into(),
+            color: crate::color::WHITE,
+            visible: true,
+            lineweight: -3,
+            linetype: None,
+        });
+    }
+
+    pub fn set_line_type(&mut self, l: LineType) {
+        match self.line_type_index.get(&l.name) {
+            Some(i) => self.line_types[*i as usize] = l,
+            None => {
+                self.line_type_index.insert(l.name.clone(), u(self.line_types.len()));
+                self.line_types.push(l);
+            }
+        }
+    }
+    pub fn line_types(&self) -> &[LineType] {
+        &self.line_types
+    }
+    pub fn line_type_id(&self, upper: &str) -> Option<u32> {
+        self.line_type_index.get(upper).copied()
+    }
+
+    /// Aynı adlı tanım varsa yenisi geçerlidir.
+    pub fn set_block(&mut self, b: Block) {
+        match self.block_index.get(&b.name) {
+            Some(i) => self.blocks[*i as usize] = b,
+            None => {
+                self.block_index.insert(b.name.clone(), u(self.blocks.len()));
+                self.blocks.push(b);
+            }
+        }
+    }
+    pub fn blocks(&self) -> &[Block] {
+        &self.blocks
+    }
+    pub fn block(&self, name: &str) -> Option<&Block> {
+        self.block_index.get(&name.to_uppercase()).map(|i| &self.blocks[*i as usize])
+    }
+}
