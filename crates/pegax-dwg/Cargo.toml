@@ -11,3 +11,8 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pegax-dxf.workspace = true
+pegax-geom.workspace = true
+pegax-model.workspace = true
+encoding_rs.workspace = true
+memchr.workspace = true

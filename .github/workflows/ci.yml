@@ -46,7 +46,7 @@ jobs:
       - uses: Swatinem/rust-cache@v2
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
-      - run: cargo build --release --locked -p pegax-dxf --example ekran
+      - run: cargo build --release --locked -p pegax-io --example ekran
       - run: npm ci
         working-directory: app
       - run: npm run build
@@ -55,6 +55,9 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
+      - run: npm test
+        working-directory: app
+        env: { DOSYA: sample_AC1015.dwg, KATMAN: "0" }
       - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
       - run: npm test
         working-directory: app

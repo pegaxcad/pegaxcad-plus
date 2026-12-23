@@ -14,7 +14,9 @@ workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+pegax-dwg.workspace = true
 pegax-dxf.workspace = true
+pegax-io.workspace = true
 pegax-model.workspace = true
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }

@@ -1,21 +1,61 @@
 use crate::num;
 use pegax_model::text::trim;
 
-/// DXF kaydı: 0 grubundan sonraki kod–değer çiftleri. Metin dosyadan ödünç alınır.
+/// Kayıt çıkışı: `g(0, tür)` yeni kayıt başlatır. DXF dışındaki okuyucular (DWG, NCZ) metin üretmeden buraya yazar.
+pub trait Sink {
+    fn g(&mut self, code: i32, v: &str);
+    /// Ondalık sayı; sonlu değilse 0.
+    fn gd(&mut self, code: i32, v: f64);
+    fn gi(&mut self, code: i32, v: i32) {
+        self.g(code, &v.to_string());
+    }
+}
+
+/// Grup değeri: dosyadan ödünç metin ya da (DXF metninden geçmeyen okuyucularda) doğrudan sayı.
+#[derive(Clone, Copy, Debug)]
+pub enum Val<'a> {
+    Str(&'a str),
+    Num(f64),
+}
+
+impl<'a> Val<'a> {
+    /// Metin; sayı olarak verilmiş değerde boş.
+    pub fn str(self) -> &'a str {
+        match self {
+            Val::Str(s) => s,
+            Val::Num(_) => "",
+        }
+    }
+    pub fn real(self) -> Option<f64> {
+        match self {
+            Val::Str(s) => num::real(s),
+            Val::Num(v) => Some(v),
+        }
+    }
+    /// Yalnız tam sayı yazımı.
+    pub fn int(self) -> Option<i32> {
+        num::int(self.str())
+    }
+}
+
+/// DXF kaydı: 0 grubundan sonraki kod–değer çiftleri.
 #[derive(Default)]
 pub struct Rec<'a> {
     pub kind: &'a str,
     pub codes: Vec<i32>,
-    pub vals: Vec<&'a str>,
+    pub vals: Vec<Val<'a>>,
 }
 
 impl<'a> Rec<'a> {
-    pub fn iter(&self) -> impl Iterator<Item = (i32, &'a str)> + '_ {
+    pub fn iter(&self) -> impl Iterator<Item = (i32, Val<'a>)> + '_ {
         self.codes.iter().copied().zip(self.vals.iter().copied())
     }
     /// Kodun ilk değeri.
-    pub fn s(&self, code: i32) -> Option<&'a str> {
+    pub fn v(&self, code: i32) -> Option<Val<'a>> {
         self.codes.iter().position(|c| *c == code).map(|k| self.vals[k])
+    }
+    pub fn s(&self, code: i32) -> Option<&'a str> {
+        self.v(code).map(Val::str)
     }
     pub fn has(&self, code: i32) -> bool {
         self.codes.contains(&code)
@@ -27,16 +67,71 @@ impl<'a> Rec<'a> {
         self.name(code).map(str::to_uppercase)
     }
     pub fn d_or(&self, code: i32, def: f64) -> f64 {
-        self.s(code).and_then(num::real).unwrap_or(def)
+        self.v(code).and_then(Val::real).unwrap_or(def)
     }
     pub fn d(&self, code: i32) -> f64 {
         self.d_or(code, 0.0)
     }
     pub fn int_or(&self, code: i32, def: i32) -> i32 {
-        self.s(code).and_then(|v| num::int(v).or_else(|| num::real(v).map(|d| d as i32))).unwrap_or(def)
+        self.v(code).and_then(|v| v.int().or_else(|| v.real().map(|d| d as i32))).unwrap_or(def)
     }
     pub fn int(&self, code: i32) -> i32 {
         self.int_or(code, 0)
+    }
+}
+
+/// [`Sink`]'e yazılanları kayıt kayıt okuyucuya verir.
+#[derive(Default)]
+pub struct Builder {
+    reader: crate::reader::Reader,
+    open: bool,
+    kind: String,
+    codes: Vec<i32>,
+    /// metinler tek tamponda; değer ya `text` aralığı ya sayıdır
+    text: String,
+    vals: Vec<Result<std::ops::Range<usize>, f64>>,
+}
+
+impl Builder {
+    fn flush(&mut self) {
+        if std::mem::take(&mut self.open) {
+            let val = |v: &Result<std::ops::Range<usize>, f64>| match v {
+                Ok(r) => Val::Str(&self.text[r.clone()]),
+                Err(d) => Val::Num(*d),
+            };
+            let rec = Rec { kind: trim(&self.kind), codes: std::mem::take(&mut self.codes), vals: self.vals.iter().map(val).collect() };
+            self.reader.feed(&rec);
+            self.codes = rec.codes;
+        }
+        self.codes.clear();
+        self.vals.clear();
+        self.text.clear();
+    }
+    pub fn finish(mut self) -> pegax_model::Document {
+        self.flush();
+        self.reader.finish()
+    }
+}
+
+impl Sink for Builder {
+    fn g(&mut self, code: i32, v: &str) {
+        if code == 0 {
+            self.flush();
+            self.open = true;
+            self.kind.clear();
+            self.kind.push_str(v);
+        } else if self.open {
+            let at = self.text.len();
+            self.text.push_str(v);
+            self.codes.push(code);
+            self.vals.push(Ok(at..self.text.len()));
+        }
+    }
+    fn gd(&mut self, code: i32, v: f64) {
+        if self.open {
+            self.codes.push(code);
+            self.vals.push(Err(if v.is_finite() { v } else { 0.0 }));
+        }
     }
 }
 
@@ -71,7 +166,7 @@ pub fn for_each<'a>(text: &'a str, mut f: impl FnMut(&Rec<'a>)) -> usize {
             rec.vals.clear();
         } else if open {
             rec.codes.push(code);
-            rec.vals.push(v);
+            rec.vals.push(Val::Str(v));
         }
     }
     if open {

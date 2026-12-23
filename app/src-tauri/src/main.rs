@@ -12,14 +12,17 @@ struct CommandError {
     detail: String,
 }
 
-impl From<pegax_dxf::Error> for CommandError {
-    fn from(e: pegax_dxf::Error) -> Self {
-        use pegax_dxf::Error::*;
-        match e {
-            Io(e) => CommandError { code: "io", detail: e.to_string() },
-            BinaryDxf => CommandError { code: "binary_dxf", detail: String::new() },
-            NotDxf => CommandError { code: "not_dxf", detail: String::new() },
-        }
+impl From<pegax_io::Error> for CommandError {
+    fn from(e: pegax_io::Error) -> Self {
+        use pegax_io::Error::*;
+        let (code, detail) = match e {
+            Io(e) => ("io", e.to_string()),
+            Dxf(pegax_dxf::Error::BinaryDxf) => ("binary_dxf", String::new()),
+            Dxf(pegax_dxf::Error::NotDxf) | Dwg(pegax_dwg::Error::NotDwg) => ("not_drawing", String::new()),
+            Dwg(pegax_dwg::Error::Unsupported(version)) => ("dwg_version", version),
+            Dwg(pegax_dwg::Error::Corrupt(what)) => ("dwg_corrupt", what.to_owned()),
+        };
+        CommandError { code, detail }
     }
 }
 
@@ -27,7 +30,7 @@ impl From<pegax_dxf::Error> for CommandError {
 #[tauri::command]
 async fn open_drawing(path: PathBuf) -> Result<Response, CommandError> {
     tauri::async_runtime::spawn_blocking(move || {
-        let doc = pegax_dxf::read_file(&path)?;
+        let doc = pegax_io::read_file(&path)?;
         let drawing = pegax_model::tessellate(&doc, Default::default());
         Ok(Response::new(pegax_model::wire::encode(&drawing)))
     })

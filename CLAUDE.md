@@ -24,12 +24,13 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 | `crates/pegax-geom` | matematik, yüklemler, dönüşüm, yay, kırpma, üçgenleme |
 | `crates/pegax-model` | belge (SoA), ekran geometrisi (`tessellate`), arayüz ikili biçimi (`wire`) |
 | `crates/pegax-graph` | bağımlılık grafı |
-| `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg, ncz: iskelet) |
+| `crates/pegax-io` | dosya açma: biçimi imzadan tanır, belleğe eşler |
+| `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2000 okuma; ncz: iskelet). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
 | `crates/pegax-tin` | üçgen model |
 | `crates/pegax-crs`, `-geoid`, `-calc` | iskelet |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
-| `referans/` | Kotlin hakem çalıştırıcısı, sentetik DXF üreteci |
+| `referans/` | Kotlin hakem çalıştırıcısı, sentetik DXF ve DWG üreteçleri |
 | `testdata/` | gerçek ve sentetik çizimler |
 
 Çekirdek arayüzden bağımsızdır (ileride Android: uniffi/JNI); `crates/` içine Tauri ya da arayüz bağımlılığı girmez.
@@ -38,12 +39,12 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 - `cargo test --workspace --exclude pegaxcad`
 - `./diff-test.sh [dosya…]`: hakemle karşılaştırma (JDK 21). Tolerans 1e-9; fark çıkarsa tolerans gevşetilmez, nedeni bulunur.
 - `cd app && npm ci && npm run tauri dev`
-- `cargo build --release -p pegax-dxf --example ekran && cd app && npm run build && npm test`: arayüz testi
+- `cargo build --release -p pegax-io --example ekran && cd app && npm run build && npm test`: arayüz testi
 
 ## Kurallar
-- Çevrilen her davranış için `testdata/`'da örneği olsun; gerçek dosyada yoksa `referans/sentetik.py`'ye eklenir.
+- Çevrilen her davranış için `testdata/`'da örneği olsun; gerçek dosyada yoksa `referans/sentetik.py`'ye (DXF) ya da `referans/sentetik_dwg.py`'ye eklenir.
 - Hakemle aynı sonuç için `sin/cos/atan/atan2/hypot` yalnız `pegax_geom::math`'ten kullanılır; `f64::sin` platforma göre değişir.
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma → 2 DWG 2004–2018 kabı → 3 DWG 2007 → 4 DWG R2000 yazma → 5 NCZ okuma/yazma → 6 koordinat sistemi + geoit → 7 TIN
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı → 3 DWG 2007 → 4 DWG R2000 yazma → 5 NCZ okuma/yazma → 6 koordinat sistemi + geoit → 7 TIN

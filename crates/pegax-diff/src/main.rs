@@ -1,8 +1,12 @@
-//! `pegax-diff <hakem klasörü> <testdata klasörü>`: hakemin ürettiği her `<ad>.json` için `<ad>` DXF'ini (önce hakem
-//! klasöründe türetilmiş DXF, sonra testdata) Rust ile okuyup karşılaştırır. Fark varsa çıkış kodu 1.
+//! `pegax-diff <hakem klasörü> <testdata klasörü>`: hakemin ürettiği her `<ad>.json` için çizimi Rust ile okuyup
+//! karşılaştırır. Fark varsa çıkış kodu 1.
+//!
+//! Rust'ın okuyabildiği DWG doğrudan okunur; ayrıca ürettiği kayıtlar hakemin `<ad>.dwg.dxf` dosyasıyla satır satır
+//! karşılaştırılır. Henüz çevrilmemiş biçimlerde (DWG 2004+, NCZ) hakemin türettiği DXF okunur.
 
 mod canonical;
 mod compare;
+mod records;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -51,9 +55,20 @@ fn main() -> ExitCode {
 
 fn check(refs: &Path, data: &Path, name: &str) -> bool {
     let derived = refs.join(name);
-    let dxf = if derived.exists() { derived } else { data.join(name) };
+    let mut source = name.strip_suffix(".dxf").and_then(|n| [data, refs].map(|d| d.join(n)).into_iter().find(|p| p.exists()));
+    if let Some(dwg) = &source {
+        match records::compare(dwg, &derived) {
+            Ok(None) => source = None,
+            Ok(Some(n)) => println!("✓ {name}: {n} DXF grubu hakemle aynı"),
+            Err(e) => {
+                println!("✗ {name}: {e}");
+                return false;
+            }
+        }
+    }
     let t = Instant::now();
-    let doc = match pegax_dxf::read_file(&dxf) {
+    let path = source.unwrap_or(if derived.exists() { derived } else { data.join(name) });
+    let doc = match pegax_io::read_file(&path) {
         Ok(d) => d,
         Err(e) => {
             println!("✗ {name}: {e}");

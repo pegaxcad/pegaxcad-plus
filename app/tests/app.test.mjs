@@ -1,6 +1,6 @@
 /**
- * Arayüz uçtan uca testi: gerçek DXF → Rust çekirdeği → ikili tampon → derlenmiş arayüz (Chromium).
- * Yalnız Tauri IPC'si taklit edilir. Önce: npm run build ve cargo build --release -p pegax-dxf --example ekran
+ * Arayüz uçtan uca testi: gerçek çizim → Rust çekirdeği → ikili tampon → derlenmiş arayüz (Chromium).
+ * Yalnız Tauri IPC'si taklit edilir. Önce: npm run build ve cargo build --release -p pegax-io --example ekran
  * CIZICI=webgpu: WebGPU ile çizilmeli. CIZICI=otomatik: WebGPU denenir, koparsa uygulama WebGL2 ile sürdürmeli
  * (CI makinesinin yazılım ekran kartında WebGPU çöküyor). EKRAN=<klasör> verilirse ekran görüntüleri yazılır.
  */
@@ -42,7 +42,7 @@ try {
         invoke: async (cmd, args) => {
           if (cmd === "plugin:dialog|open") return window.sonraki;
           if (cmd !== "open_drawing") throw new Error(cmd);
-          if (args.path === "bozuk.dxf") throw { code: "not_dxf", detail: "" };
+          if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "2010" };
           return (await fetch("/__cizim")).arrayBuffer();
         },
       };
@@ -123,7 +123,7 @@ try {
   // hata iletisi; açık çizim kaybolmaz
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
   await page.getByRole("button", { name: "Aç", exact: true }).click();
-  await page.getByRole("alert").getByText("Bu dosya bir DXF çizimi değil.").waitFor();
+  await page.getByRole("alert").getByText(/^DWG 2010 sürümü henüz okunamıyor/).waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   assert.deepEqual(problems, []);

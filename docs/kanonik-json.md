@@ -2,7 +2,11 @@
 
 Kotlin hakeminin (`referans/src/Referans.kt`) yazdığı, Rust'ın (`crates/pegax-diff/src/canonical.rs`) aynı sırayla ürettiği biçim. Karşılaştırma akarak yapılır; yüzlerce MB'lık dosyalar belleğe alınmaz.
 
-- `.dxf` → `<ad>.json`. `.dwg` ve `.ncz` önce Kotlin motoruyla DXF'e çevrilir (`<ad>.dxf`), sonra o DXF'in JSON'u yazılır. Böylece Rust DXF okuyucusu bugünden gerçek proje verisiyle sınanır; DWG/NCZ okuyucular çevrildikçe doğrudan karşılaştırmaya geçilir.
+- `.dxf` → `<ad>.json`.
+- `.dwg`, `.ncz` → Kotlin motorunun ürettiği DXF kayıtları (`<ad>.dxf`) ve `<ad>.dxf.json`.
+  - Rust'ın okuduğu sürümler (DWG R13, R14, 2000): dosya Rust'ta doğrudan okunur. Kayıtlar `<ad>.dxf` ile grup grup karşılaştırılır (ondalık sayılar bit bit), JSON da ayrıca. Hakem bu dosyalarda uygulamadaki gibi kayıtları metne çevirmeden alır; metinden geçen sayılar 18 basamakta kesilir.
+  - Diğerleri: Rust, hakemin ürettiği DXF'i okur; okuyucular çevrildikçe doğrudan karşılaştırmaya geçilir.
+- R13–2000 DWG olmayan her çizim ayrıca Kotlin yazıcısıyla `<ad>.r2000.dwg` olarak kaydedilip yukarıdaki gibi sınanır.
 - Alan sırası sabittir. Sonsuz ve NaN `null` yazılır.
 
 ## Karşılaştırma kuralı

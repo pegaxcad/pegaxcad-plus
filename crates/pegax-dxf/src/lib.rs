@@ -5,13 +5,13 @@ mod num;
 mod reader;
 mod record;
 
+pub use record::{Builder, Sink};
+
 use pegax_model::Document;
 use std::borrow::Cow;
-use std::path::Path;
 
 #[derive(Debug)]
 pub enum Error {
-    Io(std::io::Error),
     /// İkili (binary) DXF desteklenmiyor.
     BinaryDxf,
     /// DXF kaydı bulunamadı.
@@ -21,31 +21,12 @@ pub enum Error {
 impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Error::Io(e) => write!(f, "dosya okunamadı: {e}"),
             Error::BinaryDxf => f.write_str("Binary DXF desteklenmiyor, ASCII DXF olarak kaydedin"),
             Error::NotDxf => f.write_str("dosya DXF değil"),
         }
     }
 }
 impl std::error::Error for Error {}
-impl From<std::io::Error> for Error {
-    fn from(e: std::io::Error) -> Self {
-        Error::Io(e)
-    }
-}
-
-/// Dosyayı belleğe eşleyerek okur (yığına kopyalanmaz; UTF-8 dosyada metin de kopyalanmaz).
-pub fn read_file(path: &Path) -> Result<Document, Error> {
-    let f = std::fs::File::open(path)?;
-    if f.metadata()?.len() == 0 {
-        return Err(Error::NotDxf);
-    }
-    // SAFETY: eşleme yalnız bu işlev boyunca ve salt okunur kullanılır. Dosya bu sırada başka bir süreçte kısaltılırsa
-    // işletim sistemi hata sinyali verebilir; belleğe eşleyerek okumanın bilinen ve kabul edilen sınırıdır.
-    #[allow(unsafe_code)]
-    let map = unsafe { memmap2::Mmap::map(&f)? };
-    read(&map)
-}
 
 pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     if bytes.starts_with(b"AutoCAD Binary DXF") {

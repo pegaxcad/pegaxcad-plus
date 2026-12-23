@@ -1,7 +1,6 @@
 //! Kayıtlardan belge kurma.
 
-use crate::num;
-use crate::record::Rec;
+use crate::record::{Rec, Val};
 use pegax_geom::arc::arc_points;
 use pegax_model::color::{aci, true_color};
 use pegax_model::document::{Common, FLAG_HIDDEN, FLAG_PAPER};
@@ -122,13 +121,13 @@ impl Reader {
     fn header(&mut self, r: &Rec) {
         for (k, (c, v)) in r.iter().enumerate() {
             let Some(next) = r.vals.get(k + 1).filter(|_| c == 9) else { continue };
-            match trim(v).to_uppercase().as_str() {
+            match trim(v.str()).to_uppercase().as_str() {
                 "$LTSCALE" => {
-                    if let Some(s) = num::real(next).filter(|s| *s > 1e-9 && *s < 1e7) {
+                    if let Some(s) = next.real().filter(|s| *s > 1e-9 && *s < 1e7) {
                         self.doc.linetype_scale = s;
                     }
                 }
-                "$PLINEGEN" => self.doc.plinegen = trim(next) == "1",
+                "$PLINEGEN" => self.doc.plinegen = trim(next.str()) == "1",
                 _ => {}
             }
         }
@@ -144,7 +143,7 @@ impl Reader {
         let mut els = vec![];
         let mut cur = blank();
         for (c, v) in r.iter() {
-            let d = |def| num::real(v).unwrap_or(def);
+            let d = |def| v.real().unwrap_or(def);
             match c {
                 49 => {
                     let prev = std::mem::replace(&mut cur, blank());
@@ -153,12 +152,12 @@ impl Reader {
                     }
                     cur.len = d(0.0);
                 }
-                74 => cur.flags = num::int(trim(v)).unwrap_or(0),
+                74 => cur.flags = v.int().unwrap_or(0),
                 46 => cur.scale = d(1.0),
                 50 => cur.rot = d(0.0),
                 44 => cur.dx = d(0.0),
                 45 => cur.dy = d(0.0),
-                9 => cur.text = Some(v.to_owned()),
+                9 => cur.text = Some(v.str().to_owned()),
                 _ => {}
             }
         }
@@ -198,10 +197,10 @@ impl Reader {
         let Some(h) = r.upper(5) else { return };
         let mut entries = vec![];
         for (k, (c, v)) in r.iter().enumerate() {
-            let n = trim(v).to_uppercase();
+            let n = trim(v.str()).to_uppercase();
             if c == 3 && matches!(n.as_str(), "ACAD_FILTER" | "SPATIAL") {
                 if let Some(j) = (k + 1..r.codes.len()).find(|j| matches!(r.codes[*j], 350 | 360)) {
-                    entries.push((n, trim(r.vals[j]).to_uppercase()));
+                    entries.push((n, trim(r.vals[j].str()).to_uppercase()));
                 }
             }
         }
@@ -292,7 +291,7 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
     let doubles = |t: &mut EntityTable, codes: &[i32]| codes.iter().for_each(|c| t.push_f(r.d(*c)));
     let sequence = |t: &mut EntityTable, a: i32, b: i32| {
         let mut n = 0;
-        for v in r.iter().filter(|(c, _)| *c == a || *c == b).filter_map(|(_, v)| num::real(v)) {
+        for v in r.iter().filter(|(c, _)| *c == a || *c == b).filter_map(|(_, v)| v.real()) {
             t.push_f(v);
             n += 1;
         }
@@ -304,7 +303,7 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
             t.push_i(r.int(70));
             t.push_f(r.d(38));
             for (c, v) in r.iter() {
-                let Some(v) = num::real(v) else { continue };
+                let Some(v) = v.real() else { continue };
                 match c {
                     10 => t.push_fs(&[v, 0.0, 0.0]),
                     20 | 42 => {
@@ -345,7 +344,7 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
             t.push_fs(&[r.d_or(40, 1.0), r.d(50), r.d(41), r.d_or(44, 1.0), r.d(11), r.d(21)]);
             t.push_i(r.int_or(71, 1));
             t.push_i(r.has(11) as i32);
-            let mut parts: Vec<&str> = r.iter().filter(|(c, _)| *c == 3).map(|(_, v)| v).collect();
+            let mut parts: Vec<&str> = r.iter().filter(|(c, _)| *c == 3).map(|(_, v)| v.str()).collect();
             parts.extend(r.s(1));
             t.push_str(Some(&parts));
         }
@@ -388,11 +387,11 @@ fn true_color_of(r: &Rec) -> Option<i32> {
 /// Çizgi kalınlığı: PEGAXCAD genişletilmiş verisi ya da DXF 370.
 fn lineweight(r: &Rec) -> Option<i32> {
     for k in 0..r.codes.len() {
-        if r.codes[k] == 1001 && trim(r.vals[k]) == "PEGAXCAD" {
+        if r.codes[k] == 1001 && trim(r.vals[k].str()) == "PEGAXCAD" {
             for j in k + 1..r.codes.len() {
                 match r.codes[j] {
                     1001 => break,
-                    1070 => return num::int(trim(r.vals[j])),
+                    1070 => return r.vals[j].int(),
                     _ => {}
                 }
             }
@@ -402,23 +401,23 @@ fn lineweight(r: &Rec) -> Option<i32> {
 }
 
 fn xdictionary(r: &Rec) -> Option<String> {
-    let k = r.iter().position(|(c, v)| c == 102 && trim(v).eq_ignore_ascii_case("{ACAD_XDICTIONARY"))?;
+    let k = r.iter().position(|(c, v)| c == 102 && trim(v.str()).eq_ignore_ascii_case("{ACAD_XDICTIONARY"))?;
     let j = (k + 1..r.codes.len()).find(|j| r.codes[*j] == 360)?;
-    Some(trim(r.vals[j]).to_uppercase())
+    Some(trim(r.vals[j].str()).to_uppercase())
 }
 
 /// 1001 PEGAXCAD … 1000 XCLIP, sonra 1010/1020 çiftleri (blok tanımı koordinatı).
 fn clip_from_xdata(r: &Rec) -> Option<Vec<f64>> {
     let c = &r.codes;
-    let k = r.iter().position(|(c, v)| c == 1001 && trim(v) == "PEGAXCAD")?;
-    let j = (k + 1..c.len()).find(|j| c[*j] == 1001 || (c[*j] == 1000 && trim(r.vals[*j]) == "XCLIP"))?;
+    let k = r.iter().position(|(c, v)| c == 1001 && trim(v.str()) == "PEGAXCAD")?;
+    let j = (k + 1..c.len()).find(|j| c[*j] == 1001 || (c[*j] == 1000 && trim(r.vals[*j].str()) == "XCLIP"))?;
     if c[j] != 1000 {
         return None;
     }
     let mut out = vec![];
     let mut j = j + 1;
     while j + 1 < c.len() && c[j] == 1010 && c[j + 1] == 1020 {
-        out.extend([j, j + 1].map(|k| num::real(r.vals[k]).unwrap_or(0.0)));
+        out.extend([j, j + 1].map(|k| r.vals[k].real().unwrap_or(0.0)));
         j += 2;
     }
     (out.len() >= 6).then_some(out)
@@ -431,7 +430,10 @@ fn clip_polygon(r: &Rec) -> Option<Vec<f64>> {
     let (mut xs, mut ys, mut m) = (vec![], vec![], vec![]);
     let mut after73 = false; // 73'ten önceki 40: ön kırpma uzaklığı
     for (c, v) in r.iter() {
-        let d = || parse_f64(trim(v)).unwrap_or(0.0);
+        let d = || match v {
+            Val::Str(s) => parse_f64(trim(s)).unwrap_or(0.0),
+            Val::Num(d) => d,
+        };
         match c {
             10 => xs.push(d()),
             20 => ys.push(d()),
@@ -483,7 +485,7 @@ impl Cursor<'_, '_> {
     /// Bulunan değeri okur; imleç değerin üzerinde kalır.
     fn d(&mut self, code: i32) -> f64 {
         self.seek(code);
-        self.r.vals.get(self.k).and_then(|v| num::real(v)).unwrap_or(0.0)
+        self.r.vals.get(self.k).and_then(|v| v.real()).unwrap_or(0.0)
     }
     /// Tam sayıyı okur ve geçer; kod yoksa `None`.
     fn int(&mut self, code: i32, def: i32) -> Option<i32> {
@@ -491,7 +493,7 @@ impl Cursor<'_, '_> {
             return None;
         }
         self.k += 1;
-        Some(num::int(self.r.vals[self.k - 1]).unwrap_or(def))
+        Some(self.r.vals[self.k - 1].int().unwrap_or(def))
     }
 }
 
@@ -499,11 +501,11 @@ fn parse_hatch(r: &Rec) -> Option<Hatch> {
     let gradient = r.int(450) == 1;
     let mut h = Hatch {
         solid: r.int(70) == 1 || gradient,
-        grad_color: r.s(421).filter(|_| gradient).and_then(num::int).map(true_color),
+        grad_color: r.v(421).filter(|_| gradient).and_then(Val::int).map(true_color),
         ..Default::default()
     };
     let mut c = Cursor { r, k: r.codes.iter().position(|c| *c == 91)? };
-    let loops = num::int(r.vals[c.k])?;
+    let loops = r.vals[c.k].int()?;
     c.k += 1;
     for _ in 0..loops.min(MAX_LOOPS) {
         let Some(flags) = c.int(92, 0) else { break };
@@ -532,7 +534,7 @@ fn parse_hatch(r: &Rec) -> Option<Hatch> {
                     2 => {
                         let [cx, cy, rr, a1, a2] = [10, 20, 40, 50, 51].map(|k| c.d(k));
                         c.seek(73);
-                        let ccw = r.vals.get(c.k).and_then(|v| num::int(v)).unwrap_or(1) != 0;
+                        let ccw = r.vals.get(c.k).and_then(|v| v.int()).unwrap_or(1) != 0;
                         if ccw {
                             p.extend(arc_points(cx, cy, rr, a1, a2));
                         } else {

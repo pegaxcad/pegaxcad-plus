@@ -10,6 +10,8 @@ import java.io.File
  *  - .dxf → <ad>.json
  *  - .dwg / .ncz → motorun ürettiği DXF kayıtları <ad>.dxf olarak yazılır, sonra o DXF'in <ad>.dxf.json çıktısı.
  *    Böylece Rust DXF okuyucusu, DWG/NCZ okuyucular çevrilmeden de gerçek proje verisiyle sınanır.
+ *  - R13–2000 DWG dışındaki her çizim ayrıca motorun yazıcısıyla <ad>.r2000.dwg olarak kaydedilir ve o da okunur:
+ *    Rust DWG okuyucusu gerçek proje büyüklüğünde R2000 dosyasıyla sınanır.
  */
 fun main(args: Array<String>) {
     I18n.en = false
@@ -23,21 +25,39 @@ fun main(args: Array<String>) {
     require(args.size >= 2) { "kullanım: <çıktı klasörü> <dosya>…" }
     val out = File(args[0]).apply { mkdirs() }
     for (p in args.drop(1)) {
-        val f = File(p); val b = f.readBytes(); val t0 = System.nanoTime()
-        val name: String; val dxf: ByteArray
-        if (f.extension.lowercase() == "dxf") { name = f.name; dxf = b }
-        else {
-            name = f.name + ".dxf"
-            dxf = (if (NczReader.isNcz(b)) NczReader(b).toDxf() else DwgReader(b).toDxf()).toByteArray(Charsets.UTF_8)
-            File(out, name).writeBytes(dxf)
+        val f = File(p); val b = f.readBytes()
+        cevir(out, f.name, b)
+        if (!eskiDwg(b)) {
+            val ad = f.name + ".r2000.dwg"; val dwg = DwgWriter2000(CadModel.load(b)).write()
+            File(out, ad).writeBytes(dwg)
+            cevir(out, ad, dwg)
         }
-        File(out, "$name.json").bufferedWriter(bufferSize = 1 shl 20).use { w -> Kanonik(w).dosya(name, dxf) }
-        System.err.println("$name: ${(System.nanoTime() - t0) / 1_000_000} ms")
     }
 }
 
+/** R13, R14, 2000: Rust'ın doğrudan okuduğu sürümler. */
+private fun eskiDwg(b: ByteArray) = String(b, 0, minOf(6, b.size), Charsets.ISO_8859_1) in setOf("AC1012", "AC1014", "AC1015")
+
+private fun cevir(out: File, ad: String, b: ByteArray) {
+    val t0 = System.nanoTime()
+    val name: String; val dxf: ByteArray
+    if (ad.endsWith(".dxf", true)) { name = ad; dxf = b }
+    else {
+        name = "$ad.dxf"
+        dxf = (if (NczReader.isNcz(b)) NczReader(b).toDxf() else DwgReader(b).toDxf()).toByteArray(Charsets.UTF_8)
+        File(out, name).writeBytes(dxf)
+    }
+    File(out, "$name.json").bufferedWriter(bufferSize = 1 shl 20).use { w ->
+        // Uygulama DWG kayıtlarını metne çevirmeden alır; metinden geçen sayı 18 basamakta kesilir (fastD). Rust'ın
+        // doğrudan okuduğu sürümlerde hakem de aynı yolu izler.
+        if (eskiDwg(b)) Kanonik(w).dosya(name, RecBuilder().also { DwgReader(b).write(it); it.flush() }.records, DxfParser.parseFrom("") { DwgReader(b).write(it) })
+        else Kanonik(w).dosya(name, DxfParser.records(dxf), DxfParser.parse(dxf))
+    }
+    System.err.println("$name: ${(System.nanoTime() - t0) / 1_000_000} ms")
+}
+
 /** Küçük, akan JSON yazıcı. */
-private class Kanonik(private val w: BufferedWriter) {
+internal class Kanonik(private val w: BufferedWriter) {
     private var first = true
     private fun sep() { if (first) first = false else w.write(",") }
     private fun key(k: String?) { sep(); if (k != null) { str(k); w.write(":") } }
@@ -59,10 +79,10 @@ private class Kanonik(private val w: BufferedWriter) {
         w.write("\"")
     }
 
-    fun dosya(ad: String, bytes: ByteArray) = obj(null) {
+    fun dosya(ad: String, kayitlar: List<Rec>, d: DxfDrawing) = obj(null) {
         s("bicim", "pegax-kanonik"); int("surum", 1); s("dosya", ad)
-        belge(DxfParser.records(bytes))
-        cizim(DxfParser.parse(bytes))
+        belge(kayitlar)
+        cizim(d)
     }
 
     // ------------------------------------------------------------------ belge: f64 nesneler (okunan kayıt)
