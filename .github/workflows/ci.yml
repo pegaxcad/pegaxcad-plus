@@ -55,10 +55,10 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
-      - run: sudo apt-get install -y libvulkan1 # yazılım ekran kartıyla WebGPU için
+      - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
       - run: npm test
         working-directory: app
-        env: { CIZICI: webgpu, AYRINTI: 1 }
+        env: { CIZICI: otomatik, AYRINTI: 1 }
 
   windows:
     name: Windows kurulum paketi (.msi)

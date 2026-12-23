@@ -1,7 +1,8 @@
 /**
  * Arayüz uçtan uca testi: gerçek DXF → Rust çekirdeği → ikili tampon → derlenmiş arayüz (Chromium).
  * Yalnız Tauri IPC'si taklit edilir. Önce: npm run build ve cargo build --release -p pegax-dxf --example ekran
- * CIZICI=webgpu ile WebGPU yolu denenir. EKRAN=<klasör> verilirse ekran görüntüleri yazılır.
+ * CIZICI=webgpu: WebGPU ile çizilmeli. CIZICI=otomatik: WebGPU denenir, koparsa uygulama WebGL2 ile sürdürmeli
+ * (CI makinesinin yazılım ekran kartında WebGPU çöküyor). EKRAN=<klasör> verilirse ekran görüntüleri yazılır.
  */
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -14,7 +15,7 @@ import { preview } from "vite";
 const root = join(import.meta.dirname, "../..");
 const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
 const engine = process.env.CIZICI ?? "webgl2";
-const port = engine === "webgpu" ? 4178 : 4179;
+const port = engine !== "webgl2" ? 4178 : 4179;
 const shots = process.env.EKRAN;
 
 const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
@@ -25,7 +26,7 @@ const drawing = {
   configurePreviewServer: (s) => void s.middlewares.use("/__cizim", (_, res) => createReadStream(bin).pipe(res)),
 };
 const server = await preview({ root: join(root, "app"), preview: { port }, plugins: [drawing] });
-const args = engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
+const args = engine !== "webgl2" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
 const browser = await chromium.launch({ args });
 try {
   const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
@@ -71,7 +72,7 @@ try {
   await shot("bos");
   await page.keyboard.press("Control+o");
   await page.locator("aside li").first().waitFor();
-  await footer.getByText(engine === "webgpu" ? "WebGPU" : "WebGL2").waitFor();
+  await footer.getByText({ webgpu: "WebGPU", webgl2: "WebGL2", otomatik: /WebGPU|WebGL2/ }[engine]).waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));
   const full = await ink();
   assert.ok(full > 500, `çizim görünmüyor: ${full}`);
@@ -123,7 +124,8 @@ try {
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   assert.deepEqual(problems, []);
-  console.log(`✓ arayüz (${engine}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi`);
+  const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi`);
 } finally {
   await browser.close();
   await server.close();
