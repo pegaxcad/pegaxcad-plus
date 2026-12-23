@@ -146,7 +146,8 @@ fn index(f: &File) -> (Tables, Index) {
     let mut entries = Table::default();
     let mut dicts = HashMap::new();
     for &(_, offset) in &f.objects {
-        let Ok(Some(mut o)) = Object::open(f, offset) else { continue };
+        let Some(b) = f.object(offset) else { continue };
+        let Ok(Some(mut o)) = Object::open(f, &b) else { continue };
         match o.record() {
             Ok(Some((h, r))) => {
                 t.add(h, r);
@@ -254,6 +255,9 @@ impl<S: Sink> Writer<'_, S> {
             self.s(2, if l.name.is_empty() { "0" } else { &l.name });
             self.i(70, l.frozen as i32 | (l.locked as i32) << 2);
             self.i(62, if l.off { -l.color } else { l.color });
+            if let Some(c) = l.true_color {
+                self.i(420, c);
+            }
             if let Some(lt) = t.ltypes.get(l.ltype) {
                 self.s(6, &lt.name);
             }
@@ -363,7 +367,8 @@ impl<S: Sink> Writer<'_, S> {
     // ------------------------------------------------------------------ varlıklar
 
     fn decode(&self, k: usize) -> Option<Ent> {
-        Object::open(self.f, self.ix.entries[k].offset).ok()??.entity().ok()
+        let b = self.f.object(self.ix.entries[k].offset)?;
+        Object::open(self.f, &b).ok()??.entity().ok()
     }
 
     /// Sahibin nesnelerinin dizin sıraları (dosya sırasıyla).
@@ -375,9 +380,7 @@ impl<S: Sink> Writer<'_, S> {
     fn head(&mut self, kind: &str, c: &Common) {
         self.out.g(0, kind);
         self.layer(c);
-        if c.color != 256 {
-            self.i(62, c.color);
-        }
+        self.color(c);
         if c.lineweight >= 0 {
             self.i(370, c.lineweight);
         }
@@ -393,6 +396,14 @@ impl<S: Sink> Writer<'_, S> {
         }
         if (c.lt_scale - 1.0).abs() > 1e-9 && c.lt_scale > 0.0 {
             self.d(48, c.lt_scale);
+        }
+    }
+    fn color(&mut self, c: &Common) {
+        if c.color != 256 {
+            self.i(62, c.color);
+        }
+        if let Some(c) = c.true_color {
+            self.i(420, c);
         }
     }
     fn layer(&mut self, c: &Common) {
@@ -484,9 +495,7 @@ impl<S: Sink> Writer<'_, S> {
             let Some(a) = self.decode(k).filter(|a| a.flags & 1 == 0) else { continue };
             self.s(0, "TEXT");
             self.layer(&a.c);
-            if a.c.color != 256 {
-                self.i(62, a.c.color);
-            }
+            self.color(&a.c);
             self.codes(&a);
         }
     }
@@ -573,6 +582,9 @@ impl<S: Sink> Writer<'_, S> {
     /// POLYLINE köşeleri: ilk köşeden bağlantılarla; zincir kopuksa tutamaç sırasıyla. Eğri denetim noktaları (16) atlanır.
     fn vertices(&self, p: &Ent) -> Vec<Rc<Ent>> {
         let valid = |e: &Ent| e.kind.is_vertex() && e.vflags & 16 == 0;
+        if let Some(list) = &p.owned {
+            return list.iter().filter_map(|h| self.find(*h)).filter(valid).map(Rc::new).collect();
+        }
         let mut owned: Vec<Rc<Ent>> = self
             .children(p.c.handle)
             .into_iter()
@@ -609,7 +621,7 @@ impl<S: Sink> Writer<'_, S> {
         owned
     }
 
-    /// Tutamaçla varlık (yalnız bağlantısı sahibinin dışına çıkan köşeler için).
+    /// Tutamaçla varlık .
     fn find(&self, h: u64) -> Option<Ent> {
         let e = &self.ix.entries;
         let k = if self.ix.sorted { e.binary_search_by_key(&h, |e| e.handle).ok()? } else { e.iter().position(|e| e.handle == h)? };
@@ -635,7 +647,7 @@ impl<S: Sink> Writer<'_, S> {
         self.head("HATCH", &e.c);
         let default = if h.solid { "SOLID" } else { "USER" };
         self.s(2, if h.name.is_empty() { default } else { &h.name });
-        self.i(70, h.solid as i32);
+        self.i(70, (h.solid || h.gradient.is_some()) as i32);
         self.i(91, paths().count() as i32);
         for p in paths() {
             self.i(92, 2 | p.flags & 0x1D); // 1 dış, 16 en dış, 4 türetilmiş
@@ -648,7 +660,7 @@ impl<S: Sink> Writer<'_, S> {
         }
         self.i(75, h.style);
         self.i(76, h.kind);
-        if let Some(lines) = h.lines.as_ref().filter(|_| !h.solid) {
+        if let Some(lines) = h.lines.as_ref().filter(|_| !h.solid && h.gradient.is_none()) {
             self.ds(&[(52, to_degrees(h.angle)), (41, h.scale)]);
             self.i(77, 0);
             self.i(78, lines.len() as i32);
@@ -657,6 +669,10 @@ impl<S: Sink> Writer<'_, S> {
                 self.i(79, l.len() as i32 - 5);
                 l[5..].iter().for_each(|v| self.d(49, *v));
             }
+        }
+        if let Some(c) = h.gradient {
+            self.i(450, 1);
+            self.i(421, c);
         }
     }
 }

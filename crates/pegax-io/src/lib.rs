@@ -58,7 +58,7 @@ mod tests {
 
     #[test]
     fn format_comes_from_the_signature() {
-        assert!(matches!(read(b"AC1032..."), Err(Error::Dwg(pegax_dwg::Error::Unsupported(v))) if v == "2018"));
+        assert!(matches!(read(b"AC1021..."), Err(Error::Dwg(pegax_dwg::Error::Unsupported(v))) if v == "2007"));
         assert!(matches!(read(b""), Err(Error::Dxf(pegax_dxf::Error::NotDxf))));
         assert_eq!(read(b"0\nSECTION\n2\nENTITIES\n0\nPOINT\n8\n0\n0\nEOF\n").unwrap().entities.len(), 1);
     }

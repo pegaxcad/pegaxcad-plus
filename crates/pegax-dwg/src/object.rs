@@ -1,9 +1,10 @@
-//! Nesne çözme (R13–R2000). Grup kodlarının ekleniş sırası hakemle aynıdır; çıktı sırası odur.
+//! Nesne çözme (R13–2018; 2007 dışında). Grup kodlarının ekleniş sırası hakemle aynıdır; çıktı sırası odur.
 
-use crate::bits::{Bad, Bits, Res};
-use crate::file::{File, Version};
+use crate::bits::{utf16, Bad, Bits, Res};
+use crate::file::{object_head, File, Version};
 use crate::text::Charset;
 use pegax_geom::math::{atan2, cos, hypot, sin, to_degrees};
+use pegax_model::color::aci;
 use std::f64::consts::PI;
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -117,6 +118,8 @@ pub struct Common {
     /// komşu nesneler ardışık tutamaçlı
     pub no_links: bool,
     pub color: i32,
+    /// 0xRRGGBB
+    pub true_color: Option<i32>,
     pub layer: u64,
     pub invisible: bool,
     /// uzantı sözlüğü (XCLIP: ACAD_FILTER → SPATIAL)
@@ -146,6 +149,8 @@ pub struct Ent {
     pub flags: i32,
     /// POLYLINE: ilk ve son köşe
     pub vertices: [u64; 2],
+    /// 2004+ POLYLINE: köşelerin hepsi
+    pub owned: Option<Vec<u64>>,
     pub elevation: f64,
     pub normal: [f64; 3],
     /// VERTEX: x, y, z, bulge
@@ -164,6 +169,8 @@ pub struct HatchData {
     pub paths: Vec<Path>,
     pub style: i32,
     pub kind: i32,
+    /// gradyan dolgunun ilk rengi (0xRRGGBB)
+    pub gradient: Option<i32>,
     pub angle: f64,
     pub scale: f64,
     /// açı (rad), taban x/y, öteleme x/y, kesikler…
@@ -180,6 +187,7 @@ pub struct Path {
 pub struct Layer {
     pub name: String,
     pub color: i32,
+    pub true_color: Option<i32>,
     pub off: bool,
     pub frozen: bool,
     pub locked: bool,
@@ -283,37 +291,53 @@ pub struct Object<'a> {
     cs: &'a Charset,
     o: Bits<'a>,
     hs: Bits<'a>,
+    /// 2007+ metin akışı; metin yoksa `None`
+    tx: Option<Bits<'a>>,
     start: u64,
 }
 
 impl<'a> Object<'a> {
-    /// `None`: gereksiz tür ya da dosya dışı konum. Akış nesnenin kendi baytlarıyla sınırlıdır; bozuk nesne komşusuna taşmaz.
-    pub fn open(f: &'a File, offset: i64) -> Res<Option<Self>> {
-        let Some(buf) = usize::try_from(offset).ok().and_then(|o| f.data.get(o..)).filter(|b| !b.is_empty()) else {
-            return Ok(None);
+    /// `b`: nesnenin kendi baytları ([`File::object`]). Gereksiz türde `None`.
+    pub fn open(f: &'a File, b: &'a [u8]) -> Res<Option<Self>> {
+        let Some((start, len, handle_bits)) = object_head(b, f.version)? else { return Ok(None) };
+        let mut o = Bits::new(b, start);
+        let kind = if f.version >= Version::R2010 {
+            match o.bb()? {
+                0 => o.rc()? as i32,
+                1 => 0x1F0 + o.rc()? as i32,
+                _ => o.rs()? & 0xFFFF,
+            }
+        } else {
+            o.bs()?
         };
-        let mut r = Bits::new(buf, 0);
-        let size = r.ms()?;
-        if size <= 0 {
-            return Ok(None);
+        let Some(kind) = Type::new(kind, f) else { return Ok(None) };
+        let (mut hs, mut tx) = (o.clone(), None);
+        if f.version >= Version::R2010 {
+            // sırasıyla veri, metin ve tutamaç akışları; sağlama dışarıda
+            hs.pos = (len as u64 - 2) * 8;
+            hs.pos = hs.pos.checked_sub(handle_bits).ok_or(Bad("tutamaç akışı"))?;
+            let mut t = o.clone();
+            tx = t.seek_text(hs.pos.checked_sub(1).ok_or(Bad("metin akışı"))?)?.then_some(t);
         }
-        let start = r.pos;
-        let end = (start / 8) as usize + size as usize + 2; // + sağlama
-        let mut o = Bits::new(&buf[..end.min(buf.len())], start);
-        let Some(kind) = Type::new(o.bs()?, f) else { return Ok(None) };
-        Ok(Some(Object { kind, version: f.version, cs: &f.charset, hs: o.clone(), o, start }))
+        Ok(Some(Object { kind, version: f.version, cs: &f.charset, hs, o, tx, start }))
     }
 
+    fn since(&self, v: Version) -> bool {
+        self.version >= v
+    }
     fn r14(&self) -> bool {
         self.version <= Version::R14
     }
     fn tv(&mut self) -> Res<String> {
+        if self.version.unicode() {
+            return self.tx.as_mut().map_or(Ok(String::new()), Bits::tv_utf16);
+        }
         self.o.tv(self.cs)
     }
 
     /// Tutamaç ve genişletilmiş veri (EED atlanır).
     fn data_common(&mut self) -> Res<u64> {
-        if !self.r14() {
+        if matches!(self.version, Version::R2000 | Version::R2004) {
             self.hs.pos = self.start + self.o.rlu()?;
         }
         let h = self.o.handle(0)?;
@@ -334,7 +358,56 @@ impl<'a> Object<'a> {
         for _ in 0..count(self.o.bl()?, 100_000)? {
             self.hs.handle(0)?;
         }
-        self.hs.handle(0)
+        let no_dict = self.since(Version::R2004) && self.o.bit()?;
+        let dict = if no_dict { 0 } else { self.hs.handle(0)? };
+        if self.since(Version::R2013) {
+            self.o.bit()?; // ayrı ikili verisi var
+        }
+        Ok(dict)
+    }
+
+    /// CMC: (ACI, gerçek renk).
+    fn cm_color(&mut self) -> Res<(i32, Option<i32>)> {
+        let index = self.o.bs()?;
+        if !self.since(Version::R2004) {
+            return Ok((index, None));
+        }
+        let rgb = self.o.bl()?;
+        let names = self.o.rc()?;
+        for bit in [1, 2] {
+            if names & bit != 0 {
+                self.tv()?;
+            }
+        }
+        Ok(if rgb as u32 == 0xC000_0000 {
+            (256, None)
+        } else if rgb & 0x0100_0000 != 0 {
+            (rgb & 0xFF, None)
+        } else {
+            (7, Some(rgb & 0xFF_FFFF))
+        })
+    }
+
+    /// 2004+ varlık rengi: üst bayt bayrak.
+    fn entity_color(&mut self, c: &mut Common) -> Res<()> {
+        let v = self.o.bs()?;
+        let mut book = false;
+        if v & 0x4000 != 0 {
+            c.color = 0;
+            book = true;
+        } else if v & 0x8000 != 0 {
+            c.color = 256;
+            c.true_color = Some(self.o.bl()? & 0xFF_FFFF);
+        } else {
+            c.color = v & 0xFFF;
+        }
+        if v & 0x2000 != 0 {
+            self.o.bl()?; // saydamlık
+        }
+        if book {
+            self.hs.handle(0)?;
+        }
+        Ok(())
     }
 
     /// Tablo/sözlük kaydının başı: tutamaç.
@@ -357,6 +430,7 @@ impl<'a> Object<'a> {
             next: 0,
             no_links: true,
             color: 256,
+            true_color: None,
             layer: 0,
             invisible: false,
             xdic: 0,
@@ -366,7 +440,7 @@ impl<'a> Object<'a> {
             lt_scale: 1.0,
         };
         if self.o.bit()? {
-            let n = self.o.rlu()?; // önizleme görüntüsü
+            let n = if self.since(Version::R2010) { self.o.bll()? } else { self.o.rlu()? }; // önizleme görüntüsü
             self.o.skip_bytes(n);
         }
         if self.r14() {
@@ -383,12 +457,16 @@ impl<'a> Object<'a> {
                 self.hs.handle(0)?; // çizgi tipi: R13/R14'te kullanılmaz (hakemle aynı)
             }
         }
-        c.no_links = self.o.bit()?;
+        c.no_links = self.since(Version::R2004) || self.o.bit()?;
         if !c.no_links {
             self.hs.handle(handle)?;
             c.next = self.hs.handle(handle)?;
         }
-        c.color = self.o.bs()?;
+        if self.since(Version::R2004) {
+            self.entity_color(&mut c)?;
+        } else {
+            c.color = self.o.bs()?;
+        }
         c.lt_scale = self.o.bd()?;
         if self.r14() {
             c.invisible = self.o.bs()? & 1 == 1;
@@ -399,8 +477,21 @@ impl<'a> Object<'a> {
         if c.lt_flag == 3 {
             c.ltype = self.hs.handle(0)?;
         }
+        if self.version.unicode() {
+            if self.o.bb()? == 3 {
+                self.hs.handle(0)?; // malzeme
+            }
+            self.o.rc()?; // gölge
+        }
         if self.o.bb()? == 3 {
             self.hs.handle(0)?; // çizim stili
+        }
+        if self.since(Version::R2010) {
+            for _ in 0..3 {
+                if self.o.bit()? {
+                    self.hs.handle(0)?; // görsel stil
+                }
+            }
         }
         c.invisible = self.o.bs()? & 1 == 1;
         c.lineweight = lineweight(self.o.rc()?);
@@ -427,9 +518,13 @@ impl<'a> Object<'a> {
     /// Tablo kaydı adı ve dış başvuru alanları.
     fn table_name(&mut self) -> Res<String> {
         let name = self.tv()?;
-        self.o.bit()?;
-        self.o.bs()?;
-        self.o.bit()?;
+        if self.version.unicode() {
+            self.o.bs()?;
+        } else {
+            self.o.bit()?;
+            self.o.bs()?;
+            self.o.bit()?;
+        }
         Ok(name)
     }
 
@@ -445,14 +540,15 @@ impl<'a> Object<'a> {
             let f = self.o.bs()?;
             (frozen, off, locked) = (f & 1 != 0, f & 2 != 0, f & 8 != 0);
         }
-        let color = self.o.bs()?;
-        // dış başvuru bloğu, (2000) çizim stili, çizgi tipi
-        let skip = if self.r14() { 1 } else { 2 };
+        let (color, true_color) = self.cm_color()?;
+        // dış başvuru bloğu, (2000+) çizim stili, (2007+) malzeme, çizgi tipi
+        let skip = 1 + !self.r14() as usize + self.version.unicode() as usize;
         let ltype = (0..skip).try_for_each(|_| self.hs.handle(0).map(drop)).and_then(|_| self.hs.handle(0)).unwrap_or(0);
         let aci = color.abs();
         Ok(Record::Layer(Layer {
             name,
             color: if (1..=255).contains(&aci) { aci } else { 7 },
+            true_color,
             off: off || color < 0,
             frozen,
             locked,
@@ -483,11 +579,22 @@ impl<'a> Object<'a> {
             let (scale, rot) = (self.o.bd()?, self.o.bd()?);
             dashes.push(Dash { len, shape, dx, dy, scale, rot, flags: self.o.bs()?, text: None });
         }
-        // yazılar her zaman 256 baytlık alanda; yazılı öğenin şekil numarası bayt kaydırmasıdır
-        if let Ok(area) = self.o.bytes(256) {
+        // yazılar 256 baytlık alanda (2007+: yalnız yazı varsa, 512 bayt UTF-16); yazılı öğenin şekil numarası bayt kaydırmasıdır
+        let wide = self.version.unicode();
+        let size = match (wide, dashes.iter().any(|d| d.flags & 2 != 0)) {
+            (false, _) => 256,
+            (true, true) => 512,
+            (true, false) => 0,
+        };
+        if let Ok(area) = self.o.bytes(size) {
             for d in dashes.iter_mut().filter(|d| d.flags & 2 != 0) {
                 let Some(t) = usize::try_from(d.shape).ok().and_then(|k| area.get(k..)).filter(|t| !t.is_empty()) else { continue };
-                d.text = Some(self.cs.decode(t.split(|b| *b == 0).next().unwrap_or(t)));
+                d.text = Some(if wide {
+                    let n = t.chunks_exact(2).take_while(|c| **c != [0, 0]).count();
+                    utf16(&t[..2 * n])
+                } else {
+                    self.cs.decode(t.split(|b| *b == 0).next().unwrap_or(t))
+                });
                 d.shape = 0;
             }
         }
@@ -501,6 +608,9 @@ impl<'a> Object<'a> {
         let (xref, overlay) = (self.o.bit()?, self.o.bit()?);
         if !self.r14() {
             self.o.bit()?;
+        }
+        if self.since(Version::R2004) && !xref && !overlay {
+            self.o.bl()?; // nesne sayısı
         }
         Ok(Record::Block(BlockHeader { name, base: self.o.p3bd()?, xref: xref || overlay, anonymous }))
     }
@@ -540,6 +650,7 @@ impl<'a> Object<'a> {
             style: 0,
             flags: 0,
             vertices: [0; 2],
+            owned: None,
             elevation: 0.0,
             normal: [0.0, 0.0, 1.0],
             v: [0.0; 4],
@@ -738,6 +849,11 @@ impl<'a> Object<'a> {
     }
 
     fn vertex_range(&mut self, e: &mut Ent) -> Res<()> {
+        if self.since(Version::R2004) {
+            let n = count(self.o.bl()?, 10_000_000)?;
+            e.owned = Some((0..n).map(|_| self.hs.handle(0)).collect::<Res<_>>()?);
+            return Ok(());
+        }
         e.vertices = [self.hs.handle(0)?, self.hs.handle(0)?];
         Ok(())
     }
@@ -794,9 +910,16 @@ impl<'a> Object<'a> {
             }
         }
         if self.kind != Type::Text {
-            self.tv()?; // etiket
-            self.o.bs()?;
-            e.flags = self.o.rc()? as i32; // 1: görünmez
+            if self.since(Version::R2010) {
+                self.o.rc()?;
+            }
+            // çok satırlı öznitelikte araya MTEXT girer; bayraklar okunmaz (hakemle aynı)
+            let multiline = self.since(Version::R2018) && self.o.rc()? > 1;
+            if !multiline {
+                self.tv()?; // etiket
+                self.o.bs()?;
+                e.flags = self.o.rc()? as i32; // 1: görünmez
+            }
         }
         e.fs(&[(10, ins[0]), (20, ins[1])]);
         if let Some(a) = align.filter(|_| h_align != 0 || v_align != 0) {
@@ -818,11 +941,16 @@ impl<'a> Object<'a> {
     }
 
     fn mtext(&mut self, e: &mut Ent) -> Res<()> {
+        let unicode = self.version.unicode();
         let o = &mut self.o;
         let ins = o.p3bd()?;
         o.p3bd()?;
         let dir = o.p3bd()?;
-        let (width, height) = (o.bd()?, o.bd()?);
+        let width = o.bd()?;
+        if unicode {
+            o.bd()?; // çerçeve yüksekliği
+        }
+        let height = o.bd()?;
         let attach = o.bs()?;
         o.bs()?;
         o.bd()?;
@@ -909,7 +1037,7 @@ impl<'a> Object<'a> {
     }
 
     fn insert(&mut self, e: &mut Ent) -> Res<()> {
-        let r14 = self.r14();
+        let (r14, r2004) = (self.r14(), self.since(Version::R2004));
         let o = &mut self.o;
         let p = o.p3bd()?;
         let (mut sx, mut sy) = (1.0, 1.0);
@@ -934,7 +1062,9 @@ impl<'a> Object<'a> {
             }
         }
         let (rot, n) = (o.bd()?, o.p3bd()?);
-        o.bit()?; // öznitelikleri var
+        if o.bit()? && r2004 {
+            o.bl()?; // öznitelik sayısı
+        }
         e.fs(&[(10, p[0]), (20, p[1]), (41, sx), (42, sy), (50, to_degrees(rot))]);
         if self.kind == Type::MInsert {
             e.i(70, o.bs()?);
@@ -948,8 +1078,15 @@ impl<'a> Object<'a> {
     }
 
     fn spline(&mut self, e: &mut Ent) -> Res<()> {
+        let r2013 = self.since(Version::R2013);
         let o = &mut self.o;
-        let scenario = o.bl()?;
+        let mut scenario = o.bl()?;
+        let mut closed_flag = false;
+        if r2013 {
+            let (flags, parametrization) = (o.bl()?, o.bl()?);
+            closed_flag = flags & 4 != 0;
+            scenario = if parametrization == 15 || flags & 8 == 0 { 1 } else { 2 };
+        }
         o.bl()?; // derece
         let (mut knots, mut control, mut fit, mut weights, mut closed) = (0, 0, 0, false, false);
         if scenario == 2 {
@@ -970,7 +1107,7 @@ impl<'a> Object<'a> {
         for _ in 0..knots {
             o.bd()?;
         }
-        e.i(70, closed as i32);
+        e.i(70, (closed || closed_flag) as i32);
         for _ in 0..control {
             let p = o.p3bd()?;
             if weights {
@@ -986,9 +1123,10 @@ impl<'a> Object<'a> {
     }
 
     fn hatch(&mut self, e: &mut Ent) -> Res<()> {
+        let gradient = if self.since(Version::R2004) { self.gradient()? } else { None };
         self.o.bd()?;
         self.o.p3bd()?;
-        let mut h = HatchData { name: self.tv()?, solid: self.o.bit()?, kind: 1, scale: 1.0, ..Default::default() };
+        let mut h = HatchData { name: self.tv()?, solid: self.o.bit()?, kind: 1, gradient, scale: 1.0, ..Default::default() };
         self.o.bit()?;
         for _ in 0..self.o.bl()? {
             let p = self.hatch_path()?;
@@ -1005,7 +1143,26 @@ impl<'a> Object<'a> {
         Ok(())
     }
 
+    /// Gradyan dolgunun ilk rengi.
+    fn gradient(&mut self) -> Res<Option<i32>> {
+        let on = self.o.bl()? != 0;
+        self.o.bl()?;
+        self.o.bd()?;
+        self.o.bd()?;
+        self.o.bl()?;
+        self.o.bd()?;
+        let mut first = None;
+        for _ in 0..self.o.bl()? {
+            self.o.bd()?;
+            let c = self.cm_color()?;
+            first.get_or_insert(c);
+        }
+        self.tv()?;
+        Ok(first.filter(|_| on).map(|(index, rgb)| rgb.unwrap_or(aci(index) & 0xFF_FFFF)))
+    }
+
     fn hatch_path(&mut self) -> Res<Path> {
+        let r2010 = self.since(Version::R2010);
         let o = &mut self.o;
         let flags = o.bl()?;
         let (mut pts, mut closed) = (vec![], true);
@@ -1048,6 +1205,14 @@ impl<'a> Object<'a> {
                             o.bd()?;
                         }
                         add_point(&mut pts, p);
+                    }
+                    if r2010 {
+                        let fit = o.bl()?;
+                        if fit > 0 {
+                            for _ in 0..fit as i64 + 2 {
+                                o.p2rd()?; // geçiş noktaları, uç teğetleri
+                            }
+                        }
                     }
                 }
                 _ => return Err(Bad("tarama kenarı")),

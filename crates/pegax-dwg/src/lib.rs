@@ -1,10 +1,11 @@
-//! DWG okuma (R13–2018) ve yazma (R2000). Şartname: `kaynak/kotlin/Dwg*.kt`. Şimdilik R13, R14 ve 2000 okunur.
+//! DWG okuma (R13–2018) ve yazma (R2000). Şartname: `kaynak/kotlin/Dwg*.kt`. Şimdilik 2007 dışındaki sürümler okunur.
 //!
 //! Dosya yapısı kodu ACadSharp'tan (MIT, © 2021 Albert Domenech) uyarlanmıştır; lisans metni
 //! [`ACADSHARP_LICENSE`] ile her dağıtıma girer. GPL lisanslı kaynaklara (LibreDWG vb.) bakılmaz.
 
 mod bits;
 mod codepages;
+mod container;
 mod dxf;
 mod file;
 mod object;
@@ -79,6 +80,10 @@ pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<(), Error> {
         b"AC1012" => Version::R13,
         b"AC1014" => Version::R14,
         b"AC1015" => Version::R2000,
+        b"AC1018" => Version::R2004,
+        b"AC1024" => Version::R2010,
+        b"AC1027" => Version::R2013,
+        b"AC1032" => Version::R2018,
         _ => return Err(Error::Unsupported(version_name(bytes))),
     };
     let f = File::open(bytes, version).map_err(|e| Error::Corrupt(e.0))?;
@@ -98,7 +103,7 @@ mod tests {
 
     #[test]
     fn recognises_versions() {
-        assert_eq!(read(b"AC1024 xxxx").unwrap_err(), Error::Unsupported("2010".into()));
+        assert_eq!(read(b"AC1021 xxxx").unwrap_err(), Error::Unsupported("2007".into()));
         assert_eq!(read(b"AC1.50").unwrap_err(), Error::Unsupported("R2.x".into()));
         assert_eq!(read(b"0\nSECTION").unwrap_err(), Error::NotDwg);
         assert!(matches!(read(b"AC1015"), Err(Error::Corrupt(_))));

@@ -210,9 +210,52 @@ impl<'a> Bits<'a> {
         Ok(if t.contains("\\U+") { pegax_model::text::unescape_unicode(&t).into_owned() } else { t })
     }
 
+    /// BLL: 3 bitlik bayt sayısı + küçük uçlu değer.
+    pub fn bll(&mut self) -> Res<u64> {
+        let n = (self.bit()? as u8) << 2 | self.bb()?;
+        (0..n).try_fold(0, |v, k| Ok(v | (self.rc()? as u64) << (8 * k)))
+    }
+
+    /// 2007+ metni: karakter sayısı ve UTF-16LE.
+    pub fn tv_utf16(&mut self) -> Res<String> {
+        let n = self.bs()?;
+        if n <= 0 {
+            return Ok(String::new());
+        }
+        Ok(utf16(&self.bytes(2 * n as usize)?).replace('\0', ""))
+    }
+
+    /// 2007+ metin akışının başına gider. `flag_pos`'taki bit akışın varlığını, önündeki 16 (gerekirse 32) bit boyunu
+    /// söyler; akış boyun hemen önünde biter. Metin yoksa `false`.
+    pub fn seek_text(&mut self, flag_pos: u64) -> Res<bool> {
+        self.pos = flag_pos;
+        if !self.bit()? {
+            return Ok(false);
+        }
+        let back = |p: u64, n: u64| p.checked_sub(n).ok_or(Bad("metin akışı"));
+        let mut end = back(flag_pos, 16)?;
+        self.pos = end;
+        let mut size = u16::from_le_bytes(self.raw()?) as u64;
+        if size & 0x8000 != 0 {
+            end = back(end, 16)?;
+            self.pos = end;
+            size = (size & 0x7FFF) + ((u16::from_le_bytes(self.raw()?) as u64) << 15);
+        }
+        match end.checked_sub(size) {
+            Some(start) => self.pos = start,
+            None => return Ok(false),
+        }
+        Ok(true)
+    }
+
     pub fn skip_bytes(&mut self, n: u64) {
         self.pos = self.pos.saturating_add(n.saturating_mul(8));
     }
+}
+
+pub fn utf16(b: &[u8]) -> String {
+    let units: Vec<u16> = b.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    String::from_utf16_lossy(&units)
 }
 
 #[cfg(test)]

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Sentetik DWG üreteci (R13, R14, 2000): gerçek dosyalarda bulunmayan durumların örnekleri.
+"""Sentetik DWG üreteci (R13–2018; 2007 dışında): gerçek dosyalarda bulunmayan durumların örnekleri.
 
-Çıktı: testdata/sentetik-r13.dwg, sentetik-r14.dwg, sentetik-r2000.dwg (her çalıştırmada bayt bayt aynı).
+Çıktı: testdata/sentetik-r13.dwg … sentetik-r2018.dwg (her çalıştırmada bayt bayt aynı).
 Yalnız okuyucu sınaması içindir: sağlama toplamları ve okuyucunun kullanmadığı bölümler sıfırdır, AutoCAD açmaz.
 """
 import math
@@ -14,8 +14,9 @@ MODEL, PAPER, OWNED = 2, 1, 0
 
 
 class Bits:
-    def __init__(self):
+    def __init__(self, wide=False):
         self.b = []
+        self.t = Bits() if wide else None  # 2007+: metinler ayrı akışta, UTF-16
 
     def bit(self, *v):
         self.b += [int(bool(x)) for x in v]
@@ -84,7 +85,38 @@ class Bits:
         self.rc(code << 4 | n)
         self.raw(h.to_bytes(n, "big"))
 
+    def bll(self, v):
+        n = (v.bit_length() + 7) // 8
+        self.bit(n & 4), self.bb(n & 3), self.raw(v.to_bytes(n, "little"))
+
+    def cmc(self, index, rgb=None, names=()):
+        """2004+ rengi. rgb verilmezse ACI (256: katmandan)."""
+        self.bs(index if rgb is not None else 0)
+        self.rl_as_bl(0x0200_0000 | rgb if rgb is not None else 0xC000_0000 if index == 256 else 0xC300_0000 | index)
+        self.rc(sum(1 << i for i, n in enumerate(names) if n))
+        for n in names:
+            if n:
+                self.tv(n)
+
+    def rl_as_bl(self, v):
+        self.bb(0), self.rl(v)
+
+    def text_end(self):
+        """Metin akışını, boyunu ve varlık bitini ekler."""
+        n = len(self.t.b)
+        if n:
+            self.b += self.t.b
+            if n >= 0x8000:
+                self.rs(n >> 15), self.rs(n & 0x7FFF | 0x8000)
+            else:
+                self.rs(n)
+        self.bit(n)
+
     def tv(self, s):
+        if self.t:
+            b = s.encode("utf-16le")
+            self.t.bs(len(b) // 2), self.t.raw(b)
+            return
         b = s if isinstance(s, bytes) else s.encode("cp1254")
         self.bs(len(b))
         self.raw(b)
@@ -229,14 +261,129 @@ def ole(corners, compound=b""):
     return struct.pack("<H", 0x5580) + struct.pack("<12d", *corners) + bytes(30) + compound
 
 
+# ------------------------------------------------------------------ 2004+ kabı: LZ77, sayfa ve bölüm haritaları
+
+
+def lz77(d):
+    """Üç geri başvuru biçimini de kullanan açgözlü sıkıştırıcı."""
+    out, seen, i, lit = bytearray(), {}, 0, 0
+
+    def long(n):
+        while n > 255:
+            out.append(0)
+            n -= 255
+        out.append(n)
+
+    def literals(a, b, at):
+        """at: önceki eşleşmenin sonundaki, küçük sayıları taşıyan bayt."""
+        n = b - a
+        if n == 0:
+            return
+        if at is None and n < 200 and n != 5:
+            out.append(17 + n)
+        elif at is not None and n < 4:
+            out[at] |= n
+        else:
+            assert n >= 4
+            if n <= 18:
+                out.append(n - 3)
+            else:
+                out.append(0), long(n - 18)
+        out.extend(d[a:b])
+
+    last = None
+    while i < len(d):
+        key = d[i : i + 4]
+        j = seen.get(key, -1) if len(key) == 4 else -1
+        seen[key] = i
+        dist = i - j
+        if j < 0 or dist > 0xBFFF or i == 0:
+            i += 1
+            continue
+        n = 4
+        while i + n < len(d) and d[j + n] == d[i + n]:
+            n += 1
+        literals(lit, i, last)
+        if dist <= 0x400 and n <= 14:
+            last = len(out)
+            out.extend([n + 1 << 4 | (dist - 1 & 3) << 2, dist - 1 >> 2])
+        else:
+            op, mask, off = (0x20, 0x1F, dist - 1) if dist <= 0x4000 else (0x10 | (dist - 0x4000 >> 14) << 3, 7, dist - 0x4000)
+            if n - 2 <= mask:
+                out.append(op | n - 2)
+            else:
+                out.append(op), long(n - 2 - mask)
+            last = len(out)
+            out.extend([(off & 0x3F) << 2, off >> 6 & 0xFF])
+        for k in range(i + 1, min(i + n, len(d) - 3)):
+            seen[d[k : k + 4]] = k
+        i += n
+        lit = i
+    literals(lit, len(d), last)
+    return bytes(out) + b"\x11\0\0"
+
+
+class Container:
+    PAGE = 0x7400
+
+    def __init__(self, compress=True):
+        self.compress = compress
+        self.pages, self.sections, self.at, self.body = [], [], 0x100, b""
+
+    def add(self, number, data, gap=False):
+        data = data.ljust(-(-len(data) // 32) * 32, b"\0")
+        self.pages.append((-number if gap else number, len(data)))
+        self.body += data
+        self.at += len(data)
+
+    def section(self, name, data):
+        pages = []
+        for off in range(0, len(data), self.PAGE):
+            part = data[off : off + self.PAGE]
+            if not any(part):
+                continue  # sıfır sayfa yazılmaz
+            packed = lz77(part) if self.compress else part
+            head = [0x4163_043B, len(self.sections) + 1, len(packed), len(part), off, 0, 0, 0]
+            number = len(self.pages) + 1
+            pages.append((number, len(packed), off))
+            self.add(number, struct.pack("<8I", *(v ^ 0x4164_536B ^ self.at for v in head)) + packed)
+            if len(self.pages) == 2:
+                self.add(len(self.pages) + 1, bytes(64), gap=True)
+        self.sections.append((name, len(data), pages))
+
+    def system(self, kind, data):
+        packed = lz77(data)
+        return struct.pack("<5I", kind, len(data), len(packed), 2, 0) + packed
+
+    def finish(self):
+        m = struct.pack("<5I", len(self.sections), 2, self.PAGE, 0, len(self.sections))
+        for i, (name, size, pages) in enumerate(self.sections):
+            m += struct.pack("<QIIIIII", size, len(pages), self.PAGE, 1, 2 if self.compress else 1, i + 1, 0) + name.encode().ljust(64, b"\0")
+            m += b"".join(struct.pack("<iIQ", *p) for p in pages)
+        map_id = len(self.pages) + 1
+        self.add(map_id, self.system(0x4163_003B, m))
+        address = self.at
+        m = b"".join(struct.pack("<iI", *p) + (struct.pack("<4i", 1, 0x700, 2, 0x900) if p[0] < 0 else b"") for p in self.pages)
+        self.add(map_id + 1, self.system(0x4163_0E3B, m))
+        head = bytearray(b"AcFssFcAJMB\0".ljust(0x6C, b"\0"))
+        struct.pack_into("<Q", head, 84, address - 0x100)
+        struct.pack_into("<i", head, 92, map_id)
+        seed = 1
+        for i in range(len(head)):
+            seed = (seed * 0x343FD + 0x269EC3) & 0xFFFF_FFFF
+            head[i] ^= seed >> 16 & 0xFF
+        return bytes(head).ljust(0x80, b"\0") + self.body
+
+
 # ------------------------------------------------------------------ DWG
 
 
 class Dwg:
     CLASSES = ["LWPOLYLINE", "HATCH", "SPATIAL_FILTER", "ACDBDICTIONARYWDFLT", "ACAD_TABLE", "BILINMEYEN"]
 
-    def __init__(self, version):
-        self.v = version
+    def __init__(self, version, maintenance=0):
+        self.v, self.maintenance = version, maintenance
+        self.paged, self.wide = version >= 1018, version >= 1024  # 2004+ kabı; ayrı metin akışı
         self.old = version < 1015
         self.objects = []  # (tutamaç, baytlar)
         self.next = 0x30
@@ -254,8 +401,15 @@ class Dwg:
 
         def build(rl):
             o = Bits()
-            o.bs(kind)
-            if not self.old:
+            if not self.wide:
+                o.bs(kind)
+            elif kind < 256:
+                o.bb(0), o.rc(kind)
+            elif kind - 0x1F0 < 256 and kind % 2:
+                o.bb(1), o.rc(kind - 0x1F0)
+            else:
+                o.bb(2), o.rs(kind)
+            if not self.old and not self.wide:
                 o.rl(rl)
             o.h(h, 0)
             for data in eed:
@@ -268,31 +422,58 @@ class Dwg:
             return o
 
         o = build(len(build(0).b))
+        size = b""
+        if self.wide:
+            o.t = body.t
+            o.text_end()
+            size = modular(-(-(len(o.b) + len(handles.b)) // 8) * 8 - len(o.b))
         o.b += handles.b
         data = o.bytes()
-        self.objects.append((map_handle or h, struct.pack("<H", len(data)) + data + b"\0\0"))
+        n = len(data)
+        ms = struct.pack("<H", n) if n < 0x8000 else struct.pack("<HH", n & 0x7FFF | 0x8000, n >> 15)
+        self.objects.append((map_handle or h, ms + size + data + b"\0\0"))
         return h
+
+    def reactors(self, o, hs, reactors, xdic):
+        o.bl(len(reactors))
+        for r in reactors:
+            hs.h(r, 4)
+        if self.paged:
+            o.bit(not xdic)
+        if xdic or not self.paged:
+            hs.h(xdic, 3)
+        if self.v >= 1027:
+            o.bit(0)
+
+    def entity_color(self, o, hs, color, rgb, book, alpha):
+        """2004+: bayraklar üst baytta; katalog rengi tutamaçla."""
+        flags = 0x4000 * book | 0x8000 * (rgb is not None) | 0x2000 * (alpha is not None)
+        o.bs(color | flags)
+        if rgb is not None and not book:
+            o.rl_as_bl(0xC200_0000 | rgb)
+        if alpha is not None:
+            o.rl_as_bl(0x0200_0000 | alpha)
+        if book:
+            hs.h(0x66)
 
     def record(self, kind, write, h=None, owner=1, reactors=(), xdic=0, handles=()):
         h = h or self.nh()
-        body, hs = Bits(), Bits()
-        body.bl(len(reactors))
+        body, hs = Bits(self.wide), Bits()
         hs.h(owner, 4)
-        for r in reactors:
-            hs.h(r, 4)
-        hs.h(xdic, 3)
+        self.reactors(body, hs, reactors, xdic)
         write(body, hs)
         for x in handles:
             hs.h(x)
         return self.finish(kind, h, [], Bits(), body, hs, None)
 
     def ent(self, kind, write, h=None, mode=MODEL, owner=0, links=None, color=256, layer=None, ltype=0, lt=None, scale=1.0,
-            invisible=False, lw=29, xdic=0, reactors=(), eed=(), preview=b"", map_handle=None):
+            invisible=False, lw=29, xdic=0, reactors=(), eed=(), preview=b"", map_handle=None,
+            rgb=None, book=False, alpha=None, material=0, visual=0):
         h = h or self.nh()
-        body, hs, pre = Bits(), Bits(), Bits()
+        body, hs, pre = Bits(self.wide), Bits(), Bits()
         pre.bit(preview)
         if preview:
-            pre.rl(len(preview)), pre.raw(preview)
+            (pre.bll if self.wide else pre.rl)(len(preview)), pre.raw(preview)
         body.bb(mode)
         if mode == OWNED:
             # göreli tutamaç kodları da sınansın
@@ -305,21 +486,21 @@ class Dwg:
                 hs.h(d, 0xC)
             else:
                 hs.h(-d, 0xA)
-        body.bl(len(reactors))
-        for r in reactors:
-            hs.h(r, 4)
-        hs.h(xdic, 3)
+        self.reactors(body, hs, reactors, xdic)
         layer = layer or self.layer
         if self.old:
             hs.h(layer)
             body.bit(not lt)
             if lt:
                 hs.h(lt)
-        body.bit(links is None)
-        if links is not None:
-            for x in links:
+        if self.paged:
+            self.entity_color(body, hs, color, rgb, book, alpha)
+        else:
+            body.bit(links is None)
+            for x in links or ():
                 hs.h(x, 4)
-        body.bs(color), body.bd(scale)
+            body.bs(color)
+        body.bd(scale)
         if self.old:
             body.bs(int(invisible))
         else:
@@ -327,7 +508,17 @@ class Dwg:
             body.bb(3 if lt else ltype)
             if lt:
                 hs.h(lt)
-            body.bb(0)
+            if self.wide:
+                body.bb(3 if material else 0), body.rc(0)
+                if material:
+                    hs.h(material)
+            body.bb(3 if visual else 0)
+            if visual:
+                hs.h(visual)
+            if self.wide:
+                body.bit(visual, 0, visual)
+                if visual:
+                    hs.h(visual), hs.h(visual)
             body.bs(int(invisible)), body.rc(lw)
         write(body, hs)
         return self.finish(kind, h, eed, pre, body, hs, map_handle)
@@ -369,7 +560,7 @@ class Dwg:
 
         return self.ent(17 if a else 18, w, **k)
 
-    def text(self, s, p, h=2.5, z=0.0, al=None, n=(0.0, 0.0, 1.0), obl=0.0, rot=0.0, wf=1.0, ha=0, va=0, gen=0, t=0.0, kind=1, tag="", flags=0, style=0, **k):
+    def text(self, s, p, h=2.5, z=0.0, al=None, n=(0.0, 0.0, 1.0), obl=0.0, rot=0.0, wf=1.0, ha=0, va=0, gen=0, t=0.0, kind=1, tag="", flags=0, style=0, lines=False, **k):
         def w(o, hs):
             a = al or p
             if self.old:
@@ -390,7 +581,11 @@ class Dwg:
                 for v in (gen, ha, va):
                     if v:
                         o.bs(v)
-            if kind != 1:
+            if kind != 1 and self.wide:
+                o.rc(0)
+                if self.v >= 1032:
+                    o.rc(4 if lines else 1)
+            if kind != 1 and not (lines and self.v >= 1032):
                 o.tv(tag), o.bs(0), o.rc(flags)
                 if kind == 3:
                     o.tv("Soru?")
@@ -400,7 +595,10 @@ class Dwg:
 
     def mtext(self, s, p, width=0.0, h=2.0, attach=1, d=(1.0, 0.0, 0.0), spacing=1.0, style=0, **k):
         def w(o, hs):
-            o.bd(*p, 0.0, 0.0, 1.0, *d, width, h), o.bs(attach, 5), o.bd(1.0, 2.0), o.tv(s)
+            o.bd(*p, 0.0, 0.0, 1.0, *d, width)
+            if self.wide:
+                o.bd(77.0)  # çerçeve yüksekliği
+            o.bd(h), o.bs(attach, 5), o.bd(1.0, 2.0), o.tv(s)
             if not self.old:
                 o.bs(1), o.bd(spacing), o.bit(0)
             hs.h(style)
@@ -449,6 +647,8 @@ class Dwg:
             else:
                 o.bb(0), o.rd(s[0]), o.dd(s[1], s[0]), o.dd(s[2], s[0])
             o.bd(rot, *n), o.bit(atts)
+            if atts and self.paged:
+                o.bl(len(atts))
             if grid:
                 o.bs(*grid[:2]), o.bd(*grid[2:])
             hs.h(block)
@@ -472,6 +672,13 @@ class Dwg:
 
         def w(o, hs):
             head(o)
+            if self.paged:
+                chain = [first or hs_[seq[0]]] + [hs_[v] for v in seq[1:stop and stop + 1]] if verts else []
+                chain += [last] if last else []
+                o.bl(len(chain))
+                for v in chain + [self.next + 1]:
+                    hs.h(v, 3)
+                return
             hs.h(first or (hs_[seq[0]] if verts else 0), 4)
             hs.h(last or (hs_[seq[-1] if stop is None else stop] if verts else 0), 4), hs.h(self.next + 1, 3)
 
@@ -506,8 +713,16 @@ class Dwg:
     def poly3d(self, verts, closed=0, **k):
         return self.poly(16, lambda o: o.rc(0, closed), [(32, *v, 0.0, 0.0) for v in verts], **k)
 
-    def hatch(self, paths, name="ANSI31", solid=False, pattern=None, style=0, htype=1, **k):
+    def hatch(self, paths, name="ANSI31", solid=False, pattern=None, style=0, htype=1, gradient=None, fit=0, **k):
+        """gradient: (açık mı, renkler); fit: 2010+ eğri kenarının geçiş noktası sayısı"""
+
         def w(o, _):
+            if self.paged:
+                on, colors = gradient or (0, [])
+                o.bl(on), o.bl(0), o.bd(0.3, 0.0), o.bl(0), o.bd(0.0), o.bl(len(colors))
+                for i, c in enumerate(colors):
+                    o.bd(float(i)), o.cmc(*c)
+                o.tv("LINEAR" if on else "")
             o.bd(0.0, 0.0, 0.0, 1.0), o.tv(name), o.bit(solid, 0), o.bl(len(paths))
             for flags, edges in paths:
                 o.bl(flags)
@@ -536,6 +751,10 @@ class Dwg:
                                 o.rd(*c)
                                 if rat:
                                     o.bd(0.7)
+                            if self.wide:
+                                o.bl(fit)
+                                if fit:
+                                    o.rd(*[1.0, 2.0] * (fit + 2))
                 o.bl(1)
                 _.h(0x20, 4)
             o.bs(style, htype)
@@ -550,18 +769,28 @@ class Dwg:
 
     # ---- tablolar
     def table_head(self, o, name):
-        o.tv(name), o.bit(0), o.bs(0), o.bit(0)
+        o.tv(name)
+        if self.wide:
+            o.bs(0)
+        else:
+            o.bit(0), o.bs(0), o.bit(0)
 
-    def mk_layer(self, name, color=7, frozen=0, off=0, locked=0, lt=0, lw=3, h=None):
+    def mk_layer(self, name, color=7, frozen=0, off=0, locked=0, lt=0, lw=3, h=None, rgb=None, names=()):
         def w(o, hs):
             self.table_head(o, name)
             if self.old:
                 o.bit(frozen, off, 0, locked)
             else:
                 o.bs(frozen | off << 1 | locked << 3 | lw << 5)
-            o.bs(color), hs.h(0)
+            if self.paged:
+                o.cmc(color, rgb, names)
+            else:
+                o.bs(color)
+            hs.h(0)
             if not self.old:
                 hs.h(0)
+            if self.wide:
+                hs.h(0x67)
             hs.h(lt)
 
         return self.record(51, w, h=h, reactors=(5, 6))
@@ -574,8 +803,11 @@ class Dwg:
             o.bd(sum(abs(d[0]) for d in dashes) if total is None else total), o.rc(65, len(dashes))
             for d in dashes:
                 d = d + (0, 0, 0.0, 0.0, 1.0, 0.0)[len(d) - 1 :]
-                o.bd(d[0]), o.bs(d[2]), o.rd(d[3], d[4]), o.bd(d[5], d[6]), o.bs(d[1])
-            o.raw(texts.ljust(256, b"\0"))
+                o.bd(d[0]), o.bs(d[2] * (2 if self.wide and d[1] & 2 else 1)), o.rd(d[3], d[4]), o.bd(d[5], d[6]), o.bs(d[1])
+            if not self.wide:
+                o.raw(texts.ljust(256, b"\0"))
+            elif any(len(d) > 1 and d[1] & 2 for d in dashes):
+                o.raw(texts.decode("cp1254").encode("utf-16le").ljust(512, b"\0"))
 
         return self.record(57, w)
 
@@ -590,6 +822,8 @@ class Dwg:
             self.table_head(o, name), o.bit(anon, 0, xref, overlay)
             if not self.old:
                 o.bit(0)
+            if self.paged and not xref and not overlay:
+                o.bl(3)
             o.bd(*base), o.tv(""), hs.h(0)
 
         h = self.record(49, w, h=h)
@@ -626,33 +860,60 @@ class Dwg:
         return self.record(self.cls("SPATIAL_FILTER"), w)
 
     # ---- dosya
+    @property
+    def long_size(self):
+        return self.wide and self.maintenance > 3 or self.v >= 1032
+
     def header(self, ltscale, plinegen):
-        o, r14 = Bits(), self.old
-        o.rl(0), o.bd(412148564080.0, 1.0, 1.0, 1.0)
+        o, r14, r2004 = Bits(self.wide), self.old, self.paged
+        o.rl(0)
+        if self.long_size:
+            o.rl(0)
+        if self.wide:
+            o.rl(0)
+        if self.v >= 1027:
+            o.bll(0x1234567)
+        o.bd(412148564080.0, 1.0, 1.0, 1.0)
         for s in ("m", "", "", ""):
             o.tv(s)
         o.bl(24), o.bl(0)
         if r14:
             o.bs(0)
-        o.h(0)
-        o.bit(1, 1, *[0] * r14, plinegen, *[0] * (6 + r14 + 4 + 2 * r14 + 2 + r14 + 3 + r14 + 2))
-        o.bs(*[1] * (1 + r14 + 5 + r14 + 1 + r14 + 1 + r14), *[0] * 5, *[300] * 14)
+        if not r2004:
+            o.h(0)
+        o.bit(1, 1, *[0] * r14, plinegen, *[0] * (6 + (r14 or r2004) + 4 + 2 * r14 + 2 + r14 + 3 + r14 + 2))
+        o.bs(*[1] * (1 + r14 + 5 + r14 + 1 + r14 + 1 + r14))
+        for v in (7, 0, 1000) if r2004 else ():
+            o.bl(v)
+        o.bs(*[0] * 5, *[300] * 14)
         o.bd(ltscale)
         return o.bytes()
 
     def classes(self):
-        o = Bits()
+        o = Bits(self.wide)
+        if self.wide:
+            o.bl(499 + len(self.CLASSES)), o.bit(1)
+        elif self.paged:
+            o.bs(499 + len(self.CLASSES)), o.rc(0, 0), o.bit(1)
         for i, n in enumerate(self.CLASSES):
             o.bs(500 + i, 0), o.tv("ObjectDBX"), o.tv("AcDb" + n.title()), o.tv(n.lower() if i == 2 else n), o.bit(0), o.bs(0x1F2)
+            for v in (1, 0x19, 0, 0, 0) if self.paged else ():
+                o.bl(v)
+        head = b"\0" * 4 * self.long_size
+        if self.wide:
+            o.text_end()
+            head += struct.pack("<I", len(o.b) + 32)
         b = o.bytes()
-        return struct.pack("<I", len(b)) + b
+        return struct.pack("<I", len(b)) + head + b
 
     def save(self, path, ltscale, plinegen, extra_map=()):
         """extra_map: nesnesi olmayan (dosya dışını gösteren) harita girdileri."""
         n = 3
         start = 0x19 + 9 * n + 2 + 16
         body, sections, at = b"", [], start
-        for k, data in enumerate((self.header(ltscale, plinegen), self.classes())):
+        if self.paged:
+            sections, at = None, 0
+        for k, data in enumerate((self.header(ltscale, plinegen), self.classes()) if not self.paged else ()):
             sections.append((k, at, len(data) + 34))
             data = bytes(16) + data + bytes(18)
             body += data
@@ -678,6 +939,13 @@ class Dwg:
             ph, po = h, off
         maps.append(chunk)
         m = b"".join(struct.pack(">H", len(c) + 2) + c + b"\0\0" for c in maps) + b"\0\2\0\0"
+        if self.paged:
+            c = Container(compress=self.v != 1024)
+            for name, data in (("AcDb:Header", bytes(16) + self.header(ltscale, plinegen)), ("AcDb:Classes", bytes(16) + self.classes()), ("AcDb:Handles", m), ("AcDb:AcDbObjects", body)):
+                c.section(name, data)
+            head = f"AC{self.v}".encode().ljust(0x0B, b"\0") + bytes([self.maintenance, 3]) + bytes(6) + struct.pack("<H", 33)
+            Path(path).write_bytes(head.ljust(0x80, b"\0") + c.finish())
+            return
         sections.append((2, at, len(m)))
         head = f"AC{self.v}".encode().ljust(0x0D, b"\0") + bytes(4) + bytes(2) + struct.pack("<HI", 33, n)
         head += b"".join(struct.pack("<BII", *s) for s in sections)
@@ -690,8 +958,8 @@ SLIGHT = (0.001, -0.002, 0.9999975)
 X, Y = 434000.0, 4188000.0
 
 
-def drawing(version):
-    d = Dwg(version)
+def drawing(version, maintenance=0):
+    d = Dwg(version, maintenance)
     # --- çizgi tipleri, stiller
     dash = d.mk_ltype("KESİK", [(0.5,), (-0.25,)])
     d.mk_ltype("ByLayer", []), d.mk_ltype("CONTINUOUS", []), d.mk_ltype("", [(1.0,), (-1.0,)])
@@ -726,8 +994,8 @@ def drawing(version):
     d.arc((0.0, 0.0, 0.0), 1.0, mode=OWNED, owner=unnamed)
     nameless = d.block("", ent_name="")
     d.arc((0.0, 0.0, 0.0), 2.0, mode=OWNED, owner=nameless)
-    xref = d.block("DIŞBAŞVURU", xref=1)
-    d.block("BİNDİRME", overlay=1)
+    xref = d.block("DIŞBAŞVURU", (5.0, 6.0, 0.0), xref=1)
+    d.block("BİNDİRME", (7.0, 8.0, 0.0), overlay=1)
 
     # --- çizgi: DD biçimleri, kot, ortak alanlar
     for q in ((X, Y), (X + 1e-9, Y + 1e-6), (X + 0.5, Y + 3.25), (X + 1000.0, Y - 5000.0), (-X, 1e-3)):
@@ -806,8 +1074,11 @@ def drawing(version):
         d.ent(35, lambda o, _: o.bd(X, Y, 3.0, 4.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.4, *a))
     ctrl = [(X + i, Y + (i % 3) * 2.0, 0.5) for i in range(6)]
 
-    def spline(o, closed=0, rational=0, fit=False):
-        o.bl(2 if fit else 1), o.bl(3)
+    def spline(o, closed=0, rational=0, fit=False, flags=None):
+        o.bl(2 if fit else 1)
+        if d.v >= 1027:
+            o.bl((9 if fit else 0) if flags is None else flags[0]), o.bl(0 if flags is None else flags[1])
+        o.bl(3)
         if fit:
             o.bd(1e-7, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0), o.bl(len(ctrl))
         else:
@@ -819,6 +1090,8 @@ def drawing(version):
 
     d.ent(36, lambda o, _: spline(o)), d.ent(36, lambda o, _: spline(o, 1, 1)), d.ent(36, lambda o, _: spline(o, fit=True))
     d.ent(45, lambda o, _: (o.bit(0), o.bs(0, 0), o.bl(3), [o.bd(X + i, Y + i * i, 0.0) for i in range(3)]))
+    if d.v >= 1027:  # kapalı bayrağı; özel düğüm dizisi noktalardan önce gelir
+        d.ent(36, lambda o, _: spline(o, flags=(4, 0))), d.ent(36, lambda o, _: spline(o, flags=(8, 15))), d.ent(36, lambda o, _: spline(o, fit=True, flags=(12, 1)))
     # --- taramalar
     ring = [(1, X, Y, X + 9, Y), (1, X + 9, Y, X + 9, Y + 9), (1, X + 9, Y + 9, X, Y + 9), (1, X, Y + 9, X, Y)]
     pat = (0.3, 2.0, [(PI / 4, X, Y, -0.7, 0.7), (0.0, 0.0, 0.0, 0.0, 1.5, 0.5, -0.25, 0.0, -0.25)])
@@ -829,6 +1102,24 @@ def drawing(version):
             d.hatch([(1, [(2, X, Y, 3.0, *a, ccw), (1, X, Y, X + 1, Y)]), (1, [(3, X, Y, 4.0, 3.0, 0.5, *a, ccw)])], "", True)
     d.hatch([(1, [(4, (0.0, 0.0, 1.0, 1.0), [(X, Y), (X + 3, Y + 5), (X + 6, Y)], 0), (4, (0.0, 1.0), [(X + 6, Y), (X + 3, Y - 5)], 1)])], pattern=pat)
     d.hatch([(3, (sq, 1))], "BOZUKDESEN", pattern=(0.1, 1.0, [(0.0,) * 5, (0.0,) * 75])), d.hatch([(3, (sq, 1))], pattern=(0.0, 1.0, [(0.0,) * 5] * 65))
+    if d.paged:
+        # --- 2004+: gerçek renk, renk kataloğu, saydamlık, gradyan
+        tc = d.mk_layer("GERÇEK", 0, rgb=0x12AB7F), d.mk_layer("KATALOG", 0, rgb=0x0080FF, names=("PANTONE 300", "PANTONE")), d.mk_layer("KATMANDAN", 256)
+        for k in tc:
+            d.line((X, Y, 0.0), (X + 21, Y, 0.0), layer=k)
+        for k in (dict(color=0, rgb=0xFF8001), dict(color=5, alpha=128), dict(color=0, rgb=0x000000, alpha=1), dict(color=0, book=True, layer=road), dict(color=0, rgb=5, book=True, alpha=9), dict(color=0), dict(color=256, material=0x68, visual=0x69)):
+            d.line((X, Y, 0.0), (X + 22, Y, 0.0), **k)
+        for g in ((1, [(0, 0x336699), (0, 0xFFFFFF)]), (1, [(5,), (0, 1)]), (1, [(256,)]), (1, []), (0, [(0, 0x445566, ("Kitap", ""))]), (1, [(0, 0x445566, ("", "Kitap"))])):
+            d.hatch([(3, (sq, 1))], "SOLID", True, gradient=g), d.hatch([(3, (sq, 1))], pattern=pat, gradient=g)
+        d.text("stilli", (X, Y), style=st, material=0x68), d.text("stilli", (X, Y), style=st, visual=0x69)
+        d.insert(outer, (X, Y, 0.0), grid=(4, 2, 12.5, 7.0), atts=[lambda own: d.text("ızgara", (X, Y), kind=2, tag="IZ", mode=OWNED, owner=own)])
+        d.text("ab" * 1100, (X, Y)), d.text("漢字 Ω 𝛑" if d.wide else "ANSI", (X, Y))  # 32768 bitten uzun metin akışı
+        d.insert(inner, (X, Y, 0.0), atts=[lambda own: d.text("çok satırlı", (X, Y), kind=2, tag="ÇOK", lines=True, flags=1, mode=OWNED, owner=own)])
+        d.hatch([(1, [(4, (0.0, 1.0), [(X, Y), (X + 3, Y + 5)], 0), (1, X, Y, X + 9, Y)])], pattern=pat, fit=2)
+        # içinde sıfır sayfa olan büyük nesne
+        blob = cfb([("Package", b"dolu" + bytes(59_400) + b"son"), ("\2OlePres000", presentation(wmf(False)))])
+        blob = ole((X, Y + 40, 0.0, X + 80, Y + 40, 0.0, X + 80, Y, 0.0, X, Y, 0.0), blob)
+        d.ent(74, lambda o, _: (o.bs(2, 0), o.bl(len(blob)), o.raw(blob)))
     d.hatch([(1, [(9,)])])  # tanınmayan kenar: nesne atlanır
     # --- yerleşimler
     for s in ((1.0, 1.0, 1.0), (2.5, 2.5, 2.5), (1.0, -1.0, 1.0), (2.0, 2.0, 1.0), (-1.5, 3.0, 1.0)):
@@ -892,8 +1183,16 @@ def drawing(version):
 
 def main():
     out = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).parent.parent / "testdata")
-    for name, version, lts, gen in (("r13", 1012, 2.5, 0), ("r14", 1014, 0.0, 1), ("r2000", 1015, 0.75, 1)):
-        drawing(version).save(out / f"sentetik-{name}.dwg", lts, gen, [(0x0FFF_FFFF, 0x7FFF_FFFF), (0x0FFF_FFFF + 1, -5)])
+    for name, version, lts, gen, maintenance in (
+        ("r13", 1012, 2.5, 0, 0),
+        ("r14", 1014, 0.0, 1, 0),
+        ("r2000", 1015, 0.75, 1, 0),
+        ("r2004", 1018, 1.25, 1, 0),
+        ("r2010", 1024, 3.5, 1, 6),
+        ("r2013", 1027, 0.4, 0, 0),
+        ("r2018", 1032, 5.0, 1, 0),
+    ):
+        drawing(version, maintenance).save(out / f"sentetik-{name}.dwg", lts, gen, [(0x0FFF_FFFF, 0x7FFF_FFFF), (0x0FFF_FFFF + 1, -5)])
 
 
 main()

@@ -35,8 +35,10 @@ fun main(args: Array<String>) {
     }
 }
 
-/** R13, R14, 2000: Rust'ın doğrudan okuduğu sürümler. */
-private fun eskiDwg(b: ByteArray) = String(b, 0, minOf(6, b.size), Charsets.ISO_8859_1) in setOf("AC1012", "AC1014", "AC1015")
+private fun surum(b: ByteArray) = String(b, 0, minOf(6, b.size), Charsets.ISO_8859_1)
+private fun eskiDwg(b: ByteArray) = surum(b) in setOf("AC1012", "AC1014", "AC1015")
+/** Rust'ın doğrudan okuduğu sürümler. */
+private fun dogrudan(b: ByteArray) = eskiDwg(b) || surum(b) in setOf("AC1018", "AC1024", "AC1027", "AC1032")
 
 private fun cevir(out: File, ad: String, b: ByteArray) {
     val t0 = System.nanoTime()
@@ -50,7 +52,7 @@ private fun cevir(out: File, ad: String, b: ByteArray) {
     File(out, "$name.json").bufferedWriter(bufferSize = 1 shl 20).use { w ->
         // Uygulama DWG kayıtlarını metne çevirmeden alır; metinden geçen sayı 18 basamakta kesilir (fastD). Rust'ın
         // doğrudan okuduğu sürümlerde hakem de aynı yolu izler.
-        if (eskiDwg(b)) Kanonik(w).dosya(name, RecBuilder().also { DwgReader(b).write(it); it.flush() }.records, DxfParser.parseFrom("") { DwgReader(b).write(it) })
+        if (dogrudan(b)) Kanonik(w).dosya(name, RecBuilder().also { DwgReader(b).write(it); it.flush() }.records, DxfParser.parseFrom("") { DwgReader(b).write(it) })
         else Kanonik(w).dosya(name, DxfParser.records(dxf), DxfParser.parse(dxf))
     }
     System.err.println("$name: ${(System.nanoTime() - t0) / 1_000_000} ms")

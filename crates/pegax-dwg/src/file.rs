@@ -1,8 +1,12 @@
-//! R13–R2000 dosya yapısı: bölüm bulucu, sınıflar, çizim değişkenleri, nesne haritası.
+//! Dosya yapısı: sınıflar, çizim değişkenleri, nesne haritası. Bölümler R13–2000'de dosyada olduğu gibi, 2004'ten sonra
+//! sıkıştırılmış sayfalardadır ([`crate::container`]).
 
 use crate::bits::{Bad, Bits, Res};
+use crate::container::{Container, Paged};
 use crate::text::Charset;
 use std::collections::HashMap;
+use std::ops::{Deref, Range};
+use std::rc::Rc;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Version {
@@ -12,10 +16,60 @@ pub enum Version {
     R14,
     /// 2000 (AC1015)
     R2000,
+    /// 2004 (AC1018)
+    R2004,
+    /// 2010 (AC1024)
+    R2010,
+    /// 2013 (AC1027)
+    R2013,
+    /// 2018 (AC1032)
+    R2018,
+}
+
+impl Version {
+    /// Metinler ayrı akışta, UTF-16.
+    pub fn unicode(self) -> bool {
+        self >= Version::R2010
+    }
+}
+
+/// Nesne verisi.
+enum Store<'a> {
+    Whole(&'a [u8]),
+    Paged(Paged<'a>),
+}
+
+/// Tek nesnenin baytları: dosyadan, açılmış sayfadan ya da sayfa sınırını aşıyorsa kopyadan.
+pub enum Bytes<'a> {
+    Slice(&'a [u8]),
+    Page(Rc<Vec<u8>>, Range<usize>),
+    Own(Vec<u8>),
+}
+
+impl Deref for Bytes<'_> {
+    type Target = [u8];
+    fn deref(&self) -> &[u8] {
+        match self {
+            Bytes::Slice(b) => b,
+            Bytes::Page(p, r) => &p[r.clone()],
+            Bytes::Own(b) => b,
+        }
+    }
+}
+
+/// Nesne başı: (veri akışının başı, nesnenin bütün boyu, tutamaç akışının bit boyu). Boyutsuz nesnede `None`.
+pub fn object_head(b: &[u8], v: Version) -> Res<Option<(u64, usize, u64)>> {
+    let mut r = Bits::new(b, 0);
+    let size = r.ms()?;
+    if size <= 0 {
+        return Ok(None);
+    }
+    let handles = if v >= Version::R2010 { r.mc()? as u64 } else { 0 };
+    Ok(Some((r.pos, (r.pos / 8) as usize + size as usize + 2, handles))) // + sağlama
 }
 
 pub struct File<'a> {
-    pub data: &'a [u8],
+    store: Store<'a>,
     pub version: Version,
     pub charset: Charset,
     pub ltscale: f64,
@@ -33,6 +87,9 @@ impl<'a> File<'a> {
     pub fn open(data: &'a [u8], version: Version) -> Res<Self> {
         let mut r = Bits::new(data, 0x13 * 8);
         let charset = Charset::new(r.rs()?);
+        if version >= Version::R2004 {
+            return Self::open_paged(data, version, charset);
+        }
         let n = r.rl()?;
         // 0 başlık, 1 sınıflar, 2 nesne haritası; aynı numara yinelenirse sonuncusu
         let mut sections = [None; 3];
@@ -43,17 +100,49 @@ impl<'a> File<'a> {
             }
         }
         let at = |s: u64| Bits::new(data, (s + SENTINEL) * 8);
-        let classes = sections[1].map(|s| read_classes(at(s), &charset)).unwrap_or_default();
+        let classes = sections[1].map(|s| read_classes(at(s), version, 0, &charset)).unwrap_or_default();
         // çizim değişkenleri okunamazsa varsayılanlar geçerli
-        let (ltscale, plinegen) = sections[0].and_then(|s| read_header(at(s), version, &charset).ok().flatten()).unwrap_or((1.0, false));
+        let (ltscale, plinegen) = sections[0].and_then(|s| read_header(at(s), version, 0, &charset).ok().flatten()).unwrap_or((1.0, false));
         let objects = read_object_map(data, sections[2].ok_or(Bad("nesne haritası yok"))?)?;
-        Ok(File { data, version, charset, ltscale, plinegen, classes, objects })
+        Ok(File { store: Store::Whole(data), version, charset, ltscale, plinegen, classes, objects })
+    }
+
+    fn open_paged(data: &'a [u8], version: Version, charset: Charset) -> Res<Self> {
+        let maintenance = *data.get(0x0B).ok_or(Bad("veri sonu aşıldı"))?;
+        let c = Container::open(data)?;
+        let classes = match c.section("AcDb:Classes")? {
+            Some(b) => read_classes(Bits::new(&b, SENTINEL * 8), version, maintenance, &charset),
+            None => HashMap::new(),
+        };
+        let header = c.section("AcDb:Header")?;
+        let (ltscale, plinegen) = header
+            .and_then(|b| read_header(Bits::new(&b, SENTINEL * 8), version, maintenance, &charset).ok().flatten())
+            .unwrap_or((1.0, false));
+        let objects = read_object_map(&c.section("AcDb:Handles")?.ok_or(Bad("nesne haritası yok"))?, 0)?;
+        let store = Store::Paged(c.paged("AcDb:AcDbObjects")?.ok_or(Bad("nesne bölümü yok"))?);
+        Ok(File { store, version, charset, ltscale, plinegen, classes, objects })
+    }
+
+    /// Nesnenin kendi baytları: bozuk nesne komşusuna taşmaz. Konum bölüm dışındaysa ya da sayfası açılamıyorsa `None`.
+    pub fn object(&self, offset: i64) -> Option<Bytes<'_>> {
+        let at = usize::try_from(offset).ok()?;
+        match &self.store {
+            Store::Whole(d) => {
+                let b = d.get(at..)?;
+                let (_, len, _) = object_head(b, self.version).ok()??;
+                Some(Bytes::Slice(&b[..len.min(b.len())]))
+            }
+            Store::Paged(p) => {
+                let (_, len, _) = object_head(&p.slice(at, 24)?, self.version).ok()??;
+                p.slice(at, len)
+            }
+        }
     }
 }
 
 /// Yalnız LTSCALE ve PLINEGEN gerekir; öncekiler sırasıyla atlanır (sıra ODA belgesine göre).
-fn read_header(mut r: Bits, v: Version, cs: &Charset) -> Res<Option<(f64, bool)>> {
-    let r14 = v <= Version::R14;
+fn read_header(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> Res<Option<(f64, bool)>> {
+    let (r14, r2004) = (v <= Version::R14, v >= Version::R2004);
     fn bits(r: &mut Bits, n: usize) -> Res<()> {
         (0..n).try_for_each(|_| r.bit().map(drop))
     }
@@ -61,19 +150,32 @@ fn read_header(mut r: Bits, v: Version, cs: &Charset) -> Res<Option<(f64, bool)>
         (0..n).try_for_each(|_| r.bs().map(drop))
     }
     r.rl()?; // boyut
+    if long_size(v, maintenance) {
+        r.rl()?;
+    }
+    if v.unicode() {
+        r.rl()?; // bit cinsinden boyut
+    }
+    if v >= Version::R2013 {
+        r.bll()?;
+    }
     for _ in 0..4 {
         r.bd()?;
     }
-    for _ in 0..4 {
-        r.tv(cs)?;
+    if !v.unicode() {
+        for _ in 0..4 {
+            r.tv(cs)?;
+        }
     }
     r.bl()?;
     r.bl()?;
     shorts(&mut r, r14 as usize)?;
-    r.handle(0)?;
+    if !r2004 {
+        r.handle(0)?;
+    }
     bits(&mut r, 2 + r14 as usize)?; // DIMASO, DIMSHO
     let plinegen = r.bit()?;
-    bits(&mut r, 6 + r14 as usize)?; // ORTHOMODE … LIMCHECK
+    bits(&mut r, 6 + (r14 || r2004) as usize)?; // ORTHOMODE … LIMCHECK
     bits(&mut r, 4 + 2 * r14 as usize)?; // USRTIMER, SKPOLY, ANGDIR, SPLFRAME
     bits(&mut r, 2 + r14 as usize)?; // MIRRTEXT, WORLDVIEW
     bits(&mut r, 3 + r14 as usize)?; // TILEMODE, PLIMCHECK, VISRETAIN
@@ -82,20 +184,56 @@ fn read_header(mut r: Bits, v: Version, cs: &Charset) -> Res<Option<(f64, bool)>
     shorts(&mut r, 5 + r14 as usize)?; // TREEDEPTH, LUNITS, LUPREC, AUNITS, AUPREC
     shorts(&mut r, 1 + r14 as usize)?; // ATTMODE
     shorts(&mut r, 1 + r14 as usize)?; // PDMODE
+    if r2004 {
+        for _ in 0..3 {
+            r.bl()?;
+        }
+    }
     shorts(&mut r, 5)?; // USERI1–5
     shorts(&mut r, 14)?; // SPLINESEGS … TEXTQLTY
     let s = r.bd()?;
     Ok((s > 1e-9 && s < 1e7).then_some((s, plinegen)))
 }
 
+/// Boyutun üst yarısı da yazılı mı (2010'un sonraki yamaları ve 2018).
+fn long_size(v: Version, maintenance: u8) -> bool {
+    v >= Version::R2010 && maintenance > 3 || v >= Version::R2018
+}
+
 /// Bozuk kayıtta durur; o ana kadar okunan sınıflar geçerlidir.
-fn read_classes(mut r: Bits, cs: &Charset) -> HashMap<i32, String> {
+fn read_classes(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> HashMap<i32, String> {
     let mut out = HashMap::new();
     let start = r.pos / 8;
     let Ok(size) = r.rlu() else { return out };
-    let end = start + 4 + size;
+    // sınıf listesinin sonu (bit); 2007+ metinleri listenin ardındaki akıştadır
+    let mut end = (start + 4 + size) * 8;
+    let mut text = r.clone();
+    let mut head = || -> Res<bool> {
+        if long_size(v, maintenance) {
+            r.rl()?;
+        }
+        if v.unicode() {
+            let flag = (r.pos + r.rlu()?).checked_sub(1).ok_or(Bad("sınıflar"))?;
+            if !text.seek_text(flag)? {
+                return Ok(false);
+            }
+            end = text.pos;
+            r.bl()?;
+            r.bit()?;
+        } else if v == Version::R2004 {
+            r.bs()?;
+            r.rc()?;
+            r.rc()?;
+            r.bit()?;
+        }
+        Ok(true)
+    };
+    if head() != Ok(true) {
+        return out;
+    }
     let mut next = || -> Res<bool> {
-        if r.pos.div_ceil(8) >= end {
+        let done = if v.unicode() { r.pos >= end } else { r.pos.div_ceil(8) >= end / 8 };
+        if done {
             return Ok(false);
         }
         let num = r.bs()?;
@@ -103,11 +241,18 @@ fn read_classes(mut r: Bits, cs: &Charset) -> HashMap<i32, String> {
             return Ok(false);
         }
         r.bs()?; // sürüm
-        r.tv(cs)?; // uygulama
-        r.tv(cs)?; // C++ sınıfı
-        let dxf = r.tv(cs)?;
+                 // uygulama, C++ sınıfı, DXF adı
+        let mut tv = || if v.unicode() { text.tv_utf16() } else { r.tv(cs) };
+        tv()?;
+        tv()?;
+        let dxf = tv()?;
         r.bit()?;
         r.bs()?;
+        if v >= Version::R2004 {
+            for _ in 0..5 {
+                r.bl()?;
+            }
+        }
         out.insert(num, dxf.to_uppercase());
         Ok(true)
     };

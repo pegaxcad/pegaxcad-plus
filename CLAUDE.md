@@ -25,7 +25,7 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 | `crates/pegax-model` | belge (SoA), ekran geometrisi (`tessellate`), arayüz ikili biçimi (`wire`) |
 | `crates/pegax-graph` | bağımlılık grafı |
 | `crates/pegax-io` | dosya açma: biçimi imzadan tanır, belleğe eşler |
-| `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2000 okuma; ncz: iskelet). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
+| `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, 2007 dışında; ncz: iskelet). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
 | `crates/pegax-tin` | üçgen model |
 | `crates/pegax-crs`, `-geoid`, `-calc` | iskelet |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
@@ -47,4 +47,4 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı → 3 DWG 2007 → 4 DWG R2000 yazma → 5 NCZ okuma/yazma → 6 koordinat sistemi + geoit → 7 TIN
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 → 4 DWG R2000 yazma → 5 NCZ okuma/yazma → 6 koordinat sistemi + geoit → 7 TIN

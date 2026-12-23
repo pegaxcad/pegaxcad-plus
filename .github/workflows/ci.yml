@@ -57,7 +57,7 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
-        env: { DOSYA: sample_AC1015.dwg, KATMAN: "0" }
+        env: { DOSYA: sample_AC1032.dwg, KATMAN: "0" }
       - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
       - run: npm test
         working-directory: app

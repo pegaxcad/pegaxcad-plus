@@ -16,8 +16,8 @@ fn random_damage_never_panics() {
         seed ^= seed << 17;
         (seed % n as u64) as usize
     };
-    for name in ["sentetik-r13.dwg", "sentetik-r14.dwg", "sentetik-r2000.dwg"] {
-        let good = testdata(name);
+    for name in ["r13", "r14", "r2000", "r2004", "r2010", "r2013", "r2018"] {
+        let good = testdata(&format!("sentetik-{name}.dwg"));
         for round in 0..400 {
             let mut b = good.clone();
             for _ in 0..1 + round % 40 {
