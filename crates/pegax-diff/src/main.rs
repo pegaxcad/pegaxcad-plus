@@ -2,17 +2,22 @@
 //! karşılaştırır. Fark varsa çıkış kodu 1.
 //!
 //! Rust'ın okuyabildiği DWG doğrudan okunur; ayrıca ürettiği kayıtlar hakemin `<ad>.dwg.dxf` dosyasıyla satır satır
+//! karşılaştırılır. Hakemin kaydettiği her `<ad>.r2000.dwg` için aynı çizim Rust ile de kaydedilip bayt bayt
 //! karşılaştırılır. Henüz çevrilmemiş biçimlerde (DWG 2004+, NCZ) hakemin türettiği DXF okunur.
 
 mod canonical;
 mod compare;
 mod records;
+mod save;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::time::Instant;
+
+/// Hakemin kaydettiği dosyaların son eki.
+const SAVED: &str = ".r2000.dwg";
 
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
@@ -23,7 +28,10 @@ fn main() -> ExitCode {
     let mut names: Vec<String> = std::fs::read_dir(refs)
         .into_iter()
         .flatten()
-        .filter_map(|e| Some(e.ok()?.file_name().to_str()?.strip_suffix(".json")?.to_owned()))
+        .filter_map(|e| {
+            let n = e.ok()?.file_name().to_str()?.to_owned();
+            n.strip_suffix(".json").map(str::to_owned).or_else(|| n.ends_with(SAVED).then_some(n))
+        })
         .collect();
     names.sort();
     if names.is_empty() {
@@ -31,7 +39,8 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     }
     // büyükten küçüğe, çekirdek başına bir dosya
-    let size = |n: &str| std::fs::metadata(refs.join(format!("{n}.json"))).map_or(0, |m| m.len());
+    let size =
+        |n: &str| std::fs::metadata(refs.join(if n.ends_with(SAVED) { n.to_owned() } else { format!("{n}.json") })).map_or(0, |m| m.len());
     names.sort_by_key(|n| std::cmp::Reverse(size(n)));
     let (next, failed) = (AtomicUsize::new(0), AtomicBool::new(false));
     std::thread::scope(|s| {
@@ -54,6 +63,41 @@ fn main() -> ExitCode {
 }
 
 fn check(refs: &Path, data: &Path, name: &str) -> bool {
+    if let Some(source) = name.strip_suffix(SAVED) {
+        // Rust'ın okuyamadığı biçimde (NCZ) hakemin türettiği DXF kaydedilir
+        let dxf = refs.join(format!("{source}.dxf"));
+        let path = if source.to_uppercase().ends_with(".NCZ") { dxf } else { data.join(source) };
+        let t = Instant::now();
+        // bozuk sayılı köşeyi hakemin düzenleyicisi 0 sayar, görüntüleyicisi (ve Rust belgesi) atlar; kotu eksik köşeli
+        // eğride düzenleyici koordinatları kaydırır. Aynı durumlar düzgün sayılı sentetik-kayit.dxf ile karşılaştırılır, burada yalnız kaydın tamamlandığına bakılır
+        if ["sentetik-1254.dxf", "sentetik-utf8.dxf"].contains(&source) {
+            return match save::writes(&path) {
+                Ok(()) => {
+                    println!("– {name}: bozuk sayılar; kaydediliyor, hakemle karşılaştırılmadı");
+                    true
+                }
+                Err(e) => {
+                    println!("✗ {name}: {e}");
+                    false
+                }
+            };
+        }
+        return match save::compare(&path, &refs.join(name)) {
+            Ok((s, len)) => {
+                println!(
+                    "✓ {name}: kayıt bayt bayt aynı ({len} bayt, {} nesne, {} kaydedilmeyen, {} ms)",
+                    s.written,
+                    s.dropped,
+                    t.elapsed().as_millis()
+                );
+                true
+            }
+            Err(e) => {
+                println!("✗ {name}: kayıt farklı: {e}");
+                false
+            }
+        };
+    }
     let derived = refs.join(name);
     let mut source = name.strip_suffix(".dxf").and_then(|n| [data, refs].map(|d| d.join(n)).into_iter().find(|p| p.exists()));
     if let Some(dwg) = &source {

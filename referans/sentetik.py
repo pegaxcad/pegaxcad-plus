@@ -20,7 +20,8 @@ TEXTS = ["1234", "%%uAlt%%u çizgi", "Ø%%C %%d%%P", "  boşluklu  ", "", " ", r
 
 
 class Gen:
-    def __init__(self, seed):
+    def __init__(self, seed, broken=True):
+        self.broken = broken  # sayı yerine metin ya da boş değer; eğride köşelerin yalnız bir kısmında kot
         self.r = random.Random(seed)
         self.o = []
         self.h = 0x100
@@ -32,16 +33,16 @@ class Gen:
     def num(self, v):
         """Aynı sayının değişik yazımları."""
         k = self.r.randrange(40)
-        return {0: f"{v:.3f}", 1: f"{v:e}", 2: f"  {v} ", 3: f"{v:+.6f}", 4: f"{v:.25f}", 5: f"{v:.0f}.", 6: "abc", 7: ""}.get(k, repr(v))
+        return {0: f"{v:.3f}", 1: f"{v:e}", 2: f"  {v} ", 3: f"{v:+.6f}", 4: f"{v:.25f}", 5: f"{v:.0f}.", **({6: "abc", 7: ""} if self.broken else {})}.get(k, repr(v))
 
     def c(self, code, v):
         self.g(code, self.num(v))
 
-    def xy(self, code=0, s=400.0, z=True):
+    def xy(self, code=0, s=400.0, z=True, always=False):
         base = (434000.0, 4188000.0) if s > 100 else (0.0, 0.0)
         for k, b in enumerate(base):
             self.c(10 * (k + 1) + code, b + self.r.uniform(-s, s))
-        if z and self.r.random() < 0.7:
+        if z and (always or self.r.random() < 0.7):
             self.c(30 + code, self.r.choice([0.0, 100.25, self.r.uniform(-5, 900)]))
 
     def head(self, t):
@@ -169,10 +170,11 @@ class Gen:
             self.normal()
         elif t == "SPLINE":
             self.g(70, r.choice([8, 9]))
+            z = dict(z=True) if self.broken else r.choice([dict(z=False), dict(always=True)])
             for _ in range(r.randrange(0, 7)):
-                self.xy(0, s)
+                self.xy(0, s, **z)
             for _ in range(r.choice([0, 0, 1, 2, 5])):
-                self.xy(1, s)
+                self.xy(1, s, **z)
         elif t == "LEADER":
             for _ in range(r.randrange(1, 5)):
                 self.xy(0, s)
@@ -234,6 +236,17 @@ class Gen:
         if r.random() < 0.15:
             self.g(450, 1, 421, 0x3366CC)
 
+    def saving(self):
+        """Yalnız kaydetmede fark eden durumlar."""
+        g = self.g
+        g(0, "INSERT", 8, "A<b>/c", 2, "AGAC", 66, 1, 10, 434000, 20, 4188000)
+        for k, tag in enumerate(["PARSEL NO", "Ada/No", ""]):
+            g(0, "ATTRIB", 8, "0", 10, 434000 + k, 20, 4188000, 40, 1, 1, f"{k}", 2, tag, 70, 0, 7, "Başlık/1")
+        g(0, "SEQEND", 0, "TEXT", 8, "a_B__C", 10, 434000, 20, 4188000, 40, 1, 7, "yalnız burada", 1, "漢字 Ω €")
+        for dz in (0, 5e-10, 2e-9, 1e-6, 0.5):   # kot farkı 1e-9'dan küçükse düz çoklu çizgi
+            g(0, "POLYLINE", 8, "0", 66, 1, 70, 8, 0, "VERTEX", 10, 434000, 20, 4188000, 30, 100, 70, 32)
+            g(0, "VERTEX", 10, 434010, 20, 4188000, 30, repr(100 + dz), 70, 32, 0, "SEQEND")
+
     def file(self, count, odd):
         g = self.g
         g(999, "PegaXCad+ sentetik sınama dosyası", 0, "SECTION", 2, "HEADER", 9, "$ACADVER", 1, "AC1015", 9, "$LTSCALE", 40, "1.5", 9, "$PLINEGEN", 70, int(odd), 0, "ENDSEC")
@@ -244,11 +257,17 @@ class Gen:
         g(0, "LTYPE", 2, "TEK", 49, 5, 0, "ENDTAB", 0, "TABLE", 2, "LAYER")
         for n, c, f, lt, lw in [("YOL", 3, 0, "KESIK", 30), ("Şev", 40, 0, "GRO", -3), ("İSTİNAT", 5, 0, "Continuous", 50), ("GİZLİ", -4, 0, "Nokta", 0), ("gizli", -6, 0, "NOKTA", 9), ("DONUK", 2, 1, "TEK", 13), ("Yol", 1, 0, "GRO", 70)]:
             g(0, "LAYER", 2, n, 70, f, 62, c, 6, lt, 370, lw)
-        g(0, "ENDTAB", 0, "ENDSEC", 0, "SECTION", 2, "BLOCKS")
+        g(0, "ENDTAB")
+        if not self.broken:
+            g(0, "TABLE", 2, "STYLE", 0, "STYLE", 2, "Standard", 3, "romans.shx", 41, 0.9)
+            g(0, "STYLE", 2, "Başlık/1", 3, "arial.ttf", 4, "buyuk.shx", 40, 2.5, 41, 0, 50, 15, 70, 4, 71, 2, 0, "STYLE", 2, "BAşLıK/1", 3, "x.shx", 0, "ENDTAB")
+        g(0, "ENDSEC", 0, "SECTION", 2, "BLOCKS")
         for i, b in enumerate(BLOCKS):
             g(0, "BLOCK", 8, "0", 2, b, 70, 0, 10, i, 20, -i, 30, 0)
             for _ in range(12):
                 self.entity(10.0, BLOCKS[:i])
+            if not self.broken:   # stil tabloda yok: tanıtıcı sırası blokların dolaşma sırasıyla verilir
+                g(0, "TEXT", 8, "0", 10, 1, 20, 1, 40, 1, 7, f"stil {b}", 1, "yazı")
             if b == "DIS":   # yerleşim içindeki ölçü bloğu: çizgi tipi çevredeki yerleşimden gelmeli
                 g(0, "DIMENSION", 8, "0", 2, "OLCU")
             if b == "OLCU":
@@ -257,6 +276,8 @@ class Gen:
                 g(0, "INSERT", 8, "0", 2, b, 10, 1, 20, 0)
             g(0, "ENDBLK")
         g(0, "ENDSEC", 0, "SECTION", 2, "ENTITIES")
+        if not self.broken:
+            self.saving()
         for _ in range(count):
             self.entity(400.0, BLOCKS)
             if odd and self.r.random() < 0.02:
@@ -281,8 +302,15 @@ class Gen:
 
 def main():
     out = Path(sys.argv[1])
-    for name, seed, count, odd, enc, nl in [("sentetik-1254.dxf", 20, 1500, False, "cp1254", "\r\n"), ("sentetik-utf8.dxf", 23, 1500, True, "utf-8", "\n")]:
-        x = Gen(seed)
+    files = [
+        ("sentetik-1254.dxf", 20, 1500, False, "cp1254", "\r\n", True),
+        ("sentetik-utf8.dxf", 23, 1500, True, "utf-8", "\n", True),
+        # kaydetme karşılaştırması: bozuk sayılı köşeyi hakemin görüntüleyicisi atlar, düzenleyicisi 0 sayar;
+        # kotu eksik köşeli eğride de koordinatları kaydırır
+        ("sentetik-kayit.dxf", 31, 1500, False, "utf-8", "\n", False),
+    ]
+    for name, seed, count, odd, enc, nl, broken in files:
+        x = Gen(seed, broken)
         x.file(count, odd)
         t = "".join(f"{c:>3}{nl}{v}{nl}" for c, v in x.o)
         if odd:   # hizası bozuk satır: yalnız o satır atlanmalı

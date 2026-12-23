@@ -141,7 +141,7 @@ impl<'a> Tess<'a> {
         let lt_refs = doc
             .names()
             .iter()
-            .map(|n| match n.as_str() {
+            .map(|n| match n.to_uppercase().as_str() {
                 "BYLAYER" => LtRef::ByLayer,
                 "BYBLOCK" => LtRef::ByBlock,
                 "CONTINUOUS" => LtRef::Fixed(None),
@@ -151,7 +151,7 @@ impl<'a> Tess<'a> {
         Tess {
             doc,
             opt,
-            layer_lt: doc.layers.iter().map(|l| l.linetype.as_deref().and_then(|n| doc.line_type_id(n))).collect(),
+            layer_lt: doc.layers.iter().map(|l| l.linetype.as_deref().and_then(|n| doc.line_type_id(&n.to_uppercase()))).collect(),
             layers,
             layer_index,
             names: doc.names().iter().map(|n| NameInfo { layer: None, is_zero: n == "0" }).collect(),
@@ -306,7 +306,8 @@ impl<'a> Tess<'a> {
             }
             Kind::Ellipse => self.ellipse(f, &tfo, st, pat),
             Kind::Spline => {
-                let (ctl, fit) = f.split_at(ints[1] as usize);
+                let (ctl, rest) = f.split_at(ints[1] as usize);
+                let fit = &rest[..ints[2] as usize];
                 let src = if fit.len() >= 4 { fit } else { ctl };
                 if src.len() >= 4 {
                     let p = &src[..src.len() & !1];

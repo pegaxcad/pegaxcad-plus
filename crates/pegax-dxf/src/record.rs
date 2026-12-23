@@ -1,6 +1,20 @@
 use crate::num;
 use pegax_model::text::trim;
 
+/// Yalnız belgeye giden gruplar ([`Sink::extra`]). DXF'te olmayan kodlardır; dosyadan gelse de zararsızdır.
+pub mod extra {
+    /// Katmanın çizgi kalınlığı: kaydedilir, görüntüyü değiştirmez.
+    pub const LAYER_LINEWEIGHT: i32 = 100_370;
+    /// TEXT kaydı aslında önceki INSERT'in özniteliğidir: etiketi ve stili.
+    pub const TAG: i32 = 100_002;
+    pub const STYLE: i32 = 100_007;
+    /// Görüntü için türetilmiş nesne; kaydedilmez.
+    pub const DERIVED: i32 = 100_060;
+    /// Düzlemsel nesnenin dünya kotu. Hakemin DWG okuyucusu bunu (görüntüde gerekmediği için) atar; kayıtta eş yükselti
+    /// eğrisinin kotu silinmesin diye korunur. Hakemden bilinçli ayrılık: bkz. CLAUDE.md.
+    pub const ELEVATION: i32 = 100_038;
+}
+
 /// Kayıt çıkışı: `g(0, tür)` yeni kayıt başlatır. DXF dışındaki okuyucular (DWG, NCZ) metin üretmeden buraya yazar.
 pub trait Sink {
     fn g(&mut self, code: i32, v: &str);
@@ -9,6 +23,8 @@ pub trait Sink {
     fn gi(&mut self, code: i32, v: i32) {
         self.g(code, &v.to_string());
     }
+    /// DXF karşılığı olmayan ya da görüntüyü değiştirmemesi gereken bilgi ([`extra`]); DXF metni yazan çıkışlar yok sayar.
+    fn extra(&mut self, _code: i32, _v: &str) {}
 }
 
 /// Grup değeri: dosyadan ödünç metin ya da (DXF metninden geçmeyen okuyucularda) doğrudan sayı.
@@ -126,6 +142,9 @@ impl Sink for Builder {
             self.codes.push(code);
             self.vals.push(Ok(at..self.text.len()));
         }
+    }
+    fn extra(&mut self, code: i32, v: &str) {
+        self.g(code, v);
     }
     fn gd(&mut self, code: i32, v: f64) {
         if self.open {

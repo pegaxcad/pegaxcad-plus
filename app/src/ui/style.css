@@ -46,10 +46,11 @@ li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowr
 .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); background: var(--canvas); }
 .empty h1 { font-size: 18px; font-weight: 600; color: var(--text); }
 .notice { position: absolute; top: 45%; width: 100%; text-align: center; color: var(--muted); }
-.error {
+.message {
   position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: min(560px, 90%);
-  display: flex; gap: 16px; align-items: center; padding: 12px 16px; background: #3a1f1f; border: 1px solid #8a4040; border-radius: 6px;
+  display: flex; gap: 16px; align-items: center; padding: 12px 16px; background: var(--raised); border: 1px solid var(--muted); border-radius: 6px;
 }
+.message.error { background: #3a1f1f; border-color: #8a4040; }
 
 footer { display: flex; gap: 20px; padding: 4px 12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .coord { display: flex; align-items: baseline; gap: 5px; color: var(--muted); white-space: nowrap; }

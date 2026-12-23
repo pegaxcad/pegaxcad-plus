@@ -5,7 +5,7 @@ mod num;
 mod reader;
 mod record;
 
-pub use record::{Builder, Sink};
+pub use record::{extra, Builder, Sink};
 
 use pegax_model::Document;
 use std::borrow::Cow;

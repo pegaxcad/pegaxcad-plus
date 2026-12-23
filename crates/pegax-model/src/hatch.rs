@@ -14,9 +14,30 @@ pub struct Hatch {
     pub lines: Vec<Vec<f64>>,
     /// gradyanın ilk rengi (ARGB)
     pub grad_color: Option<i32>,
+    /// desen adı; dosyada yoksa boş
+    pub name: String,
+    /// derece
+    pub angle: f64,
+    pub scale: f64,
+    /// DXF 75: 0 olağan, 1 en dış, 2 yoksay
+    pub style: i32,
+    /// DXF 76: 0 kullanıcı, 1 hazır, 2 özel desen
+    pub kind: i32,
 }
 
 impl Hatch {
+    /// Dosyadaki 10/20 dizisinin olağan hali: kot noktası (0,0) ve çoklu çizgi döngüleri, aralarında NaN çifti.
+    pub fn outline(&self) -> Vec<f64> {
+        let mut v = vec![0.0, 0.0];
+        for (k, l) in self.loops.iter().enumerate() {
+            if k > 0 {
+                v.extend([f64::NAN; 2]);
+            }
+            v.extend(l);
+        }
+        v
+    }
+
     /// Desen çizgileri (AutoCAD gibi): her aile için taban noktasından öteleme adımlarıyla paralel çizgiler; döngüler
     /// çift-tek kuralıyla kırpılır, kesik deseni (pozitif çizgi, negatif boşluk) uygulanır.
     /// Çok sık desenlerde aile başına en çok 4000 çizgi, tarama başına 80 000 parça.

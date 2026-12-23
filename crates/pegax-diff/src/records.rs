@@ -44,7 +44,7 @@ pub fn compare(source: &Path, reference: &Path) -> Result<Option<usize>, String>
     match pegax_io::with_bytes(source, |b| pegax_dwg::write_dxf(b, &mut c)).map_err(|e| e.to_string())? {
         Err(pegax_dwg::Error::NotDwg | pegax_dwg::Error::Unsupported(_)) => return Ok(None),
         Err(e) => return Err(e.to_string()),
-        Ok(()) => {}
+        Ok(_) => {}
     }
     if let Some(e) = c.error {
         return Err(e);

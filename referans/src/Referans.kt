@@ -10,8 +10,8 @@ import java.io.File
  *  - .dxf → <ad>.json
  *  - .dwg / .ncz → motorun ürettiği DXF kayıtları <ad>.dxf olarak yazılır, sonra o DXF'in <ad>.dxf.json çıktısı.
  *    Böylece Rust DXF okuyucusu, DWG/NCZ okuyucular çevrilmeden de gerçek proje verisiyle sınanır.
- *  - R13–2000 DWG dışındaki her çizim ayrıca motorun yazıcısıyla <ad>.r2000.dwg olarak kaydedilir ve o da okunur:
- *    Rust DWG okuyucusu gerçek proje büyüklüğünde R2000 dosyasıyla sınanır.
+ *  - Her çizim ayrıca motorun yazıcısıyla <ad>.r2000.dwg olarak kaydedilir: Rust yazıcısının çıktısı onunla bayt bayt
+ *    karşılaştırılır. R13–2000 DWG dışındakiler geri de okunur (okuyucu gerçek proje büyüklüğünde R2000 ile sınanır).
  */
 fun main(args: Array<String>) {
     I18n.en = false
@@ -27,12 +27,20 @@ fun main(args: Array<String>) {
     for (p in args.drop(1)) {
         val f = File(p); val b = f.readBytes()
         cevir(out, f.name, b)
-        if (!eskiDwg(b)) {
-            val ad = f.name + ".r2000.dwg"; val dwg = DwgWriter2000(CadModel.load(b)).write()
-            File(out, ad).writeBytes(dwg)
-            cevir(out, ad, dwg)
-        }
+        val ad = f.name + ".r2000.dwg"; val dwg = DwgWriter2000(model(b)).write()
+        File(out, ad).writeBytes(dwg)
+        if (!eskiDwg(b)) cevir(out, ad, dwg)
     }
+}
+
+/**
+ * CadModel.load'un telefon belleği için tembel çalışan yolları kapalı: büyük dosyada görünüm kutusunun örnek sayısını
+ * değiştirir, aynı tanıtıcılı nesnelerde de görüntüleyiciden ayrılır (ikisini birden tutar).
+ */
+private fun model(b: ByteArray): CadModel {
+    CadModel.lazyBlocks = false
+    if (!dogrudan(b)) return CadModel.load(b)
+    return CadModel.fromRecords(RecBuilder().also { rb -> DwgReader(b).apply { hatchOutlines = false; attribs = true }.write(rb); rb.flush() }.records)
 }
 
 private fun surum(b: ByteArray) = String(b, 0, minOf(6, b.size), Charsets.ISO_8859_1)
@@ -166,7 +174,9 @@ internal class Kanonik(private val w: BufferedWriter) {
             }
             "POLYLINE" -> {
                 val fl = r.int(70); int("bayrak", fl); ints("ag", intArrayOf(r.int(71), r.int(72)))
-                nums("n", DoubleArray(verts.size * 4) { val v = verts[it / 4]; when (it % 4) { 0 -> v.d(10); 1 -> v.d(20); 2 -> v.d(30); else -> v.d(42) } })
+                // 2B çoklu çizgide kotu yazılmamış köşe nesnenin kotundadır (CadModel ile aynı)
+                fun kot(v: Rec) = if (fl and (8 or 16 or 64) == 0 && !v.has(30)) r.d(30) else v.d(30)
+                nums("n", DoubleArray(verts.size * 4) { val v = verts[it / 4]; when (it % 4) { 0 -> v.d(10); 1 -> v.d(20); 2 -> kot(v); else -> v.d(42) } })
                 ints("koseBayrak", IntArray(verts.size) { verts[it].int(70) })
                 if (fl and 64 != 0) ints("yuz", IntArray(verts.size * 4) { verts[it / 4].int(71 + it % 4) })
             }

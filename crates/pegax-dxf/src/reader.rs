@@ -1,13 +1,13 @@
 //! Kayıtlardan belge kurma.
 
-use crate::record::{Rec, Val};
+use crate::record::{extra, Rec, Val};
 use pegax_geom::arc::arc_points;
 use pegax_model::color::{aci, true_color};
-use pegax_model::document::{Common, FLAG_HIDDEN, FLAG_PAPER};
+use pegax_model::document::{Common, FLAG_DERIVED, FLAG_HIDDEN, FLAG_PAPER};
 use pegax_model::hatch::Hatch;
 use pegax_model::mtext::parse_f64;
-use pegax_model::text::trim;
-use pegax_model::{Block, Document, EntityTable, Kind, Layer, LineType, LineTypeElement, NameId};
+use pegax_model::text::{eq_ignore_case, sym_key, trim};
+use pegax_model::{Block, Document, EntityTable, Kind, Layer, LayerState, LineType, LineTypeElement, LineTypeRecord, NameId, TextStyle};
 use std::collections::HashMap;
 
 /// Hatalı dosyada belleği koruyan sınırlar (hakemle aynı).
@@ -35,6 +35,7 @@ struct Poly {
     common: Common,
     source: u32,
     ints: [i32; 3],
+    elevation: f64,
     vflags: Vec<i32>,
     faces: Vec<i32>,
 }
@@ -81,6 +82,7 @@ impl Reader {
         match (self.section.as_str(), r.kind) {
             ("TABLES", "LTYPE") => self.line_type(r),
             ("TABLES", "LAYER") => self.layer(r),
+            ("TABLES", "STYLE") => self.style(r),
             ("BLOCKS", "BLOCK") => {
                 self.close_block();
                 let name = r.s(2).or(r.s(3)).map(|n| trim(n).to_uppercase());
@@ -134,6 +136,15 @@ impl Reader {
     }
 
     fn line_type(&mut self, r: &Rec) {
+        if let Some(name) = r.name(2).filter(|n| !["", "ByLayer", "ByBlock", "Continuous"].iter().any(|b| eq_ignore_case(n, b))) {
+            let l = LineTypeRecord {
+                name: name.to_owned(),
+                description: r.s(3).unwrap_or("").to_owned(),
+                total: r.d(40),
+                dashes: r.iter().filter(|(c, _)| *c == 49).map(|(_, v)| v.real().unwrap_or(0.0)).collect(),
+            };
+            put(&mut self.doc.line_type_records, l, |l| &l.name);
+        }
         let Some(name) = r.upper(2) else { return };
         if matches!(name.as_str(), "CONTINUOUS" | "BYLAYER" | "BYBLOCK") {
             return;
@@ -170,6 +181,21 @@ impl Reader {
         }
     }
 
+    fn style(&mut self, r: &Rec) {
+        let Some(name) = r.name(2).filter(|n| !n.is_empty()) else { return };
+        let s = TextStyle {
+            name: name.to_owned(),
+            font: r.name(3).unwrap_or("").to_owned(),
+            big_font: r.name(4).unwrap_or("").to_owned(),
+            height: r.d(40),
+            width: r.d_or(41, 1.0),
+            oblique: r.d(50),
+            flags: r.int(70),
+            generation: r.int(71),
+        };
+        put(&mut self.doc.styles, s, |s| &s.name);
+    }
+
     fn layer(&mut self, r: &Rec) {
         let Some(name) = r.name(2) else { return };
         let c = r.int_or(62, 7);
@@ -182,14 +208,19 @@ impl Reader {
             color: true_color_of(r).map_or_else(|| aci(c.wrapping_abs()), true_color),
             visible: c >= 0 && !frozen,
             lineweight: -3,
+            saved: LayerState::default(),
             linetype: None,
         });
         let l = &mut self.doc.layers[k];
         if let Some(w) = lineweight(r) {
-            l.lineweight = w;
+            (l.lineweight, l.saved.lineweight) = (w, w);
+        } else if r.has(extra::LAYER_LINEWEIGHT) {
+            l.saved.lineweight = r.int(extra::LAYER_LINEWEIGHT);
         }
-        if let Some(t) = r.upper(6) {
-            l.linetype = Some(t);
+        l.saved.color = true_color_of(r).map_or_else(|| aci(c.wrapping_abs().clamp(1, 255)), true_color);
+        l.saved.visible = c >= 0 && !frozen;
+        if let Some(t) = r.name(6) {
+            l.linetype = Some(t.to_owned());
         }
     }
 
@@ -229,9 +260,11 @@ impl Reader {
             color: r.int_or(62, 256),
             true_color: true_color_of(r).map(|c| c as u32 & 0xFF_FFFF),
             lineweight: lineweight(r),
-            linetype: r.upper(6).map_or(NameId::NONE, |n| self.doc.intern(&n)),
+            linetype: r.name(6).map_or(NameId::NONE, |n| self.doc.intern(n)),
             linetype_scale: Some(r.d_or(48, 1.0)).filter(|s| *s > 1e-9).unwrap_or(1.0),
-            flags: if r.int(67) == 1 { FLAG_PAPER } else { 0 } | if r.int(60) == 1 { FLAG_HIDDEN } else { 0 },
+            flags: if r.int(67) == 1 { FLAG_PAPER } else { 0 }
+                | if r.int(60) == 1 { FLAG_HIDDEN } else { 0 }
+                | if r.has(extra::DERIVED) { FLAG_DERIVED } else { 0 },
             normal,
             elevation: if r.kind == "LWPOLYLINE" { r.d(38) } else { r.d(30) },
         }
@@ -249,15 +282,36 @@ impl Reader {
         let common = self.common(r);
         if kind == Kind::Polyline {
             let ints = [r.int(70), r.int(71), r.int(72)];
-            self.poly = Some(Poly { in_block, common, source, ints, vflags: vec![], faces: vec![] });
+            self.poly = Some(Poly { in_block, common, source, ints, elevation: r.d(30), vflags: vec![], faces: vec![] });
             return;
         }
+        let text = matches!(kind, Kind::Text | Kind::Attrib | Kind::MText);
+        let style = r.name(7).or(r.name(extra::STYLE)).filter(|s| text && !s.is_empty()).map_or(NameId::NONE, |s| self.doc.intern(s));
+        let tag = if kind == Kind::Attrib { r.name(2) } else { r.name(extra::TAG) }.map(|s| self.doc.intern(s));
         let t = table(&mut self.doc, in_block);
-        let mut hatch = None;
-        geometry(kind, r, t, &mut hatch);
+        geometry(kind, r, t, style);
         let id = t.finish(kind, &common, source);
-        if let Some(h) = hatch {
-            t.set_hatch(id, h);
+        match kind {
+            Kind::Hatch => {
+                let h = parse_hatch(r);
+                // kaydedilen dosyada sınır ham noktalarıyla durur; çoğu taramada döngülerden türetilebilir
+                let raw = outline(r);
+                let derived = h.as_ref().map(Hatch::outline);
+                if derived.is_none_or(|d| d.len() != raw.len() || d.iter().zip(&raw).any(|(a, b)| a.to_bits() != b.to_bits())) {
+                    t.set_outline(id, raw);
+                }
+                if let Some(h) = h {
+                    t.set_hatch(id, h);
+                }
+            }
+            Kind::LwPolyline if r.d(43) > 0.0 => t.set_width(id, r.d(43)),
+            _ => {}
+        }
+        if let Some(tag) = tag {
+            t.set_tag(id, tag);
+        }
+        if let Some(z) = r.name(extra::ELEVATION).and_then(|z| z.parse().ok()).filter(|z: &f64| z.is_finite()) {
+            t.set_elevation(id, z);
         }
         if kind == Kind::Insert {
             let dict = xdictionary(r);
@@ -270,7 +324,9 @@ impl Reader {
 
     fn vertex(&mut self, r: &Rec) {
         let Some(p) = &mut self.poly else { return };
-        table(&mut self.doc, p.in_block).push_fs(&[r.d(10), r.d(20), r.d(30), r.d(42)]);
+        // 2B çoklu çizgide köşenin kotu yazılmamışsa nesneninki geçerlidir
+        let z = r.d_or(30, if p.ints[0] & (8 | 16 | 64) == 0 && !r.has(30) { p.elevation } else { 0.0 });
+        table(&mut self.doc, p.in_block).push_fs(&[r.d(10), r.d(20), z, r.d(42)]);
         p.vflags.push(r.int(70));
         if p.ints[0] & 64 != 0 {
             p.faces.extend([71, 72, 73, 74].map(|c| r.int(c)));
@@ -286,8 +342,32 @@ fn table(doc: &mut Document, in_block: bool) -> &mut EntityTable {
     }
 }
 
+/// Tabloya kayıt ekler; aynı adlı kayıt varsa yerinde değişir.
+fn put<T>(list: &mut Vec<T>, v: T, name: impl Fn(&T) -> &str) {
+    let key = sym_key(name(&v));
+    match list.iter_mut().find(|x| sym_key(name(x)) == key) {
+        Some(x) => *x = v,
+        None => list.push(v),
+    }
+}
+
+/// Taramanın bütün 10/20 değerleri; döngüler arasında NaN çifti.
+fn outline(r: &Rec) -> Vec<f64> {
+    let mut v = vec![];
+    let mut first = true;
+    for (c, x) in r.iter() {
+        match c {
+            92 if std::mem::take(&mut first) => {}
+            92 => v.extend([f64::NAN; 2]),
+            10 | 20 => v.push(x.real().unwrap_or(0.0)),
+            _ => {}
+        }
+    }
+    v
+}
+
 /// Türe özgü veriler; düzen [`Kind`] belgesindedir.
-fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>) {
+fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
     let doubles = |t: &mut EntityTable, codes: &[i32]| codes.iter().for_each(|c| t.push_f(r.d(*c)));
     let sequence = |t: &mut EntityTable, a: i32, b: i32| {
         let mut n = 0;
@@ -337,6 +417,8 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
             t.push_i(r.int(72));
             t.push_i(r.int(if kind == Kind::Attrib { 74 } else { 73 }));
             t.push_i(r.has(11) as i32);
+            t.push_i(style.0 as i32);
+            t.push_i(r.int(73));
             t.push_str(Some(&[r.s(1).unwrap_or("")]));
         }
         Kind::MText => {
@@ -344,6 +426,7 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
             t.push_fs(&[r.d_or(40, 1.0), r.d(50), r.d(41), r.d_or(44, 1.0), r.d(11), r.d(21)]);
             t.push_i(r.int_or(71, 1));
             t.push_i(r.has(11) as i32);
+            t.push_i(style.0 as i32);
             let mut parts: Vec<&str> = r.iter().filter(|(c, _)| *c == 3).map(|(_, v)| v.str()).collect();
             parts.extend(r.s(1));
             t.push_str(Some(&parts));
@@ -363,9 +446,11 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
         }
         Kind::Spline => {
             t.push_i(r.int(70));
-            let n = sequence(t, 10, 20);
-            t.push_i(n);
-            sequence(t, 11, 21);
+            for (a, b) in [(10, 20), (11, 21), (30, 30)] {
+                let n = sequence(t, a, b);
+                t.push_i(n);
+            }
+            sequence(t, 31, 31);
         }
         Kind::Leader => {
             sequence(t, 10, 20);
@@ -373,7 +458,6 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, hatch: &mut Option<Hatch>)
         Kind::Ole2Frame => doubles(t, &[10, 20, 11, 21]),
         Kind::Hatch => {
             t.push_f(r.d(30));
-            *hatch = parse_hatch(r);
         }
         Kind::Other => t.push_str(Some(&[r.kind])),
         Kind::Polyline => unreachable!("VERTEX'lerle birlikte kapanır"),
@@ -502,6 +586,11 @@ fn parse_hatch(r: &Rec) -> Option<Hatch> {
     let mut h = Hatch {
         solid: r.int(70) == 1 || gradient,
         grad_color: r.v(421).filter(|_| gradient).and_then(Val::int).map(true_color),
+        name: r.name(2).unwrap_or("").to_owned(),
+        angle: r.d(52),
+        scale: r.d_or(41, 1.0),
+        style: r.int(75),
+        kind: r.int_or(76, 1),
         ..Default::default()
     };
     let mut c = Cursor { r, k: r.codes.iter().position(|c| *c == 91)? };

@@ -3,7 +3,12 @@
 
 use serde::Serialize;
 use std::path::PathBuf;
+use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
+
+/// Açık belge: kaydederken dosya yeniden okunmaz.
+#[derive(Default)]
+struct Open(Arc<Mutex<Option<Arc<pegax_model::Document>>>>);
 
 /// Arayüzün çevirdiği hata: kod + ayrıntı.
 #[derive(Debug, Serialize)]
@@ -26,22 +31,58 @@ impl From<pegax_io::Error> for CommandError {
     }
 }
 
+impl From<pegax_io::SaveError> for CommandError {
+    fn from(e: pegax_io::SaveError) -> Self {
+        match e {
+            pegax_io::SaveError::Io(e) => CommandError { code: "save_io", detail: e.to_string() },
+            pegax_io::SaveError::TooLarge => CommandError { code: "too_large", detail: String::new() },
+        }
+    }
+}
+
+#[derive(Serialize)]
+struct Saved {
+    written: usize,
+    /// DWG 2000'e yazılamayan nesne sayısı
+    dropped: usize,
+}
+
+/// Uzun iş arayüzü durdurmasın.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, CommandError> + Send + 'static) -> Result<T, CommandError> {
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CommandError { code: "internal", detail: e.to_string() })?
+}
+
 /// Çizimi okur; ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
 #[tauri::command]
-async fn open_drawing(path: PathBuf) -> Result<Response, CommandError> {
-    tauri::async_runtime::spawn_blocking(move || {
+async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let open = state.0.clone();
+    blocking(move || {
         let doc = pegax_io::read_file(&path)?;
         let drawing = pegax_model::tessellate(&doc, Default::default());
-        Ok(Response::new(pegax_model::wire::encode(&drawing)))
+        let response = Response::new(pegax_model::wire::encode(&drawing));
+        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(doc));
+        Ok(response)
     })
     .await
-    .map_err(|e| CommandError { code: "internal", detail: e.to_string() })?
+}
+
+/// Açık çizimi DWG 2000 olarak kaydeder.
+#[tauri::command]
+async fn save_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
+    let doc = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+    let doc = doc.ok_or(CommandError { code: "internal", detail: "açık çizim yok".into() })?;
+    blocking(move || {
+        let s = pegax_io::save_dwg(&path, &doc)?;
+        Ok(Saved { written: s.written, dropped: s.dropped })
+    })
+    .await
 }
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .invoke_handler(tauri::generate_handler![open_drawing])
+        .manage(Open::default())
+        .invoke_handler(tauri::generate_handler![open_drawing, save_drawing])
         .run(tauri::generate_context!())
         .expect("uygulama başlatılamadı");
 }

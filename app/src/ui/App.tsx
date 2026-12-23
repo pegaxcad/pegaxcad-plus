@@ -2,15 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Drawing } from "../drawing/wire";
 import { formatCoord, formatCount, t } from "../i18n";
 import { css } from "../render/texts";
-import { errorText, fileName, openDrawing, pickFile } from "./api";
+import { errorText, fileName, openDrawing, pickFile, pickSavePath, saveDrawing } from "./api";
 import { Canvas, type CanvasHandle } from "./Canvas";
 
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
-  const [file, setFile] = useState("");
+  const [path, setPath] = useState("");
   const [visible, setVisible] = useState<boolean[]>([]);
-  const [loading, setLoading] = useState("");
-  const [error, setError] = useState<{ title: string; text: string } | null>(null);
+  /** süren işin iletisi */
+  const [working, setWorking] = useState("");
+  const [message, setMessage] = useState<{ kind: "error" | "done"; title: string; text: string } | null>(null);
   const [renderer, setRenderer] = useState("");
   const canvas = useRef<CanvasHandle>(null);
   const east = useRef<HTMLOutputElement>(null);
@@ -25,30 +26,54 @@ export function App() {
       const path = await pickFile();
       if (!path) return;
       name = fileName(path);
-      setLoading(name);
-      setError(null);
+      setWorking(t("loading", name));
+      setMessage(null);
       const d = await openDrawing(path);
       setDrawing(d);
       setVisible(d.layers.map((l) => l.visible));
-      setFile(name);
+      setPath(path);
     } catch (e) {
-      setError({ title: t("errorTitle", name), text: errorText(e) });
+      setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
     } finally {
       busy.current = false;
-      setLoading("");
+      setWorking("");
     }
   }, []);
+
+  const saveFile = useCallback(async () => {
+    if (busy.current || !path) return;
+    busy.current = true;
+    let name = "";
+    try {
+      const target = await pickSavePath(path);
+      if (!target) return;
+      name = fileName(target);
+      setWorking(t("saving", name));
+      setMessage(null);
+      const { written, dropped } = await saveDrawing(target);
+      const text = t("savedObjects", formatCount(written)) + (dropped ? ` ${t("savedDropped", formatCount(dropped))}` : "");
+      setMessage({ kind: "done", title: t("saved", name), text });
+    } catch (e) {
+      setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
+    } finally {
+      busy.current = false;
+      setWorking("");
+    }
+  }, [path]);
 
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.ctrlKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openFile();
+      } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === "s") {
+        e.preventDefault();
+        void saveFile();
       } else if (e.key === "Home") canvas.current?.zoomAll();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
-  }, [openFile]);
+  }, [openFile, saveFile]);
 
   const showCursor = useCallback((p: { x: number; y: number } | null) => {
     east.current!.value = p ? formatCoord(p.x) : "–";
@@ -61,15 +86,16 @@ export function App() {
     <>
       <header>
         <strong>PegaXCad+</strong>
-        <button onClick={openFile} title={t("openTitle")} disabled={!!loading}>{t("open")}</button>
+        <button onClick={openFile} title={t("openTitle")} disabled={!!working}>{t("open")}</button>
+        <button onClick={saveFile} title={t("saveTitle")} disabled={!drawing || !!working}>{t("save")}</button>
         <button onClick={() => canvas.current?.zoomAll()} title={t("zoomAllTitle")} disabled={!drawing}>{t("zoomAll")}</button>
-        <span className="file">{loading ? t("loading", loading) : file}</span>
+        <span className="file">{working || fileName(path)}</span>
       </header>
       <main>
         {drawing && <Layers drawing={drawing} visible={visible} onChange={setVisible} />}
         <div className="stage">
           <Canvas ref={canvas} drawing={drawing} visible={visible} onCursor={showCursor} onRenderer={setRenderer} />
-          {!drawing && !loading && (
+          {!drawing && !working && (
             <div className="empty">
               <h1>{t("emptyTitle")}</h1>
               <p>{t("emptyHint")}</p>
@@ -77,10 +103,10 @@ export function App() {
             </div>
           )}
           {drawing && !drawing.view && <p className="notice">{t("emptyDrawing")}</p>}
-          {error && (
-            <div className="error" role="alert">
-              <div><strong>{error.title}</strong><p>{error.text}</p></div>
-              <button onClick={() => setError(null)}>{t("dismiss")}</button>
+          {message && (
+            <div className={`message ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
+              <div><strong>{message.title}</strong><p>{message.text}</p></div>
+              <button onClick={() => setMessage(null)}>{t("dismiss")}</button>
             </div>
           )}
         </div>

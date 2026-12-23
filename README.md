@@ -2,7 +2,7 @@
 
 Masaüstü harita ve inşaat CAD programı. Çekirdek Rust, uygulama Tauri 2 (TypeScript + React, WebGPU / WebGL2).
 
-**Şu anki sürüm (Aşama 3):** DXF ve DWG (R13–2018) açma, kaydırma, yakınlaştırma, tümünü göster, katman aç/kapa, imleç koordinatı.
+**Şu anki sürüm (Aşama 4):** DXF ve DWG (R13–2018) açma, DWG 2000 olarak kaydetme, kaydırma, yakınlaştırma, tümünü göster, katman aç/kapa, imleç koordinatı.
 
 ## Kurulum paketi
 GitHub → **Actions** → son başarılı **CI** → **Artifacts** → `PegaXCad-msi`.
@@ -27,6 +27,6 @@ cargo test --workspace --exclude pegaxcad
 [CLAUDE.md](CLAUDE.md) ilkeler ve düzen · [KAYNAK.md](KAYNAK.md) Kotlin kaynakları
 
 ## Üçüncü taraf
-DWG okuyucu ACadSharp'tan (MIT) uyarlanmıştır: [third_party/ACadSharp-LICENSE.txt](third_party/ACadSharp-LICENSE.txt).
+DWG okuyucu ve yazıcı ACadSharp'tan (MIT) uyarlanmıştır: [third_party/ACadSharp-LICENSE.txt](third_party/ACadSharp-LICENSE.txt).
 `testdata/sample_AC10*.dwg` dosyaları ACadSharp'ın örnek çizimleridir (aynı lisans).
 Matematik işlevleri fdlibm'den uyarlanmıştır (Copyright © 1993 Sun Microsystems, Inc.).

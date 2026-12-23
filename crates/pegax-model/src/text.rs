@@ -10,6 +10,31 @@ pub fn trim(s: &str) -> &str {
     s.trim_matches(is_space)
 }
 
+/// Java `Character.toLowerCase(Character.toUpperCase(c))`: tek harflik eşleme.
+fn fold(c: char) -> char {
+    let one = |c: char, mut m: Box<dyn Iterator<Item = char>>| match (m.next(), m.next()) {
+        (Some(x), None) => x,
+        _ => c,
+    };
+    match one(c, Box::new(c.to_uppercase())) {
+        'İ' => 'i',
+        u => one(u, Box::new(u.to_lowercase())),
+    }
+}
+
+/// Kotlin `equals(ignoreCase = true)` için anahtar. Türkçe ı, i, I, İ aynı harf sayılır.
+pub fn fold_case(s: &str) -> String {
+    s.chars().map(fold).collect()
+}
+pub fn eq_ignore_case(a: &str, b: &str) -> bool {
+    a.chars().map(fold).eq(b.chars().map(fold))
+}
+
+/// Tablo adı anahtarı: AutoCAD gibi yalnız ASCII harflerde büyük/küçük ayrımı yoktur ("ARIAL" ile "ARıAL" ayrı).
+pub fn sym_key(s: &str) -> String {
+    s.to_ascii_uppercase()
+}
+
 /// `\U+XXXX` kaçışlarını açar (AutoCAD ve PegaXCAD ASCII dışı harfleri böyle yazabilir). UTF-16 vekil çiftleri birleştirilir.
 pub fn unescape_unicode(s: &str) -> std::borrow::Cow<'_, str> {
     if !s.contains("\\U+") {
@@ -48,6 +73,14 @@ mod tests {
     fn trims_like_kotlin() {
         assert_eq!(trim(" \u{a0}\u{1f}a b\t"), "a b");
         assert_eq!(trim("\u{85}x"), "\u{85}x");
+    }
+
+    #[test]
+    fn case_rules() {
+        assert!(eq_ignore_case("SINIR", "sınır") && eq_ignore_case("SİNİR", "sinir") && eq_ignore_case("SINIR", "SİNİR"));
+        assert!(eq_ignore_case("Çığ", "çIĞ") && !eq_ignore_case("STRASSE", "straße"));
+        assert_eq!(fold_case("ß"), "ß");
+        assert_eq!(sym_key("Arıal çit"), "ARıAL çIT");
     }
 
     #[test]

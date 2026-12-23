@@ -10,6 +10,22 @@ impl NameId {
     pub const NONE: NameId = NameId(u32::MAX);
 }
 
+/// Katmanın kaydedilen durumu. Ekrandakinden iki yerde ayrılır (hakemde görüntüleyici ve düzenleyici de böyledir):
+/// DWG'deki kalınlık ekranda kullanılmaz ama korunur; katman tabloda iki kez geçiyorsa ekran ilkini, kayıt sonuncusunu alır.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct LayerState {
+    /// ARGB
+    pub color: i32,
+    pub visible: bool,
+    pub lineweight: i32,
+}
+
+impl Default for LayerState {
+    fn default() -> Self {
+        LayerState { color: crate::color::WHITE, visible: true, lineweight: -3 }
+    }
+}
+
 /// Katman tablosu kaydı.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
@@ -19,7 +35,9 @@ pub struct Layer {
     pub visible: bool,
     /// 1/100 mm; −3 varsayılan
     pub lineweight: i32,
-    /// çizgi tipi adı (büyük harf)
+    /// kaydederken yazılan değerler
+    pub saved: LayerState,
+    /// çizgi tipi adı (dosyadaki yazımıyla)
     pub linetype: Option<String>,
 }
 
@@ -36,11 +54,37 @@ pub struct LineTypeElement {
     pub text: Option<String>,
 }
 
+/// Ekranda kesik çizilen çizgi tipi; ad büyük harf.
 #[derive(Clone, Debug, PartialEq)]
 pub struct LineType {
     pub name: String,
     pub total: f64,
     pub elements: Vec<LineTypeElement>,
+}
+
+/// LTYPE tablosu kaydı, dosyadaki haliyle (kaydetmek için). Çizilmeyen tipler de burada durur.
+#[derive(Clone, Debug, PartialEq)]
+pub struct LineTypeRecord {
+    pub name: String,
+    pub description: String,
+    pub total: f64,
+    pub dashes: Vec<f64>,
+}
+
+/// Yazı stili (STYLE tablosu).
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextStyle {
+    pub name: String,
+    pub font: String,
+    pub big_font: String,
+    pub height: f64,
+    pub width: f64,
+    /// derece
+    pub oblique: f64,
+    /// DXF 70: 1 şekil dosyası, 4 düşey
+    pub flags: i32,
+    /// DXF 71: 2 ters, 4 baş aşağı
+    pub generation: i32,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -75,10 +119,10 @@ pub enum Kind {
     /// f: 4×(x,y,z), köşe sırası 1-2-4-3
     Solid,
     Trace,
-    /// f: x,y,z,yükseklik,açı°,genişlik çarpanı,eğim°,x2,y2; i: yatay, düşey, 2. nokta var; s: yazı
+    /// f: x,y,z,yükseklik,açı°,genişlik çarpanı,eğim°,x2,y2; i: yatay, düşey, 2. nokta var, stil, DXF 73; s: yazı
     Text,
     Attrib,
-    /// f: x,y,z,yükseklik,açı°,sarma genişliği,satır aralığı,yön x,yön y; i: bağlantı 1–9, yön var; s: ham yazı
+    /// f: x,y,z,yükseklik,açı°,sarma genişliği,satır aralığı,yön x,yön y; i: bağlantı 1–9, yön var, stil; s: ham yazı
     MText,
     /// f: x,y,z,sx,sy,sz,açı°,sütun aralığı,satır aralığı; i: sütun, satır; s: blok adı
     Insert,
@@ -86,7 +130,7 @@ pub enum Kind {
     Dimension,
     /// f: merkez xyz, büyük eksen xyz, oran, t0, t1
     Ellipse,
-    /// f: kontrol x,y… sonra geçiş x,y…; i: bayrak, kontrol sayısı (değer)
+    /// f: kontrol x,y…, geçiş x,y…, kontrol z…, geçiş z…; i: bayrak, ilk üç dizinin uzunluğu (değer)
     Spline,
     /// f: x,y…
     Leader,
@@ -152,6 +196,8 @@ impl Kind {
 
 pub const FLAG_PAPER: u8 = 1;
 pub const FLAG_HIDDEN: u8 = 2;
+/// Yalnız görüntü için türetilmiş nesne (DWG taramasının sınır çizgisi); kaydedilmez.
+pub const FLAG_DERIVED: u8 = 4;
 
 /// Bütün nesnelerin ortak özellikleri.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -164,7 +210,7 @@ pub struct Common {
     pub true_color: Option<u32>,
     /// 1/100 mm; −1 katmandan, −2 bloktan
     pub lineweight: Option<i32>,
-    /// çizgi tipi adı (büyük harf)
+    /// çizgi tipi adı (dosyadaki yazımıyla)
     pub linetype: NameId,
     pub linetype_scale: f64,
     pub flags: u8,
@@ -201,6 +247,10 @@ pub struct EntityTable {
     normal: HashMap<u32, ([f64; 3], f64)>,
     clip: HashMap<u32, Box<[f64]>>,
     hatch: HashMap<u32, Box<Hatch>>,
+    outline: HashMap<u32, Box<[f64]>>,
+    width: HashMap<u32, f64>,
+    tag: HashMap<u32, NameId>,
+    elevation: HashMap<u32, f64>,
 }
 
 impl Default for EntityTable {
@@ -225,6 +275,10 @@ impl Default for EntityTable {
             normal: HashMap::new(),
             clip: HashMap::new(),
             hatch: HashMap::new(),
+            outline: HashMap::new(),
+            width: HashMap::new(),
+            tag: HashMap::new(),
+            elevation: HashMap::new(),
         }
     }
 }
@@ -303,6 +357,22 @@ impl EntityTable {
     pub fn set_clip(&mut self, id: u32, c: Vec<f64>) {
         self.clip.insert(id, c.into());
     }
+    /// Taramanın ham sınır noktaları; [`Hatch::outline`] ile aynıysa verilmez.
+    pub fn set_outline(&mut self, id: u32, p: Vec<f64>) {
+        self.outline.insert(id, p.into());
+    }
+    /// Çoklu çizginin sabit genişliği.
+    pub fn set_width(&mut self, id: u32, w: f64) {
+        self.width.insert(id, w);
+    }
+    /// Yazıyı, kendisinden önceki blok yerleşiminin özniteliği yapar.
+    pub fn set_tag(&mut self, id: u32, tag: NameId) {
+        self.tag.insert(id, tag);
+    }
+    /// DWG'den okunan düzlemsel nesnenin dünya kotu ([`EntRef::f`] içinde yoktur: orası hakemin görüntü kaydıyla aynıdır).
+    pub fn set_elevation(&mut self, id: u32, z: f64) {
+        self.elevation.insert(id, z);
+    }
 }
 
 /// Tablodaki bir nesneye bakış.
@@ -347,6 +417,9 @@ impl<'a> EntRef<'a> {
     pub fn is_hidden(&self) -> bool {
         self.t.flags[self.i] & FLAG_HIDDEN != 0
     }
+    pub fn is_derived(&self) -> bool {
+        self.t.flags[self.i] & FLAG_DERIVED != 0
+    }
     /// Dosyadaki kayıt sırası (ENTITIES bölümünde; VERTEX/SEQEND dahil sayılır).
     pub fn source(&self) -> u32 {
         self.t.source[self.i]
@@ -360,6 +433,25 @@ impl<'a> EntRef<'a> {
     }
     pub fn hatch(&self) -> Option<&'a Hatch> {
         self.t.hatch.get(&(self.i as u32)).map(|b| &**b)
+    }
+    /// Taramanın ham sınır noktaları (x,y…; döngüler arasında NaN çifti): kenar uçları, yay merkezleri, kot ve tohum noktaları.
+    pub fn outline(&self) -> Option<std::borrow::Cow<'a, [f64]>> {
+        match self.t.outline.get(&(self.i as u32)) {
+            Some(p) => Some((&**p).into()),
+            None => self.hatch().map(|h| h.outline().into()),
+        }
+    }
+    /// Çoklu çizginin sabit genişliği; yoksa 0.
+    pub fn width(&self) -> f64 {
+        self.t.width.get(&(self.i as u32)).copied().unwrap_or(0.0)
+    }
+    /// Öznitelik etiketi (yazı bir blok yerleşimine bağlıysa).
+    pub fn tag(&self) -> Option<NameId> {
+        self.t.tag.get(&(self.i as u32)).copied()
+    }
+    /// Bkz. [`EntityTable::set_elevation`].
+    pub fn elevation(&self) -> Option<f64> {
+        self.t.elevation.get(&(self.i as u32)).copied()
     }
     /// Sayılar; düzen için bkz. [`Kind`].
     pub fn f(&self) -> &'a [f64] {
@@ -386,6 +478,9 @@ pub struct Document {
     pub frozen: HashSet<String>,
     line_types: Vec<LineType>,
     line_type_index: HashMap<String, u32>,
+    /// STYLE ve LTYPE tabloları, dosyadaki haliyle; ad anahtarı [`crate::text::sym_key`]
+    pub styles: Vec<TextStyle>,
+    pub line_type_records: Vec<LineTypeRecord>,
     pub linetype_scale: f64,
     pub plinegen: bool,
     blocks: Vec<Block>,
@@ -394,6 +489,8 @@ pub struct Document {
     pub block_entities: EntityTable,
     /// model + kâğıt alanı nesneleri, dosya sırasıyla
     pub entities: EntityTable,
+    /// dosyada olup türü okunmayan varlık sayısı (kaydedilirse kaybolur)
+    pub unread: usize,
 }
 
 impl Default for Document {
@@ -406,12 +503,15 @@ impl Default for Document {
             frozen: HashSet::new(),
             line_types: vec![],
             line_type_index: HashMap::new(),
+            styles: vec![],
+            line_type_records: vec![],
             linetype_scale: 1.0,
             plinegen: false,
             blocks: vec![],
             block_index: HashMap::new(),
             block_entities: EntityTable::default(),
             entities: EntityTable::default(),
+            unread: 0,
         }
     }
 }
@@ -443,7 +543,14 @@ impl Document {
     }
     /// "0" katmanı her çizimde vardır.
     pub fn ensure_layer0(&mut self) {
-        self.layer_or_insert("0", || Layer { name: "0".into(), color: crate::color::WHITE, visible: true, lineweight: -3, linetype: None });
+        self.layer_or_insert("0", || Layer {
+            name: "0".into(),
+            color: crate::color::WHITE,
+            visible: true,
+            lineweight: -3,
+            saved: LayerState::default(),
+            linetype: None,
+        });
     }
 
     pub fn set_line_type(&mut self, l: LineType) {

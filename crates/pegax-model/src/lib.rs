@@ -10,12 +10,15 @@
 pub mod color;
 pub mod document;
 pub mod drawing;
+pub mod export;
 pub mod hatch;
 pub mod mtext;
 pub mod tessellate;
 pub mod text;
 pub mod wire;
 
-pub use document::{Block, Document, EntRef, EntityTable, Kind, Layer, LineType, LineTypeElement, NameId};
+pub use document::{
+    Block, Document, EntRef, EntityTable, Kind, Layer, LayerState, LineType, LineTypeElement, LineTypeRecord, NameId, TextStyle,
+};
 pub use drawing::Drawing;
 pub use tessellate::tessellate;

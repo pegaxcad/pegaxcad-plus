@@ -77,7 +77,8 @@ pub struct File<'a> {
     pub ltscale: f64,
     pub plinegen: bool,
     /// sınıf numarası (≥ 500) → DXF adı (büyük harf)
-    pub classes: HashMap<i32, String>,
+    /// numara → DXF adı, varlık mı
+    pub classes: Classes,
     /// tutamaç → dosyadaki yer; dosyadaki sırayla
     pub objects: Vec<(u64, i64)>,
 }
@@ -202,8 +203,10 @@ fn long_size(v: Version, maintenance: u8) -> bool {
     v >= Version::R2010 && maintenance > 3 || v >= Version::R2018
 }
 
+type Classes = HashMap<i32, (String, bool)>;
+
 /// Bozuk kayıtta durur; o ana kadar okunan sınıflar geçerlidir.
-fn read_classes(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> HashMap<i32, String> {
+fn read_classes(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> Classes {
     let mut out = HashMap::new();
     let start = r.pos / 8;
     let Ok(size) = r.rlu() else { return out };
@@ -249,13 +252,13 @@ fn read_classes(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> HashM
         tv()?;
         let dxf = tv()?;
         r.bit()?;
-        r.bs()?;
+        let entity = r.bs()? == 0x1F2;
         if v >= Version::R2004 {
             for _ in 0..5 {
                 r.bl()?;
             }
         }
-        out.insert(num, dxf.to_uppercase());
+        out.insert(num, (dxf.to_uppercase(), entity));
         Ok(true)
     };
     while next() == Ok(true) {}

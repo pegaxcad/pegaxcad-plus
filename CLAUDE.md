@@ -13,8 +13,12 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 - **Hakem:** CI'da JVM'de değiştirilmeden derlenip çalışır; Rust çıktısı onunla karşılaştırılır.
 - `kaynak/` değiştirilmez. `kaynak/ILK_TALIMAT.md` eski Kotlin Multiplatform talimatıdır, geçersizdir.
 
+### Hakemden bilinçli ayrılıklar
+- DWG'deki düzlemsel nesnelerin (çoklu çizgi, daire, yay, yazı, blok) kotu: hakemin okuyucusu atar, Rust `extra::ELEVATION` ile belgede taşır ve kaydeder; yoksa DWG'den DWG'ye kayıtta eş yükselti eğrileri kotsuz kalır.
+- Kotu yalnız bazı noktalarında olan eğri (SPLINE): hakem koordinatları kaydırır, Rust kotu 0 sayar.
+
 ## Lisans
-- DWG okuyucu **ACadSharp (MIT)** uyarlamasıdır: `third_party/ACadSharp-LICENSE.txt` ve atıf korunur, kurulum paketine girer.
+- DWG okuyucu ve yazıcı **ACadSharp (MIT)** uyarlamasıdır: `third_party/ACadSharp-LICENSE.txt` ve atıf korunur, kurulum paketine girer.
 - GPL lisanslı koda (LibreDWG vb.) **bakılmaz**, kod alınmaz.
 - `pegax-geom/src/math.rs` fdlibm (Sun) uyarlamasıdır; izin notu korunur.
 
@@ -22,10 +26,10 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 | Yol | İçerik |
 |---|---|
 | `crates/pegax-geom` | matematik, yüklemler, dönüşüm, yay, kırpma, üçgenleme |
-| `crates/pegax-model` | belge (SoA), ekran geometrisi (`tessellate`), arayüz ikili biçimi (`wire`) |
+| `crates/pegax-model` | belge (SoA), ekran geometrisi (`tessellate`), kaydedilecek model (`export`), arayüz ikili biçimi (`wire`) |
 | `crates/pegax-graph` | bağımlılık grafı |
-| `crates/pegax-io` | dosya açma: biçimi imzadan tanır, belleğe eşler |
-| `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma; ncz: iskelet). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
+| `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
+| `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: iskelet). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
 | `crates/pegax-tin` | üçgen model |
 | `crates/pegax-crs`, `-geoid`, `-calc` | iskelet |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
@@ -47,4 +51,4 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma → 5 NCZ okuma/yazma → 6 koordinat sistemi + geoit → 7 TIN
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma → 6 koordinat sistemi + geoit → 7 TIN

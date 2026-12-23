@@ -52,7 +52,7 @@ fn entity<R: Read>(c: &mut Compare<R>, doc: &Document, e: &EntRef) {
         c.int(Some("gercekRenk"), v);
     }
     if e.linetype() != NameId::NONE {
-        c.str(Some("cizgiTipi"), doc.name(e.linetype()));
+        c.str(Some("cizgiTipi"), doc.name(e.linetype()).map(str::to_uppercase).as_deref());
     }
     if e.linetype_scale() != 1.0 {
         c.num(Some("cizgiOlcegi"), e.linetype_scale());
@@ -101,7 +101,7 @@ fn entity<R: Read>(c: &mut Compare<R>, doc: &Document, e: &EntRef) {
         }
         Kind::Text | Kind::Attrib | Kind::MText => {
             c.nums(n, it(f));
-            c.ints(Some("hiza"), i.to_vec());
+            c.ints(Some("hiza"), i[..if e.kind() == Kind::MText { 2 } else { 3 }].to_vec());
             c.str(Some("yazi"), e.str(0));
         }
         Kind::Insert => {
@@ -111,7 +111,8 @@ fn entity<R: Read>(c: &mut Compare<R>, doc: &Document, e: &EntRef) {
         }
         Kind::Dimension => c.str(Some("blok"), e.str(0)),
         Kind::Spline => {
-            let (ctl, fit) = f.split_at(i[1] as usize);
+            let (ctl, rest) = f.split_at(i[1] as usize);
+            let fit = &rest[..i[2] as usize];
             c.int(Some("bayrak"), i[0]);
             c.nums(Some("kontrol"), it(ctl));
             c.nums(Some("gecis"), it(fit));

@@ -5,7 +5,7 @@
 
 use crate::file::File;
 use crate::object::{BlockHeader, Common, Dict, Ent, HatchData, LType, Layer, Object, Record, SpatialFilter, Style, Type, V};
-use pegax_dxf::Sink;
+use pegax_dxf::{extra, Sink};
 use pegax_geom::math::to_degrees;
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -119,6 +119,8 @@ struct Index {
     children: Vec<(u64, u32)>,
     /// uzantı sözlüğü olan INSERT'ler: (dizin sırası, sözlük)
     with_dict: Vec<(usize, u64)>,
+    /// türü okunmayan varlık sayısı (kâğıt alanı dışında)
+    unread: usize,
 }
 
 struct Writer<'a, S> {
@@ -129,7 +131,8 @@ struct Writer<'a, S> {
     out: &'a mut S,
 }
 
-pub fn write<S: Sink>(f: &File, out: &mut S) {
+/// Dönüş: türü okunmadığı için atlanan varlık sayısı.
+pub fn write<S: Sink>(f: &File, out: &mut S) -> usize {
     let (t, ix) = index(f);
     let mut w = Writer { f, t, ix, used_filters: vec![], out };
     w.header();
@@ -138,6 +141,7 @@ pub fn write<S: Sink>(f: &File, out: &mut S) {
     w.model();
     w.clips();
     w.out.g(0, "EOF");
+    w.ix.unread
 }
 
 /// Tablo kayıtları bütün, varlıklar yalnız yer ve sahibiyle. Bozuk nesne atlanır.
@@ -145,6 +149,7 @@ fn index(f: &File) -> (Tables, Index) {
     let mut t = Tables::default();
     let mut entries = Table::default();
     let mut dicts = HashMap::new();
+    let mut unread = 0;
     for &(_, offset) in &f.objects {
         let Some(b) = f.object(offset) else { continue };
         let Ok(Some(mut o)) = Object::open(f, &b) else { continue };
@@ -158,6 +163,7 @@ fn index(f: &File) -> (Tables, Index) {
         }
         match o.kind {
             Type::End | Type::Attdef => {}
+            Type::Unread => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
             Type::Block => {
                 if let Ok(e) = o.entity() {
                     if !e.name.is_empty() {
@@ -179,7 +185,7 @@ fn index(f: &File) -> (Tables, Index) {
     let mut children: Vec<_> = entries.iter().enumerate().filter(|(_, e)| e.mode == 0).map(|(i, e)| (e.owner, i as u32)).collect();
     children.sort_unstable();
     let with_dict = entries.iter().enumerate().filter_map(|(i, e)| Some((i, *dicts.get(&e.handle)?))).collect();
-    (t, Index { sorted: entries.is_sorted_by_key(|e| e.handle), entries, children, with_dict })
+    (t, Index { sorted: entries.is_sorted_by_key(|e| e.handle), entries, children, with_dict, unread })
 }
 
 fn hex(h: u64) -> String {
@@ -260,6 +266,9 @@ impl<S: Sink> Writer<'_, S> {
             }
             if let Some(lt) = t.ltypes.get(l.ltype) {
                 self.s(6, &lt.name);
+            }
+            if l.lineweight >= 0 {
+                self.out.extra(extra::LAYER_LINEWEIGHT, &l.lineweight.to_string());
             }
         }
         self.s(0, "ENDTAB");
@@ -418,6 +427,12 @@ impl<S: Sink> Writer<'_, S> {
                 V::S(v) => self.s(*c, v),
             }
         }
+        self.elevation(e.flat_z);
+    }
+    fn elevation(&mut self, z: f64) {
+        if z != 0.0 && z.is_finite() {
+            self.out.extra(extra::ELEVATION, &z.to_string());
+        }
     }
 
     fn plain(&mut self, kind: &str, e: &Ent) {
@@ -497,6 +512,10 @@ impl<S: Sink> Writer<'_, S> {
             self.layer(&a.c);
             self.color(&a.c);
             self.codes(&a);
+            self.out.extra(extra::TAG, &a.name.replace(['\r', '\n'], " "));
+            if let Some(s) = self.t.styles.get(a.style) {
+                self.out.extra(extra::STYLE, &s.name);
+            }
         }
     }
 
@@ -576,6 +595,9 @@ impl<S: Sink> Writer<'_, S> {
             }
         } else if n[2] < 0.0 {
             self.d(230, n[2]);
+            self.elevation(-e.elevation);
+        } else {
+            self.elevation(e.elevation);
         }
     }
 
@@ -632,6 +654,7 @@ impl<S: Sink> Writer<'_, S> {
         // sınırlar görüntülemede ayrıca çizgidir
         for p in &h.paths {
             self.head("LWPOLYLINE", &e.c);
+            self.out.extra(extra::DERIVED, "");
             self.i(70, p.closed as i32);
             for q in &p.pts {
                 self.ds(&[(10, q[0]), (20, q[1])]);

@@ -41,6 +41,11 @@ try {
       window.__TAURI_INTERNALS__ = {
         invoke: async (cmd, args) => {
           if (cmd === "plugin:dialog|open") return window.sonraki;
+          if (cmd === "plugin:dialog|save") return (window.onerilen = args.options.defaultPath), window.kayitYolu;
+          if (cmd === "save_drawing") {
+            if (args.path.includes("dolu")) throw { code: "save_io", detail: "disk dolu" };
+            return { written: 1234, dropped: args.path.includes("eksik") ? 5 : 0 };
+          }
           if (cmd !== "open_drawing") throw new Error(cmd);
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
           return (await fetch("/__cizim")).arrayBuffer();
@@ -126,9 +131,29 @@ try {
   await page.getByRole("alert").getByText(/^DWG R11\/R12 sürümü okunamıyor/).waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
+  // farklı kaydet: önerilen ad asıl dosyadan ayrı; sonuç, kayıp nesne ve hata iletileri
+  const saveAs = async (path) => {
+    await page.evaluate((p) => (window.kayitYolu = p), path);
+    await page.getByRole("button", { name: "Farklı kaydet" }).click();
+  };
+  await saveAs(null); // vazgeçildi: hata iletisi olduğu gibi kalır
+  assert.ok(await page.getByRole("alert").isVisible());
+  assert.equal(await page.evaluate(() => window.onerilen), `C:\\Projeler\\${file.replace(/\.[^.]*$/, "")}-2000.dwg`);
+  await saveAs("C:\\x\\eksik.dwg");
+  const status = page.getByRole("status").filter({ hasText: "kaydedildi" });
+  await status.getByText(/^1\.234 nesne yazıldı\. 5 nesne yazılamadı/).waitFor();
+  assert.equal(await page.getByRole("alert").count(), 0);
+  await shot("kayit");
+  await page.evaluate(() => (window.kayitYolu = "tam.dwg"));
+  await page.keyboard.press("Control+Shift+s");
+  await status.getByText("1.234 nesne yazıldı.", { exact: true }).waitFor();
+  await saveAs("dolu.dwg");
+  await page.getByRole("alert").getByText("Dosya yazılamadı: disk dolu").waitFor();
+  assert.equal(await page.locator("header .file").innerText(), basename(file));
+
   assert.deepEqual(problems, []);
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi, kaydetme`);
 } finally {
   await browser.close();
   await server.close();

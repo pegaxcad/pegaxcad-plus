@@ -47,6 +47,8 @@ pub enum Type {
     Style,
     Linetype,
     SpatialFilter,
+    /// okunmayan varlık (3B katı, çoklu kılavuz, resim…): yalnız sayılır
+    Unread,
 }
 
 impl Type {
@@ -89,15 +91,19 @@ impl Type {
             74 => Ole2Frame,
             77 => LwPolyline,
             78 => Hatch,
-            500.. => match f.classes.get(&t)?.as_str() {
+            // SHAPE, VIEWPORT, REGION, 3DSOLID, BODY, RAY, XLINE, TOLERANCE, MLINE
+            33 | 34 | 37..=41 | 46 | 47 => Unread,
+            500.. => match f.classes.get(&t)?.0.as_str() {
                 "LWPOLYLINE" | "LWPLINE" => LwPolyline,
                 "HATCH" => Hatch,
                 "SPATIAL_FILTER" => SpatialFilter,
                 "ACDBDICTIONARYWDFLT" => Dictionary,
                 // AutoCAD tablosu blok yerleşimi gibi başlar; görüntüsü adsız *T bloğundadır
                 "ACAD_TABLE" => Insert,
+                _ if f.classes[&t].1 => Unread,
                 _ => return None,
             },
+            498 => Unread, // vekil varlık (yüklü olmayan bir uygulamanın nesnesi)
             _ => return None,
         })
     }
@@ -152,6 +158,8 @@ pub struct Ent {
     /// 2004+ POLYLINE: köşelerin hepsi
     pub owned: Option<Vec<u64>>,
     pub elevation: f64,
+    /// kayıtlara girmeyen kot (dünya z'si): bkz. [`pegax_dxf::extra::ELEVATION`]
+    pub flat_z: f64,
     pub normal: [f64; 3],
     /// VERTEX: x, y, z, bulge
     pub v: [f64; 4],
@@ -191,6 +199,7 @@ pub struct Layer {
     pub off: bool,
     pub frozen: bool,
     pub locked: bool,
+    pub lineweight: i32,
     pub ltype: u64,
 }
 
@@ -265,7 +274,8 @@ pub enum Record {
     Filter(SpatialFilter),
 }
 
-const LINEWEIGHTS: [i32; 24] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+/// Dosyadaki sıra numarasıyla çizgi kalınlıkları (1/100 mm).
+pub const LINEWEIGHTS: [i32; 24] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
 
 fn lineweight(i: u8) -> i32 {
     match i {
@@ -539,6 +549,7 @@ impl<'a> Object<'a> {
     fn layer(&mut self) -> Res<Record> {
         let name = self.table_name()?;
         let (frozen, off, locked);
+        let mut lw = -3;
         if self.r14() {
             frozen = self.o.bit()?;
             off = self.o.bit()?;
@@ -547,6 +558,7 @@ impl<'a> Object<'a> {
         } else {
             let f = self.o.bs()?;
             (frozen, off, locked) = (f & 1 != 0, f & 2 != 0, f & 8 != 0);
+            lw = lineweight((f >> 5 & 31) as u8);
         }
         let (color, true_color) = self.cm_color()?;
         // dış başvuru bloğu, (2000+) çizim stili, (2007+) malzeme, çizgi tipi
@@ -560,6 +572,7 @@ impl<'a> Object<'a> {
             off: off || color < 0,
             frozen,
             locked,
+            lineweight: lw,
             ltype,
         }))
     }
@@ -660,6 +673,7 @@ impl<'a> Object<'a> {
             vertices: [0; 2],
             owned: None,
             elevation: 0.0,
+            flat_z: 0.0,
             normal: [0.0, 0.0, 1.0],
             v: [0.0; 4],
             vflags: 0,
@@ -821,7 +835,7 @@ impl<'a> Object<'a> {
             }
             Type::Solid | Type::Trace => {
                 self.thickness()?;
-                self.o.bd()?;
+                let z = self.o.bd()?;
                 let mut p = [[0.0; 2]; 4];
                 for q in &mut p {
                     *q = self.o.p2rd()?;
@@ -831,11 +845,15 @@ impl<'a> Object<'a> {
                     e.fs(&[(10 + k as i32, p[0]), (20 + k as i32, p[1])]);
                 }
                 e.normal(n, 0.0, 30);
+                if n[0].abs() <= 1e-9 && n[1].abs() <= 1e-9 {
+                    e.flat_z = if n[2] < 0.0 { -z } else { z };
+                }
             }
             Type::Ellipse => {
                 let o = &mut self.o;
                 let (c, major) = (o.p3bd()?, o.p3bd()?);
                 o.p3bd()?;
+                e.flat_z = c[2];
                 e.fs(&[(10, c[0]), (20, c[1]), (11, major[0]), (21, major[1]), (40, o.bd()?), (41, o.bd()?), (42, o.bd()?)]);
             }
             Type::Spline => self.spline(e)?,
@@ -851,7 +869,14 @@ impl<'a> Object<'a> {
                 }
             }
             Type::Block => e.name = self.tv()?,
-            Type::End | Type::Dictionary | Type::BlockHeader | Type::Layer | Type::Style | Type::Linetype | Type::SpatialFilter => {}
+            Type::End
+            | Type::Dictionary
+            | Type::BlockHeader
+            | Type::Layer
+            | Type::Style
+            | Type::Linetype
+            | Type::SpatialFilter
+            | Type::Unread => {}
         }
         Ok(())
     }
@@ -924,7 +949,7 @@ impl<'a> Object<'a> {
             // çok satırlı öznitelikte araya MTEXT girer; bayraklar okunmaz (hakemle aynı)
             let multiline = self.since(Version::R2018) && self.o.rc()? > 1;
             if !multiline {
-                self.tv()?; // etiket
+                e.name = self.tv()?; // etiket
                 self.o.bs()?;
                 e.flags = self.o.rc()? as i32; // 1: görünmez
             }
@@ -977,6 +1002,7 @@ impl<'a> Object<'a> {
             e.f(44, spacing);
         }
         e.fs(&[(10, ins[0]), (20, ins[1]), (11, dir[0]), (21, dir[1]), (40, height)]);
+        e.flat_z = ins[2];
         e.i(71, attach);
         e.codes.push((1, V::S(text.replace("\r\n", "\\P").replace('\n', "\\P"))));
         e.style = self.hs.handle(0).unwrap_or(0);
@@ -1305,9 +1331,12 @@ impl Ent {
             if z != 0.0 {
                 self.f(z_code, z);
             }
-        } else if n[2] < 0.0 {
+            return;
+        }
+        if n[2] < 0.0 {
             self.f(230, n[2]);
         }
+        self.flat_z = if n[2] < 0.0 { -z } else { z };
     }
 }
 

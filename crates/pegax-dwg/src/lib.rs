@@ -12,6 +12,7 @@ mod object;
 mod ole;
 mod r2007;
 mod text;
+pub mod write;
 
 use file::{File, Version};
 use pegax_dxf::Sink;
@@ -68,12 +69,14 @@ pub fn version_name(b: &[u8]) -> String {
 /// Belgeye okur. `bytes` belleğe eşlenmiş dosya olabilir; nesneler yerinde çözülür.
 pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     let mut b = pegax_dxf::Builder::default();
-    write_dxf(bytes, &mut b)?;
-    Ok(b.finish())
+    let unread = write_dxf(bytes, &mut b)?;
+    let mut doc = b.finish();
+    doc.unread = unread;
+    Ok(doc)
 }
 
-/// DXF kayıtları olarak yazar.
-pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<(), Error> {
+/// DXF kayıtları olarak yazar. Dönüş: türü okunmadığı için atlanan varlık sayısı.
+pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<usize, Error> {
     if !is_dwg(bytes) {
         return Err(Error::NotDwg);
     }
@@ -89,8 +92,7 @@ pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<(), Error> {
         _ => return Err(Error::Unsupported(version_name(bytes))),
     };
     let f = File::open(bytes, version).map_err(|e| Error::Corrupt(e.0))?;
-    dxf::write(&f, out);
-    Ok(())
+    Ok(dxf::write(&f, out))
 }
 
 #[cfg(test)]

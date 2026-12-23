@@ -6,7 +6,9 @@ Kotlin hakeminin (`referans/src/Referans.kt`) yazdığı, Rust'ın (`crates/pega
 - `.dwg`, `.ncz` → Kotlin motorunun ürettiği DXF kayıtları (`<ad>.dxf`) ve `<ad>.dxf.json`.
   - Rust'ın okuduğu sürümler (DWG R13–2018): dosya Rust'ta doğrudan okunur. Kayıtlar `<ad>.dxf` ile grup grup karşılaştırılır (ondalık sayılar bit bit), JSON da ayrıca. Hakem bu dosyalarda uygulamadaki gibi kayıtları metne çevirmeden alır; metinden geçen sayılar 18 basamakta kesilir.
   - Diğerleri: Rust, hakemin ürettiği DXF'i okur; okuyucular çevrildikçe doğrudan karşılaştırmaya geçilir.
-- R13–2000 DWG olmayan her çizim ayrıca Kotlin yazıcısıyla `<ad>.r2000.dwg` olarak kaydedilip yukarıdaki gibi sınanır.
+- Kaydetme: her çizim Kotlin yazıcısıyla `<ad>.r2000.dwg` olarak kaydedilir; Rust'ın yazdığı dosya onunla **bayt bayt** aynı olmalıdır. Her kayıtta değişen zaman ve kimlikler hakemin dosyasından alınıp Rust yazıcısına verilir. Farklıysa Rust çıktısı `<ad>.r2000.rust.dwg` olarak yanında kalır. R13–2000 dışındaki çizimlerde kaydedilen dosya ayrıca yukarıdaki gibi okunur.
+  - `sentetik-1254.dxf` ve `sentetik-utf8.dxf` karşılaştırılmaz: bozuk sayılı köşede hakemin düzenleyicisi ile görüntüleyicisi ayrılır. Aynı durumlar düzgün sayılarla `sentetik-kayit.dxf`'tedir.
+  - Düzlemsel nesnelerin DWG'deki kotunu hakem atar, Rust korur; karşılaştırmada süzülür (`pegax-diff/src/save.rs`).
 - Alan sırası sabittir. Sonsuz ve NaN `null` yazılır.
 
 ## Karşılaştırma kuralı
