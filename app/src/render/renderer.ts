@@ -11,17 +11,22 @@ export interface Renderer {
   destroy(): void;
 }
 
+let webGpuLost = false;
+
 /**
  * WebGPU, yoksa WebGL2. Bir tuval yalnız tek tür bağlam alabildiğinden tuvali çizici oluşturur ve `host`'a ekler.
- * `onLost`: ekran kartı bağlantısı koptu (sürücü yenilendi, uyku); çizici yeniden kurulmalı. Kopan WebGPU ise
- * `lost` ile bildirilir ve WebGL2'ye geçilir: sürücüsü WebGPU'da çöken makinede kopma döngüsü olmaz.
+ * `onLost`: ekran kartı bağlantısı koptu (sürücü yenilendi, uyku); çizici yeniden kurulmalı. Kopan WebGPU
+ * oturum boyunca yeniden denenmez, WebGL2'ye geçilir: sürücüsü WebGPU'da çöken makinede kopma döngüsü olmaz.
  */
-export async function createRenderer(host: HTMLElement, onLost: (kind: Renderer["kind"]) => void, lost?: Renderer["kind"]): Promise<Renderer | null> {
+export async function createRenderer(host: HTMLElement, onLost: () => void): Promise<Renderer | null> {
   const forced = localStorage.getItem("cizici"); // sınama ve sorun giderme: "webgl2" WebGPU'yu atlar
   for (const [name, create] of [["webgpu", createWebGpu], ["webgl2", createWebGl]] as const) {
-    if (name === "webgpu" && (lost === "WebGPU" || forced === "webgl2")) continue;
+    if (name === "webgpu" && (webGpuLost || forced === "webgl2")) continue;
     const canvas = document.createElement("canvas");
-    const r = await create(canvas, () => onLost(name === "webgpu" ? "WebGPU" : "WebGL2")).catch((e) => {
+    const r = await create(canvas, () => {
+      webGpuLost ||= name === "webgpu";
+      onLost();
+    }).catch((e) => {
       console.warn(name, e);
       return null;
     });

@@ -45,11 +45,19 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
     const c = s.current;
     let live = true;
     c.texts = new TextPainter(textCanvas.current!);
-    const start = async (lost?: Renderer["kind"]) => {
+    const el = host.current!;
+    let attempt = 0;
+    const start = async () => {
+      const mine = ++attempt; // kurulum sürerken yeniden kopabilir: yalnız son deneme geçerli
       c.renderer?.destroy();
       c.renderer = null;
-      const r = await createRenderer(host.current!, (kind) => live && void start(kind), lost);
-      if (!live) return r?.destroy();
+      let r: Renderer | null = null;
+      // grafik süreci yeniden başlarken bağlam birkaç yüz ms verilmeyebilir
+      for (let k = 0; k < 6 && !r && live && mine === attempt; k++) {
+        if (k) await new Promise((done) => setTimeout(done, 250 * k));
+        r = await createRenderer(el, () => live && mine === attempt && void start());
+      }
+      if (!live || mine !== attempt) return r?.destroy();
       c.renderer = r;
       setFailed(!r);
       onRenderer(r?.kind ?? "");
@@ -57,6 +65,15 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
       redraw();
     };
     void start();
+    // ekran kartı süreci çökerse yazı tuvali de silinir (donuk beyaz); tarayıcı geri verene kadar gizlenir
+    const text = textCanvas.current!;
+    const textLost = () => void (text.style.visibility = "hidden");
+    const textRestored = () => {
+      text.style.visibility = "";
+      redraw();
+    };
+    text.addEventListener("contextlost", textLost);
+    text.addEventListener("contextrestored", textRestored);
     const size = new ResizeObserver(([e]) => {
       c.view = { ...c.view, width: Math.max(1, e.contentRect.width), height: Math.max(1, e.contentRect.height) };
       redraw();
@@ -65,6 +82,8 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
     return () => {
       live = false;
       size.disconnect();
+      text.removeEventListener("contextlost", textLost);
+      text.removeEventListener("contextrestored", textRestored);
       cancelAnimationFrame(c.frame);
       c.frame = 0;
       c.renderer?.destroy();
