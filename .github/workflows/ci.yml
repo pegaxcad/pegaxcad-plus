@@ -55,6 +55,7 @@ jobs:
       # indirme ara sıra takılıyor: süre sınırı ve yeniden deneme
       - run: for k in 1 2 3; do timeout -k 10 150 npx playwright install --with-deps chromium && exit 0; done; exit 1
         working-directory: app
+      - run: mkdir -p /tmp/ekran && echo EKRAN=/tmp/ekran >> "$GITHUB_ENV"
       - run: npm test
         working-directory: app
       - run: npm run test:3b
@@ -72,6 +73,10 @@ jobs:
       - run: npm test
         working-directory: app
         env: { CIZICI: otomatik, AYRINTI: 1 }
+      # düşen testin ekran görüntüsü
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: arayuz-ekranlari, path: /tmp/ekran, if-no-files-found: ignore }
 
   windows:
     name: Windows kurulum paketi (.msi)

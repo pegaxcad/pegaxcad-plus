@@ -1032,7 +1032,8 @@ try {
     assert.equal(await count(), String(total));
     await page.keyboard.press("Delete");
     await settled(++n);
-    assert.equal(await inkOf((v) => v === 0), 0, "silinenler görünüyor");
+    const rest = await inkOf((v) => v === 0);
+    assert.equal(rest, 0, `silinenler görünüyor; çizimin üstünde: ${JSON.stringify(await page.locator(".stage").innerText())}, seçili ${await count()}`);
     await page.keyboard.press("Control+z");
     await settled(++n);
     assert.ok(Math.abs((await inkOf((v) => Math.abs(v - before) < before / 50)) - before) < before / 50, "geri alma");
