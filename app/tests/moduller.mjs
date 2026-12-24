@@ -180,9 +180,9 @@ export async function modules({ page, file, projectFile, shot }) {
     await panel.waitFor({ state: "hidden" });
   }
 
-  // kadastro: örnek çizimin nesneleri açık çizime eklenir
-  {
-    const g = readFileSync(new URL("../../testdata/kadastro/duzenleme.dxf", import.meta.url), "ascii").trim().split("\n");
+  /** Örnek DXF'in nesnelerini açık çizime ekler. */
+  const add = async (file) => {
+    const g = readFileSync(new URL(`../../testdata/${file}`, import.meta.url), "ascii").trim().split("\n");
     const layers = {};
     let e = null;
     for (let i = 0; i < g.length; i += 2) {
@@ -191,13 +191,20 @@ export async function modules({ page, file, projectFile, shot }) {
       if (c === "8") (layers[v] ??= []).push(e);
       if (c === "10" || c === "11") e.p.push([Number(v), 0, 0, 0]);
       if (c === "20" || c === "21") e.p.at(-1)[1] = Number(v);
+      if (c === "70") e.closed = v === "1";
+      if (c === "30") e.p.at(-1)[2] = Number(v);
       if (c === "42") e.p.at(-1)[3] = Number(v);
       if (c === "1") e.text = v;
     }
     for (const [layer, list] of Object.entries(layers)) {
-      const shapes = list.map((e) => (e.type === "TEXT" ? { kind: "text", p: e.p[0].slice(0, 3), height: 3, rot: 0, text: e.text } : { kind: "path", points: e.p, closed: e.type === "LWPOLYLINE" }));
+      const shapes = list.map((e) => (e.type === "POINT" ? { kind: "point", p: e.p[0].slice(0, 3), name: "", code: "" } : e.type === "TEXT" ? { kind: "text", p: e.p[0].slice(0, 3), height: 3, rot: 0, text: e.text } : { kind: "path", points: e.p, closed: !!e.closed }));
       await page.evaluate((request) => window.arazi({ cmd: "edit", request }), { cmd: "add", layer, color: null, shapes });
     }
+  };
+
+  // kadastro
+  {
+    await add("kadastro/duzenleme.dxf");
     await button("Projeyi kaydet");
     await button("Aç");
     await page.getByRole("checkbox", { name: /^PARSEL_NO/ }).waitFor();
@@ -284,6 +291,92 @@ export async function modules({ page, file, projectFile, shot }) {
     await press("18. madde");
     assert.equal(await pick("Düzenleme sınırı").inputValue(), "SINIR");
     await button("Kadastro");
+    await panel.waitFor({ state: "hidden" });
+  }
+
+  // altyapı: boş çizimde örnek şebeke
+  {
+    await button("Yeni");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    await add("altyapi/sebeke.dxf");
+    await answer({ kayitYolu: "C:\\x\\sebeke.pegax", sonraki: "C:\\x\\sebeke.pegax" });
+    await button("Projeyi kaydet");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    await button("Aç");
+    await title("sebeke.pegax");
+    const panel = page.getByRole("complementary", { name: "Altyapı" });
+    const press = (n) => panel.getByRole("button", { name: n, exact: true }).click();
+    const pick = (n) => panel.locator("label", { hasText: new RegExp(`^${n}`) }).locator("select");
+    const said = (re) => page.locator(".message").getByText(re).waitFor();
+    const row = (re) => panel.getByRole("row", { name: re });
+    await button("Altyapı");
+    await pick("Boru çizgileri").selectOption("KANAL");
+    await panel.getByText(/^9 bacanın zemin kotu yok/).waitFor();
+    await button("Arazi");
+    const terrain = page.getByRole("complementary", { name: "Arazi" });
+    await terrain.locator("select").first().selectOption({ label: await terrain.locator("select").first().locator("option", { hasText: "ZEMIN" }).first().innerText() });
+    await panel.getByText(/^8 boru, 432,83 m; çıkışta 0,00 L\/s/).waitFor();
+    await button("Arazi");
+    await pick("Baca adları").selectOption("KANAL_NO");
+    await panel.getByLabel("Nüfus").fill("20000");
+    await panel.getByLabel("Toplama alanı (ha)").fill("3");
+    // 20000·100/86400·19,905/20000^0,2 + 0,3
+    await panel.getByText(/çıkışta 63,87 L\/s/).waitFor();
+    await row(/^B1 9/).click();
+    await page.getByRole("region", { name: /^Boy kesit: B1 – MEVCUT/ }).waitFor();
+    await page.getByRole("button", { name: "Tümünü göster" }).click();
+    await shot("altyapi-atiksu");
+    await panel.getByLabel("Zemin kotu").fill("103,5");
+    await row(/^B1 103,50/).waitFor();
+    await panel.getByLabel("Zemin kotu").fill("");
+    await row(/^B1 99,70/).waitFor();
+    await answer({ kayitYolu: "C:\\x\\kanal.csv" });
+    await press("Çizelge yaz…");
+    await said(/kanal.csv kaydedildi/);
+    assert.match(readFileSync(projectFile("kanal.csv"), "utf8"), /Boru;Boy \(m\);Ø;[^]*MEVCUT/);
+    await answer({ kayitYolu: "C:\\x\\kanal.xml" });
+    await press("LandXML yaz…");
+    await said(/8 boru yazıldı/);
+    await press("Planı çizime ekle");
+    await said(/ATIKSU_… katmanlarına eklendi/);
+    await press("Kesiti çizime ekle");
+    await said(/ATIKSU_KESIT_… katmanlarına eklendi/);
+    await shot("altyapi-kesit");
+
+    await press("Yağmur suyu");
+    await pick("Boru çizgileri").selectOption("YAGMUR");
+    await panel.getByText(/^Yağış satırı okunamadı/).waitFor();
+    await panel.getByLabel("Yağış şiddeti").fill("5 120\n10 85\n15 68");
+    await pick("Havza sınırları").selectOption("HAVZA");
+    await panel.getByText("1,2000 ha, ortalama akış katsayısı 0,720").waitFor();
+    await shot("altyapi-yagmur");
+
+    await press("İçme suyu");
+    await pick("Boru çizgileri").selectOption("SU");
+    await pick("Düğüm adları").selectOption("SU_NO");
+    await panel.getByLabel("Nüfus").fill("4000");
+    await panel.getByText(/^Şebekede depo yok/).waitFor();
+    await page.getByRole("button", { name: "Tümünü göster" }).click();
+    const at = async (x, y) => {
+      const b = await page.locator(".stage").boundingBox();
+      await page.mouse.click(b.x + b.width * x, b.y + b.height * y);
+    };
+    await shot("altyapi-depo");
+    await at(0.0613, 0.458);
+    await panel.getByLabel("Depo su kotu").fill("130");
+    // 4000·125·2,25/86400 = 13,02 L/s, depoya düşen payı eksik
+    await panel.getByText(/^10 boru, 840,00 m; çekilen 12,63 L\/s/).waitFor();
+    await at(0.8757, 0.1047);
+    await panel.getByLabel("Boru yerine pompa").check();
+    await row(/ pompa /).waitFor();
+    await panel.getByLabel("Basma yüksekliği (m)").fill("15");
+    await panel.getByLabel("Çalışma debisi (L/s)").fill("2,5");
+    await row(/ pompa 0,00 +-20,00/).waitFor(); // uçta çeken yok: kapalı vana yükü 4/3·15
+    await press("Çapları sabitle");
+    await shot("altyapi-su");
+    await button("Projeyi kaydet");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    await button("Altyapı");
     await panel.waitFor({ state: "hidden" });
   }
 }

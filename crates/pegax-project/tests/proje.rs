@@ -54,7 +54,22 @@ fn modules() -> Modules {
         "parcels": "PARSEL", "names": "PARSEL_NO", "network": true, "titles": "101/5 1250.5 terk=10 muaf", "accuracy": 0.21, "zone": "ALAN", "margin": 1.0 / 3.0,
         "public": ["YOL", "PARK"], "site": "SINIR", "plots": "İMAR", "plotNames": "İMAR_NO", "limit": 40.5, "lots": "101/5 1/1 20"
     });
-    let all = json!({ "plot": plot, "survey": survey, "cadastre": cadastre });
+    let gravity = |z: f64| {
+        json!({
+            "layer": "KANAL", "names": "KANAL_NO", "spacing": 60.5, "sizes": "300 400", "fill": 55.5, "speed": [0.4, 3.3], "cover": z, "depth": 5.5, "n": 0.011,
+            "slopes": [3.3, 1.0 / 0.03], "population": 1234.5, "perHead": 110.1, "industry": 1.1, "area": 2.2, "rain": "5 120", "entry": 7.5,
+            "runoff": 0.7, "basins": "HAVZA", "side": 0.35, "bed": 0.15,
+            "nodes": [{ "at": [465436.8261234567, 1e-7], "ground": 0.1 + 0.2, "load": null, "outlet": true, "head": 5.5 }],
+            "pipes": [{ "at": [1.0 / 3.0, 2.0], "d": 300.5, "slope": null, "pump": [10.5, 1.0 / 3.0], "reverse": true }]
+        })
+    };
+    let g = gravity(1.0);
+    let water = json!({
+        "layer": "SU", "names": "SU_NO", "sizes": "100 200", "darcy": true, "rough": 0.15, "population": 99.5, "perHead": 130.0, "peak": 1.75,
+        "pressure": [25.5, 55.5], "speed": 1.5, "cover": 1.1, "side": 0.4, "bed": 0.2, "nodes": g["nodes"], "pipes": g["pipes"]
+    });
+    let utility = json!({ "sewer": g, "storm": gravity(2.0), "water": water });
+    let all = json!({ "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
     assert_eq!(serde_json::to_value(&m).unwrap(), all);

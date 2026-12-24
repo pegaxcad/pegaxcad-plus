@@ -1,5 +1,6 @@
 //! LandXML 1.2 yazma: üçgen yüzey (şartname `LandXml.write`; satır satır aynı) ve güzergâh.
 
+use crate::{Network, Size};
 use pegax_calc::alignment::{clothoid, Alignment, Curve, Station};
 use pegax_calc::earthwork::CrossSection;
 use pegax_calc::profile::Profile;
@@ -7,6 +8,7 @@ use pegax_calc::road::Banking;
 use pegax_calc::station::{regions, Equation};
 use pegax_geom::math::{sin, tan};
 use pegax_tin::TinModel;
+use std::collections::HashMap;
 use std::fmt::Write as _;
 use std::io::{Result, Write};
 
@@ -25,15 +27,7 @@ pub struct Route<'a> {
 
 /// `date`, `time`: "2026-01-31", "13:05:00". Yazılan üçgen ve güzergâh elemanı sayısını verir.
 pub fn write(out: &mut impl Write, [date, time]: [&str; 2], surfaces: &[(&str, &TinModel)], routes: &mut [Route]) -> Result<usize> {
-    let version = env!("CARGO_PKG_VERSION");
-    write!(
-        out,
-        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
-         <LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" version=\"1.2\" date=\"{date}\" time=\"{time}\">\n  \
-         <Units><Metric areaUnit=\"squareMeter\" linearUnit=\"meter\" volumeUnit=\"cubicMeter\" temperatureUnit=\"celsius\" \
-         pressureUnit=\"milliBars\" angularUnit=\"decimal degrees\" directionUnit=\"decimal degrees\"/></Units>\n  \
-         <Application name=\"PegaXCad+\" manufacturer=\"PEGAX G.E\" version=\"{version}\"/>\n"
-    )?;
+    header(out, [date, time], "")?;
     let mut count = surfaces.iter().map(|s| s.1.triangle_count()).sum();
     if !surfaces.is_empty() {
         out.write_all(b"  <Surfaces>\n")?;
@@ -48,6 +42,79 @@ pub fn write(out: &mut impl Write, [date, time]: [&str; 2], surfaces: &[(&str, &
         out.write_all(b"  </Alignments>\n")?;
     }
     out.write_all(b"</LandXML>\n")?;
+    Ok(count)
+}
+
+fn header(out: &mut impl Write, [date, time]: [&str; 2], units: &str) -> Result<()> {
+    let version = env!("CARGO_PKG_VERSION");
+    write!(
+        out,
+        "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
+         <LandXML xmlns=\"http://www.landxml.org/schema/LandXML-1.2\" version=\"1.2\" date=\"{date}\" time=\"{time}\">\n  \
+         <Units><Metric areaUnit=\"squareMeter\" linearUnit=\"meter\" volumeUnit=\"cubicMeter\" temperatureUnit=\"celsius\" \
+         pressureUnit=\"milliBars\" angularUnit=\"decimal degrees\" directionUnit=\"decimal degrees\"{units}/></Units>\n  \
+         <Application name=\"PegaXCad+\" manufacturer=\"PEGAX G.E\" version=\"{version}\"/>\n"
+    )
+}
+
+fn mm(v: f64) -> f64 {
+    (v * 1e6).round() / 1e3
+}
+/// Boru ağları; `kind` LandXML'in ağ türüdür (`sanitary`, `storm`, `water`), uçlar akış yönündedir. Yazılan boru sayısını verir.
+pub fn write_networks(out: &mut impl Write, stamp: [&str; 2], networks: &[(&str, &Network)]) -> Result<usize> {
+    header(out, stamp, " diameterUnit=\"millimeter\"")?;
+    out.write_all(b"  <PipeNetworks>\n")?;
+    let mut count = 0;
+    for (kind, n) in networks {
+        let mut s = format!("    <PipeNetwork name=\"{}\" pipeNetType=\"{}\">\n      <Structs>\n", escape(&n.name), escape(kind));
+        let ends: HashMap<&str, [&str; 2]> = n.pipes.iter().map(|p| (&p.name[..], [&p.ends[0][..], &p.ends[1][..]])).collect();
+        for t in &n.structures {
+            let Some([x, y, z]) = t.p else { continue };
+            let _ = write!(s, "        <Struct name=\"{}\"", escape(&t.name));
+            for (key, v) in [("elevRim", Some(z).filter(|z| z.is_finite())), ("elevSump", t.sump)] {
+                if let Some(v) = v {
+                    let _ = write!(s, " {key}=\"");
+                    fixed(&mut s, v, 4);
+                    s.push('"');
+                }
+            }
+            s.push_str(">\n          <Center>");
+            fixed(&mut s, y, 4);
+            s.push(' ');
+            fixed(&mut s, x, 4);
+            s.push_str("</Center>\n          <CircStruct diameter=\"1000\"/>\n");
+            for (pipe, z) in &t.inverts {
+                let flow = if ends.get(&pipe[..]).is_some_and(|e| e[0] == t.name) { "out" } else { "in" };
+                s.push_str("          <Invert elev=\"");
+                fixed(&mut s, *z, 4);
+                let _ = writeln!(s, "\" flowDir=\"{flow}\" refPipe=\"{}\"/>", escape(pipe));
+            }
+            s.push_str("        </Struct>\n");
+        }
+        s.push_str("      </Structs>\n      <Pipes>\n");
+        for p in &n.pipes {
+            let [a, b] = &p.ends;
+            let _ = write!(s, "        <Pipe name=\"{}\" refStart=\"{}\" refEnd=\"{}\">", escape(&p.name), escape(a), escape(b));
+            match p.size {
+                Size::Circle(d) => drop(write!(s, "<CircPipe diameter=\"{}\"/>", mm(d))),
+                Size::Box(w, h) => drop(write!(s, "<RectPipe width=\"{}\" height=\"{}\"/>", mm(w), mm(h))),
+                // birimi bilinmeyen ölçü milimetre diye yazılmaz
+                Size::Raw(_) | Size::Unknown => {}
+            }
+            if let Some([x, y, _]) = p.through {
+                s.push_str("<Center>");
+                fixed(&mut s, y, 4);
+                s.push(' ');
+                fixed(&mut s, x, 4);
+                s.push_str("</Center>");
+            }
+            s.push_str("</Pipe>\n");
+        }
+        s.push_str("      </Pipes>\n    </PipeNetwork>\n");
+        out.write_all(s.as_bytes())?;
+        count += n.pipes.len();
+    }
+    out.write_all(b"  </PipeNetworks>\n</LandXML>\n")?;
     Ok(count)
 }
 

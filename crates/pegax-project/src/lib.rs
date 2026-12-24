@@ -8,12 +8,14 @@ mod output;
 pub mod recovery;
 mod survey;
 mod task;
+mod utility;
 mod work;
 
 pub use cadastre::Settings as CadastreSettings;
 pub use output::{Job, Output, View};
 pub use pegax_edit::Changes;
 pub use task::{Task, TaskError};
+pub use utility::Settings as UtilitySettings;
 pub use work::{SaveError, Work};
 
 use pegax_model::{Document, Drawing};
@@ -120,6 +122,9 @@ pub struct Modules {
     /// kadastro ve imar
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cadastre: Option<CadastreSettings>,
+    /// altyapı
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub utility: Option<UtilitySettings>,
 }
 
 /// Dosyanın içeriği.

@@ -140,12 +140,12 @@ fn meets(a: &[Box4], b: &[Box4]) -> Vec<(usize, usize)> {
 }
 
 /// Çizimin çokgenleri.
-struct Land<'a> {
-    editor: &'a Editor,
-    arcs: Arcs,
+pub(crate) struct Land<'a> {
+    pub editor: &'a Editor,
+    pub arcs: Arcs,
 }
 impl Land<'_> {
-    fn ids(&self, layer: &str) -> Vec<u32> {
+    pub fn ids(&self, layer: &str) -> Vec<u32> {
         let doc = self.editor.doc();
         let on = |i: &u32| doc.name(doc.entities.get(*i as usize).layer()).is_some_and(|n| n.eq_ignore_ascii_case(layer.trim()));
         self.editor.on_layers(&[]).into_iter().filter(on).collect()
@@ -175,7 +175,7 @@ impl Land<'_> {
         (closed && v.iter().flatten().all(|x| x.is_finite())).then_some(v)
     }
     /// Katmandaki kapalı çizgiler; içteki dıştakinin adasıdır.
-    fn closed(&mut self, layer: &str) -> Vec<(u32, Shape, f64)> {
+    pub fn closed(&mut self, layer: &str) -> Vec<(u32, Shape, f64)> {
         let mut out: Vec<(u32, Shape, f64)> = vec![];
         for i in self.ids(layer) {
             let Some(v) = self.ring(i) else { continue };
@@ -236,7 +236,7 @@ impl Land<'_> {
         out
     }
     /// Yazıların yeri ve içeriği.
-    fn texts(&self, layer: &str) -> Vec<(u32, P2, String)> {
+    pub fn texts(&self, layer: &str) -> Vec<(u32, P2, String)> {
         let doc = self.editor.doc();
         let of = |i: u32| {
             let e = doc.entities.get(i as usize);
@@ -309,7 +309,7 @@ fn polygon_area(r: &[P2]) -> f64 {
     pegax_cadastre::polygon::area(r)
 }
 /// `101/5`, `101/12`'den önce gelsin: sayılar değeriyle.
-fn natural(s: &str) -> Vec<(u64, String)> {
+pub(crate) fn natural(s: &str) -> Vec<(u64, String)> {
     let mut out = vec![(0, String::new())];
     for c in s.chars() {
         let last = out.len() - 1;
@@ -332,13 +332,13 @@ struct Title {
     ceded: f64,
     exempt: bool,
 }
-fn number(s: &str) -> Option<f64> {
+pub(crate) fn number(s: &str) -> Option<f64> {
     let s = s.trim_end_matches("m²").trim();
     // 1.250,50 ya da 1250.50
     let s = if s.contains(',') { s.replace('.', "").replace(',', ".") } else { s.to_owned() };
     s.parse::<f64>().ok().filter(|v| v.is_finite() && *v >= 0.0)
 }
-fn words(l: &str) -> Vec<&str> {
+pub(crate) fn words(l: &str) -> Vec<&str> {
     l.split(|c: char| c.is_whitespace() || c == ';').filter(|w| !w.is_empty()).collect()
 }
 /// Tapu satırları ve okunamayan satır numaraları.

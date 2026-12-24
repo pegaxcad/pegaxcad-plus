@@ -13,6 +13,7 @@ workspace = true
 
 [dependencies]
 pegax-cadastre.workspace = true
+pegax-pipe.workspace = true
 pegax-calc.workspace = true
 pegax-crs.workspace = true
 pegax-edit.workspace = true
