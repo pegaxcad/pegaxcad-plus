@@ -1,12 +1,14 @@
 // Sürüm derlemesinde Windows'ta ek konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use pegax_project::recovery::{Found, Recovered, Recovery};
 use pegax_project::{Opened, Origin, Project, Restored, State};
 use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Terrain, Tool};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
+use tauri::Manager;
 
 /// Açık çizim: kaydederken dosya yeniden okunmaz; arazi hesapları belgeyle birlikte değişir.
 struct Work {
@@ -24,6 +26,9 @@ impl Open {
         work.ok_or(CommandError { code: "internal", detail: "açık çizim yok".into() })
     }
 }
+
+/// Bu pencerenin kurtarma yuvası.
+struct Slot(Arc<Mutex<Recovery>>);
 
 /// Arayüzün çevirdiği hata: kod + ayrıntı.
 #[derive(Debug, Serialize)]
@@ -128,6 +133,63 @@ async fn project_restore(project: Project, state: tauri::State<'_, Open>) -> Res
 async fn project_save(path: PathBuf, work: State, state: tauri::State<'_, Open>) -> Result<PathBuf, CommandError> {
     let open = state.get()?;
     blocking(move || pegax_project::save(&path, &open.origin, work).map_err(|e| pegax_io::SaveError::Io(e).into())).await
+}
+
+/// Kurtarma yuvasında çalışır; istekler sırayla, arayüzü durdurmadan.
+async fn in_slot<T: Send + 'static>(
+    slot: tauri::State<'_, Slot>,
+    f: impl FnOnce(&mut Recovery) -> Result<T, CommandError> + Send + 'static,
+) -> Result<T, CommandError> {
+    let slot = slot.0.clone();
+    blocking(move || f(&mut slot.lock().unwrap_or_else(|e| e.into_inner()))).await
+}
+fn write_error(e: std::io::Error) -> CommandError {
+    pegax_io::SaveError::Io(e).into()
+}
+
+/// Kaydedilmemiş çalışmanın kurtarma kopyasını yazar. `file`: açık proje dosyası.
+#[tauri::command]
+async fn recovery_write(
+    file: Option<PathBuf>,
+    work: State,
+    state: tauri::State<'_, Open>,
+    slot: tauri::State<'_, Slot>,
+) -> Result<(), CommandError> {
+    let open = state.get()?;
+    in_slot(slot, move |r| r.write(&open.origin, file, work).map_err(write_error)).await
+}
+
+/// Çalışma kaydedildi ya da bırakıldı.
+#[tauri::command]
+async fn recovery_clear(slot: tauri::State<'_, Slot>) -> Result<(), CommandError> {
+    in_slot(slot, |r| r.clear().map_err(write_error)).await
+}
+
+/// Önceki çalışmalardan kalan, sahipsiz kopyalar.
+#[tauri::command]
+async fn recovery_list(slot: tauri::State<'_, Slot>) -> Result<Vec<Found>, CommandError> {
+    in_slot(slot, |r| Ok(r.list())).await
+}
+
+/// Kopyayı okur ve üstlenir; ardından `open_drawing`, `project_restore`. Tamamlanamazsa `recovery_release`.
+#[tauri::command]
+async fn recovery_open(id: String, slot: tauri::State<'_, Slot>) -> Result<Recovered, CommandError> {
+    in_slot(slot, move |r| Ok(r.open(&id)?)).await
+}
+
+#[tauri::command]
+async fn recovery_release(slot: tauri::State<'_, Slot>) -> Result<(), CommandError> {
+    in_slot(slot, |r| {
+        r.release();
+        Ok(())
+    })
+    .await
+}
+
+/// Kullanıcının istemediği kopyayı siler.
+#[tauri::command]
+async fn recovery_discard(id: String, slot: tauri::State<'_, Slot>) -> Result<(), CommandError> {
+    in_slot(slot, move |r| r.discard(&id).map_err(write_error)).await
 }
 
 /// Çizimdeki yüzey kaynakları.
@@ -248,6 +310,11 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Open::default())
+        .setup(|app| {
+            let folder = app.path().app_local_data_dir()?.join("kurtarma");
+            app.manage(Slot(Arc::new(Mutex::new(Recovery::new(folder)))));
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             open_drawing,
             save_drawing,
@@ -256,6 +323,12 @@ fn main() {
             project_open,
             project_restore,
             project_save,
+            recovery_write,
+            recovery_clear,
+            recovery_list,
+            recovery_open,
+            recovery_release,
+            recovery_discard,
             crs_list,
             locate,
             terrain_choices,

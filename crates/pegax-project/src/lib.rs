@@ -3,6 +3,8 @@
 //! Yüzey kaynakları çalışırken katman sırasıyla, dosyada katman adıyla bağlanır: çizim başka bir programda değişince katmanların
 //! sırası kayar, adı kalır.
 
+pub mod recovery;
+
 use pegax_model::{Document, Drawing};
 use pegax_terrain::{Settings, Source};
 use serde::{Deserialize, Serialize};
@@ -49,10 +51,10 @@ impl Stamp {
     /// 8 baytlık parçalarla FNV-1a; güvenlik için değil, değişikliği fark etmek için.
     pub fn of(bytes: &[u8]) -> Stamp {
         let step = |h: u64, w: u64| (h ^ w).wrapping_mul(0x0000_0100_0000_01B3).rotate_left(29);
-        let chunks = bytes.chunks_exact(8);
+        let (chunks, rest) = bytes.as_chunks::<8>();
         let mut last = [0; 8];
-        last[..chunks.remainder().len()].copy_from_slice(chunks.remainder());
-        let h = chunks.fold(0xCBF2_9CE4_8422_2325, |h, c| step(h, u64::from_le_bytes(c.try_into().expect("8 bayt"))));
+        last[..rest.len()].copy_from_slice(rest);
+        let h = chunks.iter().fold(0xCBF2_9CE4_8422_2325, |h, c| step(h, u64::from_le_bytes(*c)));
         Stamp { size: bytes.len() as u64, hash: format!("{:016x}", step(h, u64::from_le_bytes(last))) }
     }
 }
@@ -233,9 +235,8 @@ impl Project {
     }
 }
 
-/// Projeyi okur ve çizimini arar: önce projeye göre (klasör birlikte taşınmış olabilir), sonra kayıttaki yerinde.
-pub fn open(file: &Path) -> Result<Opened, Error> {
-    let project = pegax_io::with_bytes(file, Project::parse)??;
+/// Projenin çizimi: önce projeye göre (klasör birlikte taşınmış olabilir), sonra kayıttaki yerinde.
+fn find(project: &Project, file: &Path) -> Option<PathBuf> {
     let near = project.drawing.relative.as_ref().and_then(|r| {
         let mut p = std::path::absolute(file).ok()?.parent()?.to_owned();
         for part in r.split('/') {
@@ -247,8 +248,13 @@ pub fn open(file: &Path) -> Result<Opened, Error> {
         }
         Some(p)
     });
-    let drawing = near.into_iter().chain([PathBuf::from(&project.drawing.path)]).find(|p| p.is_file());
-    Ok(Opened { drawing, wanted: project.drawing.path.clone(), project })
+    near.into_iter().chain([PathBuf::from(&project.drawing.path)]).find(|p| p.is_file())
+}
+
+/// Projeyi okur ve çizimini arar.
+pub fn open(file: &Path) -> Result<Opened, Error> {
+    let project = pegax_io::with_bytes(file, Project::parse)??;
+    Ok(Opened { drawing: find(&project, file), wanted: project.drawing.path.clone(), project })
 }
 
 /// Projeyi kaydeder; uzantı eksikse eklenir. Yazılan yolu verir.

@@ -82,6 +82,8 @@ jobs:
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - run: npm ci
         working-directory: app
+      # dosya kilidi, yeniden adlandırma ve yollar Windows'ta başka çalışır
+      - run: cargo test -p pegax-project --locked
       - run: npx tauri build --bundles msi
         working-directory: app
       - uses: actions/upload-artifact@v4

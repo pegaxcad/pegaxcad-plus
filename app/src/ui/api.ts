@@ -23,6 +23,18 @@ export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; mi
 export const projectRestore = (project: Project) => invoke<Restored>("project_restore", { project });
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null };
+/** `pegax_project::recovery::Found` */
+export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean };
+export const recoveryList = () => invoke<Found[]>("recovery_list");
+/** Kopyayı üstlenir; açma tamamlanamazsa `recoveryRelease`. */
+export const recoveryOpen = (id: string) =>
+  invoke<{ project: Project; drawing: string | null; wanted: string; file: string | null; newer: boolean }>("recovery_open", { id });
+export const recoveryRelease = () => invoke<void>("recovery_release");
+export const recoveryDiscard = (id: string) => invoke<void>("recovery_discard", { id });
+export const recoveryWrite = (file: string | null, work: WorkState) => invoke<void>("recovery_write", { file, work });
+export const recoveryClear = () => invoke<void>("recovery_clear");
+export const confirmDelete = (name: string) =>
+  confirm(t("recoveryDeleteText", name), { title: t("recovery"), kind: "warning", okLabel: t("recoveryDelete"), cancelLabel: t("unsavedKeep") });
 /** Güzergâhı alınacak dosya. */
 export const pickLandXml = () => open({ title: t("roadImportTitle"), multiple: false, filters: [{ name: "LandXML", extensions: LANDXML }] });
 /** `pegax_landxml::Route`; engeli varsa `pis` boş */

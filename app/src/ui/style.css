@@ -113,6 +113,14 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .texts { pointer-events: none; }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); background: var(--canvas); }
 .empty h1 { font-size: 18px; font-weight: 600; color: var(--text); }
+.recovery { width: min(520px, 90vw); margin-top: 24px; padding: 12px 16px; background: var(--raised); border-radius: 6px; }
+.recovery h2 { margin: 0; font-size: inherit; color: var(--text); }
+.recovery p { margin: 4px 0 8px; }
+.recovery ul { list-style: none; margin: 0; padding: 0; max-height: 40vh; overflow: auto; }
+.recovery li { display: flex; align-items: center; gap: 8px; padding: 8px 0; }
+.recovery li div { flex: 1; min-width: 0; display: grid; }
+.recovery strong { color: var(--text); font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recovery .warn { color: var(--accent); }
 .notice { position: absolute; top: 45%; width: 100%; text-align: center; color: var(--muted); }
 .message {
   position: absolute; left: 50%; bottom: 20px; transform: translateX(-50%); max-width: min(560px, 90%);

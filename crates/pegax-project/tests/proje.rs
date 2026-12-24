@@ -172,3 +172,10 @@ fn bad_files_are_refused() {
     assert!(save(&dir.0.join("yok/a.pegax"), &origin(&["0"]), state(full(0), vec![true])).is_err());
     assert_eq!(std::fs::read_to_string(&file).unwrap(), text);
 }
+
+/// Özetin hesabı değişirse kayıtlı bütün projeler çizimini değişmiş sanır.
+#[test]
+fn stamps_never_change() {
+    let of = |n: u8| Stamp::of(&(0..n).collect::<Vec<_>>()).hash;
+    assert_eq!([of(0), of(8), of(21)], ["90c036fbf5ec77a9", "5a1592820ca94f1e", "5465e9f53dfabd5f"]);
+}

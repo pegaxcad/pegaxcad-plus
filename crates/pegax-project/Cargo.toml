@@ -3,7 +3,8 @@ name = "pegax-project"
 description = "Proje dosyası (.pegax): çizimin yeri, katman görünürlüğü, koordinat sistemi, arazi ve yol çalışması"
 version.workspace = true
 edition.workspace = true
-rust-version.workspace = true
+# kurtarma kopyasının kilidi: File::try_lock
+rust-version = "1.89"
 license.workspace = true
 publish.workspace = true
 

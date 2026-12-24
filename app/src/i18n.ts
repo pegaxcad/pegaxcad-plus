@@ -291,6 +291,17 @@ const tr = {
   unsavedText: "Son değişiklikler projeye kaydedilmedi. Devam ederseniz kaybolur.",
   unsavedDiscard: "Kaydetmeden devam et",
   unsavedKeep: "Vazgeç",
+  recovery: "Kurtarılabilir çalışma",
+  recoveryHint: "Program, bu çalışmalar projeye kaydedilmeden kapanmış.",
+  recoveryNoProject: "{0}, projeye hiç kaydedilmemiş",
+  recoveryNewer: "Proje dosyası bu kopyadan sonra değişmiş.",
+  recoveryOpen: "Kurtar",
+  recoveryDelete: "Sil",
+  recoveryDeleteText: "{0}: kaydedilmemiş çalışma silinecek. Bu işlem geri alınamaz.",
+  recovered: "{0} kurtarıldı",
+  recoveredText: "Çalışma henüz projeye kaydedilmedi; Ctrl+S ile kaydedin.",
+  recoveredNewer: "Proje dosyası bu kopyadan sonra değişmiş: üstüne kaydederseniz dosyadaki yeni çalışma silinir.",
+  recoveryFailed: "Otomatik kayıt yapılamadı",
   error_project_corrupt: "Bu dosya bir PegaXCad+ projesi değil ya da bozuk ({0}).",
   error_project_newer: "Proje, programın daha yeni bir sürümüyle kaydedilmiş (biçim {0}). Programı güncelleyin.",
   drawingFiles: "Çizimler (DXF, DWG, NCZ, LandXML)",
@@ -615,6 +626,17 @@ const en: Messages = {
   unsavedText: "The latest changes are not saved in the project. They will be lost if you continue.",
   unsavedDiscard: "Continue without saving",
   unsavedKeep: "Cancel",
+  recovery: "Recoverable work",
+  recoveryHint: "The program closed before this work was saved in a project.",
+  recoveryNoProject: "{0}, never saved in a project",
+  recoveryNewer: "The project file changed after this copy.",
+  recoveryOpen: "Recover",
+  recoveryDelete: "Delete",
+  recoveryDeleteText: "{0}: the unsaved work will be deleted. This cannot be undone.",
+  recovered: "{0} recovered",
+  recoveredText: "The work is not saved in the project yet; save it with Ctrl+S.",
+  recoveredNewer: "The project file changed after this copy: saving over it deletes the newer work in the file.",
+  recoveryFailed: "Autosave failed",
   error_project_corrupt: "This file is not a PegaXCad+ project or it is damaged ({0}).",
   error_project_newer: "The project was saved by a newer version of the program (format {0}). Update the program.",
   drawingFiles: "Drawings (DXF, DWG, NCZ, LandXML)",
@@ -672,6 +694,10 @@ export function formatExact(v: number | null): string {
 }
 /** Kullanıcının yazdığı ondalık sayı: virgül ya da nokta. Boş: null, geçersiz: NaN. */
 export const parseNumber = (s: string) => (s.trim() ? (/^[+-]?(\d+[.,]?\d*|[.,]\d+)$/.test(s.trim()) ? Number(s.trim().replace(",", ".")) : NaN) : null);
+
+const time = new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeStyle: "short" });
+/** Unix milisaniyesi → yerel tarih ve saat. */
+export const formatTime = (ms: number) => time.format(ms);
 
 /** Harita koordinatı: milimetre, basamak ayırıcısız (kopyalanıp başka programa yapıştırılabilir). */
 export const formatCoord = (v: number) => v.toFixed(3);

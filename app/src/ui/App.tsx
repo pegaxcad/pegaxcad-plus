@@ -5,14 +5,18 @@ import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
 import {
   confirmDiscard, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, savedMessage, saveDrawing, type Crs, type Message, type TerrainSettings,
+  projectSave, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, type Crs, type Found, type Message, type TerrainSettings,
 } from "./api";
+import { useAutosave } from "./autosave";
 import { Canvas, type CanvasHandle } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
+import { Recovery } from "./Recovery";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
 /** TUREF / TM30 */
 const DEFAULT_CRS = 5254;
+/** Kurtarılan çalışma hiçbir kayıtlı duruma eşit değildir. */
+const UNSAVED = { work: "-", state: "-" };
 /** Kullanıcının son seçtiği sistem; projenin sistemi bunu değiştirmez. */
 const defaultCrs = () => Number(localStorage.getItem("koordinatSistemi")) || DEFAULT_CRS;
 
@@ -62,24 +66,40 @@ export function App() {
   const dirty = !!drawing && (work !== saved.work || (!!project && state !== saved.state));
   const latest = useRef({ dirty, path, project, epsg, visible, terrain, work });
   latest.current = { dirty, path, project, epsg, visible, terrain, work };
+  const autosave = useAutosave(
+    dirty,
+    work === null ? null : JSON.stringify([path, project, state, work, terrain]),
+    () => ({ project: latest.current.project, work: workState() }),
+    (e) => setMessage({ kind: "error", title: t("recoveryFailed"), text: errorText(e) }),
+  );
+  /** Kaydedilecek durum; `work` geçerliyken. */
+  const workState = () => {
+    const { epsg, visible, terrain, work } = latest.current;
+    return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null };
+  };
 
-  const openFile = useCallback(async () => {
+  /** Dosya seçtirip açar ya da `copy` kurtarma kopyasını açar. */
+  const openFile = useCallback(async (copy?: Found) => {
     if (busy.current) return;
     busy.current = true;
     let name = "";
+    let adopted = false;
     try {
       if (latest.current.dirty && !(await confirmDiscard())) return;
-      const picked = await pickFile();
+      const picked = copy ? (copy.file ?? copy.drawing) : await pickFile();
       if (!picked) return;
       name = fileName(picked);
       setWorking(t("loading", name));
       setMessage(null);
-      const found = isProject(picked) ? await projectOpen(picked) : null;
+      const recovered = copy && (await recoveryOpen(copy.id));
+      adopted = !!copy;
+      const found = recovered ?? (isProject(picked) ? await projectOpen(picked) : null);
       let path: string | null = picked;
       if (found) {
         path = found.drawing ?? (await pickDrawing(t("projectFind", fileName(found.wanted))));
         if (!path) return setMessage({ kind: "error", title: t("errorTitle", name), text: t("projectNoDrawing", found.wanted) });
       }
+      autosave.hold();
       const d = await openDrawing(path);
       const restored = found && (await projectRestore(found.project));
       const visible = restored?.visible ?? d.layers.map((l) => l.visible);
@@ -91,27 +111,33 @@ export function App() {
       setDrawing(d);
       setVisible(visible);
       setPath(path);
-      setProject(found ? picked : "");
+      setProject(recovered ? (recovered.file ?? "") : found ? picked : "");
       setInitial(restored?.terrain ?? null);
       setWork(work);
       setTerrain(open);
       applyCrs(crs);
-      setSaved({ work, state: JSON.stringify([crs, visible]) });
-      const notes = [];
+      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]) });
+      if (copy) autosave.adopt();
+      adopted = false;
+      const notes = copy ? [t("recoveredText")] : [];
+      if (recovered?.newer) notes.push(t("recoveredNewer"));
       if (restored?.changed) notes.push(t("projectChanged"));
       if (restored?.missing.length) notes.push(t("projectMissing", restored.missing.join(", ")));
       notes.push(...(await drawingNotes()));
-      if (notes.length) setMessage({ kind: "done", title: t("opened", name), text: notes.join(" ") });
+      if (notes.length) setMessage({ kind: "done", title: t(copy ? "recovered" : "opened", name), text: notes.join(" ") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
     } finally {
+      // açılamayan kopya yerinde kalsın
+      if (adopted) await recoveryRelease().catch(() => {});
+      autosave.release();
       busy.current = false;
       setWorking("");
     }
   }, []);
 
   const saveProject = useCallback(async () => {
-    const { path, project, epsg, visible, terrain, work } = latest.current;
+    const { path, project, epsg, visible, work } = latest.current;
     if (busy.current || !path) return;
     busy.current = true;
     let name = "";
@@ -122,7 +148,7 @@ export function App() {
       name = fileName(target);
       setWorking(t("saving", name));
       setMessage(null);
-      const written = await projectSave(target, { crs: epsg, visible, terrainOpen: terrain, terrain: work ? JSON.parse(work) : null });
+      const written = await projectSave(target, workState());
       setProject(written);
       setSaved({ work, state: JSON.stringify([epsg, visible]) });
       if (!project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
@@ -137,7 +163,8 @@ export function App() {
   // pencere kapanırken kaydedilmemiş çalışma sorulur
   useEffect(() => {
     const stop = getCurrentWindow().onCloseRequested(async (e) => {
-      if (latest.current.dirty && !(await confirmDiscard())) e.preventDefault();
+      if (latest.current.dirty && !(await confirmDiscard())) return e.preventDefault();
+      await autosave.clear();
     });
     return () => void stop.then((f) => f());
   }, []);
@@ -217,7 +244,7 @@ export function App() {
     <>
       <header>
         <strong>PegaXCad+</strong>
-        <button onClick={openFile} title={t("openTitle")} disabled={!!working}>{t("open")}</button>
+        <button onClick={() => void openFile()} title={t("openTitle")} disabled={!!working}>{t("open")}</button>
         <button onClick={saveProject} title={t("projectSaveTitle")} disabled={!drawing || !!working}>{t("projectSave")}</button>
         <button onClick={saveFile} title={t("saveTitle")} disabled={!drawing || !!working}>{t("save")}</button>
         <button onClick={() => canvas.current?.zoomAll()} title={t("zoomAllTitle")} disabled={!drawing}>{t("zoomAll")}</button>
@@ -237,7 +264,8 @@ export function App() {
             <div className="empty">
               <h1>{t("emptyTitle")}</h1>
               <p>{t("emptyHint")}</p>
-              <button className="primary" onClick={openFile}>{t("open")}</button>
+              <button className="primary" onClick={() => void openFile()}>{t("open")}</button>
+              <Recovery onOpen={(f) => void openFile(f)} onMessage={setMessage} />
             </div>
           )}
           {drawing && !drawing.view && <p className="notice">{t("emptyDrawing")}</p>}
