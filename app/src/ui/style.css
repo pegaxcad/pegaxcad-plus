@@ -12,7 +12,8 @@
 * { box-sizing: border-box; margin: 0; }
 html, body, #root { height: 100%; }
 body { background: var(--panel); color: var(--text); overflow: hidden; user-select: none; }
-#root { display: grid; grid-template-rows: auto 1fr auto; }
+/* minmax(0, …): geniş durum çubuğu çizim alanını büyütmesin */
+#root { display: grid; grid-template: auto 1fr auto / minmax(0, 1fr); }
 
 button {
   font: inherit; color: var(--text); background: var(--raised); border: 1px solid var(--line);
@@ -54,6 +55,7 @@ li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowr
 
 footer { display: flex; align-items: center; gap: 16px; padding: 4px 12px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; }
 .coord { display: flex; align-items: baseline; gap: 5px; color: var(--muted); white-space: nowrap; }
+.coord { min-width: 0; overflow: hidden; }
 .coord output { min-width: 96px; color: var(--text); user-select: text; }
 .outside { color: var(--accent); white-space: nowrap; }
 .crs { position: relative; }
@@ -68,4 +70,5 @@ footer { display: flex; align-items: center; gap: 16px; padding: 4px 12px; borde
 .picker li:hover, .picker li.active { background: var(--raised); }
 .picker li[aria-selected="true"] .name { color: var(--accent); }
 .picker p { color: var(--muted); padding: 0 8px; }
-.right { margin-left: auto; display: flex; gap: 16px; color: var(--muted); white-space: nowrap; }
+/* dar pencerede önce sayılar, sonra konum kısalır */
+.right { margin-left: auto; min-width: 0; flex-shrink: 1000; overflow: hidden; display: flex; gap: 16px; color: var(--muted); white-space: nowrap; }

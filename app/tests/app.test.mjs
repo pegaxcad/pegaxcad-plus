@@ -153,6 +153,10 @@ try {
   assert.ok(await footer.getByText("alan dışı").isVisible());
   assert.equal(await page.evaluate(() => localStorage.getItem("koordinatSistemi")), "32635");
   await pick.blur();
+  // dar pencerede uzun durum çubuğu çizim alanını taşırmaz
+  await page.setViewportSize({ width: 800, height: 800 });
+  assert.equal(await page.locator(".stage").evaluate((e) => e.getBoundingClientRect().right), 800);
+  await page.setViewportSize({ width: 1280, height: 800 });
 
   // tümünü göster: başlangıç görünümüne döner
   await page.keyboard.press("Home");
