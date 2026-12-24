@@ -1,6 +1,6 @@
 //! Kırmızı çizgi: düşey some noktaları, aralarında sabit eğim, her birinde simetrik parabol.
 
-use crate::alignment::Problem;
+use crate::alignment::{Problem, FIT};
 use serde::{Deserialize, Serialize};
 
 /// Düşey some noktası.
@@ -56,7 +56,7 @@ impl Profile {
                 }
             }
         }
-        let over = |i: &usize| Some(fitted[*i].0 + fitted[*i + 1].0 - (p[*i + 1].s - p[*i].s)).filter(|m| *m > 1e-6);
+        let over = |i: &usize| Some(fitted[*i].0 + fitted[*i + 1].0 - (p[*i + 1].s - p[*i].s)).filter(|m| *m > FIT);
         let problems: Vec<Problem> =
             (0..n - 1).filter_map(|i| over(&i).map(|missing| Problem::VerticalOverlap { at: i, missing })).collect();
         if !problems.is_empty() {

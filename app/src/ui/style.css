@@ -72,6 +72,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .terrain .points .name { grid-column: 1 / -1; margin-top: 4px; }
 .terrain .issues { flex: none; overflow: visible; list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 4px; }
 .terrain .issues button { width: 100%; text-align: left; padding: 4px 8px; white-space: normal; }
+.terrain .issues button:disabled { opacity: 1; color: var(--muted); background: none; }
 .terrain .issues small { display: block; color: var(--muted); }
 .terrain details { padding: 4px 0; }
 .terrain summary { padding: 2px 12px; color: var(--muted); cursor: pointer; }

@@ -266,3 +266,13 @@ pub fn save(file: &Path, origin: &Origin, state: State) -> std::io::Result<PathB
     })?;
     Ok(file)
 }
+
+/// Yolu (`road`) ya da zemini yeni bir dosyaya yazar; biçimi uzantı belirler: DWG, NCZ (çizim) ya da LandXML (güzergâh, üçgenler).
+pub fn export(terrain: &pegax_terrain::Terrain, path: &Path, road: bool) -> Result<pegax_io::Summary, pegax_io::SaveError> {
+    if pegax_landxml::is_path(path) {
+        let name = path.file_stem().map_or_else(Default::default, |n| n.to_string_lossy());
+        return pegax_io::replace(path, |out| Ok(pegax_io::Summary { written: terrain.landxml(road, &name, out)?, ..Default::default() }));
+    }
+    let doc = if road { terrain.road_document() } else { terrain.document() };
+    pegax_io::save(path, &doc.ok_or_else(|| std::io::Error::other("yazılacak yol ya da yüzey yok"))?)
+}

@@ -167,6 +167,8 @@ fn round_trip(path: &std::path::Path) {
         pegax_ncz::read(&bytes).unwrap()
     } else if bytes.starts_with(b"AC10") {
         pegax_dwg::read(&bytes).unwrap()
+    } else if pegax_landxml::is_landxml(&bytes) {
+        pegax_landxml::read(&bytes).unwrap().document()
     } else {
         pegax_dxf::read(&bytes).unwrap()
     };

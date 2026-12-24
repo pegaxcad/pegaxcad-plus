@@ -24,6 +24,7 @@ fun main(args: Array<String>) {
     }
     if (args.firstOrNull() == "--koordinat") return koordinat(args.drop(1))
     if (args.firstOrNull() == "--yol") return yol(args[1])
+    if (args.firstOrNull() == "--landxml") return landxml(args.drop(1))
     if (args.firstOrNull() == "--yuzey") return yuzey(args.drop(1))
     require(args.size >= 2) { "kullanım: <çıktı klasörü> <dosya>…" }
     val out = File(args[0]).apply { mkdirs() }

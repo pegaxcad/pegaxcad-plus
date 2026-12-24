@@ -63,6 +63,9 @@ jobs:
       - run: npm test
         working-directory: app
         env: { DOSYA: BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ, KATMAN: N_DETAY }
+      - run: npm test
+        working-directory: app
+        env: { DOSYA: sentetik.xml, KATMAN: Proje }
       - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
       - run: npm test
         working-directory: app

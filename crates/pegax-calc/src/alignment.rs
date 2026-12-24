@@ -1,4 +1,5 @@
-//! Yatay güzergâh: some noktaları, her birinde klotoid–daire–klotoid. Geçiş eğrileri simetriktir.
+//! Yatay güzergâh: some noktaları, her birinde klotoid–daire–klotoid; giriş ve çıkış klotoidinin boyu
+//! farklı olabilir.
 
 use pegax_geom::math::{atan2, cos, hypot, sin, tan};
 use serde::{Deserialize, Serialize};
@@ -14,6 +15,8 @@ pub struct Pi {
     pub r: Option<f64>,
     /// klotoid boyu; yoksa gerekiyorsa asgarisi, 0: klotoid yok
     pub ls: Option<f64>,
+    /// çıkış klotoidinin boyu; yoksa girişinki
+    pub ls2: Option<f64>,
 }
 
 /// Güzergâhı kurulamaz kılan durum; `at` some noktasının (0'dan) sırası.
@@ -44,13 +47,16 @@ pub struct Curve {
     /// some noktasının sırası
     pub at: usize,
     pub r: f64,
+    /// giriş ve çıkış klotoidi
     pub ls: f64,
+    pub ls2: f64,
     /// sapma açısı, radyan (> 0)
     pub delta: f64,
     /// +1 sola, −1 sağa
     pub dir: f64,
-    /// teğet boyu
+    /// teğet boyu: girişte ve çıkışta
     pub t: f64,
+    pub t2: f64,
     /// bisektris (some noktasından kurp ortasına)
     pub external: f64,
     pub ts: f64,
@@ -75,6 +81,9 @@ impl Station {
         [self.p[0] + self.u[1] * d, self.p[1] - self.u[0] * d]
     }
 }
+
+/// Uç uca kurplar arasındaki mm altı eksik, yuvarlanmış koordinattan gelir; engel sayılmaz.
+pub(crate) const FIT: f64 = 1e-3;
 
 /// Klotoidin başından `l` uzaklıkta yerel (boyuna, enine) koordinat. `a2 = R·Ls`.
 pub fn clothoid(l: f64, a2: f64) -> [f64; 2] {
@@ -147,7 +156,8 @@ impl Alignment {
             return Err(problems);
         }
         let mut curves: Vec<Curve> = vec![];
-        let mut t = vec![0.0; n];
+        // some noktasının gelen ve giden yanındaki teğet boyları
+        let mut t = vec![[0.0; 2]; n];
         for at in 1..n - 1 {
             let (a, b) = (dirs[at - 1], dirs[at]);
             let turn = atan2(a[0] * b[1] - a[1] * b[0], a[0] * b[0] + a[1] * b[1]);
@@ -161,18 +171,21 @@ impl Alignment {
                 continue;
             }
             let ls = pis[at].ls.unwrap_or_else(|| auto_ls(r)).max(0.0);
-            if ls / r > delta + 1e-9 {
+            let ls2 = pis[at].ls2.map_or(ls, |l| l.max(0.0));
+            if (ls + ls2) / (2.0 * r) > delta + 1e-9 {
                 problems.push(Problem::SpiralTooLong { at });
                 continue;
             }
-            let [p, k] = shift(r, ls);
-            t[at] = (r + p) * tan(delta / 2.0) + k;
-            let external = (r + p) / cos(delta / 2.0) - r;
-            curves.push(Curve { at, r, ls, delta, dir, t: t[at], external, ts: 0.0, sc: 0.0, cs: 0.0, st: 0.0 });
+            let ([p, k], [p2, k2]) = (shift(r, ls), shift(r, ls2));
+            // merkez gelen aliymandan R + p, gidenden R + p2 uzakta
+            let skew = if p == p2 { 0.0 } else { (p2 - p) / sin(delta) };
+            t[at] = [(r + p) * tan(delta / 2.0) + k + skew, (r + p2) * tan(delta / 2.0) + k2 - skew];
+            let external = hypot(r + p, t[at][0] - k) - r;
+            curves.push(Curve { at, r, ls, ls2, delta, dir, t: t[at][0], t2: t[at][1], external, ts: 0.0, sc: 0.0, cs: 0.0, st: 0.0 });
         }
         for at in 0..n - 1 {
-            let missing = t[at] + t[at + 1] - lens[at];
-            if missing > 1e-6 {
+            let missing = t[at][1] + t[at + 1][0] - lens[at];
+            if missing > FIT {
                 problems.push(Problem::Overlap { at, missing });
             }
         }
@@ -182,13 +195,13 @@ impl Alignment {
         let (mut s, mut tangent_start) = (0.0, vec![]);
         let mut c = curves.iter_mut().peekable();
         for at in 0..n - 1 {
-            tangent_start.push(s - t[at]);
-            s += (lens[at] - t[at] - t[at + 1]).max(0.0);
+            tangent_start.push(s - t[at][1]);
+            s += (lens[at] - t[at][1] - t[at + 1][0]).max(0.0);
             if let Some(c) = c.next_if(|c| c.at == at + 1) {
                 c.ts = s;
                 c.sc = s + c.ls;
-                c.cs = c.sc + (c.r * c.delta - c.ls).max(0.0);
-                c.st = c.cs + c.ls;
+                c.cs = c.sc + (c.r * c.delta - (c.ls + c.ls2) / 2.0).max(0.0);
+                c.st = c.cs + c.ls2;
                 s = c.st;
             }
         }
@@ -199,7 +212,7 @@ impl Alignment {
     pub fn at(&self, s: f64) -> Station {
         let next = self.curves.partition_point(|c| c.ts <= s);
         if let Some(c) = next.checked_sub(1).map(|i| &self.curves[i]).filter(|c| s < c.st) {
-            return self.on_curve(c, s);
+            return self.on(c, s);
         }
         // kurp dışında: kurpsuz kırılmalar da olabilir, son başlayan aliyman
         let first = next.checked_sub(1).map_or(0, |i| self.curves[i].at);
@@ -209,7 +222,8 @@ impl Alignment {
         Station { p: offset(self.pis[i], u, s - self.tangent_start[i], 0.0), u, k: 0.0 }
     }
 
-    fn on_curve(&self, c: &Curve, s: f64) -> Station {
+    /// Kurbun üzerindeki yer; uçlarında komşu aliymanın değil kurbun doğrultusu.
+    pub fn on(&self, c: &Curve, s: f64) -> Station {
         let (a, b, pi) = (self.dirs[c.at - 1], self.dirs[c.at], self.pis[c.at]);
         if s < c.sc {
             let (l, a2) = (s - c.ts, c.r * c.ls);
@@ -219,9 +233,9 @@ impl Alignment {
         }
         if s > c.cs {
             // çıkış klotoidi sondan geriye
-            let (l, a2) = (c.st - s, c.r * c.ls);
+            let (l, a2) = (c.st - s, c.r * c.ls2);
             let [x, y] = clothoid(l, a2);
-            let p = offset(offset(pi, b, c.t, 0.0), b, -x, c.dir * y);
+            let p = offset(offset(pi, b, c.t2, 0.0), b, -x, c.dir * y);
             return Station { p, u: rotate(b, -c.dir * l * l / (2.0 * a2)), k: c.dir * l / a2 };
         }
         let th = c.ls / (2.0 * c.r) + (s - c.sc) / c.r;
@@ -259,8 +273,11 @@ mod tests {
     use super::*;
 
     fn build(p: &[(f64, f64, f64, f64)]) -> Result<Alignment, Vec<Problem>> {
-        let pis: Vec<Pi> = p.iter().map(|p| Pi { x: p.0, y: p.1, r: Some(p.2), ls: Some(p.3) }).collect();
-        Alignment::new(&pis, || unreachable!(), |_| unreachable!())
+        let pis: Vec<Pi> = p.iter().map(|p| Pi { x: p.0, y: p.1, r: Some(p.2), ls: Some(p.3), ls2: None }).collect();
+        new(&pis)
+    }
+    fn new(pis: &[Pi]) -> Result<Alignment, Vec<Problem>> {
+        Alignment::new(pis, || unreachable!(), |_| unreachable!())
     }
 
     /// Yayımlanmış Fresnel değerleri: C(1) = 0,7798934004, S(1) = 0,4382591474; C(2) = 0,4882534061, S(2) = 0,3434156784.
@@ -303,6 +320,50 @@ mod tests {
         ])
         .unwrap();
         assert_eq!(a.curves.len(), 3);
+        integral(&a);
+        let end = a.at(a.length);
+        assert!(hypot(end.p[0] - 2700.0, end.p[1] - 2050.0) < 1e-9);
+    }
+
+    /// Giriş ve çıkış klotoidi farklı, tek yanlı; bileşik (aynı yöne iki yarıçap) kurp.
+    #[test]
+    fn unequal_spirals_and_compound_curves() {
+        let pi = |x: f64, y: f64, r: f64, ls: f64, ls2: f64| Pi { x, y, r: Some(r), ls: Some(ls), ls2: Some(ls2) };
+        let a = new(&[
+            pi(1000.0, 2000.0, 0.0, 0.0, 0.0),
+            pi(1400.0, 2100.0, 250.0, 90.0, 35.0),
+            pi(1750.0, 1800.0, 180.0, 0.0, 60.0),
+            pi(2200.0, 1900.0, 150.0, 70.0, 0.0),
+            pi(2300.0, 2300.0, 0.0, 0.0, 0.0),
+        ])
+        .unwrap();
+        integral(&a);
+        let c = a.curves[0];
+        assert!((c.sc - c.ts - 90.0).abs() < 1e-9 && (c.st - c.cs - 35.0).abs() < 1e-9 && c.t > c.t2);
+        // bisektris: some noktasından daireye en kısa uzaklık
+        let near = (0..=20_000).map(|i| a.at(c.sc + (c.cs - c.sc) * i as f64 / 20_000.0).p);
+        let near = near.map(|p| hypot(p[0] - 1400.0, p[1] - 2100.0)).fold(f64::MAX, f64::min);
+        assert!((near - c.external).abs() < 1e-6);
+
+        // aynı daire iki some noktasıyla: teğet boyları some uzaklığını tam doldurur
+        let half = 100.0 * tan(PI / 8.0);
+        let two = new(&[
+            pi(0.0, 0.0, 0.0, 0.0, 0.0),
+            pi(200.0 + half, 0.0, 100.0, 0.0, 0.0),
+            pi(200.0 + 100.0, 100.0 - half, 100.0, 0.0, 0.0),
+            pi(300.0, 300.0, 0.0, 0.0, 0.0),
+        ])
+        .unwrap();
+        let one = build(&[(0.0, 0.0, 0.0, 0.0), (300.0, 0.0, 100.0, 0.0), (300.0, 300.0, 0.0, 0.0)]).unwrap();
+        assert!((two.length - one.length).abs() < 1e-9);
+        for i in 0..=100 {
+            let s = one.length * i as f64 / 100.0;
+            let (p, q) = (one.at(s).p, two.at(s).p);
+            assert!(hypot(p[0] - q[0], p[1] - q[1]) < 1e-9);
+        }
+    }
+
+    fn integral(a: &Alignment) {
         for w in a.main_points().windows(2) {
             let n = 2000;
             let h = (w[1] - w[0]) / n as f64;
@@ -326,8 +387,6 @@ mod tests {
             let (l, r) = (a.at(s - 1e-7), a.at(s + 1e-7));
             assert!(hypot(l.p[0] - r.p[0], l.p[1] - r.p[1]) < 1e-6);
         }
-        let end = a.at(a.length);
-        assert!(hypot(end.p[0] - 2700.0, end.p[1] - 2050.0) < 1e-9);
     }
 
     #[test]

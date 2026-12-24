@@ -4,7 +4,7 @@ import type { Drawing } from "../drawing/wire";
 import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
 import {
-  confirmDiscard, crsList, errorText, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
+  confirmDiscard, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
   projectSave, savedMessage, saveDrawing, type Crs, type Message, type TerrainSettings,
 } from "./api";
 import { Canvas, type CanvasHandle } from "./Canvas";
@@ -100,7 +100,8 @@ export function App() {
       const notes = [];
       if (restored?.changed) notes.push(t("projectChanged"));
       if (restored?.missing.length) notes.push(t("projectMissing", restored.missing.join(", ")));
-      if (notes.length) setMessage({ kind: "done", title: t("projectOpened", name), text: notes.join(" ") });
+      notes.push(...(await drawingNotes()));
+      if (notes.length) setMessage({ kind: "done", title: t("opened", name), text: notes.join(" ") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
     } finally {

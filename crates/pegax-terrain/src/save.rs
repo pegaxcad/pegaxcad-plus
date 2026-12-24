@@ -4,7 +4,7 @@
 use crate::road::Works;
 use pegax_calc::road::Design;
 use pegax_geom::math::{atan2, to_degrees};
-use pegax_model::document::{Common, Kind, Layer, LayerState, NameId};
+use pegax_model::document::{Common, Kind, NameId};
 use pegax_model::Document;
 use pegax_tin::analysis::Contour;
 use pegax_tin::TinModel;
@@ -21,34 +21,6 @@ fn empty() -> Document {
     doc
 }
 
-fn layer(doc: &mut Document, name: &str, argb: u32) -> NameId {
-    let color = argb as i32;
-    let layer = Layer {
-        name: name.into(),
-        color,
-        visible: true,
-        lineweight: -3,
-        saved: LayerState { color, ..Default::default() },
-        linetype: None,
-    };
-    doc.layer_or_insert(name, || layer);
-    doc.intern(name)
-}
-
-fn common(layer: NameId) -> Common {
-    Common {
-        layer,
-        color: 256,
-        true_color: None,
-        lineweight: None,
-        linetype: NameId::NONE,
-        linetype_scale: 1.0,
-        flags: 0,
-        normal: [0.0, 0.0, 1.0],
-        elevation: 0.0,
-    }
-}
-
 /// `layers`: üçgen katmanlarının adları; boşsa bütün üçgenler [`SURFACE`] katmanına.
 pub(crate) fn document(m: &TinModel, layers: &[String], contours: &[Contour]) -> Document {
     let mut doc = empty();
@@ -56,9 +28,9 @@ pub(crate) fn document(m: &TinModel, layers: &[String], contours: &[Contour]) ->
     used.sort_unstable();
     used.dedup();
     let name = |l: u32| layers.get(l as usize).map_or(SURFACE, |n| n.as_str());
-    let ids: std::collections::HashMap<u32, NameId> = used.iter().map(|l| (*l, layer(&mut doc, name(*l), 0xFF00_8080))).collect();
-    let [minor, major] = [layer(&mut doc, CONTOURS[0], 0xFF80_4000), layer(&mut doc, CONTOURS[1], 0xFFFF_BF00)];
-    let mut c = common(NameId::NONE);
+    let ids: std::collections::HashMap<u32, NameId> = used.iter().map(|l| (*l, doc.add_layer(name(*l), 0xFF00_8080))).collect();
+    let [minor, major] = [doc.add_layer(CONTOURS[0], 0xFF80_4000), doc.add_layer(CONTOURS[1], 0xFFFF_BF00)];
+    let mut c = Common::on(NameId::NONE);
     let e = &mut doc.entities;
     for k in 0..m.triangle_count() {
         let [p, q, r] = m.corners(k).map(|v| m.world(v));
@@ -81,17 +53,8 @@ pub(crate) fn document(m: &TinModel, layers: &[String], contours: &[Contour]) ->
 /// Eksen, kenarlar ve şev uçları kotlu 3B çoklu çizgi; some noktaları kotsuz; her 100 m'de km yazısı.
 pub(crate) fn road(d: &Design, w: &Works) -> Document {
     let mut doc = empty();
-    let [axis, edge, toe, km, tangents] = ROAD.map(|(n, c)| layer(&mut doc, n, c));
-    let e = &mut doc.entities;
-    let mut line = |l: NameId, points: &[[f64; 3]]| {
-        if points.len() < 2 {
-            return;
-        }
-        points.iter().for_each(|p| e.push_fs(&[p[0], p[1], p[2], 0.0]));
-        // 3B çoklu çizgi; köşe bayrakları 32
-        [8, 0, 0].into_iter().chain(points.iter().map(|_| 32)).for_each(|i| e.push_i(i));
-        e.finish(Kind::Polyline, &common(l), e.len() as u32);
-    };
+    let [axis, edge, toe, km, tangents] = ROAD.map(|(n, c)| doc.add_layer(n, c));
+    let mut line = |l: NameId, points: &[[f64; 3]]| doc.push_polyline3(l, points);
     line(axis, &w.lines[0]);
     line(edge, &w.lines[1]);
     line(edge, &w.lines[2]);
@@ -99,10 +62,11 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
         // açık kalan şevde çizgi bölünür
         t.split(|p| p.iter().any(|v| v.is_nan())).for_each(|part| line(toe, part));
     }
+    let e = &mut doc.entities;
     e.push_f(0.0);
     d.alignment.pis.iter().for_each(|p| e.push_fs(&[p[0], p[1], 0.0]));
     e.push_i(0);
-    e.finish(Kind::LwPolyline, &common(tangents), e.len() as u32);
+    e.finish(Kind::LwPolyline, &Common::on(tangents), e.len() as u32);
     let (a, height) = (&d.alignment, 2.0);
     for i in 0..=(a.length / 100.0) as usize {
         let s = i as f64 * 100.0;
@@ -117,7 +81,7 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
         e.push_i(NameId::NONE.0 as i32);
         e.push_i(0);
         e.push_str(Some(&[&format!("{}+{:03}", i / 10, i % 10 * 100)]));
-        e.finish(Kind::Text, &common(km), e.len() as u32);
+        e.finish(Kind::Text, &Common::on(km), e.len() as u32);
     }
     doc
 }

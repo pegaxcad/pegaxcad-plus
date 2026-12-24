@@ -8,6 +8,10 @@ cd "$(dirname "$0")"
 cikti=target/hakem
 rm -rf "$cikti" && mkdir -p "$cikti"
 [ $# -gt 0 ] || set -- testdata/*.*
+# LandXML çizim karşılaştırmasına girmez; kendi hakemi var
+landxml=() cizimler=()
+for y in "$@"; do if [[ "${y,,}" == *.xml ]]; then landxml+=("$y"); else cizimler+=("$y"); fi; done
+set -- "${cizimler[@]}"
 referans/calistir.sh --derle
 # dosya başına ayrı JVM, aynı anda en çok 3 (büyük DWG'ler ~2-3 GB kullanır)
 # Rust'ın yazdığı NCZ'leri de hakem okur
@@ -28,3 +32,6 @@ for y in "$cikti"/{Ucgen_Model.NCZ,BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ,sentetik
 done
 referans/calistir.sh --yuzey "$cikti/yuzey.txt" "${yuzeyler[@]}"
 cargo run --release --quiet -p pegax-diff -- --yuzey "$cikti/yuzey.txt" "${yuzeyler[@]}"
+# okunan yüzey ve noktalar; yazılan yüzey (üçgen modelli çizimler)
+referans/calistir.sh --landxml "$cikti/landxml.txt" "${landxml[@]}" "${yuzeyler[@]}"
+cargo run --release --quiet -p pegax-diff -- --landxml "$cikti/landxml.txt"

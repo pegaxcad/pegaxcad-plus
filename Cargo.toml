@@ -18,6 +18,7 @@ pegax-graph = { path = "crates/pegax-graph" }
 pegax-dxf = { path = "crates/pegax-dxf" }
 pegax-dwg = { path = "crates/pegax-dwg" }
 pegax-ncz = { path = "crates/pegax-ncz" }
+pegax-landxml = { path = "crates/pegax-landxml" }
 pegax-io = { path = "crates/pegax-io" }
 pegax-crs = { path = "crates/pegax-crs" }
 pegax-geoid = { path = "crates/pegax-geoid" }
@@ -34,6 +35,7 @@ regex = "1"
 memchr = "2"
 memmap2 = "0.9"
 encoding_rs = "0.8"
+quick-xml = "0.42"
 miniz_oxide = "0.9"
 
 [workspace.lints.rust]

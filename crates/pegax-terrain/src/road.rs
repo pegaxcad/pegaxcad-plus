@@ -184,7 +184,7 @@ mod tests {
             b.add([[x0, y0, 5.0], [x1, y1, 5.0], [x0, y1, 5.0]], 0).unwrap();
         }
         let t = Tin::new(b.build().unwrap());
-        let pi = |x, y, r| Pi { x, y, r, ls: Some(0.0) };
+        let pi = |x, y, r| Pi { x, y, r, ls: Some(0.0), ls2: None };
         let a = Alignment::new(&[pi(0.0, 0.0, None), pi(150.0, 0.0, Some(80.0)), pi(150.0, 150.0, None)], || 0.0, |_| 0.0).unwrap();
         let g = ground(&a, &t);
         assert!(g.windows(2).all(|w| w[1][0] >= w[0][0]));

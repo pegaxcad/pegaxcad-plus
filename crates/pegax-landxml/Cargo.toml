@@ -1,0 +1,21 @@
+[package]
+name = "pegax-landxml"
+description = "LandXML 1.0–2.0 okuma ve 1.2 yazma: yüzey, nokta, güzergâh, parsel"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pegax-calc.workspace = true
+pegax-geom.workspace = true
+pegax-model.workspace = true
+pegax-tin.workspace = true
+encoding_rs.workspace = true
+memchr.workspace = true
+quick-xml.workspace = true
+serde.workspace = true

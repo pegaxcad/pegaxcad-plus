@@ -1,11 +1,11 @@
 import type { ReactNode } from "react";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
-import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings } from "./api";
+import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings, type Route, type RouteNote } from "./api";
 
 type Pvi = { s: string; z: string; l: string };
 /** Yol ayarlarının yazılı hali. */
 export interface RoadForm {
-  pis: { x: number; y: number; r: string; ls: string }[];
+  pis: { x: number; y: number; r: string; ls: string; ls2: string }[];
   /** boşsa kırmızı çizgi zeminin iki ucunu birleştirir */
   pvis: Pvi[];
   class: string;
@@ -31,10 +31,10 @@ const okValue = (v: number | null) => v !== null && Number.isFinite(v);
 export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   if (!f.pis.length) return null;
   const numbers = ROAD_NUMBERS.map((k) => [k, parseNumber(f.numbers[k])] as const);
-  const pis = f.pis.map((p) => ({ x: p.x, y: p.y, r: parseNumber(p.r), ls: parseNumber(p.ls) }));
+  const pis = f.pis.map((p) => ({ x: p.x, y: p.y, r: parseNumber(p.r), ls: parseNumber(p.ls), ls2: parseNumber(p.ls2) }));
   const pvis = f.pvis.map((p) => ({ s: parseNumber(p.s), z: parseNumber(p.z), l: parseNumber(p.l) }));
   const station = parseNumber(f.station);
-  if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => okLength(p.r) && okLength(p.ls))) return undefined;
+  if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => okLength(p.r) && okLength(p.ls) && okLength(p.ls2))) return undefined;
   if (!pvis.every((p) => okValue(p.s) && okValue(p.z) && okLength(p.l)) || (station !== null && !okValue(station))) return undefined;
   return {
     ...(Object.fromEntries(numbers) as Record<RoadNumber, number | null>),
@@ -43,12 +43,15 @@ export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   };
 }
 
+const lines = (r: Pick<RoadSettings, "pis" | "pvis">): Pick<RoadForm, "pis" | "pvis"> => ({
+  pis: r.pis.map((p) => ({ x: p.x, y: p.y, r: formatExact(p.r), ls: formatExact(p.ls), ls2: formatExact(p.ls2) })),
+  pvis: r.pvis.map((p) => ({ s: formatExact(p.s), z: formatExact(p.z), l: formatExact(p.l) })),
+});
 /** `roadSettings`'in tersi. */
 export function roadForm(r: RoadSettings | null): RoadForm {
   if (!r) return EMPTY_ROAD;
   return {
-    pis: r.pis.map((p) => ({ x: p.x, y: p.y, r: formatExact(p.r), ls: formatExact(p.ls) })),
-    pvis: r.pvis.map((p) => ({ s: formatExact(p.s), z: formatExact(p.z), l: formatExact(p.l) })),
+    ...lines(r),
     class: r.class, topo: r.topo, numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, formatExact(r[k])])) as Record<RoadNumber, string>,
     station: formatExact(r.station), superelevation: r.superelevation, widening: r.widening, curveCorrection: r.curveCorrection,
   };
@@ -85,6 +88,35 @@ function problemText(p: RoadReport["problems"][number]): string {
   return t(`roadP_${p.kind}` as MessageKey, String(at + 1), String(at + 2), formatNumber(p.missing ?? 0, 1));
 }
 
+/** Dosyadaki güzergâhın alınamama nedeni ya da notu. */
+export const routeNote = (n: RouteNote) => t(`route_${n.kind}` as MessageKey, km(n.s ?? 0), formatNumber(n.distance ?? 0, 3), n.name ?? "");
+
+/** Güzergâhı yola koyar; genişlik, hız gibi ayarlar kalır. */
+export const withRoute = (f: RoadForm, r: Route): RoadForm => ({ ...f, ...lines(r), station: "" });
+
+interface RoutesProps {
+  routes: Route[];
+  use(r: Route): void;
+  close(): void;
+}
+/** LandXML dosyasındaki güzergâhlar. */
+export const Routes = ({ routes, use, close }: RoutesProps) => (
+  <section aria-label={t("roadRoutes")}>
+    <h2>{t("roadRoutes")} <small>{formatCount(routes.length)}</small></h2>
+    <ul className="issues">
+      {routes.map((r, i) => (
+        <li key={i}>
+          <button disabled={!!r.obstacle} onClick={() => use(r)}>
+            <strong>{r.name || t("roadRouteUnnamed")}</strong>{r.profile && ` · ${r.profile}`}
+            {(r.obstacle ? [r.obstacle] : r.remarks).map((n, k) => <small key={k} className={r.obstacle ? "warn" : undefined}>{routeNote(n)}</small>)}
+          </button>
+        </li>
+      ))}
+    </ul>
+    <div className="tools"><button onClick={close}>{t("roadRoutesClose")}</button></div>
+  </section>
+);
+
 interface Props {
   form: RoadForm;
   report: RoadReport | null;
@@ -94,10 +126,12 @@ interface Props {
   choose(tool: "road" | "movePi" | null): void;
   set(change: Partial<RoadForm>): void;
   onSave(): void;
+  /** LandXML'den güzergâh al */
+  onImport(): void;
   table(rows: [string, ReactNode][]): ReactNode;
 }
 
-export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, table }: Props) {
+export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, table }: Props) {
   const used = report?.used;
   const input = (value: string, label: string, ok: boolean, placeholder: string, change: (v: string) => void) => (
     <input value={value} aria-label={label} title={label} inputMode="decimal" placeholder={placeholder} aria-invalid={!ok} onChange={(e) => change(e.target.value)} />
@@ -158,6 +192,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
       <div className="tools">
         <button aria-pressed={tool === "road"} onClick={() => choose(tool === "road" ? null : "road")}>{t("roadDraw")}</button>
         <button disabled={!form.pis.length} aria-pressed={tool === "movePi"} onClick={() => choose(tool === "movePi" ? null : "movePi")}>{t("roadMove")}</button>
+        <button onClick={onImport} title={t("roadImportTitle")}>{t("roadImport")}</button>
       </div>
       {(tool === "road" || tool === "movePi") && <p className="hint">{t(tool === "road" ? "roadDrawHint" : "roadMoveHint")}</p>}
       <label className="field">
@@ -180,14 +215,14 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
           <h2>{t("roadPis")}</h2>
           {form.pis.slice(1, -1).map((p, i) => {
             const c = report?.curves.find((c) => c.at === i + 1);
-            const name = c ? t("roadPi", String(i + 2), formatNumber((c.delta * 180) / Math.PI, 2), formatNumber(c.t, 2)) : t("roadPiPlain", String(i + 2));
+            const name = c ? t("roadPi", String(i + 2), formatNumber((c.delta * 180) / Math.PI, 2), c.t === c.t2 ? formatNumber(c.t, 2) : `${formatNumber(c.t, 2)} / ${formatNumber(c.t2, 2)}`) : t("roadPiPlain", String(i + 2));
             const label = (k: MessageKey) => `S${i + 2} ${t(k)}`;
             return (
               <div className="points" key={i}>
                 <span className="name">{name}</span>
                 {input(p.r, label("roadRadius"), okLength(parseNumber(p.r)), c ? `R ${formatNumber(c.r, 0)}` : t("roadRadius"), (r) => setPi(i + 1, { r }))}
                 {input(p.ls, label("roadSpiral"), okLength(parseNumber(p.ls)), c ? `L ${formatNumber(c.ls, 0)}` : t("roadSpiral"), (ls) => setPi(i + 1, { ls }))}
-                <span />
+                {input(p.ls2, label("roadSpiralOut"), okLength(parseNumber(p.ls2)), c ? `L ${formatNumber(c.ls2, 0)}` : t("roadSpiralOut"), (ls2) => setPi(i + 1, { ls2 }))}
                 <button aria-label={`S${i + 2} ${t("roadRemove")}`} title={t("roadRemove")} onClick={() => set({ pis: form.pis.filter((_, k) => k !== i + 1) })}>×</button>
               </div>
             );

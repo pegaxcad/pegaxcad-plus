@@ -218,6 +218,22 @@ pub struct Common {
     pub normal: [f64; 3],
     pub elevation: f64,
 }
+impl Common {
+    /// Katmanın renginde ve kalınlığında, düz (OCS'siz) nesne.
+    pub fn on(layer: NameId) -> Common {
+        Common {
+            layer,
+            color: 256,
+            true_color: None,
+            lineweight: None,
+            linetype: NameId::NONE,
+            linetype_scale: 1.0,
+            flags: 0,
+            normal: [0.0, 0.0, 1.0],
+            elevation: 0.0,
+        }
+    }
+}
 
 const NO_LW: i32 = i32::MIN;
 const NO_COLOR: u32 = u32::MAX;
@@ -491,6 +507,17 @@ pub struct Document {
     pub entities: EntityTable,
     /// dosyada olup türü okunmayan varlık sayısı (kaydedilirse kaybolur)
     pub unread: usize,
+    /// okurken kullanıcıya bildirilecekler
+    pub notes: Vec<Note>,
+    /// her katmanın üçgenleri ayrı bir yüzeydir (LandXML); birlikte tek zemin sayılmaz
+    pub separate_surfaces: bool,
+}
+
+/// Arayüzün çevirdiği not: kod ve metindeki yerler.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Note {
+    pub code: &'static str,
+    pub args: Vec<String>,
 }
 
 impl Default for Document {
@@ -512,6 +539,8 @@ impl Default for Document {
             block_entities: EntityTable::default(),
             entities: EntityTable::default(),
             unread: 0,
+            notes: vec![],
+            separate_surfaces: false,
         }
     }
 }
@@ -551,6 +580,38 @@ impl Document {
             saved: LayerState::default(),
             linetype: None,
         });
+    }
+
+    /// Program içinde kurulan çizimin katmanı (varsa olanı).
+    pub fn add_layer(&mut self, name: &str, argb: u32) -> NameId {
+        let color = argb as i32;
+        self.layer_or_insert(name, || Layer {
+            name: name.into(),
+            color,
+            visible: true,
+            lineweight: -3,
+            saved: LayerState { color, ..Default::default() },
+            linetype: None,
+        });
+        self.intern(name)
+    }
+    /// Açık 3B çoklu çizgi.
+    pub fn push_polyline3(&mut self, layer: NameId, points: &[[f64; 3]]) {
+        if points.len() < 2 {
+            return;
+        }
+        let e = &mut self.entities;
+        points.iter().for_each(|p| e.push_fs(&[p[0], p[1], p[2], 0.0]));
+        // köşe bayrakları 32
+        [8, 0, 0].into_iter().chain(points.iter().map(|_| 32)).for_each(|i| e.push_i(i));
+        e.finish(Kind::Polyline, &Common::on(layer), e.len() as u32);
+    }
+    pub fn push_point(&mut self, layer: NameId, p: [f64; 3], name: &str, code: &str) {
+        let e = &mut self.entities;
+        e.push_fs(&p);
+        e.push_str(Some(&[name]));
+        e.push_str(Some(&[code]));
+        e.finish(Kind::Point, &Common::on(layer), e.len() as u32);
     }
 
     pub fn set_line_type(&mut self, l: LineType) {

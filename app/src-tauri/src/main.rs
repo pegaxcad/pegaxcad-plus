@@ -42,6 +42,9 @@ impl From<pegax_io::Error> for CommandError {
             Dwg(pegax_dwg::Error::Unsupported(version)) => ("dwg_version", version),
             Dwg(pegax_dwg::Error::Corrupt(what)) => ("dwg_corrupt", what.to_owned()),
             Ncz(pegax_ncz::Error::Truncated) => ("ncz_truncated", String::new()),
+            LandXml(pegax_landxml::Error::NotLandXml) => ("not_landxml", String::new()),
+            LandXml(pegax_landxml::Error::Truncated) => ("landxml_truncated", String::new()),
+            LandXml(pegax_landxml::Error::Corrupt(at, why)) => ("landxml_corrupt", format!("{at}: {why}")),
         };
         CommandError { code, detail }
     }
@@ -174,17 +177,27 @@ async fn terrain_road(state: tauri::State<'_, Open>) -> Result<Response, Command
     blocking(move || Ok(Response::new(work.terrain.road()))).await
 }
 
-/// Yolu (`road`) ya da zemini ve eşyükseltileri yeni bir çizim dosyasına yazar.
+/// Yolu (`road`) ya da zemini ve eşyükseltileri yeni bir dosyaya yazar ([`pegax_project::export`]).
 #[tauri::command]
 async fn terrain_save(path: PathBuf, road: bool, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
     let work = state.get()?;
     blocking(move || {
-        let doc = if road { work.terrain.road_document() } else { work.terrain.document() };
-        let doc = doc.ok_or(CommandError { code: "internal", detail: "yüzey yok".into() })?;
-        let s = pegax_io::save(&path, &doc)?;
+        let s = pegax_project::export(&work.terrain, &path, road)?;
         Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
     .await
+}
+
+/// Çizim okunurken çıkan notlar: (kod, metindeki yerler).
+#[tauri::command]
+fn drawing_notes(state: tauri::State<'_, Open>) -> Result<Vec<(&'static str, Vec<String>)>, CommandError> {
+    Ok(state.get()?.doc.notes.iter().map(|n| (n.code, n.args.clone())).collect())
+}
+
+/// LandXML dosyasındaki güzergâhlar, yol ayarı olarak.
+#[tauri::command]
+async fn landxml_routes(path: PathBuf) -> Result<Vec<pegax_landxml::Route>, CommandError> {
+    blocking(move || Ok(pegax_io::routes(&path)?)).await
 }
 
 /// Koordinat sistemi listesi: (EPSG, ad, ülke).
@@ -238,6 +251,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_drawing,
             save_drawing,
+            drawing_notes,
+            landxml_routes,
             project_open,
             project_restore,
             project_save,

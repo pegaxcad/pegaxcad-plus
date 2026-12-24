@@ -11,6 +11,7 @@
 mod canonical;
 mod compare;
 mod koordinat;
+mod landxml;
 mod records;
 mod save;
 mod yol;
@@ -35,6 +36,7 @@ fn main() -> ExitCode {
     if let [flag, file, inputs @ ..] = args.as_slice() {
         let result = match flag.to_str() {
             Some("--koordinat") => Some(koordinat::compare(file)),
+            Some("--landxml") => Some(landxml::compare(file).map_err(|e| e.to_string())),
             Some("--yol") => Some(yol::compare(file)),
             Some("--yuzey") => Some(yuzey::compare(file, inputs)),
             _ => None,

@@ -138,13 +138,13 @@ pub struct Side {
     pub widening: f64,
 }
 
-/// Kurpun dever geçişi: `runoff` boyunca 0 → tam dever (`full[0]`'da biter), çıkışta tersi.
+/// Kurpun dever geçişi: `runoff[0]` boyunca 0 → tam dever (`full[0]`'da biter), çıkışta `runoff[1]` boyunca tersi.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Bend {
     dir: f64,
     e: f64,
     state: Super,
-    runoff: f64,
+    runoff: [f64; 2],
     full: [f64; 2],
     widening: f64,
 }
@@ -213,9 +213,9 @@ impl Design {
         let mut out = [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0 });
         for b in &self.bends {
             let [f0, f1] = b.full;
-            let ramp = |d: f64| if b.runoff > 0.0 { (1.0 - d / b.runoff).clamp(0.0, 1.0) } else { (d <= 0.0) as u8 as f64 };
+            let ramp = |d: f64, l: f64| if l > 0.0 { (1.0 - d / l).clamp(0.0, 1.0) } else { (d <= 0.0) as u8 as f64 };
             // iç yanda; dever geçişiyle birlikte açılır
-            let w = b.widening * ramp((f0 - s).max(s - f1).max(0.0));
+            let w = b.widening * ramp(f0 - s, b.runoff[0]).min(ramp(s - f1, b.runoff[1]));
             let side = &mut out[(b.dir < 0.0) as usize];
             side.widening = side.widening.max(w);
         }
@@ -234,15 +234,16 @@ fn bend(c: &crate::alignment::Curve, u: &Used, class: &RoadClass, r: &Road) -> B
         if r.superelevation { standard::superelevation(u.speed, c.r, u.emax, u.crossfall) } else { (u.crossfall, Super::Crown) };
     // rakortman: klotoid boyunca (sığmazsa aliymandan başlar); klotoidsiz kurpta bir kısmı aliymanda (Tablo 3-15)
     let lr = standard::lr(u.speed, e, lanes, 3.5).max(1.0);
-    let (runoff, inside) = if c.ls > 0.0 { (c.ls.max(lr), 0.0) } else { (lr, (1.0 - standard::lr_on_tangent(u.speed, lanes)) * lr) };
+    let part = |ls: f64| if ls > 0.0 { (ls.max(lr), 0.0) } else { (lr, (1.0 - standard::lr_on_tangent(u.speed, lanes)) * lr) };
+    let [(runoff_in, inside_in), (runoff_out, inside_out)] = [part(c.ls), part(c.ls2)];
     let mid = (c.sc + c.cs) / 2.0;
     let widening = if r.widening { standard::widening(c.r, u.speed, u.lanes * 2.0 / lanes, "WB-12", 2) * lanes } else { 0.0 };
     Bend {
         dir: c.dir,
         e: e / 100.0,
         state,
-        runoff,
-        full: [(c.sc + inside).min(mid), (c.cs - inside).max(mid)],
+        runoff: [runoff_in, runoff_out],
+        full: [(c.sc + inside_in).min(mid), (c.cs - inside_out).max(mid)],
         widening: if widening.is_nan() { 0.0 } else { widening },
     }
 }
@@ -259,25 +260,26 @@ fn crossfall(bends: &[Bend], en: f64) -> Vec<[f64; 3]> {
         }
     };
     let bends: Vec<&Bend> = bends.iter().filter(|b| b.state != Super::Crown).collect();
-    // tam deverden `d` uzaklıktaki düğümler: çatı kalkar, iki yan eşitlenir, çatı eğimi
-    let steps = |b: &Bend| {
-        let per = if b.e > 0.0 { b.runoff / b.e } else { 0.0 };
-        [(b.runoff + per * en, -en), (per * (b.e - en).max(0.0), en.min(b.e))]
+    // girişte (0) ya da çıkışta (1) tam deverden `d` uzaklıktaki düğümler: çatı kalkar, iki yan eşitlenir, çatı eğimi
+    let steps = |b: &Bend, end: usize| {
+        let runoff = b.runoff[end];
+        let per = if b.e > 0.0 { runoff / b.e } else { 0.0 };
+        [(runoff + per * en, -en), (per * (b.e - en).max(0.0), en.min(b.e))]
     };
     let mut out: Vec<[f64; 3]> = vec![];
     for (i, b) in bends.iter().enumerate() {
-        let start = b.full[0] - steps(b)[0].0;
-        let prev_end = i.checked_sub(1).map(|j| bends[j].full[1] + steps(bends[j])[0].0);
+        let start = b.full[0] - steps(b, 0)[0].0;
+        let prev_end = i.checked_sub(1).map(|j| bends[j].full[1] + steps(bends[j], 1)[0].0);
         if prev_end.is_none_or(|e| e <= start) {
             if let Some(p) = i.checked_sub(1).map(|j| bends[j]) {
-                out.extend(steps(p).iter().rev().map(|(d, q)| node(p, p.full[1] + d, *q)));
+                out.extend(steps(p, 1).iter().rev().map(|(d, q)| node(p, p.full[1] + d, *q)));
             }
-            out.extend(steps(b).map(|(d, q)| node(b, b.full[0] - d, q)));
+            out.extend(steps(b, 0).map(|(d, q)| node(b, b.full[0] - d, q)));
         }
         out.extend(b.full.map(|s| node(b, s, b.e)));
     }
     if let Some(b) = bends.last() {
-        out.extend(steps(b).iter().rev().map(|(d, q)| node(b, b.full[1] + d, *q)));
+        out.extend(steps(b, 1).iter().rev().map(|(d, q)| node(b, b.full[1] + d, *q)));
     }
     if out.is_empty() {
         out = vec![[0.0, -en, -en], [1.0, -en, -en]];
@@ -290,7 +292,7 @@ mod tests {
     use super::*;
 
     pub(crate) fn design(pis: &[(f64, f64, Option<f64>, Option<f64>)], f: impl Fn(&mut Road)) -> Design {
-        let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3 }).collect();
+        let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None }).collect();
         let mut r = Road { pis, pvis: vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 1000.0, z: 110.0, l: None }], ..Default::default() };
         f(&mut r);
         Design::new(&r, |_| vec![]).unwrap()

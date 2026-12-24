@@ -3,6 +3,7 @@
 //! Kullanım: `arazi <çizim>`; standart girdide satır başına bir istek (JSON), çıktıda satır başına bir yanıt (JSON):
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`,
+//! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
 //! `{"cmd":"pick","tool":"flip","x":…,"y":…,"max":…}`, `{"cmd":"at","x":…,"y":…}`
 
@@ -38,6 +39,16 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::fs::write(q["path"].as_str().ok_or("path")?, t.road())?;
                 json!(true)
             }
+            Some("save") => {
+                let s = pegax_project::export(&t, q["path"].as_str().ok_or("path")?.as_ref(), q["road"] == true)
+                    .map_err(|e| format!("{e:?}"))?;
+                json!({ "written": s.written, "dropped": s.dropped, "outlined": s.outlined })
+            }
+            Some("notes") => json!(doc.notes.iter().map(|n| json!([n.code, n.args])).collect::<Vec<_>>()),
+            Some("routes") => match pegax_io::routes(q["path"].as_str().ok_or("path")?.as_ref()) {
+                Ok(r) => serde_json::to_value(r)?,
+                Err(_) => json!({ "code": "not_landxml", "detail": "" }),
+            },
             Some("projectSave") => {
                 let path =
                     pegax_project::save(q["path"].as_str().ok_or("path")?.as_ref(), &origin, serde_json::from_value(q["work"].clone())?)?;

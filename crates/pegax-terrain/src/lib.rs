@@ -35,6 +35,7 @@ use pegax_tin::{Tin, TinModel};
 use road::{RoadReport, Works};
 use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
+use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -188,6 +189,8 @@ pub struct Spot {
 struct Base {
     origin: [f64; 2],
     layers: Vec<String>,
+    /// [`Document::separate_surfaces`]
+    separate: bool,
     tin: Option<TinModel>,
     points: Vec<([f64; 3], u32)>,
     /// 3B çoklu çizgiler; noktadaki gibi 0 = kot yok, kotsuz köşesi olan çizgi alınmaz
@@ -213,6 +216,7 @@ impl Base {
             }
         }
         Base {
+            separate: doc.separate_surfaces,
             origin: d.origin,
             layers: d.layers.iter().map(|l| l.name.clone()).collect(),
             // çizim kotu f32'de tutulur; en kısa ondalık karşılığı ölçülen mm'li değeri geri verir
@@ -242,6 +246,11 @@ impl Base {
             *n = [n[0] + v.len(), n[1] + 1];
         }
         add(|layer| Source::Points { layer }, n, 3);
+        if self.separate {
+            // ilk seçenek varsayılan zemindir: ayrı yüzeylerin toplamı değil en büyüğü
+            let n = out.iter().take_while(|c| matches!(c.source, Source::Triangles { .. })).count();
+            out[..n].sort_by_key(|c| (c.layer.is_empty(), Reverse(c.count)));
+        }
         out
     }
 
@@ -628,6 +637,22 @@ impl Terrain {
         let points = matches!(get!(w.graph.get(w.n.ground_spec), Spec).source, Source::Points { .. });
         let layers = if points { &[] } else { &w.layers[..] };
         Some(save::document(&tin.m, layers, &contours.lines))
+    }
+    /// Yolun güzergâhını ve kırmızı çizgisini (`road`) ya da zemini LandXML olarak yazar; yazılan eleman sayısını verir.
+    pub fn landxml(&self, road: bool, name: &str, out: &mut impl std::io::Write) -> std::io::Result<usize> {
+        use pegax_landxml::write::{now, write, Route};
+        let [date, time] = now();
+        let stamp = [&date[..], &time[..]];
+        let missing = || std::io::Error::other("yazılacak yol ya da yüzey yok");
+        if road {
+            let w = lock(&self.work);
+            let design = get!(w.graph.get(w.n.design), Design).clone().ok_or_else(missing)?;
+            drop(w);
+            let d = design.as_ref().as_ref().map_err(|_| missing())?;
+            return write(out, stamp, &[], &[Route { name, axis: &d.alignment, profile: &d.profile }]);
+        }
+        let tin = lock(&self.ground).clone().ok_or_else(missing)?;
+        write(out, stamp, &[(name, &tin.m)], &[])
     }
     pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
         let t = lock(&self.ground).clone()?;

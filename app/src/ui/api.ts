@@ -3,7 +3,8 @@ import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { decode, type Drawing } from "../drawing/wire";
 import { formatCount, t, type MessageKey } from "../i18n";
 
-const DRAWINGS = ["dxf", "dwg", "ncz"];
+const LANDXML = ["xml", "landxml"];
+const DRAWINGS = ["dxf", "dwg", "ncz", ...LANDXML];
 const PROJECT = "pegax";
 /** Çizim ya da proje. */
 export const pickFile = () => open({ multiple: false, filters: [{ name: t("openFiles"), extensions: [...DRAWINGS, PROJECT] }] });
@@ -22,6 +23,23 @@ export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; mi
 export const projectRestore = (project: Project) => invoke<Restored>("project_restore", { project });
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null };
+/** Güzergâhı alınacak dosya. */
+export const pickLandXml = () => open({ title: t("roadImportTitle"), multiple: false, filters: [{ name: "LandXML", extensions: LANDXML }] });
+/** `pegax_landxml::Route`; engeli varsa `pis` boş */
+export interface Route {
+  name: string;
+  profile: string;
+  pis: RoadSettings["pis"];
+  pvis: RoadSettings["pvis"];
+  obstacle: RouteNote | null;
+  remarks: RouteNote[];
+}
+/** `pegax_landxml::Obstacle` ya da `Remark` */
+export type RouteNote = { kind: string; s?: number; distance?: number; name?: string };
+export const landxmlRoutes = (path: string) => invoke<Route[]>("landxml_routes", { path });
+/** Çizim okunurken çıkan notlar (`pegax_model::document::Note`), çevrilmiş. */
+export const drawingNotes = async () =>
+  (await invoke<[code: string, args: string[]][]>("drawing_notes")).map(([code, args]) => t(`note_${code}` as MessageKey, ...args));
 /** Yazılan yolu verir. */
 export const projectSave = (path: string, work: WorkState) => invoke<string>("project_save", { path, work });
 /** `path`: açık çizim; proje yanına önerilir. */
@@ -32,14 +50,14 @@ export const openDrawing = async (path: string): Promise<Drawing> => decode(awai
 
 /**
  * Biçimi uzantı belirler (`pegax_io::Format`). Öneri: NCZ çiziminde `<ad>-plus.ncz`, ötekilerde `<ad>-2000.dwg`; asıl
- * dosyanın üstüne yanlışlıkla yazılmasın.
+ * dosyanın üstüne yanlışlıkla yazılmasın. `suffix`: yol ya da yüzey; LandXML de olur.
  */
 export const pickSavePath = (path: string, suffix?: string) => {
   const dwg = { name: t("dwg2000"), extensions: ["dwg"] };
   const ncz = { name: t("ncz"), extensions: ["ncz"] };
   const base = path.replace(/\.[^.\\/]*$/, "");
   const netcad = /\.ncz$/i.test(path);
-  return save({ defaultPath: base + (suffix ?? (netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: netcad ? [ncz, dwg] : [dwg, ncz] });
+  return save({ defaultPath: base + (suffix ?? (netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: [...(netcad ? [ncz, dwg] : [dwg, ncz]), ...(suffix ? [{ name: "LandXML", extensions: ["xml"] }] : [])] });
 };
 
 export type Crs = [epsg: number, name: string, country: string];
@@ -76,7 +94,7 @@ export const ROAD_NUMBERS = [
 export type RoadNumber = (typeof ROAD_NUMBERS)[number];
 /** `pegax_calc::road::Road` */
 export type RoadSettings = Record<RoadNumber | "station", number | null> & {
-  pis: { x: number; y: number; r: number | null; ls: number | null }[];
+  pis: { x: number; y: number; r: number | null; ls: number | null; /** çıkış klotoidi; null: girişinki */ ls2: number | null }[];
   pvis: { s: number; z: number; l: number | null }[];
   class: string;
   topo: string;
@@ -89,7 +107,7 @@ export interface RoadReport {
   used: Record<RoadNumber | "maxGrade", number>;
   problems: { kind: string; at?: number; missing?: number }[];
   length: number;
-  curves: { at: number; r: number; ls: number; delta: number; dir: number; t: number; external: number; ts: number; sc: number; cs: number; st: number }[];
+  curves: { at: number; r: number; ls: number; ls2: number; delta: number; dir: number; t: number; t2: number; external: number; ts: number; sc: number; cs: number; st: number }[];
   pvis: { s: number; z: number; l: number }[];
   issues: { s0: number; s1: number; severity: "info" | "warning" | "error"; rule: string; values: (number | null)[]; reference: string }[];
   cut: number;
@@ -202,7 +220,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "too_many_layers", "project_corrupt", "project_newer"];
+const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

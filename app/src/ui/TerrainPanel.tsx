@@ -1,13 +1,13 @@
-import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
+import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Drawing } from "../drawing/wire";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
-  errorText, fileName, pickSavePath, savedMessage, terrainAt, terrainChoices, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
-  terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Source, type TerrainReport, type TerrainSettings,
+  errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, savedMessage, terrainAt, terrainChoices, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
+  terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Source, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, km, movePvi, pvisOf, RoadPanel, roadForm, roadSettings, type RoadForm } from "./RoadPanel";
+import { EMPTY_ROAD, km, movePvi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, withRoute, type RoadForm } from "./RoadPanel";
 import { SectionChart } from "./SectionChart";
 
 type Point = { x: number; y: number };
@@ -156,6 +156,8 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
   const [tool, setTool] = useState<Tool | null>(null);
   const [tab, setTab] = useState<"surface" | "road">("surface");
   const [road, setRoad] = useState<Road | null>(null);
+  /** LandXML dosyasında bulunan, seçilmeyi bekleyen güzergâhlar */
+  const [routes, setRoutes] = useState<Route[]>([]);
   /** boy kesitin yerinde kütle eğrisi */
   const [mass, setMass] = useState(false);
   /** aracın son sonucu */
@@ -320,7 +322,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       const station = formatPlain(length / 2, 2);
       if (c.tool === "section") setForm((f) => ({ ...f, section, station }));
       else {
-        const pis = section.map(([x, y]) => ({ x, y, r: "", ls: "" }));
+        const pis = section.map(([x, y]) => ({ x, y, r: "", ls: "", ls2: "" }));
         setForm((f) => ({ ...f, road: { ...f.road, pis, pvis: [], station } }));
       }
     }
@@ -382,6 +384,27 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       onMessage(savedMessage(name, await terrainSave(target, road)));
     } catch (e) {
       onMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
+    }
+  };
+
+  const takeRoute = (r: Route) => {
+    setRoutes([]);
+    choose(null);
+    setForm((f) => ({ ...f, road: withRoute(f.road, r) }));
+  };
+  const importRoute = async () => {
+    let name = "";
+    try {
+      const file = await pickLandXml();
+      if (!file) return;
+      name = fileName(file);
+      const found = await landxmlRoutes(file);
+      if (!found.length) return onMessage({ kind: "error", title: t("errorTitle", name), text: t("roadNoRoutes") });
+      // tek ve sorunsuz güzergâh, silinecek yol da yoksa hemen alınır
+      if (found.length === 1 && !found[0].obstacle && !found[0].remarks.length && !work.current.form.road.pis.length) takeRoute(found[0]);
+      else setRoutes(found);
+    } catch (e) {
+      onMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
     }
   };
 
@@ -462,7 +485,8 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
 
   const settings = settingsOf(form);
   const key = settings && JSON.stringify(settings);
-  useEffect(() => {
+  // boyamadan önce: hemen ardından basılan Ctrl+S eski ayarı kaydetmesin
+  useLayoutEffect(() => {
     // yüzey kaynağı olmayan çizimde projeden gelen çalışma olduğu gibi kalır
     if (choices?.length) onWork(key === written(fresh(choices)) ? "" : key);
   }, [choices, key]);
@@ -541,9 +565,10 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       {error && <p className="warn" role="alert">{error}</p>}
       {choices?.length === 0 && <p>{t("terrainNone")}</p>}
       {tab === "road" && !!choices?.length && !s && <p className="hint">{t("roadNeedsGround")}</p>}
+      {tab === "road" && s && routes.length > 0 && <Routes routes={routes} use={takeRoute} close={() => setRoutes([])} />}
       {tab === "road" && s && (
         <RoadPanel form={form.road} report={report.road} road={road} working={working} tool={tool} choose={choose} table={table} onSave={() => save(true)}
-          set={setRoadForm} />
+          onImport={importRoute} set={setRoadForm} />
       )}
       {tab === "road" && note && <p className="warn" role="status">{note}</p>}
       {tab === "surface" && !!choices?.length && (

@@ -17,4 +17,5 @@ pegax-model.workspace = true
 encoding_rs.workspace = true
 
 [dev-dependencies]
+pegax-landxml.workspace = true
 pegax-dwg.workspace = true

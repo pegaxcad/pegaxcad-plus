@@ -70,6 +70,7 @@ pub enum Error {
     Dxf(pegax_dxf::Error),
     Dwg(pegax_dwg::Error),
     Ncz(pegax_ncz::Error),
+    LandXml(pegax_landxml::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -79,6 +80,7 @@ impl std::fmt::Display for Error {
             Error::Dxf(e) => e.fmt(f),
             Error::Dwg(e) => e.fmt(f),
             Error::Ncz(e) => e.fmt(f),
+            Error::LandXml(e) => e.fmt(f),
         }
     }
 }
@@ -94,11 +96,18 @@ pub fn read_file(path: &Path) -> Result<Document, Error> {
     with_bytes(path, read)?
 }
 
+/// LandXML dosyasındaki güzergâhlar ([`pegax_landxml::LandXml::routes`]).
+pub fn routes(path: &Path) -> Result<Vec<pegax_landxml::Route>, Error> {
+    with_bytes(path, |b| pegax_landxml::read(b).map(|x| x.routes()).map_err(Error::LandXml))?
+}
+
 pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     if pegax_dwg::is_dwg(bytes) {
         pegax_dwg::read(bytes).map_err(Error::Dwg)
     } else if pegax_ncz::is_ncz(bytes) {
         pegax_ncz::read(bytes).map_err(Error::Ncz)
+    } else if pegax_landxml::is_landxml(bytes) {
+        pegax_landxml::read(bytes).map(|x| x.document()).map_err(Error::LandXml)
     } else {
         pegax_dxf::read(bytes).map_err(Error::Dxf)
     }
@@ -202,6 +211,7 @@ mod tests {
     fn format_comes_from_the_signature() {
         assert!(matches!(read(b"AC1009..."), Err(Error::Dwg(pegax_dwg::Error::Unsupported(v))) if v == "R11/R12"));
         assert!(matches!(read(b""), Err(Error::Dxf(pegax_dxf::Error::NotDxf))));
+        assert!(matches!(read(b"<?xml version='1.0'?><LandXML>"), Err(Error::LandXml(pegax_landxml::Error::Truncated))));
         assert_eq!(read(b"0\nSECTION\n2\nENTITIES\n0\nPOINT\n8\n0\n0\nEOF\n").unwrap().entities.len(), 1);
     }
 }

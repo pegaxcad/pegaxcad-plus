@@ -283,7 +283,7 @@ pub fn check(d: &Design) -> Vec<Issue> {
         end = s;
         if let Some(c) = curve(s) {
             let (delta, dir) = (std_::degrees(c.delta), c.dir as i32);
-            h.push((c.ts, c.st, Horizontal::Curve { r: c.r, ls1: c.ls, ls2: c.ls, delta, dir }));
+            h.push((c.ts, c.st, Horizontal::Curve { r: c.r, ls1: c.ls, ls2: c.ls2, delta, dir }));
             end = c.st;
         } else if s > 0.0 && s < a.length {
             let (q, r) = (a.at(s - 1e-6).u, a.at(s + 1e-6).u);
@@ -328,7 +328,7 @@ mod tests {
 
     fn rules(pis: &[(f64, f64, Option<f64>, Option<f64>)], pvis: &[(f64, f64, Option<f64>)]) -> Vec<Rule> {
         let r = Road {
-            pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3 }).collect(),
+            pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None }).collect(),
             pvis: pvis.iter().map(|p| Pvi { s: p.0, z: p.1, l: p.2 }).collect(),
             speed: Some(70.0),
             ..Default::default()

@@ -42,6 +42,7 @@ try {
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   await page.exposeFunction("arazi", ask);
+  await page.exposeFunction("landxmlYaz", (args) => ask({ ...args, cmd: "save", path: projectFile(args.path) }));
   // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
   const projectFile = (path) => join(dirname(bin), path.split("\\").pop());
   await page.exposeFunction("proje", async (cmd, args) => {
@@ -94,6 +95,13 @@ try {
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
           if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
           if (cmd === "terrain_pick") return window.arazi({ cmd: "pick", ...args });
+          if (cmd === "drawing_notes") return window.arazi({ cmd: "notes" });
+          if (cmd === "landxml_routes") {
+            const r = await window.arazi({ cmd: "routes", path: args.path });
+            if (r.code) throw r;
+            return r;
+          }
+          if (cmd === "terrain_save" && args.path.endsWith(".xml")) return window.landxmlYaz(args);
           if (cmd === "terrain_save") return (window.kaydedilen = args.path), (window.yolKaydi = args.road), { written: 3000, dropped: 0, outlined: 0 };
           if (cmd === "terrain_overlay" || cmd === "terrain_sections" || cmd === "terrain_road")
             return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
@@ -140,6 +148,12 @@ try {
   // WebGPU ilk karelerden sonra kopabilir: geçiş olacaksa bitmesi beklenir (olmazsa WebGPU ile sürer)
   if (engine === "otomatik") await footer.getByText("WebGL2").waitFor({ timeout: 5000 }).catch(() => {});
   assert.equal(await page.locator("header .file").innerText(), basename(file));
+  // okurken çıkan notlar
+  if (file === "sentetik.xml") {
+    const text = await page.getByRole("status").getByText(/Okunmayan bölümler/).innerText();
+    assert.match(text, /1 üçgenin noktası.*1 nesnenin koordinatı yok.*PipeNetworks, Survey/);
+    await page.getByRole("button", { name: "Kapat", exact: true }).click();
+  }
   const full = await ink();
   assert.ok(full > 500, `çizim görünmüyor: ${full}`);
   await shot("tumu");
@@ -521,6 +535,53 @@ try {
       // kaydedilmiş proje sormadan kapanır
       await page.evaluate(() => window.dinleyen({ event: "tauri://close-requested", id: 1 }));
       assert.deepEqual(await page.evaluate(() => [window.soruldu, window.kapandi]), [3, true]);
+      // LandXML: güzergâh listesi, alınamayanın nedeni, alma, kaydedip geri alma
+      const importRoute = async (path) => {
+        await page.evaluate((p) => (window.cizimYeri = p), path);
+        await panel.getByRole("button", { name: "LandXML'den al…" }).click();
+      };
+      const routes = panel.getByRole("region", { name: "Dosyadaki güzergâhlar" });
+      await importRoute(join(root, "testdata/sentetik.xml"));
+      await routes.waitFor();
+      assert.equal(await routes.getByRole("listitem").count(), 5);
+      assert.ok(await routes.getByRole("button", { name: /Yumurta.*yumurta eğrisi/ }).isDisabled());
+      assert.ok(await routes.getByRole("button", { name: /Bloss.*klotoid değil \(bloss\)/ }).isDisabled());
+      await routes.getByText("Dosyada başlangıç km'si 1+000,00; burada 0'dan başlar.").waitFor();
+      assert.equal(await panel.getByText(/\{\d\}|undefined|NaN/).count(), 0, "eksik metin");
+      await routes.scrollIntoViewIfNeeded();
+      await shot("guzergahlar");
+      await routes.getByRole("button", { name: /Ana yol · Kırmızı çizgi/ }).click();
+      await routes.waitFor({ state: "detached" });
+      assert.equal(await panel.getByLabel("S2 Klotoid (m)").inputValue(), "40");
+      assert.equal(await panel.getByLabel("S2 Çıkış (m)").inputValue(), "25");
+      await page.waitForFunction(() => window.ayarlar.at(-1).road?.pis.length === 7);
+      await ready();
+      assert.deepEqual((await sent()).pis[1].ls2, 25);
+      assert.equal((await sent()).class, kept.road.class, "yolun öbür ayarları değişti");
+      if (file === "sentetik.xml") {
+        const got = await roadOf();
+        assert.deepEqual(got.problems, []);
+        await roadLine.waitFor();
+        await panel.getByText(/^S2 · sapma 32,41° · teğet [\d,]+ \/ [\d,]+ m$/).waitFor();
+        await page.getByRole("button", { name: "Tümünü göster" }).click();
+        await shot("landxml-yol");
+        await page.evaluate(() => (window.kayitYolu = "C:\\x\\geri.xml"));
+        await panel.getByRole("button", { name: "Yolu kaydet…" }).click();
+        await page.getByRole("status").getByText("14 nesne yazıldı.").waitFor();
+        await page.getByRole("button", { name: "Kapat", exact: true }).click();
+        const before = await sent();
+        await panel.getByRole("button", { name: "Yolu sil" }).click();
+        await page.waitForFunction(() => window.ayarlar.at(-1).road === null);
+        // tek ve sorunsuz güzergâh sorulmadan alınır
+        await importRoute(join(dirname(bin), "geri.xml"));
+        await page.waitForFunction(() => window.ayarlar.at(-1).road?.pis.length === 7);
+        const after = await sent();
+        before.pis.forEach((p, i) => assert.ok(Math.hypot(p.x - after.pis[i].x, p.y - after.pis[i].y) < 1e-6));
+      }
+      // güzergâhı olmayan ve LandXML olmayan dosya
+      await importRoute(join(root, "README.md"));
+      await page.getByRole("alert").getByText("Bu dosya bir LandXML dosyası değil.").waitFor();
+      await page.getByRole("button", { name: "Kapat", exact: true }).click();
       await panel.getByRole("button", { name: "Yolu sil" }).click();
       await roadLine.waitFor({ state: "detached" });
       await ready();

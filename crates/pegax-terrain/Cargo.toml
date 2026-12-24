@@ -15,6 +15,7 @@ pegax-calc.workspace = true
 pegax-geom.workspace = true
 pegax-graph.workspace = true
 pegax-model.workspace = true
+pegax-landxml.workspace = true
 pegax-tin.workspace = true
 serde.workspace = true
 

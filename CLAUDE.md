@@ -21,6 +21,7 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 
 - Eşyükselti seviyesi 100 000'i aşan anlamsız aralık: hakemin döngüsü bitmez, Rust eğri üretmez.
 - Boylam farkı 1000 radyanı aşan anlamsız girdi: hakemin sarma döngüsü bitmez, Rust NaN verir.
+- LandXML: hakem uzunluk birimini yok sayar, Rust metreye çevirir; hakem dört köşeli yüzün dördüncü köşesini atar, Rust iki üçgen yapar; hakem `pntRef` ile gösterilen noktayı okumaz, Rust okur.
 
 ### Koordinat ve geoit denetimi
 İki bağımsız denetim vardır. Hakem (`referans/src/Koordinat.kt` ↔ `pegax-diff --koordinat`, `diff-test.sh` koşar) bit bit aynı olmalıdır. PROJ/NGA değerleri (`crates/pegax-crs/tests/proj.txt`, `crates/pegax-geoid/tests/egm2008.txt`; üreteç `referans/proj_ornek.py`) hakemin kendi yanlışını yakalar. Güneye yönelik sistemlerde (TMSO) çizim koordinatı, PROJ'un batı/güney değerinin eksilisidir. Datum dönüşümü iki boyutludur, yükseklik atılır.
@@ -37,6 +38,9 @@ Hakem (`referans/src/Yol.kt` ↔ `pegax-diff --yol`, `diff-test.sh` koşar): KGM
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
+### LandXML
+Hakem (`referans/src/LandXmlHakem.kt` ↔ `pegax-diff --landxml`, `diff-test.sh` koşar): okunan yüzey ve noktalar bit bit, yazılan yüzey üst bilgi dışında satır satır aynı olmalıdır. Güzergâh hakemde yoktur; denetimi `crates/pegax-landxml/tests/landxml.rs`'dedir (`referans/sentetik_landxml.py` güzergâhı eğriliğin sayısal integraliyle kurar). Güzergâh, kurulan yol dosyadaki elemanlardan geçiyorsa alınır; geçmiyorsa nedeni `Obstacle` ile söylenir, sessizce yaklaştırılmaz. Her LandXML yüzeyi ayrı zemindir (`Document::separate_surfaces`). Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
+
 ## Lisans
 - DWG okuyucu ve yazıcı **ACadSharp (MIT)** uyarlamasıdır: `third_party/ACadSharp-LICENSE.txt` ve atıf korunur, kurulum paketine girer.
 - Geoit atfı `third_party/GEOIT-ATIF.txt` kurulum paketine girer. TG-20'nin ticari dağıtım izni satıştan önce doğrulanır (KAYNAK.md).
@@ -51,6 +55,7 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 | `crates/pegax-graph` | bağımlılık grafı |
 | `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
 | `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: okuma ve `write/` yazma). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
+| `crates/pegax-landxml` | LandXML 1.0–2.0 okuma, 1.2 yazma: yüzey, nokta, güzergâh (`route`: elemanlardan some noktalarına), parsel |
 | `crates/pegax-tin` | üçgen model: arama, kesit, hacim, eşyükselti, eğim, akış (`analysis`), Delaunay ve kırıklık hattı (`delaunay`), kalite ve düzeltme (`surface`) |
 | `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; düzeltme (`edit`, yerle saklanır), boy ve en kesit (`section`), yüzeyi ve yolu kaydetme (`save`), yolun sonuçları (`road`); arayüzün JSON türleri burada |
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
@@ -59,7 +64,7 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 | `crates/pegax-project` | proje dosyası (`.pegax`, JSON): çizimin yeri ve özeti, katmanlar, sistem, arazi ve yol ayarları |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
-| `referans/` | Kotlin hakem çalıştırıcısı, sentetik DXF, DWG ve NCZ üreteçleri |
+| `referans/` | Kotlin hakem çalıştırıcısı, sentetik DXF, DWG, NCZ ve LandXML üreteçleri |
 | `testdata/` | gerçek ve sentetik çizimler |
 
 Çekirdek arayüzden bağımsızdır (ileride Android: uniffi/JNI); `crates/` içine Tauri ya da arayüz bağımlılığı girmez.
@@ -71,9 +76,9 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 - `cargo build --release -p pegax-io -p pegax-terrain --example ekran --example arazi && cd app && npm run build && npm test`: arayüz testi
 
 ## Kurallar
-- Çevrilen her davranış için `testdata/`'da örneği olsun; gerçek dosyada yoksa `referans/sentetik.py`'ye (DXF), `referans/sentetik_dwg.py`'ye ya da `referans/sentetik_ncz.py`'ye eklenir.
+- Çevrilen her davranış için `testdata/`'da örneği olsun; gerçek dosyada yoksa `referans/sentetik.py`'ye (DXF), `referans/sentetik_dwg.py`'ye, `referans/sentetik_ncz.py`'ye ya da `referans/sentetik_landxml.py`'ye eklenir.
 - Hakemle aynı sonuç için `sin/cos/tan/asin/atan/atan2/hypot/pow/exp/ln/sinh/cosh/atanh` yalnız `pegax_geom::math`'ten kullanılır; `f64::sin` platforma göre değişir.
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**)
