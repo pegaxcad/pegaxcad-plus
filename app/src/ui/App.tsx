@@ -143,14 +143,15 @@ export function App() {
     }
   }, []);
 
-  const saveProject = useCallback(async () => {
+  /** `other`: açık proje olsa da yeri sorulur; sonraki kayıtlar yeni dosyaya gider. */
+  const saveProject = useCallback(async (other = false) => {
     const { path, project, epsg, visible, work } = latest.current;
     if (busy.current || !path) return;
     busy.current = true;
     let name = "";
     try {
       if (work === null) return setMessage({ kind: "error", title: t("projectSave"), text: t("projectInvalid") });
-      const target = project || (await pickProjectPath(path));
+      const target = (!other && project) || (await pickProjectPath(project || path));
       if (!target) return;
       name = fileName(target);
       setWorking(t("saving", name));
@@ -158,7 +159,7 @@ export function App() {
       const written = await projectSave(target, workState());
       setProject(written);
       setSaved({ work, state: JSON.stringify([epsg, visible]) });
-      if (!project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
+      if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {
@@ -204,7 +205,7 @@ export function App() {
         void openFile();
       } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
-        void (e.shiftKey ? saveFile() : saveProject());
+        void (e.shiftKey ? saveFile() : saveProject(e.altKey));
       } else if (e.key === "Home") canvas.current?.zoomAll();
     };
     addEventListener("keydown", key);
@@ -254,7 +255,8 @@ export function App() {
       <header>
         <strong>PegaXCad+</strong>
         <button onClick={() => void openFile()} title={t("openTitle")} disabled={!!working}>{t("open")}</button>
-        <button onClick={saveProject} title={t("projectSaveTitle")} disabled={!drawing || !!working}>{t("projectSave")}</button>
+        <button onClick={() => void saveProject()} title={t("projectSaveTitle")} disabled={!drawing || !!working}>{t("projectSave")}</button>
+        {project && <button onClick={() => void saveProject(true)} title={t("projectSaveAsTitle")} disabled={!!working}>{t("projectSaveAs")}</button>}
         <button onClick={saveFile} title={t("saveTitle")} disabled={!drawing || !!working}>{t("save")}</button>
         <button onClick={() => canvas.current?.zoomAll()} title={t("zoomAllTitle")} disabled={!drawing}>{t("zoomAll")}</button>
         <button onClick={() => setTerrain(!terrain)} title={t("terrainTitle")} aria-pressed={terrain} disabled={!drawing}>{t("terrain")}</button>

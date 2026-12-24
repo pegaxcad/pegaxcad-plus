@@ -145,6 +145,10 @@ const aside = ({ at, u }: { at: [number, number]; u: [number, number] }, d: numb
 /** Dokunulmamış çalışma: ilk kaynak seçili. */
 const fresh = (list: Choice[]): Form => ({ ...EMPTY, ground: JSON.stringify(list[0].source) });
 
+/** yol boyunca çizilenler */
+const CHARTS = { profile: ["roadLongitudinal", "roadProfileShow"], mass: ["roadMass", "roadMassShow"], sight: ["roadSight", "roadSightShow"] } as const;
+type Chart = keyof typeof CHARTS;
+
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
 export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
@@ -158,8 +162,8 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
   const [road, setRoad] = useState<Road | null>(null);
   /** LandXML dosyasında bulunan, seçilmeyi bekleyen güzergâhlar */
   const [routes, setRoutes] = useState<Route[]>([]);
-  /** boy kesitin yerinde kütle eğrisi */
-  const [mass, setMass] = useState(false);
+  /** boy kesitin yerinde gösterilen */
+  const [chart, setChart] = useState<Chart>("profile");
   /** aracın son sonucu */
   const [note, setNote] = useState("");
   /** kotu değiştirilecek köşe */
@@ -551,6 +555,8 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
     () => pvisOf(form.road, report?.road ?? null).map((p) => ({ d: parseNumber(p.s) ?? NaN, z: parseNumber(p.z) ?? NaN })),
     [form.road.pvis, report?.road],
   );
+  const needed = useMemo(() => (road && chart === "sight" ? { label: t("roadSightNeeded"), d: road.sight.d, z: road.sightNeeded } : undefined), [road, chart]);
+  const stripped = useMemo(() => (road?.stripped ? { label: t("roadStripped"), ...road.stripped } : undefined), [road]);
   const hoverAt = (at: [number, number] | null) => {
     work.current.spot = at;
     paint();
@@ -646,13 +652,14 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       )}
       {dock && s && tab === "road" && road && report.road && createPortal(
         <>
-          <SectionChart key={mass ? "mass" : "profile"} title={t(mass ? "roadMass" : "roadLongitudinal")} section={mass ? road.mass : road.profile}
-            labels={mass ? [t("roadMassLabel")] : [t("terrainGround"), t("roadRed")]} unit={mass ? "m³" : undefined}
-            extra={<button onClick={() => setMass(!mass)}>{t(mass ? "roadProfileShow" : "roadMassShow")}</button>}
+          <SectionChart key={chart} title={t(CHARTS[chart][0])} section={road[chart]}
+            labels={{ profile: [t("terrainGround"), t("roadRed")], mass: [t("roadMassLabel")], sight: [t("roadSightAhead"), t("roadSightBack")] }[chart]}
+            third={needed} unit={{ profile: undefined, mass: "m³", sight: "m" }[chart]}
+            extra={(Object.keys(CHARTS) as Chart[]).filter((k) => k !== chart).map((k) => <button key={k} onClick={() => setChart(k)}>{t(CHARTS[k][1])}</button>)}
             station={parseNumber(form.road.station)}
             onPick={(d) => setRoadForm({ station: formatPlain(d, 2) })}
             stations={roadStations}
-            points={mass ? undefined : pvis}
+            points={chart === "profile" ? pvis : undefined}
             onPoint={(i, d, z) => {
               const list = pvisOf(form.road, report.road);
               // uçlar yerinde kalır, aradaki komşusunu geçmez
@@ -663,7 +670,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
             }}
             onHover={(d) => hoverAt(d === null ? null : along(road.axis, d - roadStart)?.at ?? null)} />
           {road.cross && (
-            <SectionChart title={t("roadCross", kmAt(roadStations, report.road.cross?.s ?? 0))} section={road.cross} labels={[t("terrainGround"), t("roadDesign")]}
+            <SectionChart title={t("roadCross", kmAt(roadStations, report.road.cross?.s ?? 0))} section={road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
               onHover={(d) => {
                 const p = d !== null && report.road?.cross ? along(road.axis, report.road.cross.s - roadStart) : null;
                 hoverAt(p && aside(p, d!));

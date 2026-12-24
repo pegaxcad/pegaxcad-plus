@@ -40,6 +40,41 @@ fn design(r: &Road, t: &Tin) -> Design {
     Design::new(r, |a| analysis::ground_line(t, a.pis[0], a.pis[1])).unwrap()
 }
 
+/// Sıyrılmış zemin çizgisi ile tasarım arasında kalan yer, kübajın kazı + dolgu alanıdır.
+#[test]
+fn stripped_line_bounds_the_stripped_areas() {
+    let t = terrain([400.0, 200.0], 10.0, |x, y| 50.0 + 0.3 * y + (x * 0.7 + y).sin() * 0.8);
+    for z in [46.0, 50.0, 53.0] {
+        let r = Road { topsoil: Some(0.4), pavement: Some(0.3), ..road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, z), (200.0, z)]) };
+        let d = design(&r, &t);
+        for s in [20.0, 57.0, 131.0] {
+            let c = cross_section(&d, &t, s);
+            let parts: Vec<_> = c.stripped.split(|p| p[1].is_nan()).filter(|p| p.len() > 1).collect();
+            // çizgi soldan sağa, tasarımın içinde; hiçbir yerde zeminin 0,4 m altından ayrılmaz
+            assert!(c.stripped.windows(2).all(|w| w[1][0] >= w[0][0]));
+            let areas = parts.iter().map(|p| {
+                let inside: Vec<[f64; 2]> = c.design.iter().filter(|q| q[0] > p[0][0] && q[0] < p[p.len() - 1][0]).copied().collect();
+                let end = |x: f64| {
+                    let i = c.design.partition_point(|q| q[0] <= x).clamp(1, c.design.len() - 1);
+                    let (a, b) = (c.design[i - 1], c.design[i]);
+                    [x, a[1] + (b[1] - a[1]) * (x - a[0]) / (b[0] - a[0])]
+                };
+                let line: Vec<[f64; 2]> = [vec![end(p[0][0])], inside, vec![end(p[p.len() - 1][0])]].concat();
+                pegax_calc::earthwork::area(p, &line).0
+            });
+            let (cut, fill) = areas.fold((0.0, 0.0), |s, a| (s.0 + a.cut, s.1 + a.fill));
+            assert!((cut - c.area.cut).abs() < 1e-6 && (fill - c.area.fill).abs() < 1e-6, "{z} {s}: {cut} {fill} {:?}", c.area);
+        }
+    }
+    // düz zeminde yarma: şevin üst 0,4 m'si yerinde kalır, çizgi orada biter
+    let t = terrain([400.0, 200.0], 10.0, |_, _| 50.0);
+    let r = Road { topsoil: Some(0.4), ..road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, 46.0), (200.0, 46.0)]) };
+    let c = cross_section(&design(&r, &t), &t, 50.0);
+    let known: Vec<_> = c.stripped.iter().filter(|p| !p[1].is_nan()).collect();
+    assert!((known[0][0] + 8.6).abs() < 1e-9 && (known[known.len() - 1][0] - 8.6).abs() < 1e-9, "{:?}", c.stripped);
+    assert!(known.iter().all(|p| (p[1] - 49.6).abs() < 1e-9));
+}
+
 /// Düz zeminde yarma: taban 10 m, derinlik 4 m, şev 1:1 → (10 + 4)·4 = 56 m². Dolgu 1:1,5, 2 m → (10 + 3)·2 = 26 m².
 #[test]
 fn trapezoids_on_level_ground() {
@@ -201,7 +236,7 @@ fn sections_fall_on_round_stations() {
     let v = stations(&design(&r, &t));
     assert_eq!((&v[..3], v[v.len() - 1], v.len()), (&[0.0, 14.5, 34.5][..], 200.0, 12));
     // 12+400 = 12+510: 54,5 m'de atlar; sonraki kesitler yeni istasyonun katlarında, eşitliğin kendisinde de kesit var
-    r.equations = vec![Equation { at: 12_400.0, ahead: 12_510.0 }];
+    r.equations = vec![Equation { at: 12_400.0, ahead: 12_510.0, decreasing: false }];
     let v = stations(&design(&r, &t));
     assert_eq!((&v[..6], v[v.len() - 1]), (&[0.0, 14.5, 34.5, 54.5, 64.5, 84.5][..], 200.0));
 }

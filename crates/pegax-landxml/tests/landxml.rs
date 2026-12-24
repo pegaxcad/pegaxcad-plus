@@ -128,7 +128,7 @@ fn egg_curves_keep_their_measures() {
 fn station_equations_only_rename_places() {
     let all = sample().routes();
     let r = route(&all, "Km atlamalı");
-    let e = |at, ahead| Equation { at, ahead };
+    let e = |at, ahead| Equation { at, ahead, decreasing: false };
     assert_eq!((r.start, &r.equations[..]), (4998.0, &[e(5100.0, 5150.0), e(5200.0, 5220.0)][..]));
     assert_eq!((r.pvis[0].s, r.pvis[1].s), (4998.0, 5148.0));
     let r = route(&all, "Tutarsız eşitlik");
@@ -137,7 +137,9 @@ fn station_equations_only_rename_places() {
     let with =
         |q: &str| xml(&format!("<Alignments><Alignment name=\"a\" staStart=\"0\">{line}{q}</Alignment></Alignments>")).routes().remove(0);
     assert_eq!(with("<StaEquation staAhead=\"9\" staInternal=\"20\"/>").equations, [e(20.0, 9.0)]);
-    for bad in ["staAhead=\"9\" staInternal=\"20\" staIncrement=\"decreasing\"", "staAhead=\"9\"", "staInternal=\"20\""] {
+    let back = with("<StaEquation staAhead=\"90\" staInternal=\"20\" staIncrement=\"decreasing\"/><StaEquation staBack=\"80\" staAhead=\"9\" staInternal=\"30\"/>");
+    assert_eq!(back.equations, [Equation { decreasing: true, ..e(20.0, 90.0) }, e(30.0, 9.0)]);
+    for bad in ["staAhead=\"9\" staInternal=\"0\" staIncrement=\"decreasing\"", "staAhead=\"9\"", "staInternal=\"20\""] {
         let r = with(&format!("<StaEquation {bad}/>"));
         assert!(r.equations.is_empty() && r.remarks.contains(&Remark::Equations), "{bad}");
     }

@@ -5,6 +5,7 @@ use pegax_calc::check::{self, Issue};
 use pegax_calc::earthwork::{self, CrossSection, End, Table};
 use pegax_calc::profile::Pvi;
 use pegax_calc::road::{Design, Road, Used};
+use pegax_calc::sight::{self, Sight};
 use pegax_tin::{analysis, Tin};
 use serde::Serialize;
 use std::collections::BTreeMap;
@@ -45,6 +46,7 @@ pub struct Works {
     pub toes: [Vec<[f64; 3]>; 2],
     /// palyelerin iç ve dış kenarları (x, y, kot)
     pub benches: Vec<Vec<[f64; 3]>>,
+    pub sight: Sight,
 }
 
 /// Aynı yandaki, aynı sıradaki palyenin kenarları art arda kesitlerde birleştirilir. Palyenin olmadığı ya da şevin kazıdan dolguya
@@ -116,7 +118,12 @@ impl Works {
             };
             table.rows.iter().map(at).collect::<Vec<_>>()
         };
-        Works { start: d.start, toes: [toe(0), toe(1)], benches: bench_lines(a, &table), table, issues: check::check(d), profile, lines }
+        let built = sight::Built::new(d, t);
+        let sight = sight::sight(&built, &built.driver());
+        let mut issues = check::check(d);
+        issues.extend(sight::issues(&sight, a.length));
+        check::sort(&mut issues);
+        Works { start: d.start, toes: [toe(0), toe(1)], benches: bench_lines(a, &table), table, issues, profile, lines, sight }
     }
 }
 
@@ -142,6 +149,8 @@ pub struct RoadReport {
     /// şevi zeminle buluşmayan; platformunun altında zemin eksik olan kesit sayısı
     pub open: usize,
     pub missing: usize,
+    /// geçiş görüşü olan yerlerin yüzdesi; bölünmüş yolda yok
+    pub passing: Option<f64>,
     pub cross: Option<Cross>,
 }
 
@@ -174,6 +183,7 @@ impl RoadReport {
             sections: table.map_or(0, |t| t.rows.len()),
             open: table.map_or(0, |t| t.open),
             missing: table.map_or(0, |t| t.missing),
+            passing: w.map(|w| w.sight.passing).filter(|p| !p.is_nan()),
             cross: c.map(|c| Cross { s: c.s + start, cut: c.area.cut, fill: c.area.fill, strip: c.area.strip, ends: c.ends }),
         }
     }
@@ -181,7 +191,8 @@ impl RoadReport {
 
 /// Arayüze giden ikili biçim, küçük-uçlu f64: art arda diziler, her biri önce uzunluğuyla. Sıra: eksen, sol ve sağ kenar, sol ve
 /// sağ şev ucu (x, y…); boy kesit (istasyon…), zemin…, kırmızı çizgi…; kübaj satırları ([`ROW`] sayı); en kesit zemini ve tasarımı
-/// (uzaklık, kot…); palye çizgileri (x, y…; her çizgiden sonra NaN, NaN). Yol yoksa bütün diziler boş. Okuyan: `app/src/ui/api.ts` › `terrainRoad`.
+/// (uzaklık, kot…); palye çizgileri (x, y…; her çizgiden sonra NaN, NaN); görüş satırları (istasyon, ileri ve geri görülen, ileri
+/// ve geri gereken mesafe); en kesitin sıyrılmış zemini (uzaklık, kot…). Yol yoksa bütün diziler boş. Okuyan: `app/src/ui/api.ts` › `terrainRoad`.
 pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     let mut out = vec![];
     let mut add = |v: Vec<f64>| {
@@ -202,6 +213,12 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     add(c.map_or(vec![], |c| c.design.concat()));
     let line = |l: &Vec<[f64; 3]>| l.iter().flat_map(|p| [p[0], p[1]]).chain([f64::NAN; 2]).collect::<Vec<_>>();
     add(w.map_or(vec![], |w| w.benches.iter().flat_map(line).collect()));
+    add(w.map_or(vec![], |w| {
+        let q = &w.sight;
+        let rows = q.s.iter().zip(&q.available).zip(&q.needed);
+        rows.flat_map(|((s, a), n)| [s + start, a[0], a[1], n[0], n[1]]).collect()
+    }));
+    add(c.map_or(vec![], |c| c.stripped.concat()));
     out
 }
 

@@ -57,8 +57,13 @@ fn road_follows_the_ground_and_only_its_own_part_changes() {
         assert!((v.z - t.at(p.0, p.1).unwrap().z).abs() < 0.0051, "{v:?}");
     }
     let a = arrays(&t.road());
-    assert_eq!(a.len(), 12);
-    assert!(a[11].is_empty());
+    assert_eq!(a.len(), 14);
+    assert!(a[11].is_empty() && a[13].is_empty());
+    // görüş satırları: istasyon artar, yolun sonuna varır; iki yönde görülen ve gereken mesafe artıdır
+    let sight: Vec<_> = a[12].chunks_exact(5).collect();
+    assert!(a[12].len() % 5 == 0 && sight.len() > 1 && sight.windows(2).all(|w| w[1][0] > w[0][0]));
+    assert!(sight[0][0] == 0.0 && sight[sight.len() - 1][0] <= road.length + 1e-9);
+    assert!(sight.iter().all(|r| r[1..].iter().all(|v| *v > 0.0)));
     assert_eq!(a[8].len(), road.sections * ROW);
     assert!((a[8][a[8].len() - ROW + 7] - road.balance).abs() < 1e-9);
     assert!((a[8].chunks(ROW).map(|r| r[5]).sum::<f64>() - road.cut).abs() < 1e-6);
@@ -77,6 +82,13 @@ fn road_follows_the_ground_and_only_its_own_part_changes() {
     let cross = r.road.as_ref().unwrap().cross.unwrap();
     assert!(r.road_changed && cross.cut + cross.fill >= 0.0 && (cross.s - road.length / 2.0).abs() < 1e-9);
     assert!(!arrays(&t.road())[10].is_empty());
+    let mut stripped = s.clone();
+    stripped["road"]["topsoil"] = 0.3.into();
+    t.update(&parse(&stripped));
+    let line = arrays(&t.road()).swap_remove(13);
+    let known = line.chunks(2).filter(|p| p[1].is_finite()).count();
+    assert!(known >= 4 && line.chunks(2).all(|p| p[0].is_finite()), "{line:?}");
+    t.update(&parse(&s));
     assert!(!t.update(&parse(&s)).road_changed);
     s["quality"] = true.into();
     assert!(!t.update(&parse(&s)).road_changed);

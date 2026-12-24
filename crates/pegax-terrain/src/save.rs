@@ -91,7 +91,7 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
     let regions = d.regions();
     let near = |s: f64| d.equations.iter().any(|e| (e.at - s).abs() < 0.01);
     let round = multiples(&regions, 100.0).filter(|m| !near(m.1)).map(|(k, s)| (s, km_label(k as i64)));
-    let jump = regions.windows(2).map(|r| (r[0].to, format!("{} = {}", exact(r[0].to + r[0].shift), exact(r[1].from + r[1].shift))));
+    let jump = regions.windows(2).map(|r| (r[0].to, format!("{} = {}", exact(r[0].shown(r[0].to)), exact(r[1].shown(r[1].from)))));
     for (s, text) in round.chain(jump) {
         let (at, side) = (a.at(s), d.sides(s)[0]);
         // sol kenarın dışında, eksene dik

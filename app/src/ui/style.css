@@ -84,7 +84,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dock { flex: none; display: flex; }
 .dock[hidden] { display: none; }
-.section { flex: 1; min-width: 0; border-top: 1px solid var(--line); padding: 6px 12px 8px; --ground: #c98500; --design: #3987e5; }
+.section { flex: 1; min-width: 0; border-top: 1px solid var(--line); padding: 6px 12px 8px; --ground: #c98500; --design: #3987e5; --third: #d55181; }
 .section + .section { border-left: 1px solid var(--line); flex: 0.6; }
 .section header { padding: 0; border: 0; gap: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
 .section header strong { margin: 0; color: var(--text); }
@@ -93,11 +93,14 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .section header strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .section header strong + span:not(.end) { flex: 1 1 0; }
 .section .key::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--key); }
+.section .dashed::before { background: repeating-linear-gradient(90deg, var(--key) 0 5px, transparent 5px 8px); }
+.section .third { stroke-dasharray: 6 4; }
 .section svg { display: block; width: 100%; height: 170px; margin-top: 4px; }
 .section svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .section .end { margin-left: auto; flex: none; }
 .section .end + button { margin-left: 0; }
 .section .end button { padding: 1px 8px; }
+.section .end button + button { margin-left: 6px; }
 .section .point { fill: var(--panel, #191d22); stroke: var(--design); stroke-width: 2; cursor: grab; }
 .section .grid { stroke: var(--line); }
 .section .break { stroke: var(--line); stroke-dasharray: 3 3; }

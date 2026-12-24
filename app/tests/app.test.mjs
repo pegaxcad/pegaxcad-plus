@@ -496,6 +496,7 @@ try {
         assert.ok(stripped.strip > 0 && Math.abs(stripped.fill - stripped.cut - stripped.strip - (old.fill - old.cut)) < 1e-6 * (1 + old.fill), "sıyırma dengesi");
         assert.equal(await row("Sıyırma"), shown(stripped.strip, 1, "m³"));
         assert.equal(await row("Sıyırma alanı"), shown(stripped.cross.strip, 2, "m²"));
+        await page.getByRole("region", { name: /^En kesit/ }).getByText("Sıyrılmış", { exact: true }).waitFor();
         const corners = async () => (await roadCross.locator("path").first().getAttribute("d")).match(/[ML]/g).length;
         const plain = await corners();
         const sent0 = await sent();
@@ -566,7 +567,7 @@ try {
           await place.fill(text(p));
           await panel.getByRole("button", { name: "Eşitlik ekle" }).click();
           await ready();
-          assert.deepEqual((await sent()).equations, [{ at: p, ahead: p }]);
+          assert.deepEqual((await sent()).equations, [{ at: p, ahead: p, decreasing: false }]);
           await field(1, "İleri").fill(text(p + 5000));
           await place.fill(text(q + 5000));
           await panel.getByRole("button", { name: "Eşitlik ekle" }).click();
@@ -600,6 +601,18 @@ try {
           assert.equal((await page.evaluate(() => window.pano)).split("\n").filter((l) => l.split("\t")[0].includes(" = ")).length, 2);
           await field(1, "Geri").scrollIntoViewIfNeeded();
           await shot("esitlik");
+          // ikinci eşitlikten sonra istasyonlar azalır: son nokta geri istasyondan küçüktür, yeri değişmez
+          await panel.getByLabel("2. Bundan sonra azalır").check();
+          await ready();
+          assert.deepEqual((await sent()).equations.map((e) => e.decreasing), [false, true]);
+          assert.deepEqual((await sent()).pvis, lineStart);
+          assert.equal((await pvi())[2].split("/")[0], text(2 * q + 5000 - back - lineStart[2].s));
+          await place.fill(text(q + 5000 - back - 2) + "/3");
+          await ready();
+          assert.ok(Math.abs((await sent()).station - (q + 2)) < 1e-6);
+          await shot("azalan");
+          await panel.getByLabel("2. Bundan sonra azalır").uncheck();
+          await ready();
           // başlangıç kayınca eşitlik yerinde kalır, ileri istasyonu değişmez
           await start.fill("11000");
           await ready();
@@ -622,6 +635,11 @@ try {
       await roadLine.getByRole("button", { name: "Kütle" }).click();
       await page.getByRole("region", { name: "Kütle eğrisi" }).locator("path").first().waitFor({ state: "attached" });
       await shot("kutle");
+      await page.getByRole("button", { name: "Görüş", exact: true }).click();
+      const sight = page.getByRole("region", { name: "Duruş görüş mesafesi" });
+      await sight.getByText("Gereken").waitFor();
+      assert.equal(await sight.locator("svg path").count(), 3);
+      await shot("gorus");
       await page.getByRole("button", { name: "Boy kesit" }).click();
       // some noktası taşıma
       await panel.getByRole("button", { name: "Some noktası taşı" }).click();
@@ -659,6 +677,20 @@ try {
       assert.equal(await page.locator("header .file").innerText(), `iş.pegax — ${file}`);
       assert.equal(await mark.count(), 0);
       await shot("proje");
+      // farklı adla: eski dosya kalır, sonraki kayıt yenisine gider
+      const first = readFileSync(projectFile("iş.pegax"), "utf8");
+      await page.evaluate(() => (window.kayitYolu = "C:\\x\\iş 2.pegax"));
+      await page.getByRole("button", { name: "Projeyi farklı adla kaydet…" }).click();
+      await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();
+      await page.getByRole("button", { name: "Kapat", exact: true }).click();
+      assert.equal(await page.evaluate(() => window.onerilen), "C:\\x\\iş.pegax");
+      assert.equal(await page.locator("header .file").innerText(), `iş 2.pegax — ${file}`);
+      assert.equal(readFileSync(projectFile("iş.pegax"), "utf8"), first);
+      assert.equal(readFileSync(projectFile("iş 2.pegax"), "utf8"), first);
+      await page.evaluate(() => (window.kayitYolu = "C:\\x\\iş.pegax"));
+      await page.keyboard.press("Control+Alt+s");
+      await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();
+      await page.getByRole("button", { name: "Kapat", exact: true }).click();
       const kept = await page.evaluate(() => window.ayarlar.at(-1));
       const result = await ask({ cmd: "update", settings: kept });
       const keptLength = await row("Yol boyu");

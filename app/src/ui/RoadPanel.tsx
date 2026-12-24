@@ -12,7 +12,7 @@ export interface RoadForm {
   /** istasyonların şimdi göre yazılı olduğu başlangıç; `start` geçersizken son geçerlisi */
   base: number;
   /** istasyon eşitlikleri; `at` kesintisiz istasyon, `ahead` ileri istasyon */
-  equations: { at: string; ahead: string }[];
+  equations: { at: string; ahead: string; decreasing: boolean }[];
   /** boşsa kırmızı çizgi zeminin iki ucunu birleştirir */
   pvis: Pvi[];
   class: string;
@@ -49,7 +49,7 @@ export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   const start = parseNumber(f.start) ?? 0;
   const pvis = f.pvis.map((p) => ({ s: parseNumber(p.s), z: parseNumber(p.z), l: parseNumber(p.l) }));
   const station = parseNumber(f.station);
-  const equations = f.equations.map((e) => ({ at: parseNumber(e.at), ahead: parseNumber(e.ahead) }));
+  const equations = f.equations.map((e) => ({ at: parseNumber(e.at), ahead: parseNumber(e.ahead), decreasing: e.decreasing }));
   if (!equations.every((e) => okValue(e.at) && okValue(e.ahead))) return undefined;
   if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => CURVE.every((k) => okLength(p[k]))) || !okValue(start)) return undefined;
   if (!pvis.every((p) => okValue(p.s) && okValue(p.z) && okLength(p.l)) || (station !== null && !okValue(station))) return undefined;
@@ -64,7 +64,7 @@ const lines = (r: Pick<RoadSettings, "pis" | "pvis" | "start" | "equations">): P
   pis: r.pis.map((p) => ({ x: p.x, y: p.y, ...CURVE.reduce((o, k) => ({ ...o, [k]: formatExact(p[k]) }), {} as Record<CurveField, string>) })),
   start: r.start ? formatExact(r.start) : "",
   base: r.start,
-  equations: r.equations.map((e) => ({ at: formatExact(e.at), ahead: formatExact(e.ahead) })),
+  equations: r.equations.map((e) => ({ at: formatExact(e.at), ahead: formatExact(e.ahead), decreasing: e.decreasing })),
   pvis: r.pvis.map((p) => ({ s: formatExact(p.s), z: formatExact(p.z), l: formatExact(p.l) })),
 });
 /** `roadSettings`'in tersi. */
@@ -99,7 +99,7 @@ export function km(s: number): string {
 
 /** Yazılı eşitliklerle istasyonlar; `count` verilirse yalnız ilk `count` eşitlikle. */
 export function stationsOf(f: RoadForm, r: RoadReport | null, count = f.equations.length): Stations {
-  const list = f.equations.slice(0, count).map((e) => ({ at: parseNumber(e.at) ?? NaN, ahead: parseNumber(e.ahead) ?? NaN }));
+  const list = f.equations.slice(0, count).map((e) => ({ at: parseNumber(e.at) ?? NaN, ahead: parseNumber(e.ahead) ?? NaN, decreasing: e.decreasing }));
   return new Stations(f.base, r?.length || Infinity, list);
 }
 /** 1+234,56; eşitliğin yerinde "1+234,56 = 2+000,00" */
@@ -211,7 +211,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
     const free = shown !== null && shown > form.base && shown < form.base + report.length && !taken.some((a) => a !== null && Math.abs(a - shown) < 0.01);
     const long = st.regions.reduce((a, b) => (b.to - b.from > a.to - a.from ? b : a));
     const at = free ? shown : Math.round((long.from + long.to) * 50) / 100;
-    const list = [...form.equations, { at: formatExact(at), ahead: formatExact(st.shown(at)) }];
+    const list = [...form.equations, { at: formatExact(at), ahead: formatExact(st.shown(at)), decreasing: st.decreasing(at) }];
     set({ equations: list.sort((a, b) => (parseNumber(a.at) || 0) - (parseNumber(b.at) || 0)) });
   };
   const number = (k: RoadNumber, label: MessageKey, title?: MessageKey) => (
@@ -305,6 +305,10 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
                   <span key={`${i}j`} className={outside ? "warn" : undefined}>{outside ? t("roadEquationOutside") : jump(parseNumber(e.ahead), stationsOf(form, report, i).shown(at))}</span>,
                   <button key={`${i}x`} aria-label={`${i + 1}. ${t("roadEquationRemove")}`} title={t("roadEquationRemove")}
                     onClick={() => set({ equations: form.equations.filter((_, k) => k !== i) })}>×</button>,
+                  <label key={`${i}d`} className="check name" title={t("roadDecreasingTitle")}>
+                    <input type="checkbox" checked={e.decreasing} aria-label={`${i + 1}. ${t("roadDecreasing")}`} onChange={(x) => setEquation(i, { decreasing: x.target.checked })} />
+                    {t("roadDecreasing")}
+                  </label>,
                 ];
               })}
             </div>
@@ -387,6 +391,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
             [t("roadLength"), `${formatNumber(report.length, 2)} m`], [t("terrainCut"), m3(report.cut)], [t("terrainFill"), m3(report.fill)],
             ...(report.used.topsoil > 0 ? [[t("roadStrip"), m3(report.strip)] as [string, ReactNode]] : []),
             [t(report.balance >= 0 ? "roadSurplus" : "roadShortage"), m3(Math.abs(report.balance))], [t("roadSections"), formatCount(report.sections)],
+            ...(report.passing !== null ? [[t("roadPassing"), `%${formatNumber(report.passing, 0)}`] as [string, ReactNode]] : []),
           ])}
           {report.open > 0 && <p className="warn">{t("roadOpen", formatCount(report.open))}</p>}
           {report.missing > 0 && <p className="warn">{t("roadMissing", formatCount(report.missing))}</p>}

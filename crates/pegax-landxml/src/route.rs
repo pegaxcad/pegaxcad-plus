@@ -35,7 +35,7 @@ pub enum Remark {
     Deviation {
         distance: f64,
     },
-    /// istasyon eşitliği tutarsız ya da azalan istasyonlu: eşitliksiz alındı
+    /// istasyon eşitliği tutarsız ya da istasyonlar yolun başından azalıyor: eşitliksiz alındı
     Equations,
     NoProfile,
     /// dairesel düşey kurplar aynı boyda parabol alındı
@@ -459,23 +459,25 @@ fn vertical(p: &Profile) -> Vec<Pvi> {
 }
 
 /// Güzergâhın içindeki eşitlikler. Baştan öncekiler yalnız başlangıcı değiştirir: istasyonlara eklenecek kayma onlardandır.
-/// Dosyadaki geri istasyon hesaplanana uymuyorsa ya da istasyonlar azalıyorsa hiçbiri alınmaz.
+/// Dosyadaki geri istasyon hesaplanana uymuyorsa ya da istasyonlar baştan azalıyorsa hiçbiri alınmaz.
 fn equations(a: &Alignment) -> Option<(f64, Vec<Equation>)> {
     let end = a.start + a.elements.iter().map(length).sum::<f64>();
     let mut v = a.equations.clone();
     v.sort_by(|a, b| a.at.total_cmp(&b.at));
-    let (mut shift, mut first) = (0.0, 0.0);
+    let (mut shift, mut first, mut dir) = (0.0, 0.0, 1.0);
     for e in &v {
-        let wrong = e.back.is_some_and(|b| (e.at + shift - b).abs() > JOINED);
-        if wrong || e.decreasing || !e.at.is_finite() || !e.ahead.is_finite() {
+        let wrong = e.back.is_some_and(|b| (dir * e.at + shift - b).abs() > JOINED);
+        // yolun başından azalan istasyonun karşılığı yoktur
+        if wrong || (e.decreasing && e.at <= a.start + POINT) || !e.at.is_finite() || !e.ahead.is_finite() {
             return None;
         }
-        shift = e.ahead - e.at;
+        dir = if e.decreasing { -1.0 } else { 1.0 };
+        shift = e.ahead - dir * e.at;
         if e.at <= a.start + POINT {
             first = shift;
         }
     }
-    let all: Vec<_> = v.iter().map(|e| Equation { at: e.at, ahead: e.ahead }).collect();
+    let all: Vec<_> = v.iter().map(|e| Equation { at: e.at, ahead: e.ahead, decreasing: e.decreasing }).collect();
     Some((first, station::within(&all, a.start, end).iter().map(|e| Equation { at: e.at + first, ..*e }).collect()))
 }
 

@@ -1,4 +1,4 @@
-//! Yol geometri kuralları (KGM El Kitabı). Şartname: `RoadCheck.kt`'deki `checkHorizontal` ve `checkVertical`; aynı elemanlarla
+//! Yol geometri kuralları (KGM El Kitabı). Şartname: `RoadCheck.kt`'deki `checkHorizontal`, `checkVertical` ve `coordination`; aynı elemanlarla
 //! hakemle karşılaştırılır (`pegax-diff --yol`). Şartname elemanları ölçülmüş eksenden kestirir, burada tasarımdan bilinirler.
 
 use crate::road::Design;
@@ -56,6 +56,17 @@ pub enum Rule {
     SagShort,
     /// K, gereken
     NoPassing,
+    /// R; keskin kurp tepe ya da dere kurbunun başında, en üst ya da en alt noktasında başlıyor
+    CurveAtCrestStart,
+    CurveAtCrestTop,
+    CurveAtSagStart,
+    CurveAtSagBottom,
+    /// R, eğim %; inişin sonunda keskin kurp, artan ya da azalan istasyon yönünde gidişte
+    CurveAfterDescent,
+    CurveAfterDescentBack,
+    /// görülen, gereken mesafe; artan ya da azalan istasyon yönünde gidişte ([`crate::sight`])
+    SightAhead,
+    SightBack,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -265,6 +276,57 @@ pub fn vertical(c: &Context, elements: &[Span<Vertical>]) -> Vec<Issue> {
     out
 }
 
+/// Yatay ve düşey geometrinin uyumu; `z` yol kotu.
+pub fn coordination(c: &Context, h: &[Span<Horizontal>], v: &[Span<Vertical>], z: impl Fn(f64) -> f64, end: f64) -> Vec<Issue> {
+    use Rule::*;
+    let mut out = vec![];
+    if v.is_empty() {
+        return out;
+    }
+    let rmin = std_::rmin(c.v, c.emax);
+    let mut add = |s0, s1, rule, values: &[f64], reference| {
+        out.push(Issue { s0, s1, severity: Severity::Warning, rule, values: values.to_vec(), reference })
+    };
+    for &(s0, s1, e) in h {
+        let Horizontal::Curve { r, .. } = e else { continue };
+        if r > 1.5 * rmin {
+            continue;
+        }
+        for &(q0, q1, q) in v {
+            let Vertical::Curve { g1, g2 } = q else { continue };
+            let (mid, length) = ((q0 + q1) / 2.0, q1 - q0);
+            let near_top = s0 >= q0 - 10.0 && s0 <= mid + 0.25 * length;
+            if near_top || (s0 - q0).abs() < (0.25 * length).max(30.0) {
+                let rule = match (g2 < g1, near_top) {
+                    (true, true) => CurveAtCrestTop,
+                    (true, false) => CurveAtCrestStart,
+                    (false, true) => CurveAtSagBottom,
+                    (false, false) => CurveAtSagStart,
+                };
+                add(s0.min(q0), s0.max(mid), rule, &[r], "Bölüm 3.4 madde 2");
+                break;
+            }
+        }
+        // kurptan önceki ve sonraki 300 m'nin ortalama eğimi
+        const BACK: f64 = 300.0;
+        let into = (z(s0) - z((s0 - BACK).max(0.0))) / BACK.min(s0.max(1.0));
+        let out_of = (z((s1 + BACK).min(end)) - z(s1)) / BACK.min((end - s1).max(1.0));
+        let steep = (c.max_grade - 1.0) / 100.0;
+        let values = [r, 100.0 * (-into).max(out_of)];
+        if into <= -steep {
+            add((s0 - BACK).max(0.0), s1, CurveAfterDescent, &values, "Bölüm 3.4 madde 2, 3.3.6 madde 6");
+        } else if out_of >= steep {
+            add(s0, (s1 + BACK).min(end), CurveAfterDescentBack, &values, "Bölüm 3.4 madde 2, 3.3.6 madde 6");
+        }
+    }
+    out
+}
+
+/// Bulgular yol boyunca, aynı yerde ağır olan önce.
+pub fn sort(issues: &mut [Issue]) {
+    issues.sort_by(|a, b| a.s0.total_cmp(&b.s0).then(b.severity.cmp(&a.severity)));
+}
+
 /// Tasarımın elemanlarını denetler; bulgular yol boyunca, aynı yerde ağır olan önce.
 pub fn check(d: &Design) -> Vec<Issue> {
     let (u, a, p) = (&d.used, &d.alignment, &d.profile);
@@ -301,10 +363,6 @@ pub fn check(d: &Design) -> Vec<Issue> {
         }
     }
     let mut out = horizontal(&c, &h);
-    // iki dairenin birbirine uzaklığı yoktur; ortak bulguları bir kez yazılır
-    out.retain(|i| i.s0 <= i.s1);
-    let mut seen: Vec<Issue> = vec![];
-    out.retain(|i| !seen.contains(i) && (seen.push(i.clone()), true).1);
     // yolun dışında kalan eğimler sayılmaz
     let mut v: Vec<Span<Vertical>> = vec![];
     let mut end = 0.0;
@@ -325,8 +383,13 @@ pub fn check(d: &Design) -> Vec<Issue> {
     }
     let i = (0..last).rev().find(|i| p.pvis[*i].s < a.length).unwrap_or(0);
     v.extend(grade(end, a.length, i));
+    out.extend(coordination(&c, &h, &v, |s| p.z(s), a.length));
+    // iki dairenin birbirine uzaklığı yoktur; ortak bulguları bir kez yazılır
+    out.retain(|i| i.s0 <= i.s1);
+    let mut seen: Vec<Issue> = vec![];
+    out.retain(|i| !seen.contains(i) && (seen.push(i.clone()), true).1);
     out.extend(vertical(&c, &v));
-    out.sort_by(|a, b| a.s0.total_cmp(&b.s0).then(b.severity.cmp(&a.severity)));
+    sort(&mut out);
     out
 }
 
@@ -372,7 +435,7 @@ mod tests {
         assert!(rules(&mid(Some(200.0), Some(0.0)), &flat).contains(&Rule::NoSpiral));
         assert_eq!(rules(&mid(Some(0.0), None), &flat), [Rule::Break]);
         let hill = |l| [(0.0, 100.0, None), (400.0, 128.0, l), (900.0, 103.0, None)];
-        assert_eq!(rules(&mid(None, None), &hill(None)), [Rule::NoPassing, Rule::Widening]);
+        assert_eq!(rules(&mid(None, None), &hill(None)), [Rule::CurveAtCrestTop, Rule::NoPassing, Rule::Widening]);
         assert!(rules(&mid(None, None), &hill(Some(30.0))).contains(&Rule::CrestSharp));
         assert!(rules(&mid(None, None), &[(0.0, 100.0, None), (900.0, 200.0, None)]).contains(&Rule::GradeSteep));
         assert!(rules(&mid(None, None), &[(0.0, 100.0, None), (900.0, 101.0, None)]).contains(&Rule::GradeFlat));

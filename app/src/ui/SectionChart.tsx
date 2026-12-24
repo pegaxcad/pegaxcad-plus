@@ -42,6 +42,8 @@ interface Props {
   section: Section;
   /** çizgilerin adları; verilmezse zemin ve karşılaştırma */
   labels?: string[];
+  /** üçüncü çizgi, kesikli */
+  third?: { label: string; d: Float64Array; z: Float64Array };
   /** Kot dışında bir büyüklük: birimi yazılır, düşey ölçek yazılmaz. */
   unit?: string;
   /** başlıktaki ek düğme */
@@ -58,7 +60,7 @@ interface Props {
   onHover(d: number | null): void;
 }
 
-export function SectionChart({ title, section, labels, unit, extra, stations, station, onPick, points, onPoint, onHover }: Props) {
+export function SectionChart({ title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, onHover }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
@@ -80,7 +82,7 @@ export function SectionChart({ title, section, labels, unit, extra, stations, st
   const frame = useMemo(() => {
     let [lo, hi] = [Infinity, -Infinity];
     for (const p of points ?? []) if (p.d >= d[0] && p.d <= d[d.length - 1]) [lo, hi] = [Math.min(lo, p.z), Math.max(hi, p.z)];
-    for (const v of [z, reference]) for (const h of v) if (h === h) [lo, hi] = [Math.min(lo, h), Math.max(hi, h)];
+    for (const v of [z, reference, ...(third ? [third.z] : [])]) for (const h of v) if (h === h) [lo, hi] = [Math.min(lo, h), Math.max(hi, h)];
     const seen = lo <= hi;
     // düz hatta da okunur bir aralık kalır
     const pad = Math.max((hi - lo) * 0.06, 0.05);
@@ -105,14 +107,16 @@ export function SectionChart({ title, section, labels, unit, extra, stations, st
     };
     // her bölümde yazılan istasyonun yuvarlak katları; üst üste binecek yazı atlanır
     const { step } = ticks(d0, d1, width / 90);
-    const regions = stations?.regions ?? [{ from: d0, to: d1, shift: 0 }];
-    const marks = regions.flatMap(({ from, to, shift }) => {
-      return multiples(Math.max(from, d0) + shift, Math.min(to, d1) + shift, step).map((v) => ({ at: v - shift, v }));
+    const regions = stations?.regions ?? [{ from: d0, to: d1, shift: 0, dir: 1 }];
+    const marks = regions.flatMap(({ from, to, shift, dir }) => {
+      const ends = [Math.max(from, d0), Math.min(to, d1)].map((s) => dir * s + shift).sort((a, b) => a - b);
+      const list = multiples(ends[0], ends[1], step).map((v) => ({ at: dir * (v - shift), v }));
+      return dir > 0 ? list : list.reverse();
     });
     const xs: { at: number; v: number }[] = [];
     for (const m of marks) if (!xs.length || x(m.at) - x(xs[xs.length - 1].at) > 60) xs.push(m);
-    return { seen, range, x, y, kx, kz, d0, d1, z1, ground: line(d, z), design: line(rd, reference), xs, step, ys: ticks(z0, z1, 4) };
-  }, [section, width, points, drag, stations]);
+    return { seen, range, x, y, kx, kz, d0, d1, z1, ground: line(d, z), design: line(rd, reference), third: third ? line(third.d, third.z) : "", xs, step, ys: ticks(z0, z1, 4) };
+  }, [section, third, width, points, drag, stations]);
 
   const at = (e: React.PointerEvent) => {
     const px = e.clientX - svg.current!.getBoundingClientRect().left;
@@ -128,9 +132,10 @@ export function SectionChart({ title, section, labels, unit, extra, stations, st
   };
   const copy = () => {
     const cell = (v: number) => (v === v ? formatPlain(v, 3) : "");
-    const head = [t("terrainDistance"), first, ...(reference.length ? [second] : [])];
-    const at = section.referenceD ? [...new Set([...d, ...rd])].sort((a, b) => a - b) : Array.from(d);
-    const rows = at.map((v, k) => [v, ...(section.referenceD ? [valueAt(d, z, v), valueAt(rd, reference, v)] : [z[k], ...(reference.length ? [reference[k]] : [])])].map((v, i) => cell(i ? v : shown(v))));
+    const head = [t("terrainDistance"), first, ...(reference.length ? [second] : []), ...(third ? [third.label] : [])];
+    const split = section.referenceD || (third && third.d !== d);
+    const at = split ? [...new Set([...d, ...rd, ...(third?.d.filter((_, i) => third.z[i] === third.z[i]) ?? [])])].sort((a, b) => a - b) : Array.from(d);
+    const rows = at.map((v, k) => [v, ...(split ? [valueAt(d, z, v), ...(reference.length ? [valueAt(rd, reference, v)] : [])] : [z[k], ...(reference.length ? [reference[k]] : [])]), ...(third ? [split ? valueAt(third.d, third.z, v) : third.z[k]] : [])].map((v, i) => cell(i ? v : shown(v))));
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
 
@@ -145,6 +150,7 @@ export function SectionChart({ title, section, labels, unit, extra, stations, st
       <header>
         <span className="key" style={{ "--key": "var(--ground)" } as React.CSSProperties}>{first}{value(d, z)}</span>
         {reference.length > 0 && <span className="key" style={{ "--key": "var(--design)" } as React.CSSProperties}>{second}{value(rd, reference)}</span>}
+        {third && <span className="key dashed" style={{ "--key": "var(--third)" } as React.CSSProperties}>{third.label}{value(third.d, third.z)}</span>}
         {hover !== null && <span>{formatNumber(shown(hover), 2)} m</span>}
       </header>
       <svg
@@ -178,6 +184,7 @@ export function SectionChart({ title, section, labels, unit, extra, stations, st
         {station != null && Number.isFinite(station) && <line className="station" x1={frame.x(station)} x2={frame.x(station)} y1={TOP} y2={HEIGHT - BOTTOM} />}
         <path d={frame.design} stroke="var(--design)" />
         <path d={frame.ground} stroke="var(--ground)" />
+        {frame.third && <path className="third" d={frame.third} stroke="var(--third)" />}
         {hover !== null && <line className="hair" x1={frame.x(hover)} x2={frame.x(hover)} y1={TOP} y2={HEIGHT - BOTTOM} />}
         {points?.map((p, i) => p.d >= frame.d0 - 1e-6 && p.d <= frame.d1 + 1e-6 && (
           <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5}

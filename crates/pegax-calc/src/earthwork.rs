@@ -22,6 +22,8 @@ pub struct CrossSection {
     /// toprak işi yüzeyi (platformda üstyapının altı), şevler dahil
     pub design: Vec<[f64; 2]>,
     pub ground: Vec<[f64; 2]>,
+    /// bitkisel toprağı sıyrılmış zemin; şevde kalan yerde NaN ile bölünür, sıyırma yoksa boş
+    pub stripped: Vec<[f64; 2]>,
     pub area: Area,
     pub ends: [End; 2],
     /// sol ve sağ şevin palyeleri, platformdan dışarı
@@ -50,7 +52,7 @@ pub struct Area {
 }
 
 /// Parçalı doğrunun `x`'i içeren parçasındaki değeri (`x` parçanın içinden seçilir, `at`'te okunur).
-fn read(line: &[[f64; 2]], x: f64, at: f64) -> f64 {
+pub(crate) fn read(line: &[[f64; 2]], x: f64, at: f64) -> f64 {
     let i = line.partition_point(|p| p[0] <= x);
     if i == 0 || i == line.len() {
         return f64::NAN;
@@ -179,16 +181,16 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
         design.extend(&right.0);
         design.dedup();
         let edge = [-d.half_width(&sides[0]), d.half_width(&sides[1])];
-        let area = match d.used.topsoil {
-            t if t > 0.0 => stripped(&ground, &design, t, edge, cuts),
-            _ => area(&ground, &design).0,
+        let (area, stripped) = match d.used.topsoil {
+            t if t > 0.0 => (stripped(&ground, &design, t, edge, cuts), stripped_line(&ground, &design, t, edge, cuts)),
+            _ => (area(&ground, &design).0, vec![]),
         };
         let missing = self::area(&ground, &[[edge[0], 0.0], [edge[1], 0.0]]).1 > 1e-6;
         // çizimde kesitin iki yanından biraz zemin de görünsün
         let (a, b) = (design[0][0], design[design.len() - 1][0]);
         let margin = (b - a) * 0.15 + 2.0;
         let shown = clip(&ground, a - margin, b + margin);
-        return CrossSection { s, design, ground: shown, area, ends, benches, missing };
+        return CrossSection { s, design, ground: shown, stripped, area, ends, benches, missing };
     }
 }
 
@@ -217,6 +219,47 @@ fn stripped(ground: &[[f64; 2]], design: &[[f64; 2]], depth: f64, edge: [f64; 2]
             if b > a {
                 out.strip += depth * (b - a);
                 out.strip_moment += depth * (b - a) * (a + b) / 2.0;
+            }
+        }
+    }
+    out
+}
+
+/// Sıyrılmış zeminin çizgisi, [`stripped`]'ın saydığı yerlerde: tasarımın iki ucu arasında, kazı şevinde yalnız şevin üstünde.
+fn stripped_line(ground: &[[f64; 2]], design: &[[f64; 2]], depth: f64, edge: [f64; 2], cuts: [bool; 2]) -> Vec<[f64; 2]> {
+    let below: Vec<[f64; 2]> = ground.iter().map(|p| [p[0], p[1] - depth]).collect();
+    let [first, last] = [design[0][0], design[design.len() - 1][0]];
+    let mut out: Vec<[f64; 2]> = vec![];
+    let mut add = |p: [f64; 2]| {
+        // art arda boşluklar ve yinelenen noktalar bir kez
+        let same = |q: &[f64; 2]| *q == p || (q[1].is_nan() && p[1].is_nan());
+        if !out.last().is_some_and(same) {
+            out.push(p);
+        }
+    };
+    for (a, b, cut) in [(first, edge[0], cuts[0]), (edge[0], edge[1], false), (edge[1], last, cuts[1])] {
+        let mut xs = vec![a, b];
+        xs.extend(below.iter().chain(design).map(|p| p[0]).filter(|x| *x > a && *x < b));
+        xs.sort_by(f64::total_cmp);
+        xs.dedup();
+        for w in xs.windows(2).filter(|w| w[1] > w[0]) {
+            let mid = (w[0] + w[1]) / 2.0;
+            let [p, q] = [w[0], w[1]].map(|x| [x, read(&below, mid, x)]);
+            // tasarımın üstünde kalan: kazı şevinin dışında her yer
+            let [da, db] = [p, q].map(|p| if cut { p[1] - read(design, mid, p[0]) } else { 1.0 });
+            let at = |x: f64| [x, read(&below, mid, x)];
+            if (da + db).is_nan() || (da <= 0.0 && db <= 0.0) {
+                add([mid, f64::NAN]);
+            } else if da * db < 0.0 {
+                let cross = at(w[0] + (w[1] - w[0]) * da / (da - db));
+                let gap = |x: f64| [(cross[0] + x) / 2.0, f64::NAN];
+                if da > 0.0 {
+                    [p, cross, gap(w[1])].into_iter().for_each(&mut add);
+                } else {
+                    [gap(w[0]), cross, q].into_iter().for_each(&mut add);
+                }
+            } else {
+                [p, q].into_iter().for_each(&mut add);
             }
         }
     }

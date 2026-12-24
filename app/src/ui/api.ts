@@ -61,7 +61,7 @@ export const drawingNotes = async () =>
   (await invoke<[code: string, args: string[]][]>("drawing_notes")).map(([code, args]) => t(`note_${code}` as MessageKey, ...args));
 /** Yazılan yolu verir. */
 export const projectSave = (path: string, work: WorkState) => invoke<string>("project_save", { path, work });
-/** `path`: açık çizim; proje yanına önerilir. */
+/** `path`: açık çizim ya da proje; yanına, onun adıyla önerilir. */
 export const pickProjectPath = (path: string) =>
   save({ defaultPath: `${path.replace(/\.[^.\\/]*$/, "")}.${PROJECT}`, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });
 
@@ -153,6 +153,8 @@ export interface RoadReport {
   sections: number;
   open: number;
   missing: number;
+  /** geçiş görüşü olan yerlerin yüzdesi; bölünmüş yolda null */
+  passing: number | null;
   cross: { s: number; cut: number; fill: number; strip: number; ends: ("cut" | "fill" | "open")[] } | null;
 }
 /** `pegax_terrain::Tool` */
@@ -213,7 +215,13 @@ export interface Road {
   profile: Section;
   rows: RoadRow[];
   mass: Section;
+  /** duruşta görülen mesafe: `z` ileri, `reference` geri gidişte */
+  sight: Section;
+  /** iki yönde gerekenin büyüğü; uzaklıkları `sight.d` */
+  sightNeeded: Float64Array;
   cross: Section | null;
+  /** en kesitin sıyrılmış zemini; sıyırma yoksa null */
+  stripped: { d: Float64Array; z: Float64Array } | null;
 }
 /** Yol (`pegax_terrain::road::encode`); yoksa null. */
 export async function terrainRoad(): Promise<Road | null> {
@@ -226,7 +234,7 @@ export async function terrainRoad(): Promise<Road | null> {
   const none = new Float64Array(0);
   const pairs = (a: Float64Array) => Array.from({ length: a.length / 2 }, (_, i): [number, number] => [a[2 * i], a[2 * i + 1]]);
   const [axis, left, right, toeL, toeR] = [next(), next(), next(), next(), next()].map(pairs);
-  const [d, z, reference, table, ground, design, benches] = [next(), next(), next(), next(), next(), next(), next()];
+  const [d, z, reference, table, ground, design, benches, seen, stripped] = [next(), next(), next(), next(), next(), next(), next(), next(), next()];
   if (!axis.length) return null;
   /** NaN'da bölünen çizgiler */
   const split = (line: [number, number][]) => {
@@ -240,11 +248,15 @@ export async function terrainRoad(): Promise<Road | null> {
     return parts;
   };
   const rows = Array.from({ length: table.length / ROW }, (_, i) => Array.from(table.subarray(ROW * i, ROW * (i + 1))) as RoadRow);
-  const column = (a: Float64Array, k: number) => Float64Array.from({ length: a.length / 2 }, (_, i) => a[2 * i + k]);
+  const column = (a: Float64Array, k: number, n = 2) => Float64Array.from({ length: a.length / n }, (_, i) => a[n * i + k]);
+  const [s, ahead, back, needAhead, needBack] = [0, 1, 2, 3, 4].map((k) => column(seen, k, 5));
   return {
     axis, edges: [left, right], toes: [toeL, toeR].flatMap(split), benches: split(pairs(benches)), rows,
     profile: { d, z, reference, breaks: none },
     mass: { d: Float64Array.from(rows, (r) => r[0]), z: Float64Array.from(rows, (r) => r[7]), reference: none, breaks: none },
+    sight: { d: s, z: ahead, reference: back, breaks: none },
+    sightNeeded: needAhead.map((v, i) => Math.max(v, needBack[i])),
+    stripped: stripped.length ? { d: column(stripped, 0), z: column(stripped, 1) } : null,
     cross: design.length ? { d: column(ground, 0), z: column(ground, 1), referenceD: column(design, 0), reference: column(design, 1), breaks: none } : null,
   };
 }

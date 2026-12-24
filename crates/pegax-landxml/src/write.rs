@@ -194,9 +194,10 @@ fn route(s: &mut String, r: &Route) -> usize {
     }
     s.push_str("      </CoordGeom>\n");
     for r in regions(r.equations, 0.0, a.length, r.start).windows(2) {
-        let (at, back, ahead) = (start + r[1].from, r[0].to + r[0].shift, r[1].from + r[1].shift);
+        let (at, back, ahead) = (start + r[1].from, r[0].shown(r[0].to), r[1].shown(r[1].from));
+        let increment = if r[1].dir < 0.0 { "decreasing" } else { "increasing" };
         let _ =
-            writeln!(s, "      <StaEquation staAhead=\"{ahead}\" staBack=\"{back}\" staInternal=\"{at}\" staIncrement=\"increasing\"/>");
+            writeln!(s, "      <StaEquation staAhead=\"{ahead}\" staBack=\"{back}\" staInternal=\"{at}\" staIncrement=\"{increment}\"/>");
     }
     let _ = writeln!(s, "      <Profile name=\"{name}\">\n        <ProfAlign name=\"{name}\">");
     for v in &r.profile.pvis {

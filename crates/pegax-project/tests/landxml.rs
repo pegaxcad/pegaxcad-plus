@@ -13,7 +13,7 @@ fn save_surface_and_road() {
     assert_eq!(names, ["Arazi & _halihazır_", "Proje", "Yüzey 3", ""]);
     let ground = t.choices().iter().map(|c| c.source).find(|s| matches!(s, Source::Triangles { layer: l } if *l == Some(layer))).unwrap();
     let r = pegax_io::routes(root.as_ref()).unwrap().remove(0);
-    let jump = pegax_calc::station::Equation { at: 120.0, ahead: 500.0 };
+    let jump = pegax_calc::station::Equation { at: 120.0, ahead: 500.0, decreasing: false };
     let road = pegax_calc::road::Road {
         start: 20.0,
         equations: vec![jump],
