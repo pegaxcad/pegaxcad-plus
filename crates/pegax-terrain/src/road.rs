@@ -250,6 +250,10 @@ mod tests {
         got.sort_by(|a, b| a.partial_cmp(b).unwrap());
         let want = [(-50.0, -40.0, 46.9), (30.0, 170.0, 52.9), (60.0, 140.0, 55.9), (90.0, 110.0, 58.9), (240.0, 250.0, 46.9)];
         assert_eq!(got, want.iter().flat_map(|w| [*w; 4]).collect::<Vec<_>>());
+        // seyrek kesit: x = −50'de dolgu, hemen ardındaki 40'ta kazı palyesi; aralarına çizgi çekilmez
+        let sparse = Works::new(&Design::new(&Road { interval: Some(90.0), ..r.clone() }, |_| vec![]).unwrap(), &t);
+        let ends: Vec<_> = sparse.benches.iter().map(|l| (l[0][0].round(), l[l.len() - 1][0].round())).collect();
+        assert_eq!(ends, [(40.0, 130.0); 4]);
         for l in &w.benches {
             assert!(
                 l.windows(2).all(|p| p[1][0] > p[0][0] && (p[1][1] - p[0][1]).abs() < 1e-9 && (p[1][2] - p[0][2]).abs() < 1e-9),

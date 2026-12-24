@@ -59,6 +59,12 @@ try {
       localStorage.setItem("cizici", engine);
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
+      // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
+      const { clearRect, stroke } = CanvasRenderingContext2D.prototype;
+      Object.assign(CanvasRenderingContext2D.prototype, {
+        clearRect(...a) { this.cizilen = []; clearRect.apply(this, a); },
+        stroke(...a) { (this.cizilen ??= []).push(this.strokeStyle); stroke.apply(this, a); },
+      });
       window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
       window.__TAURI_INTERNALS__ = {
         metadata: { currentWindow: { label: "main" } },
@@ -483,22 +489,19 @@ try {
         assert.ok(benched.fill + benched.cut > stripped.fill + stripped.cut, "palye hacmi değiştirmedi");
         assert.ok((await corners()) >= plain);
         await panel.getByLabel("Bitkisel toprak (m)").scrollIntoViewIfNeeded();
-        // palye kenarları planda: gelen dizide çizgi varsa rengi görünür
+        // palye kenarları planda: gelen her çizgi bir kez çizilir
         const bench = () =>
           page.evaluate(async () => {
             await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
             const v = new Float64Array(Uint8Array.from(atob(await window.araziTampon("road")), (c) => c.charCodeAt(0)).buffer);
             let at = 0;
             for (let k = 0; k < 11; k++) at += 1 + v[at];
-            const c = [...document.querySelectorAll(".canvas canvas.texts")].at(-1);
-            const p = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
-            let drawn = 0;
-            for (let i = 0; i < p.length; i += 4) drawn += Math.abs(p[i] - 0x4f) + Math.abs(p[i + 1] - 0xb8) + Math.abs(p[i + 2] - 0xc9) < 12 && p[i + 3] > 200;
-            return { sent: v[at], drawn };
+            const xy = v.subarray(at + 1, at + 1 + v[at]);
+            const c = [...document.querySelectorAll(".canvas canvas.texts")].at(-1).getContext("2d");
+            return { sent: xy.filter((x) => Number.isNaN(x)).length / 2, drawn: c.cizilen.filter((s) => s === "#4fb8c9").length };
           });
         const lines = await bench();
-        assert.equal(lines.drawn > 0, lines.sent > 0, `palye çizgisi ${JSON.stringify(lines)}`);
-        if (process.env.AYRINTI || shots) console.log("palye", lines);
+        assert.ok(lines.sent > 0 && lines.drawn === lines.sent, `palye çizgisi ${JSON.stringify(lines)}`);
         await shot("palye");
         for (const n of ["Bitkisel toprak (m)", "Dolguda her … m", "Kazıda her … m", "Dolgu palyesi (m)", "Kazı palyesi (m)", "Palye eğimi (%)"]) await panel.getByLabel(n).fill("");
         await ready();
