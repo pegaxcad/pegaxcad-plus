@@ -649,7 +649,12 @@ impl Terrain {
             let design = get!(w.graph.get(w.n.design), Design).clone().ok_or_else(missing)?;
             drop(w);
             let d = design.as_ref().as_ref().map_err(|_| missing())?;
-            return write(out, stamp, &[], &[Route { name, start: d.start, axis: &d.alignment, profile: &d.profile }]);
+            return write(
+                out,
+                stamp,
+                &[],
+                &[Route { name, start: d.start, equations: &d.equations, axis: &d.alignment, profile: &d.profile }],
+            );
         }
         let tin = lock(&self.ground).clone().ok_or_else(missing)?;
         write(out, stamp, &[(name, &tin.m)], &[])

@@ -3,6 +3,7 @@
 use crate::alignment::{Alignment, Curve, Pi, Problem};
 use crate::profile::{Profile, Pvi};
 use crate::standard::{self, at, RoadClass, Super, Topo};
+use crate::station::{self, Equation, Region};
 use serde::{Deserialize, Serialize};
 
 /// Yolun ayarları. Genişlikler eksenin bir yanı için, m; eğimler %; şevler yatay / düşey.
@@ -12,6 +13,8 @@ pub struct Road {
     pub pis: Vec<Pi>,
     /// yolun başındaki istasyon (km), m; `pvis` ve `station` buna göredir
     pub start: f64,
+    /// istasyon eşitlikleri; `pvis` ve `station` eşitlikten etkilenmez (kesintisizdir)
+    pub equations: Vec<Equation>,
     /// ikiden azsa zeminin iki ucunu birleştiren tek eğim
     pub pvis: Vec<Pvi>,
     pub class: String,
@@ -51,6 +54,7 @@ impl Default for Road {
         Road {
             pis: vec![],
             start: 0.0,
+            equations: vec![],
             pvis: vec![],
             class: "2".into(),
             topo: Topo::Rolling,
@@ -158,6 +162,8 @@ struct Bend {
 #[derive(Clone, Debug, PartialEq)]
 pub struct Design {
     pub start: f64,
+    /// yolun içindeki eşitlikler; yeri yolun başından
+    pub equations: Vec<Equation>,
     pub class: &'static RoadClass,
     pub used: Used,
     pub alignment: Alignment,
@@ -196,6 +202,8 @@ impl Design {
             let level = |s: f64, p: &[f64; 2]| Pvi { s, z: (p[1] * 100.0).round() / 100.0, l: None };
             pvis = vec![level(0.0, first), level(alignment.length, last)];
         }
+        let equations: Vec<_> = r.equations.iter().map(|e| Equation { at: e.at - start, ..*e }).collect();
+        let equations = station::within(&equations, 0.0, alignment.length);
         let profile = Profile::new(&pvis, |g1, g2| {
             let k = at(if g2 < g1 { &standard::K_CREST } else { &standard::K_SAG }, v);
             let a = (g2 - g1).abs() * 100.0;
@@ -206,11 +214,25 @@ impl Design {
                 round_up((k * a).max(0.6 * v), 10.0)
             }
         })?;
-        let mut d =
-            Design { start, class, used, alignment, profile, curve_correction: r.curve_correction, bends: vec![], crossfall: vec![] };
+        let mut d = Design {
+            start,
+            equations,
+            class,
+            used,
+            alignment,
+            profile,
+            curve_correction: r.curve_correction,
+            bends: vec![],
+            crossfall: vec![],
+        };
         d.bends = d.alignment.curves.iter().flat_map(|c| bends(c, &used, class, r)).collect();
         d.crossfall = crossfall(&d.bends, used.crossfall / 100.0);
         Ok(d)
+    }
+
+    /// İstasyonların kesintisiz arttığı bölümler, yolun başından.
+    pub fn regions(&self) -> Vec<Region> {
+        station::regions(&self.equations, 0.0, self.alignment.length, self.start)
     }
 
     /// İstasyondaki sol ve sağ yan.

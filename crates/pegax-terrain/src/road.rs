@@ -90,7 +90,7 @@ impl Works {
     }
 }
 
-/// İstasyonlar km'ye göredir (`Road::start` eklenmiş).
+/// İstasyonlar kesintisizdir: `Road::start` eklenmiş, istasyon eşitliği uygulanmamış (arayüz yazarken uygular).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoadReport {

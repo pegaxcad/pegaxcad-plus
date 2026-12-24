@@ -4,6 +4,7 @@
 use crate::{Alignment, Element, LandXml, Profile, Vertex, P3};
 use pegax_calc::alignment::{clothoid, compound, Alignment as Axis, Pi};
 use pegax_calc::profile::Pvi;
+use pegax_calc::station::{self, Equation};
 use pegax_geom::math::{atan2, cos, hypot, sin};
 use serde::Serialize;
 use std::f64::consts::{PI, TAU};
@@ -34,7 +35,7 @@ pub enum Remark {
     Deviation {
         distance: f64,
     },
-    /// istasyon eşitliği var: kırmızı çizgi alınmadı
+    /// istasyon eşitliği tutarsız ya da azalan istasyonlu: eşitliksiz alındı
     Equations,
     NoProfile,
     /// dairesel düşey kurplar aynı boyda parabol alındı
@@ -49,6 +50,8 @@ pub struct Route {
     pub profile: String,
     /// başlangıç istasyonu; `pvis` buna göredir
     pub start: f64,
+    /// güzergâhın içindeki istasyon eşitlikleri
+    pub equations: Vec<Equation>,
     /// engel varsa boş
     pub pis: Vec<Pi>,
     pub pvis: Vec<Pvi>,
@@ -455,23 +458,48 @@ fn vertical(p: &Profile) -> Vec<Pvi> {
     out
 }
 
+/// Güzergâhın içindeki eşitlikler. Baştan öncekiler yalnız başlangıcı değiştirir: istasyonlara eklenecek kayma onlardandır.
+/// Dosyadaki geri istasyon hesaplanana uymuyorsa ya da istasyonlar azalıyorsa hiçbiri alınmaz.
+fn equations(a: &Alignment) -> Option<(f64, Vec<Equation>)> {
+    let end = a.start + a.elements.iter().map(length).sum::<f64>();
+    let mut v = a.equations.clone();
+    v.sort_by(|a, b| a.at.total_cmp(&b.at));
+    let (mut shift, mut first) = (0.0, 0.0);
+    for e in &v {
+        let wrong = e.back.is_some_and(|b| (e.at + shift - b).abs() > JOINED);
+        if wrong || e.decreasing || !e.at.is_finite() || !e.ahead.is_finite() {
+            return None;
+        }
+        shift = e.ahead - e.at;
+        if e.at <= a.start + POINT {
+            first = shift;
+        }
+    }
+    let all: Vec<_> = v.iter().map(|e| Equation { at: e.at, ahead: e.ahead }).collect();
+    Some((first, station::within(&all, a.start, end).iter().map(|e| Equation { at: e.at + first, ..*e }).collect()))
+}
+
 impl LandXml {
     /// Dosyadaki güzergâhlar, dosya sırasıyla.
     pub fn routes(&self) -> Vec<Route> {
         let mut out = vec![];
         for a in &self.alignments {
             let axis = convert(a);
+            let found = equations(a);
+            let known_equations = found.is_some();
+            let (shift, equations) = found.unwrap_or_default();
             let none = Profile::default();
             let known: Vec<&Profile> = a.profiles.iter().filter(|p| p.vertices.len() > 1).collect();
             for p in if known.is_empty() { vec![&none] } else { known } {
                 let mut r = Route {
                     name: a.name.clone(),
                     profile: p.name.clone(),
-                    start: a.start,
+                    start: a.start + shift,
+                    equations: equations.clone(),
                     pis: vec![],
                     pvis: vec![],
                     obstacle: None,
-                    remarks: vec![],
+                    remarks: if known_equations { vec![] } else { vec![Remark::Equations] },
                 };
                 match &axis {
                     Err(e) => r.obstacle = Some(e.clone()),
@@ -482,10 +510,10 @@ impl LandXml {
                         }
                         if p.vertices.is_empty() {
                             r.remarks.push(Remark::NoProfile);
-                        } else if a.equations {
-                            r.remarks.push(Remark::Equations);
                         } else {
+                            // düşey some noktaları da eşitliksiz istasyondadır (şema, "station")
                             r.pvis = vertical(p);
+                            r.pvis.iter_mut().for_each(|p| p.s += shift);
                             if p.vertices.iter().any(|v| v.r.is_some()) {
                                 r.remarks.push(Remark::Circular);
                             }

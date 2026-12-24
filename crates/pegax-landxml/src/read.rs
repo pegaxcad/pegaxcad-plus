@@ -1,7 +1,7 @@
 //! Okuma. Dosya bir kez baştan sona gezilir; nokta adıyla verilen yerler (`pntRef`) ve birim en sonda uygulanır, çünkü
 //! gösterdikleri nokta ve `Units` bölümü dosyada sonra gelebilir.
 
-use crate::{Alignment, Element, Error, LandXml, Point, Profile, Shape, ShapeKind, Surface, Vertex, P3};
+use crate::{Alignment, Element, Error, LandXml, Point, Profile, Shape, ShapeKind, StationEquation, Surface, Vertex, P3};
 use quick_xml::errors::SyntaxError;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -325,8 +325,15 @@ impl State {
                     Vertex { l: [side("lengthIn"), side("lengthOut")], r: number(e, "radius").map(f64::abs), ..Default::default() };
             }
             Tag::Equation => {
+                let value = |n: &str| number(e, n);
+                let q = StationEquation {
+                    at: value("staInternal").unwrap_or(f64::NAN),
+                    back: value("staBack"),
+                    ahead: value("staAhead").unwrap_or(f64::NAN),
+                    decreasing: attr(e, "staIncrement").is_some_and(|v| v.trim() == "decreasing"),
+                };
                 if let Some(a) = self.alignment() {
-                    a.equations = true;
+                    a.equations.push(q);
                 }
             }
             _ => {}
@@ -464,6 +471,9 @@ impl State {
             self.out.points.iter_mut().for_each(|p| scale(&mut p.p));
             for a in &mut self.out.alignments {
                 a.start *= k;
+                for e in &mut a.equations {
+                    (e.at, e.back, e.ahead) = (e.at * k, e.back.map(|b| b * k), e.ahead * k);
+                }
                 for v in a.profiles.iter_mut().flat_map(|p| &mut p.vertices) {
                     *v = Vertex { s: v.s * k, z: v.z * k, l: v.l.map(|l| l * k), r: v.r.map(|r| r * k) };
                 }

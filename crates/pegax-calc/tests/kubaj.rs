@@ -4,6 +4,7 @@ use pegax_calc::alignment::Pi;
 use pegax_calc::earthwork::{cross_section, stations, table, End};
 use pegax_calc::profile::Pvi;
 use pegax_calc::road::{Design, Road};
+use pegax_calc::station::Equation;
 use pegax_tin::{analysis, Builder, Tin};
 
 /// `f(x, y)` kotlu, `step` aralıklı üçgen ızgara.
@@ -199,6 +200,10 @@ fn sections_fall_on_round_stations() {
     r.start = 12_345.5;
     let v = stations(&design(&r, &t));
     assert_eq!((&v[..3], v[v.len() - 1], v.len()), (&[0.0, 14.5, 34.5][..], 200.0, 12));
+    // 12+400 = 12+510: 54,5 m'de atlar; sonraki kesitler yeni istasyonun katlarında, eşitliğin kendisinde de kesit var
+    r.equations = vec![Equation { at: 12_400.0, ahead: 12_510.0 }];
+    let v = stations(&design(&r, &t));
+    assert_eq!((&v[..6], v[v.len() - 1]), (&[0.0, 14.5, 34.5, 54.5, 64.5, 84.5][..], 200.0));
 }
 
 #[test]

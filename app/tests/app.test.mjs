@@ -477,6 +477,61 @@ try {
         const round = await roadOf();
         assert.ok(12000 % round.used.interval === 0 && round.sections === old.sections);
         assert.ok(Math.abs(round.cut - old.cut) < 1e-6 && Math.abs(round.fill - old.fill) < 1e-6, `kazı ${old.cut} → ${round.cut}`);
+        // istasyon eşitliği: önce ileri, sonra geri atlar; yol ve kırmızı çizgi yerinde kalır, yazılan istasyonlar değişir
+        {
+          const L = round.length;
+          const [p, q] = [0.3, 0.6].map((k) => Math.round((12000 + L * k) * 10) / 10);
+          const back = Math.round(L * 2) / 10;
+          const text = (v) => String(Math.round(v * 1e6) / 1e6).replace(".", ",");
+          const field = (i, k) => panel.getByLabel(`${i}. ${k} (m)`);
+          const pvi = () => Promise.all([1, 2, 3].map((i) => panel.getByLabel(`${i}. İstasyon`).inputValue()));
+          const lineStart = (await sent()).pvis;
+          await panel.getByText("İstasyon eşitliği", { exact: true }).click();
+          await place.fill(text(p));
+          await panel.getByRole("button", { name: "Eşitlik ekle" }).click();
+          await ready();
+          assert.deepEqual((await sent()).equations, [{ at: p, ahead: p }]);
+          await field(1, "İleri").fill(text(p + 5000));
+          await place.fill(text(q + 5000));
+          await panel.getByRole("button", { name: "Eşitlik ekle" }).click();
+          assert.equal(await field(2, "Geri").inputValue(), text(q + 5000));
+          await field(2, "İleri").fill(text(q + 5000 - back));
+          await ready();
+          const settings = await sent();
+          assert.deepEqual(settings.equations.map((e) => [e.at, text(e.ahead)]), [[p, text(p + 5000)], [q, text(q + 5000 - back)]]);
+          assert.deepEqual(settings.pvis, lineStart, "kırmızı çizgi kaydı");
+          const jumped = await roadOf();
+          assert.ok(jumped.length === L && jumped.sections >= round.sections);
+          const pvis = await pvi();
+          assert.equal(pvis[0], "12000");
+          assert.equal(pvis[2], text(lineStart[2].s + 5000 - back));
+          // iki kez geçen istasyon: bölümsüz yazılınca ilki; atlanan istasyon yoktur
+          const twice = q + 5000 - back / 2;
+          await place.fill(text(twice));
+          await place.blur();
+          await ready();
+          assert.equal(await place.inputValue(), `${text(twice)}/2`);
+          assert.ok(Math.abs((await sent()).station - (q - back / 2)) < 1e-6);
+          await place.fill(`${text(twice)}/3`);
+          await ready();
+          assert.ok(Math.abs((await sent()).station - (q + back / 2)) < 1e-6);
+          await place.fill(text(p + 2500));
+          assert.equal(await place.getAttribute("aria-invalid"), "true", "atlanan istasyon kabul edildi");
+          await place.fill(text(q + 5000 - back) + "/3");
+          await ready();
+          await page.getByRole("region", { name: /^En kesit, 17\+\d{3},\d\d = 1[67]\+\d{3},\d\d/ }).waitFor();
+          await panel.getByRole("button", { name: "Kübajı kopyala" }).click();
+          assert.equal((await page.evaluate(() => window.pano)).split("\n").filter((l) => l.split("\t")[0].includes(" = ")).length, 2);
+          await field(1, "Geri").scrollIntoViewIfNeeded();
+          await shot("esitlik");
+          // başlangıç kayınca eşitlik yerinde kalır, ileri istasyonu değişmez
+          await start.fill("11000");
+          await ready();
+          assert.deepEqual((await sent()).equations.map((e) => [text(e.at), text(e.ahead)]), [[text(p - 1000), text(p + 5000)], [text(q - 1000), text(q + 5000 - back)]]);
+          await panel.getByRole("button", { name: "2. Eşitliği sil" }).click();
+          await panel.getByRole("button", { name: "1. Eşitliği sil" }).click();
+          await place.fill(text(at + 11000));
+        }
         await start.fill("");
         await ready();
         assert.deepEqual((await sent()).pvis, was);
@@ -569,7 +624,7 @@ try {
       const routes = panel.getByRole("region", { name: "Dosyadaki güzergâhlar" });
       await importRoute(join(root, "testdata/sentetik.xml"));
       await routes.waitFor();
-      assert.equal(await routes.getByRole("listitem").count(), 8);
+      assert.equal(await routes.getByRole("listitem").count(), 10);
       assert.ok(await routes.getByRole("button", { name: /Yarım klotoid.*0\+090,00 yerindeki klotoid/ }).isDisabled());
       assert.ok(await routes.getByRole("button", { name: /Yumurta/ }).isEnabled());
       assert.ok(await routes.getByRole("button", { name: /Bloss.*klotoid değil \(bloss\)/ }).isDisabled());
@@ -609,6 +664,16 @@ try {
         await ready();
         assert.deepEqual((await sent()).pis[2].r2, null);
         assert.equal(await panel.getByText(/\{\d\}|undefined|NaN/).count(), 0, "eksik metin");
+        // istasyon eşitlikleriyle alma
+        await importRoute(join(root, "testdata/sentetik.xml"));
+        await routes.getByRole("button", { name: /Km atlamalı/ }).click();
+        await page.waitForFunction(() => window.ayarlar.at(-1).road?.equations.length === 2);
+        await ready();
+        assert.equal(await panel.getByLabel("1. İleri (m)").inputValue(), "5150");
+        assert.equal(await panel.getByLabel("2. Geri (m)").inputValue(), "5250");
+        assert.equal(await panel.getByLabel("2. İstasyon").inputValue(), "5198");
+        await roadLine.scrollIntoViewIfNeeded();
+        await shot("esitlik-xml");
         await importRoute(join(root, "testdata/sentetik.xml"));
         await routes.getByRole("button", { name: /Ana yol · Kırmızı çizgi/ }).click();
         await page.waitForFunction(() => window.ayarlar.at(-1).road?.pis.length === 7);

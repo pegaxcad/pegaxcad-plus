@@ -13,7 +13,14 @@ fn save_surface_and_road() {
     assert_eq!(names, ["Arazi & _halihazır_", "Proje", "Yüzey 3", ""]);
     let ground = t.choices().iter().map(|c| c.source).find(|s| matches!(s, Source::Triangles { layer: l } if *l == Some(layer))).unwrap();
     let r = pegax_io::routes(root.as_ref()).unwrap().remove(0);
-    let road = pegax_calc::road::Road { pis: r.pis.clone(), pvis: r.pvis.clone(), ..Default::default() };
+    let jump = pegax_calc::station::Equation { at: 120.0, ahead: 500.0 };
+    let road = pegax_calc::road::Road {
+        start: 20.0,
+        equations: vec![jump],
+        pis: r.pis.clone(),
+        pvis: r.pvis.iter().map(|p| pegax_calc::profile::Pvi { s: p.s + 20.0, ..*p }).collect(),
+        ..Default::default()
+    };
     let report = t.update(&Settings { ground, road: Some(road), ..Default::default() });
     let line = report.road.unwrap();
     assert!(line.problems.is_empty() && line.sections > 0, "{:?}", line.problems);
@@ -23,6 +30,7 @@ fn save_surface_and_road() {
     let path = dir.join("Kuzey yolu.XML");
     assert_eq!(pegax_project::export(&t, &path, true).unwrap().written, 14);
     let back = pegax_io::routes(&path).unwrap();
+    assert_eq!((back[0].start, &back[0].equations[..]), (20.0, &[jump][..]));
     assert_eq!((back.len(), &back[0].name[..], back[0].pis.len()), (1, "Kuzey yolu", r.pis.len()));
     for (a, b) in r.pis.iter().zip(&back[0].pis) {
         assert!((a.x - b.x).abs() < 1e-6 && (a.y - b.y).abs() < 1e-6);

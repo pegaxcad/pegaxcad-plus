@@ -3,6 +3,7 @@
 
 use crate::road::Works;
 use pegax_calc::road::Design;
+use pegax_calc::station::multiples;
 use pegax_geom::math::{atan2, to_degrees};
 use pegax_model::document::{Common, Kind, NameId};
 use pegax_model::Document;
@@ -56,7 +57,13 @@ fn km_label(i: i64) -> String {
     format!("{}{}+{:03}", if i < 0 { "-" } else { "" }, n / 10, n % 10 * 100)
 }
 
-/// Eksen, kenarlar ve şev uçları kotlu 3B çoklu çizgi; some noktaları kotsuz; her 100 m'de km yazısı.
+/// Santimetreye yuvarlanmış istasyon: 12+487.30
+fn exact(s: f64) -> String {
+    let c = (s.abs() * 100.0).round() as i64;
+    format!("{}{}+{:03}.{:02}", if s < 0.0 && c > 0 { "-" } else { "" }, c / 100_000, c / 100 % 1000, c % 100)
+}
+
+/// Eksen, kenarlar ve şev uçları kotlu 3B çoklu çizgi; some noktaları kotsuz; her 100 m'de ve istasyon eşitliğinde km yazısı.
 pub(crate) fn road(d: &Design, w: &Works) -> Document {
     let mut doc = empty();
     let [axis, edge, toe, km, tangents] = ROAD.map(|(n, c)| doc.add_layer(n, c));
@@ -74,12 +81,12 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
     e.push_i(0);
     e.finish(Kind::LwPolyline, &Common::on(tangents), e.len() as u32);
     let (a, height) = (&d.alignment, 2.0);
-    // yuvarlak km'ler; yolun başı tam 100 m'de olmayabilir
-    for i in (d.start / 100.0).ceil() as i64.. {
-        let s = i as f64 * 100.0 - d.start;
-        if s > a.length {
-            break;
-        }
+    // yuvarlak km'ler ve istasyon eşitlikleri; yolun başı tam 100 m'de olmayabilir
+    let regions = d.regions();
+    let near = |s: f64| d.equations.iter().any(|e| (e.at - s).abs() < 0.01);
+    let round = multiples(&regions, 100.0).filter(|m| !near(m.1)).map(|(k, s)| (s, km_label(k as i64)));
+    let jump = regions.windows(2).map(|r| (r[0].to, format!("{} = {}", exact(r[0].to + r[0].shift), exact(r[1].from + r[1].shift))));
+    for (s, text) in round.chain(jump) {
         let (at, side) = (a.at(s), d.sides(s)[0]);
         // sol kenarın dışında, eksene dik
         let p = at.aside(-(d.half_width(&side) + height));
@@ -90,7 +97,7 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
         e.push_i(0);
         e.push_i(NameId::NONE.0 as i32);
         e.push_i(0);
-        e.push_str(Some(&[&km_label(i)]));
+        e.push_str(Some(&[&text]));
         e.finish(Kind::Text, &Common::on(km), e.len() as u32);
     }
     doc

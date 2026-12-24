@@ -30,6 +30,7 @@ export interface Route {
   name: string;
   profile: string;
   start: number;
+  equations: Equation[];
   pis: RoadSettings["pis"];
   pvis: RoadSettings["pvis"];
   obstacle: RouteNote | null;
@@ -88,6 +89,8 @@ export interface TerrainSettings {
 }
 
 /** Yolun sayı ayarları; null: el kitabının önerisi (`RoadReport.used`). */
+import type { Equation } from "./stations";
+
 export const ROAD_NUMBERS = [
   "speed", "emax", "median", "lanes", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope",
   "interval", "compaction",
@@ -106,6 +109,8 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   }[];
   /** yolun başındaki istasyon; `pvis` ve `station` buna göredir */
   start: number;
+  /** istasyon eşitlikleri; `at` kesintisiz istasyon */
+  equations: Equation[];
   pvis: { s: number; z: number; l: number | null }[];
   class: string;
   topo: string;
@@ -113,7 +118,7 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   widening: boolean;
   curveCorrection: boolean;
 };
-/** `pegax_terrain::road::RoadReport`; istasyonlar `start`tan sayılır */
+/** `pegax_terrain::road::RoadReport`; istasyonlar kesintisizdir (`Stations` yazar) */
 export interface RoadReport {
   used: Record<RoadNumber | "maxGrade", number>;
   problems: { kind: string; at?: number; missing?: number; max?: number }[];

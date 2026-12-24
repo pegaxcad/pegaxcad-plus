@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatNumber, formatPlain, t } from "../i18n";
 import type { Section } from "./api";
+import type { Stations } from "./stations";
 
 const HEIGHT = 170;
 const LEFT = 58;
@@ -13,9 +14,12 @@ function ticks(lo: number, hi: number, count: number): { step: number; values: n
   const raw = (hi - lo) / Math.max(1, count);
   const p = 10 ** Math.floor(Math.log10(raw));
   const step = [1, 2, 5, 10].map((k) => k * p).find((s) => s >= raw) ?? raw;
+  return { step, values: multiples(lo, hi, step) };
+}
+function multiples(lo: number, hi: number, step: number): number[] {
   const values: number[] = [];
   for (let k = Math.ceil(lo / step - 1e-9); k * step <= hi + step * 1e-9; k++) values.push(k * step + 0); // + 0: "−0" yazılmasın
-  return { step, values };
+  return values;
 }
 const digits = (step: number) => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
 
@@ -42,6 +46,8 @@ interface Props {
   unit?: string;
   /** başlıktaki ek düğme */
   extra?: ReactNode;
+  /** Yatay eksenin yazılışı: istasyon eşitliği olan yolda değerler atlar. */
+  stations?: Stations;
   /** seçili en kesit yeri */
   station?: number | null;
   onPick?(d: number): void;
@@ -52,7 +58,7 @@ interface Props {
   onHover(d: number | null): void;
 }
 
-export function SectionChart({ title, section, labels, unit, extra, station, onPick, points, onPoint, onHover }: Props) {
+export function SectionChart({ title, section, labels, unit, extra, stations, station, onPick, points, onPoint, onHover }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
@@ -70,6 +76,7 @@ export function SectionChart({ title, section, labels, unit, extra, station, onP
     return () => o.disconnect();
   }, []);
 
+  const shown = (v: number) => stations?.shown(v) ?? v;
   const frame = useMemo(() => {
     let [lo, hi] = [Infinity, -Infinity];
     for (const p of points ?? []) if (p.d >= d[0] && p.d <= d[d.length - 1]) [lo, hi] = [Math.min(lo, p.z), Math.max(hi, p.z)];
@@ -96,8 +103,16 @@ export function SectionChart({ title, section, labels, unit, extra, station, onP
       }
       return out;
     };
-    return { seen, range, x, y, kx, kz, d0, d1, z1, ground: line(d, z), design: line(rd, reference), xs: ticks(d0, d1, width / 90), ys: ticks(z0, z1, 4) };
-  }, [section, width, points, drag]);
+    // her bölümde yazılan istasyonun yuvarlak katları; üst üste binecek yazı atlanır
+    const { step } = ticks(d0, d1, width / 90);
+    const regions = stations?.regions ?? [{ from: d0, to: d1, shift: 0 }];
+    const marks = regions.flatMap(({ from, to, shift }) => {
+      return multiples(Math.max(from, d0) + shift, Math.min(to, d1) + shift, step).map((v) => ({ at: v - shift, v }));
+    });
+    const xs: { at: number; v: number }[] = [];
+    for (const m of marks) if (!xs.length || x(m.at) - x(xs[xs.length - 1].at) > 60) xs.push(m);
+    return { seen, range, x, y, kx, kz, d0, d1, z1, ground: line(d, z), design: line(rd, reference), xs, step, ys: ticks(z0, z1, 4) };
+  }, [section, width, points, drag, stations]);
 
   const at = (e: React.PointerEvent) => {
     const px = e.clientX - svg.current!.getBoundingClientRect().left;
@@ -115,7 +130,7 @@ export function SectionChart({ title, section, labels, unit, extra, station, onP
     const cell = (v: number) => (v === v ? formatPlain(v, 3) : "");
     const head = [t("terrainDistance"), first, ...(reference.length ? [second] : [])];
     const at = section.referenceD ? [...new Set([...d, ...rd])].sort((a, b) => a - b) : Array.from(d);
-    const rows = at.map((v, k) => [v, ...(section.referenceD ? [valueAt(d, z, v), valueAt(rd, reference, v)] : [z[k], ...(reference.length ? [reference[k]] : [])])].map(cell));
+    const rows = at.map((v, k) => [v, ...(section.referenceD ? [valueAt(d, z, v), valueAt(rd, reference, v)] : [z[k], ...(reference.length ? [reference[k]] : [])])].map((v, i) => cell(i ? v : shown(v))));
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
 
@@ -130,7 +145,7 @@ export function SectionChart({ title, section, labels, unit, extra, station, onP
       <header>
         <span className="key" style={{ "--key": "var(--ground)" } as React.CSSProperties}>{first}{value(d, z)}</span>
         {reference.length > 0 && <span className="key" style={{ "--key": "var(--design)" } as React.CSSProperties}>{second}{value(rd, reference)}</span>}
-        {hover !== null && <span>{formatNumber(hover, 2)} m</span>}
+        {hover !== null && <span>{formatNumber(shown(hover), 2)} m</span>}
       </header>
       <svg
         ref={svg}
@@ -155,11 +170,12 @@ export function SectionChart({ title, section, labels, unit, extra, station, onP
             <text x={LEFT - 6} y={frame.y(v) + 4} textAnchor="end">{frame.seen ? formatNumber(v, digits(frame.ys.step)) : ""}</text>
           </g>
         ))}
-        {frame.xs.values.map((v) => (
-          <text key={v} x={frame.x(v)} y={HEIGHT - 5} textAnchor={frame.x(v) > width - 30 ? "end" : "middle"}>{formatNumber(v, digits(frame.xs.step))}</text>
+        {frame.xs.map(({ at, v }) => (
+          <text key={at} x={frame.x(at)} y={HEIGHT - 5} textAnchor={frame.x(at) > width - 30 ? "end" : "middle"}>{formatNumber(v, digits(frame.step))}</text>
         ))}
+        {stations?.regions.slice(1).map(({ from }) => <line key={from} className="jump" x1={frame.x(from)} x2={frame.x(from)} y1={TOP} y2={HEIGHT - BOTTOM} />)}
         {Array.from(breaks.subarray(1, -1), (v, k) => <line key={k} className="break" x1={frame.x(v)} x2={frame.x(v)} y1={TOP} y2={HEIGHT - BOTTOM} />)}
-        {station != null && <line className="station" x1={frame.x(station)} x2={frame.x(station)} y1={TOP} y2={HEIGHT - BOTTOM} />}
+        {station != null && Number.isFinite(station) && <line className="station" x1={frame.x(station)} x2={frame.x(station)} y1={TOP} y2={HEIGHT - BOTTOM} />}
         <path d={frame.design} stroke="var(--design)" />
         <path d={frame.ground} stroke="var(--ground)" />
         {hover !== null && <line className="hair" x1={frame.x(hover)} x2={frame.x(hover)} y1={TOP} y2={HEIGHT - BOTTOM} />}

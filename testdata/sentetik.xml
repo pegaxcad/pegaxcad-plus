@@ -87,6 +87,18 @@
 </CoordGeom>
 <StaEquation staAhead="500" staBack="40" staInternal="40"/>
 </Alignment>
+<Alignment name="Km atlamalı" length="275.44984694978757" staStart="5000.0"><CoordGeom>
+<Line length="120"><Start>4204480.0 465060.0</Start><End>4204473.719685251 465179.835544171</End></Line>
+<Curve rot="ccw" radius="150" crvType="arc"><Start>4204473.719685251 465179.835544171</Start><Center>4204623.514115464 465187.685937607</Center><End>4204484.436537279 465243.876926619</End></Curve>
+<Line length="90"><Start>4204484.436537279 465243.876926619</Start><End>4204518.151130687 465327.32347353</End></Line>
+</CoordGeom>
+<StaEquation staAhead="3998" staBack="4000" staInternal="4000"/><StaEquation staAhead="5150" staBack="5100" staInternal="5102"/><StaEquation staAhead="5220" staBack="5250" staInternal="5202"/><StaEquation staAhead="0" staBack="9018" staInternal="9000"/><Profile><ProfAlign name="Kırmızı"><PVI>5000 814</PVI><ParaCurve length="50">5150 817</ParaCurve><PVI>5275.449846949788 815</PVI></ProfAlign></Profile>
+</Alignment>
+<Alignment name="Tutarsız eşitlik" length="60.0" staStart="100.0"><CoordGeom>
+<Line length="60"><Start>4204500.0 465060.0</Start><End>4204500.0 465120.0</End></Line>
+</CoordGeom>
+<StaEquation staAhead="500" staBack="140" staInternal="130"/>
+</Alignment>
 </Alignments>
 <Parcels><Parcel name="101/7"><Center>4204050.0 465040.0</Center><CoordGeom><Line><Start pntRef="N1"/><End pntRef="G1"/></Line><Line><Start pntRef="G1"/><End pntRef="N3"/></Line><Line><Start pntRef="N3"/><End pntRef="N4"/></Line><Line><Start pntRef="N4"/><End pntRef="N1"/></Line></CoordGeom><Parcels><Parcel name="101/8"><CoordGeom><Line length="30"><Start>4204040.0 465300.0</Start><End>4204040.0 465330.0</End></Line><Curve rot="ccw" radius="10" crvType="arc"><Start>4204040.0 465330.0</Start><Center>4204050.0 465330.0</Center><End>4204060.0 465330.0</End></Curve><Line length="30"><Start>4204060.0 465330.0</Start><End>4204060.0 465300.0</End></Line><Curve rot="ccw" radius="10" crvType="arc"><Start>4204060.0 465300.0</Start><Center>4204050.0 465300.0</Center><End>4204040.0 465300.0</End></Curve></CoordGeom></Parcel></Parcels></Parcel></Parcels>
 <PlanFeatures><PlanFeature name="şev üstü"><CoordGeom><Line><Start>4204010.0 465400.0 814</Start><End>4204010.0 465440.0 815</End></Line><Curve rot="ccw"><Start>4204010.0 465440.0 815</Start><Center>4204030.0 465440.0 816</Center><End>4204030.0 465460.0 817</End></Curve><Line><Start pntRef="YOK"/><End pntRef="N1"/></Line></CoordGeom><Feature code="FeatureLine"><Property label="layer" value="SEV_USTU"/></Feature></PlanFeature></PlanFeatures>

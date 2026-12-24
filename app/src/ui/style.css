@@ -76,6 +76,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .terrain .issues button:disabled { opacity: 1; color: var(--muted); background: none; }
 .terrain .issues small { display: block; color: var(--muted); }
 .terrain details { padding: 4px 0; }
+.terrain details > .hint { margin: 0; padding: 4px 12px; }
 .terrain summary { padding: 2px 12px; color: var(--muted); cursor: pointer; }
 
 .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -87,7 +88,8 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .section header strong { margin: 0; color: var(--text); }
 .section header button { flex: none; margin-left: auto; padding: 1px 8px; }
 .section header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
-.section header strong { flex: none; }
+.section header strong { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.section header strong + span:not(.end) { flex-shrink: 1000; }
 .section .key::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--key); }
 .section svg { display: block; width: 100%; height: 170px; margin-top: 4px; }
 .section svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -97,6 +99,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .section .point { fill: var(--panel, #191d22); stroke: var(--design); stroke-width: 2; cursor: grab; }
 .section .grid { stroke: var(--line); }
 .section .break { stroke: var(--line); stroke-dasharray: 3 3; }
+.section .jump { stroke: var(--muted); stroke-dasharray: 6 3; }
 .section .station, .section .hair { stroke: var(--text); }
 .section .hair { opacity: 0.6; }
 .section path { fill: none; stroke-width: 2; stroke-linejoin: round; }

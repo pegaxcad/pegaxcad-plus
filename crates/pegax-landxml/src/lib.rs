@@ -142,8 +142,17 @@ pub struct Alignment {
     pub start: f64,
     pub elements: Vec<Element>,
     pub profiles: Vec<Profile>,
-    /// istasyon eşitliği var
-    pub equations: bool,
+    pub equations: Vec<StationEquation>,
+}
+
+/// İstasyon eşitliği; `at` eşitliksiz istasyondur (`staInternal`).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct StationEquation {
+    pub at: f64,
+    pub back: Option<f64>,
+    pub ahead: f64,
+    /// bundan sonra istasyonlar azalır
+    pub decreasing: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

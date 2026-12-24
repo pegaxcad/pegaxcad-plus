@@ -5,6 +5,8 @@
 //! - [`alignment`]: yatay güzergâh (aliyman, klotoid, daire); [`profile`]: kırmızı çizgi (eğim, parabol)
 //! - [`road`]: ayarlardan yol; dever, genişletme, en kesit; [`earthwork`]: alan, hacim, kütle
 //!
+//! - [`station`]: istasyon eşitliği
+//!
 //! Uzunluklar m, istasyonlar yatay eksen boyunca. En kesitte uzaklık eksenden: sol −, sağ +.
 
 pub mod alignment;
@@ -13,3 +15,4 @@ pub mod earthwork;
 pub mod profile;
 pub mod road;
 pub mod standard;
+pub mod station;

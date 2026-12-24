@@ -147,6 +147,13 @@ def alignments():
     d = Axis((E0 + 100, N0 + 450), 0.0)
     d.line(50).spiral(30, INF, 200, 1, "bloss").arc(200, 10).line(20)
     out.append(d.xml("Bloss", '<StaEquation staAhead="500" staBack="40" staInternal="40"/>'))
+    # istasyon eşitliği: baştan önceki yalnız başlangıcı kaydırır (4+998); 5+100 = 5+150 ileri, 5+250 = 5+220 geri atlar
+    k = Axis((E0 + 60, N0 + 480), math.radians(-3), 5000.0)
+    k.line(120).arc(150, 25).line(90)
+    jumps = "".join(f'<StaEquation staAhead="{h}" staBack="{b}" staInternal="{i}"/>' for i, b, h in ((4000, 4000, 3998), (5102, 5100, 5150), (5202, 5250, 5220), (9000, 9018, 0)))
+    out.append(k.xml("Km atlamalı", jumps + profile("Kırmızı", "<PVI>5000 814</PVI>", '<ParaCurve length="50">5150 817</ParaCurve>', f"<PVI>{k.s} 815</PVI>")))
+    m = Axis((E0 + 60, N0 + 500), 0.0, 100.0)
+    out.append(m.line(60).xml("Tutarsız eşitlik", '<StaEquation staAhead="500" staBack="140" staInternal="130"/>'))
     return "".join(out)
 
 

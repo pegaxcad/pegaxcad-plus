@@ -167,3 +167,27 @@ fn everything_counts_from_the_start_station() {
     let l = (new[0][n - 2] - x).hypot(new[0][n - 1] - y);
     near(((label[0].x - x) * (new[0][n - 2] - x) + (label[0].y - y) * (new[0][n - 1] - y)) / l, 10.0);
 }
+
+/// Eşitlikten sonra km yazıları ve kesitler yeni istasyonun katlarındadır; rapor kesintisiz kalır, yol değişmez.
+#[test]
+fn a_station_equation_renames_what_follows() {
+    let (t, mut s) = open();
+    s["road"]["interval"] = 10.0.into();
+    let a = t.update(&parse(&s)).road.unwrap();
+    s["road"]["start"] = 95.0.into();
+    s["road"]["equations"] = serde_json::json!([{ "at": 108.0, "ahead": 5195.5 }]);
+    let b = t.update(&parse(&s)).road.unwrap();
+    assert!((a.length - b.length).abs() < 1e-12 && b.pvis[0].s == 95.0 && (b.pvis[1].s - 95.0 - a.length).abs() < 1e-9);
+    let rows = arrays(&t.road()).swap_remove(8);
+    let at: Vec<f64> = rows.chunks(ROW).map(|r| (r[0] * 1e6).round() / 1e6).collect();
+    assert_eq!(at[..5], [95.0, 100.0, 108.0, 112.5, 122.5]);
+    let drawn = pegax_model::tessellate(&t.road_document().unwrap(), Default::default()).texts;
+    let text: Vec<_> = drawn.iter().map(|t| &t.text[..]).collect();
+    assert_eq!((&text[..2], text[text.len() - 1]), (&["0+100", "5+200"][..], "0+108.00 = 5+195.50"));
+    // yuvarlak km'ye düşen eşitlikte tek yazı kalır
+    s["road"]["equations"] = serde_json::json!([{ "at": 100.0, "ahead": 5200.0 }]);
+    t.update(&parse(&s));
+    let drawn = pegax_model::tessellate(&t.road_document().unwrap(), Default::default()).texts;
+    let text: Vec<_> = drawn.iter().map(|t| &t.text[..]).collect();
+    assert_eq!((text[0], text[text.len() - 1]), ("5+300", "0+100.00 = 5+200.00"));
+}

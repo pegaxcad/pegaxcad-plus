@@ -2,6 +2,7 @@
 
 use pegax_calc::alignment::{clothoid, Alignment, Curve, Station};
 use pegax_calc::profile::Profile;
+use pegax_calc::station::{regions, Equation};
 use pegax_geom::math::{sin, tan};
 use pegax_tin::TinModel;
 use std::fmt::Write as _;
@@ -11,6 +12,8 @@ pub struct Route<'a> {
     pub name: &'a str,
     /// başlangıç istasyonu; `axis` ve `profile` yolun başından ölçülür
     pub start: f64,
+    /// yeri yolun başından ölçülen istasyon eşitlikleri
+    pub equations: &'a [Equation],
     pub axis: &'a Alignment,
     pub profile: &'a Profile,
 }
@@ -161,7 +164,7 @@ const SHORT: f64 = 1e-3;
 /// Yazılan eleman sayısını verir.
 fn route(s: &mut String, r: &Route) -> usize {
     let mut count = 0;
-    let (a, name) = (r.axis, escape(r.name));
+    let (a, name, start) = (r.axis, escape(r.name), r.start);
     let _ = writeln!(s, "    <Alignment name=\"{name}\" length=\"{}\" staStart=\"{}\">\n      <CoordGeom>", a.length, r.start);
     // aliymanın başı: yeri ve istasyonu
     let (mut from, mut sta) = (a.at(0.0).p, 0.0);
@@ -190,6 +193,11 @@ fn route(s: &mut String, r: &Route) -> usize {
         }
     }
     s.push_str("      </CoordGeom>\n");
+    for r in regions(r.equations, 0.0, a.length, r.start).windows(2) {
+        let (at, back, ahead) = (start + r[1].from, r[0].to + r[0].shift, r[1].from + r[1].shift);
+        let _ =
+            writeln!(s, "      <StaEquation staAhead=\"{ahead}\" staBack=\"{back}\" staInternal=\"{at}\" staIncrement=\"increasing\"/>");
+    }
     let _ = writeln!(s, "      <Profile name=\"{name}\">\n        <ProfAlign name=\"{name}\">");
     for v in &r.profile.pvis {
         let _ = match v.l.filter(|l| *l > 0.0) {

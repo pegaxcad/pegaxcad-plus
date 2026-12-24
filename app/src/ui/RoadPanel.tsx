@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings, type Route, type RouteNote } from "./api";
+import { Stations } from "./stations";
 
 type Pvi = { s: string; z: string; l: string };
 /** Yol ayarlarının yazılı hali. */
@@ -10,6 +11,8 @@ export interface RoadForm {
   start: string;
   /** istasyonların şimdi göre yazılı olduğu başlangıç; `start` geçersizken son geçerlisi */
   base: number;
+  /** istasyon eşitlikleri; `at` kesintisiz istasyon, `ahead` ileri istasyon */
+  equations: { at: string; ahead: string }[];
   /** boşsa kırmızı çizgi zeminin iki ucunu birleştirir */
   pvis: Pvi[];
   class: string;
@@ -23,7 +26,7 @@ export interface RoadForm {
 /** Tek daireli some noktası; yarıçap ve klotoid önerilir. */
 export const plainPi = (x: number, y: number) => ({ x, y, r: "", ls: "", ls2: "", r2: "", lm: "", la: "" });
 export const EMPTY_ROAD: RoadForm = {
-  pis: [], start: "", base: 0, pvis: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
+  pis: [], start: "", base: 0, equations: [], pvis: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
   station: "", superelevation: true, widening: true, curveCorrection: false,
 };
 
@@ -43,19 +46,22 @@ export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   const start = parseNumber(f.start) ?? 0;
   const pvis = f.pvis.map((p) => ({ s: parseNumber(p.s), z: parseNumber(p.z), l: parseNumber(p.l) }));
   const station = parseNumber(f.station);
+  const equations = f.equations.map((e) => ({ at: parseNumber(e.at), ahead: parseNumber(e.ahead) }));
+  if (!equations.every((e) => okValue(e.at) && okValue(e.ahead))) return undefined;
   if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => CURVE.every((k) => okLength(p[k]))) || !okValue(start)) return undefined;
   if (!pvis.every((p) => okValue(p.s) && okValue(p.z) && okLength(p.l)) || (station !== null && !okValue(station))) return undefined;
   return {
     ...(Object.fromEntries(numbers) as Record<RoadNumber, number | null>),
-    pis, start, pvis: pvis as RoadSettings["pvis"], class: f.class, topo: f.topo, station,
+    pis, start, equations: equations as RoadSettings["equations"], pvis: pvis as RoadSettings["pvis"], class: f.class, topo: f.topo, station,
     superelevation: f.superelevation, widening: f.widening, curveCorrection: f.curveCorrection,
   };
 }
 
-const lines = (r: Pick<RoadSettings, "pis" | "pvis" | "start">): Pick<RoadForm, "pis" | "pvis" | "start" | "base"> => ({
+const lines = (r: Pick<RoadSettings, "pis" | "pvis" | "start" | "equations">): Pick<RoadForm, "pis" | "pvis" | "start" | "base" | "equations"> => ({
   pis: r.pis.map((p) => ({ x: p.x, y: p.y, ...CURVE.reduce((o, k) => ({ ...o, [k]: formatExact(p[k]) }), {} as Record<CurveField, string>) })),
   start: r.start ? formatExact(r.start) : "",
   base: r.start,
+  equations: r.equations.map((e) => ({ at: formatExact(e.at), ahead: formatExact(e.ahead) })),
   pvis: r.pvis.map((p) => ({ s: formatExact(p.s), z: formatExact(p.z), l: formatExact(p.l) })),
 });
 /** `roadSettings`'in tersi. */
@@ -77,7 +83,7 @@ function moveStart(f: RoadForm, start: string): Partial<RoadForm> {
     // toplamanın son basamakları birikmesin
     return v === null || !Number.isFinite(v) ? s : formatExact(Math.round((v - f.base + to) * 1e6) / 1e6);
   };
-  return { start, base: to, pvis: f.pvis.map((p) => ({ ...p, s: move(p.s) })), station: move(f.station) };
+  return { start, base: to, equations: f.equations.map((e) => ({ ...e, at: move(e.at) })), pvis: f.pvis.map((p) => ({ ...p, s: move(p.s) })), station: move(f.station) };
 }
 
 /** 1+234,56; başlangıçtan önce −0+020,00 */
@@ -86,6 +92,17 @@ export function km(s: number): string {
   const m = Math.round(Math.abs(s) * 100) / 100;
   const k = Math.floor(m / 1000);
   return `${k}+${formatPlain(m - k * 1000, 2).padStart(6, "0")}`;
+}
+
+/** Yazılı eşitliklerle istasyonlar; `count` verilirse yalnız ilk `count` eşitlikle. */
+export function stationsOf(f: RoadForm, r: RoadReport | null, count = f.equations.length): Stations {
+  const list = f.equations.slice(0, count).map((e) => ({ at: parseNumber(e.at) ?? NaN, ahead: parseNumber(e.ahead) ?? NaN }));
+  return new Stations(f.base, r?.length || Infinity, list);
+}
+/** 1+234,56; eşitliğin yerinde "1+234,56 = 2+000,00" */
+export function kmAt(st: Stations, at: number): string {
+  const back = st.back(at);
+  return `${back === null ? "" : `${km(back)} = `}${km(st.shown(at))}`;
 }
 
 /** Kırmızı çizginin yazılı noktaları; kullanıcı henüz dokunmadıysa önerilenler. */
@@ -117,6 +134,10 @@ export const routeNote = (n: RouteNote) => t(`route_${n.kind}` as MessageKey, km
 
 /** Güzergâhı yola koyar; genişlik, hız gibi ayarlar kalır. */
 export const withRoute = (f: RoadForm, r: Route): RoadForm => ({ ...f, ...lines(r), station: "" });
+
+/** İstasyonun atladığı uzunluk: "+12,30" */
+const jump = (ahead: number | null, back: number) =>
+  ahead === null || !Number.isFinite(ahead - back) ? "" : `${ahead >= back ? "+" : "−"}${formatNumber(Math.abs(ahead - back), 2)}`;
 
 interface RoutesProps {
   routes: Route[];
@@ -162,6 +183,30 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
   const input = (value: string, label: string, ok: boolean, placeholder: string, change: (v: string) => void) => (
     <input value={value} aria-label={label} title={label} inputMode="decimal" placeholder={placeholder} aria-invalid={!ok} onChange={(e) => change(e.target.value)} />
   );
+  const st = stationsOf(form, report);
+  /** Yazılmakta olan istasyon: alan bırakılana kadar kullanıcının yazdığı gibi durur. */
+  const [draft, setDraft] = useState<{ label: string; text: string } | null>(null);
+  const stationInput = (value: string, label: string, empty: boolean, change: (v: string) => void, by = st) => (
+    <input value={draft?.label === label ? draft.text : by.text(value)} aria-label={label} title={label} inputMode="decimal"
+      aria-invalid={!(okValue(parseNumber(value)) || (empty && value === ""))} onBlur={() => setDraft(null)}
+      onChange={(e) => {
+        setDraft({ label, text: e.target.value });
+        change(by.parse(e.target.value));
+      }} />
+  );
+  const setEquation = (i: number, change: Partial<RoadForm["equations"][number]>) =>
+    set({ equations: form.equations.map((e, k) => (k === i ? { ...e, ...change } : e)) });
+  const addEquation = () => {
+    if (!report) return;
+    // gösterilen kesitte, yoksa en uzun bölümün ortasında; ileri istasyon yazılana kadar hiçbir şey değişmez
+    const taken = form.equations.map((e) => parseNumber(e.at));
+    const shown = parseNumber(form.station);
+    const free = shown !== null && shown > form.base && shown < form.base + report.length && !taken.some((a) => a !== null && Math.abs(a - shown) < 0.01);
+    const long = st.regions.reduce((a, b) => (b.to - b.from > a.to - a.from ? b : a));
+    const at = free ? shown : Math.round((long.from + long.to) * 50) / 100;
+    const list = [...form.equations, { at: formatExact(at), ahead: formatExact(st.shown(at)) }];
+    set({ equations: list.sort((a, b) => (parseNumber(a.at) || 0) - (parseNumber(b.at) || 0)) });
+  };
   const number = (k: RoadNumber, label: MessageKey, title?: MessageKey) => (
     <label className="field" key={k} title={title && t(title)}>
       {t(label)}
@@ -205,7 +250,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
     const rows = (road?.rows ?? []).map(([s, g, z, ca, fa, cv, fv, mass]) => {
       cut += cv;
       fill += fv;
-      return [km(s), ...[g, z, ca, fa, cv, fv, cut, fill, mass].map((v) => (v === v ? formatPlain(v, 3) : ""))];
+      return [kmAt(st, s), ...[g, z, ca, fa, cv, fv, cut, fill, mass].map((v) => (v === v ? formatPlain(v, 3) : ""))];
     });
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
@@ -238,6 +283,29 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         {t("roadStart")}
         {input(form.start, t("roadStart"), okValue(parseNumber(form.start) ?? 0), "0", (start) => set(moveStart(form, start)))}
       </label>
+      {form.pis.length > 0 && (
+        <details open={form.equations.length > 0 || undefined}>
+          <summary>{t("roadEquations")}</summary>
+          {form.equations.length > 0 && (
+            <div className="points">
+              <span>{t("roadBack")}</span><span>{t("roadAhead")}</span><span /><span />
+              {form.equations.map((e, i) => {
+                const at = parseNumber(e.at) ?? NaN;
+                const outside = report && (at <= form.base || at >= form.base + report.length);
+                return [
+                  <span key={`${i}b`}>{stationInput(e.at, `${i + 1}. ${t("roadBack")}`, false, (at) => setEquation(i, { at }), stationsOf(form, report, i))}</span>,
+                  <span key={`${i}a`}>{input(e.ahead, `${i + 1}. ${t("roadAhead")}`, okValue(parseNumber(e.ahead)), "", (ahead) => setEquation(i, { ahead }))}</span>,
+                  <span key={`${i}j`} className={outside ? "warn" : undefined}>{outside ? t("roadEquationOutside") : jump(parseNumber(e.ahead), stationsOf(form, report, i).shown(at))}</span>,
+                  <button key={`${i}x`} aria-label={`${i + 1}. ${t("roadEquationRemove")}`} title={t("roadEquationRemove")}
+                    onClick={() => set({ equations: form.equations.filter((_, k) => k !== i) })}>×</button>,
+                ];
+              })}
+            </div>
+          )}
+          <div className="tools"><button disabled={!report?.length} onClick={addEquation}>{t("roadEquationAdd")}</button></div>
+          <p className="hint">{t("roadEquationHint")}</p>
+        </details>
+      )}
       {report?.problems.map((p, i) => <p key={i} className="warn" role="alert">{problemText(p)}</p>)}
 
       {form.pis.length > 2 && (
@@ -279,7 +347,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
               const edit = (change: Partial<Pvi>) => set({ pvis: movePvi(form, report, i, change) });
               const inner = i > 0 && i < pvis.length - 1;
               return [
-                <span key={`${i}s`}>{input(p.s, `${i + 1}. ${t("roadStation")}`, okValue(parseNumber(p.s)), "", (s) => edit({ s }))}</span>,
+                <span key={`${i}s`}>{stationInput(p.s, `${i + 1}. ${t("roadStation")}`, false, (s) => edit({ s }))}</span>,
                 <span key={`${i}z`}>{input(p.z, `${i + 1}. ${t("roadZ")}`, okValue(parseNumber(p.z)), "", (z) => edit({ z }))}</span>,
                 <span key={`${i}l`}>{inner && input(p.l, `${i + 1}. ${t("roadL")}`, okLength(parseNumber(p.l)), autoL(p.s), (l) => edit({ l }))}</span>,
                 inner ? <button key={`${i}x`} aria-label={`${i + 1}. ${t("roadRemove")}`} title={t("roadRemove")} onClick={() => set({ pvis: pvis.filter((_, k) => k !== i) })}>×</button> : <span key={`${i}x`} />,
@@ -314,7 +382,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
           {report.missing > 0 && <p className="warn">{t("roadMissing", formatCount(report.missing))}</p>}
           <label className="field">
             {t("roadKm")}
-            {input(form.station, t("roadKm"), form.station === "" || okValue(parseNumber(form.station)), "", (v) => set({ station: v }))}
+            {stationInput(form.station, t("roadKm"), true, (v) => set({ station: v }))}
           </label>
           <div className="tools">
             <button onClick={() => step(-1)}>{t("roadPrev")}</button>
@@ -333,7 +401,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
               <li key={i}>
                 <button onClick={() => set({ station: formatPlain(q.s0, 2) })}>
                   <strong className={q.severity === "info" ? "" : "warn"}>{t(SEVERITY[q.severity])}</strong> {t(`roadR_${q.rule}` as MessageKey, ...q.values.map(short))}
-                  <small>{km(q.s0)}{q.s1 - q.s0 > 0.5 && ` – ${km(q.s1)}`} · {q.reference}</small>
+                  <small>{km(st.shown(q.s0))}{q.s1 - q.s0 > 0.5 && ` – ${km(st.back(q.s1) ?? st.shown(q.s1))}`} · {q.reference}</small>
                 </button>
               </li>
             ))}

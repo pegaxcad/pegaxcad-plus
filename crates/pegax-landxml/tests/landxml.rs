@@ -2,6 +2,7 @@
 
 use pegax_calc::alignment::Alignment;
 use pegax_calc::profile::{Profile, Pvi};
+use pegax_calc::station::Equation;
 use pegax_landxml::write::{self, write};
 use pegax_landxml::{read, Element, Error, LandXml, Obstacle, Remark, Route};
 use pegax_model::{tessellate, Document};
@@ -39,7 +40,8 @@ fn route<'a>(all: &'a [Route], name: &str) -> &'a Route {
 fn routes_follow_the_file() {
     let x = sample();
     let all = x.routes();
-    for (name, curves) in [("Ana yol", 5), ("Dönüş rampası", 2), ("Yumurta", 1), ("Kavşak kolu", 3), ("Yaysız", 2)] {
+    for (name, curves) in [("Ana yol", 5), ("Dönüş rampası", 2), ("Yumurta", 1), ("Kavşak kolu", 3), ("Yaysız", 2), ("Km atlamalı", 1)]
+    {
         let a = axis(route(&all, name));
         assert_eq!(a.curves.len(), curves, "{name}");
         let from = x.alignments.iter().find(|q| q.name == name).unwrap();
@@ -70,7 +72,9 @@ fn what_cannot_be_a_road_is_named() {
             ("Kavşak kolu", "Kol"),
             ("Yaysız", ""),
             ("Yarım klotoid", ""),
-            ("Bloss", "")
+            ("Bloss", ""),
+            ("Km atlamalı", "Kırmızı"),
+            ("Tutarsız eşitlik", "")
         ]
     );
     assert!(matches!(route(&all, "Yarım klotoid").obstacle, Some(Obstacle::SpiralBetween { s }) if s == 90.0));
@@ -119,6 +123,26 @@ fn egg_curves_keep_their_measures() {
     near(c.iter().map(|c| c.delta).sum(), rad(270.0) + 15.0 / 70.0 + 12.5 / 70.0 + 12.5 / 40.0 + 10.0 / 40.0 + 10.0 / 90.0 + 20.0 / 90.0);
 }
 
+/// Dosyadaki istasyonlar eşitliksizdir; yolun başından önceki eşitlik başlangıcı ve içeridekilerin yerini kaydırır.
+#[test]
+fn station_equations_only_rename_places() {
+    let all = sample().routes();
+    let r = route(&all, "Km atlamalı");
+    let e = |at, ahead| Equation { at, ahead };
+    assert_eq!((r.start, &r.equations[..]), (4998.0, &[e(5100.0, 5150.0), e(5200.0, 5220.0)][..]));
+    assert_eq!((r.pvis[0].s, r.pvis[1].s), (4998.0, 5148.0));
+    let r = route(&all, "Tutarsız eşitlik");
+    assert_eq!((r.start, &r.equations[..], &r.remarks[0]), (100.0, &[][..], &Remark::Equations));
+    let line = "<CoordGeom><Line length=\"50\"><Start>0 0</Start><End>0 50</End></Line></CoordGeom>";
+    let with =
+        |q: &str| xml(&format!("<Alignments><Alignment name=\"a\" staStart=\"0\">{line}{q}</Alignment></Alignments>")).routes().remove(0);
+    assert_eq!(with("<StaEquation staAhead=\"9\" staInternal=\"20\"/>").equations, [e(20.0, 9.0)]);
+    for bad in ["staAhead=\"9\" staInternal=\"20\" staIncrement=\"decreasing\"", "staAhead=\"9\"", "staInternal=\"20\""] {
+        let r = with(&format!("<StaEquation {bad}/>"));
+        assert!(r.equations.is_empty() && r.remarks.contains(&Remark::Equations), "{bad}");
+    }
+}
+
 /// Bakışımsız düşey kurp: aynı teğetlerde, kısa ve uzun yanda ayrı parabol (kapalı formül).
 #[test]
 fn unequal_vertical_curve() {
@@ -157,19 +181,25 @@ fn write_and_read_back() {
     let tins: Vec<(&str, TinModel)> = x.surfaces[..2].iter().map(|s| (&s.name[..], tin(&surface_document(s)))).collect();
     let text = |good: &[(&Route, Alignment, Profile)], tins: &[(&str, TinModel)]| {
         let mut out = vec![];
-        let routes: Vec<_> = good.iter().map(|(r, axis, profile)| write::Route { name: &r.name, start: r.start, axis, profile }).collect();
+        let jumps: Vec<Vec<_>> =
+            good.iter().map(|g| g.0.equations.iter().map(|e| Equation { at: e.at - g.0.start, ..*e }).collect()).collect();
+        let routes: Vec<_> = good
+            .iter()
+            .zip(&jumps)
+            .map(|((r, axis, profile), equations)| write::Route { name: &r.name, start: r.start, equations, axis, profile })
+            .collect();
         let n = write(&mut out, ["2026-01-01", "00:00:00"], &tins.iter().map(|t| (t.0, &t.1)).collect::<Vec<_>>(), &routes).unwrap();
         (n, String::from_utf8(out).unwrap())
     };
     let (n, first) = text(&good, &tins);
     let y = read(first.as_bytes()).unwrap();
-    assert_eq!(y.alignments.len(), 6);
+    assert_eq!(y.alignments.len(), 8);
     assert_eq!(n, tins.iter().map(|t| t.1.triangle_count()).sum::<usize>() + y.alignments.iter().map(|a| a.elements.len()).sum::<usize>());
     let back = y.routes();
     // aynı güzergâhın iki kırmızı çizgisi iki güzergâh olarak yazılır
-    assert_eq!(back.len(), 6);
+    assert_eq!(back.len(), 8);
     for ((r, a, p), b) in good.iter().zip(&back) {
-        assert_eq!((&r.name, r.start, &b.obstacle, &b.remarks[..]), (&b.name, b.start, &None, &[][..]));
+        assert_eq!((&r.name, r.start, &r.equations, &b.obstacle, &b.remarks[..]), (&b.name, b.start, &b.equations, &None, &[][..]));
         let (a2, p2) = (axis(b), grade(b));
         assert!((a.length - a2.length).abs() < 1e-6);
         for k in 0..=500 {
@@ -226,8 +256,10 @@ fn units() {
     for (unit, k) in [("USSurveyFoot", 1200.0 / 3937.0), ("foot", 0.3048), ("millimeter", 0.001), ("kilometer", 1000.0), ("meter", 1.0)] {
         let kind = if unit.contains("oot") { "Imperial" } else { "Metric" };
         // birim dosyanın sonunda da olabilir
-        let x = xml(&format!("<CgPoints><CgPoint name=\"1\">100 200 30</CgPoint></CgPoints>{}<Alignments><Alignment name=\"a\" staStart=\"1000\"><CoordGeom><Curve radius=\"50\" rot=\"cw\"><Start>0 0</Start><Center>0 50</Center><End>50 50</End></Curve></CoordGeom></Alignment></Alignments><Units><{kind} linearUnit=\"{unit}\"/></Units>",
+        let x = xml(&format!("<CgPoints><CgPoint name=\"1\">100 200 30</CgPoint></CgPoints>{}<Alignments><Alignment name=\"a\" staStart=\"1000\"><CoordGeom><Curve radius=\"50\" rot=\"cw\"><Start>0 0</Start><Center>0 50</Center><End>50 50</End></Curve></CoordGeom><StaEquation staInternal=\"1020\" staBack=\"1020\" staAhead=\"3000\"/></Alignment></Alignments><Units><{kind} linearUnit=\"{unit}\"/></Units>",
             surface("<Pnts><P id=\"1\">0 0 10</P><P id=\"2\">0 10 10</P><P id=\"3\">10 0 10</P></Pnts><Faces><F>1 2 3</F></Faces>")));
+        let q = x.alignments[0].equations[0];
+        assert_eq!((q.at, q.back, q.ahead), (1020.0 * k, Some(1020.0 * k), 3000.0 * k), "{unit}");
         assert_eq!(x.points[0].p, [200.0 * k, 100.0 * k, 30.0 * k], "{unit}");
         assert_eq!(x.surfaces[0].points[1], [10.0 * k, 0.0, 10.0 * k]);
         assert_eq!(x.alignments[0].start, 1000.0 * k);
