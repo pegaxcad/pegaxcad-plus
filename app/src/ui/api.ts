@@ -25,7 +25,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings };
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 export const recoveryList = () => invoke<Found[]>("recovery_list");
@@ -340,6 +340,44 @@ type SurveyJob =
   | { do: "scale"; settings: SurveySettings; crs: number };
 /** `pegax_project::survey::Job` */
 export const survey = <T>(job: SurveyJob) => task<T>("survey", { job });
+/** `pegax_project::CadastreSettings` */
+export interface CadastreSettings {
+  parcels: string;
+  names: string;
+  network: boolean;
+  /** tapu yüzölçümleri, `parsel alan [terk=m²] [muaf]` */
+  titles: string;
+  accuracy: number;
+  zone: string;
+  margin: number;
+  public: string[];
+  site: string;
+  plots: string;
+  plotNames: string;
+  limit: number;
+  lots: string;
+}
+export type ParcelList = { rows: { name: string; named: boolean; area: number; title: number | null; range: P2; ok: boolean | null; at: P2 }[]; count: number; area: number; bad: number[]; unknown: string[] };
+export type ParcelSplit = { name: string; area: number; line: [P2, P2]; rows: { name: string; area: number; parts: number; at: P2; rings: P2[][] }[] };
+export type ParcelMerge = { name: string; area: number; sum: number; ready: boolean; rows: { name: string; area: number; at: P2 }[]; rings: P2[][] };
+export type ParcelTaking = { rows: { name: string; area: number; title: number | null; taken: number; left: number; pieces: number; at: P2; rings: P2[][] }[]; zone: number; /** şev ucu bulunamayan kesit */ open: number; bad: number[] };
+export interface Arrangement {
+  site: number; registered: number; computed: number; public: number; free: number; plotted: number; need: number; rate: number; wanted: number; missing: number; surplus: number; gap: number;
+  parcels: { name: string; area: number; computed: number; ceded: number; exempt: boolean; public: number; cut: number; taken: number; left: number; at: P2 }[];
+  plots: { name: string; area: number; at: P2 }[];
+  /** kadastro parselinin ve imar parselinin sırası, 0,01 m² */
+  lots: [number, number, number][];
+  bad: number[]; badLots: number[];
+}
+export type SplitWay = "parallel" | "across" | "point";
+export type SplitBy = "count" | "areas" | "widths";
+type CadastreJob =
+  | { do: "list"; settings: CadastreSettings }
+  | { do: "split"; settings: CadastreSettings; at: P2; near: number; way: SplitWay; by: SplitBy; sizes: number[]; draw: boolean }
+  | { do: "merge"; settings: CadastreSettings; at: P2[]; draw: boolean }
+  | { do: "taking" | "arrange"; settings: CadastreSettings; draw: string | null };
+/** `pegax_project::cadastre::Job` */
+export const cadastre = <T>(job: CadastreJob) => task<T>("cadastre", { job });
 /** Nokta listesi ya da alet dosyası. */
 export const pickSurvey = () => open({ title: t("surveyOpenTitle"), multiple: false, filters: [{ name: t("surveyFiles"), extensions: ["txt", "csv", "ncn", "xyz", "gsi", "sdr", "raw", "dat", "asc", "pnt"] }, { name: t("allFiles"), extensions: ["*"] }] });
 
@@ -359,7 +397,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

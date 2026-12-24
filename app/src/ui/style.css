@@ -92,6 +92,9 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .edit .pair .field { padding: 0; }
 
 .survey { width: 400px; }
+.terrain .grid tr.pick { cursor: pointer; }
+.terrain .grid tr.pick:hover { background: var(--line); }
+.terrain .choices { max-height: 160px; overflow-y: auto; }
 .survey .pair .field, .terrain .tools .field { padding: 0; }
 .terrain .tools .wide { grid-column: 1 / -1; }
 .terrain textarea { font: 12px/1.45 "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; padding: 6px; width: 100%; resize: vertical; white-space: pre; }

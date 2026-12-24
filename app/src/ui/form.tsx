@@ -1,6 +1,6 @@
 /** Panellerin ortak alanları. */
 import { useEffect, useState, type ReactNode } from "react";
-import { formatExact, parseNumber } from "../i18n";
+import { formatExact, locale, parseNumber } from "../i18n";
 
 export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return <label className="field" title={title}>{label}{children}</label>;
@@ -61,3 +61,20 @@ export function Num({ label, title, value, min = -Infinity, max = Infinity, hint
     </Field>
   );
 }
+
+/** `onPick`: satır tıklanabilir. */
+export function Table({ head, rows, warn, onPick }: { head: string[]; rows: ReactNode[][]; warn?(i: number): boolean; onPick?(i: number): void }) {
+  return (
+    <div className="grid">
+      <table>
+        <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
+        <tbody>{rows.map((r, i) => <tr key={i} className={[warn?.(i) && "warn", onPick && "pick"].filter(Boolean).join(" ") || undefined} onClick={onPick && (() => onPick(i))}>{r.map((c, k) => <td key={k}>{c}</td>)}</tr>)}</tbody>
+      </table>
+    </div>
+  );
+}
+
+/** dosyaya yazılan ayraç: virgüllü ondalıkta noktalı virgül */
+const SEP = locale === "tr" ? ";" : ",";
+export const csv = (rows: (string | number | null)[][]) =>
+  rows.map((r) => r.map((c) => (c === null ? "" : typeof c === "number" ? String(c) : /[";,\n]/.test(c) && (c.includes(SEP) || /["\n]/.test(c)) ? `"${c.replaceAll('"', '""')}"` : c)).join(SEP)).join("\r\n") + "\r\n";

@@ -1,0 +1,20 @@
+[package]
+name = "pegax-cadastre"
+description = "Kadastro ve imar: parsel, ifraz, tevhit, kamulaştırma, arazi ve arsa düzenlemesi (18. madde)"
+version.workspace = true
+edition.workspace = true
+# i_overlay
+rust-version = "1.88"
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+i_overlay = "9.5"
+pegax-geom.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

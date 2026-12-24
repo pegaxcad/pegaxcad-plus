@@ -50,7 +50,11 @@ fn modules() -> Modules {
         "format": { "separator": "semicolon", "columns": ["name", "north", "east", "z", "code", "lat", "lon", "height", "skip"], "skip": 2, "decimals": 4 },
         "geoid": false, "average": false, "pairs": "A 1 2 3 4", "affine": true, "layer": "ÖLÇÜ"
     });
-    let all = json!({ "plot": plot, "survey": survey });
+    let cadastre = json!({
+        "parcels": "PARSEL", "names": "PARSEL_NO", "network": true, "titles": "101/5 1250.5 terk=10 muaf", "accuracy": 0.21, "zone": "ALAN", "margin": 1.0 / 3.0,
+        "public": ["YOL", "PARK"], "site": "SINIR", "plots": "İMAR", "plotNames": "İMAR_NO", "limit": 40.5, "lots": "101/5 1/1 20"
+    });
+    let all = json!({ "plot": plot, "survey": survey, "cadastre": cadastre });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
     assert_eq!(serde_json::to_value(&m).unwrap(), all);

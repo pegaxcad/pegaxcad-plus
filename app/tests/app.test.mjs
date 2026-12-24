@@ -1032,11 +1032,16 @@ try {
       await page.waitForTimeout(100);
     };
     const count = () => edit.locator("h2 small").innerText();
+    // seçim yanıtı yük altında gecikebilir: beklenen sayı süre dolana dek yoklanır
+    const counted = async (n) => {
+      for (let k = 0; k < 50 && (await count()) !== n; k++) await page.waitForTimeout(100);
+      assert.equal(await count(), n);
+    };
     await drag(at(12, 8), at(28, 22));
-    assert.equal(await count(), "1");
+    await counted("1");
     assert.equal(await edit.locator("dt", { hasText: "Yarıçap" }).locator("+ dd").innerText(), "5,000 m");
     await drag(at(28, 22), at(12, 8));
-    assert.equal(await count(), "3");
+    await counted("3");
     // taşıma: önce seçim, sonra iki nokta
     await tool("Taşı");
     await click(20, 15, 20);
@@ -1082,7 +1087,7 @@ try {
     // tutamakla köşe taşıma: parselin alanı değişir
     await page.keyboard.press("Escape");
     await click(20, 0);
-    assert.equal(await count(), "1");
+    await counted("1");
     await click(0, 0, 2);
     await type("@-10,0");
     await settled(++n);

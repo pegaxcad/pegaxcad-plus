@@ -179,4 +179,111 @@ export async function modules({ page, file, projectFile, shot }) {
     await button("Ölçü");
     await panel.waitFor({ state: "hidden" });
   }
+
+  // kadastro: örnek çizimin nesneleri açık çizime eklenir
+  {
+    const g = readFileSync(new URL("../../testdata/kadastro/duzenleme.dxf", import.meta.url), "ascii").trim().split("\n");
+    const layers = {};
+    let e = null;
+    for (let i = 0; i < g.length; i += 2) {
+      const [c, v] = [g[i], g[i + 1]];
+      if (c === "0") e = { type: v, p: [] };
+      if (c === "8") (layers[v] ??= []).push(e);
+      if (c === "10" || c === "11") e.p.push([Number(v), 0, 0, 0]);
+      if (c === "20" || c === "21") e.p.at(-1)[1] = Number(v);
+      if (c === "42") e.p.at(-1)[3] = Number(v);
+      if (c === "1") e.text = v;
+    }
+    for (const [layer, list] of Object.entries(layers)) {
+      const shapes = list.map((e) => (e.type === "TEXT" ? { kind: "text", p: e.p[0].slice(0, 3), height: 3, rot: 0, text: e.text } : { kind: "path", points: e.p, closed: e.type === "LWPOLYLINE" }));
+      await page.evaluate((request) => window.arazi({ cmd: "edit", request }), { cmd: "add", layer, color: null, shapes });
+    }
+    await button("Projeyi kaydet");
+    await button("Aç");
+    await page.getByRole("checkbox", { name: /^PARSEL_NO/ }).waitFor();
+    const panel = page.getByRole("complementary", { name: "Kadastro" });
+    const press = (n) => panel.getByRole("button", { name: n, exact: true }).click();
+    // etiketin metni seçenekleri de içerir
+    const pick = (n) => panel.locator("label", { hasText: new RegExp(`^${n}`) }).locator("select");
+    const said = (re) => page.locator(".message").getByText(re).waitFor();
+    const row = (re) => panel.getByRole("row", { name: re });
+    const middle = async () => {
+      const b = await page.locator(".stage").boundingBox();
+      await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
+    };
+    await button("Kadastro");
+    await pick("Parsel katmanı").selectOption("PARSEL");
+    await pick("Parsel numaraları").selectOption("PARSEL_NO");
+    await panel.getByText("5 parsel, toplam 23.957,08 m²").waitFor();
+    await panel.getByLabel("Tapu yüzölçümleri").fill("101/1 4810,50\n101/2 7300\n9/9 1");
+    await panel.getByText("1 parselde fark yanılma sınırını aşıyor.").waitFor();
+    await panel.getByText("Çizimde bulunmayan parsel: 9/9").waitFor();
+    await row(/^101\/3/).click();
+    await shot("kadastro-liste");
+    await panel.getByLabel("Tapu yüzölçümleri").fill("");
+
+    await press("İfraz–tevhit");
+    await middle();
+    await row(/^101\/3-B 3\.360,00/).waitFor();
+    await pick("Ölçüt").selectOption("areas");
+    await panel.getByLabel("Değerler").fill("1000 99999");
+    await panel.getByText("İstenen toplam parselden büyük; parselde 6720.00 var.").waitFor();
+    await panel.getByLabel("Değerler").fill("1000 2000,5");
+    await row(/^101\/3-C 3\.719,50/).waitFor();
+    await shot("kadastro-ifraz");
+    await press("Parseli böl");
+    await said(/^101\/3 3 parçaya bölündü/);
+    await pick("İşlem").selectOption("merge");
+    await press("Parseller");
+    await row(/^101\/3-A/).click();
+    await press("İfraz–tevhit");
+    await middle();
+    await row(/^101\/3-A/).waitFor();
+    assert.ok(await panel.getByRole("button", { name: "Birleştir" }).isDisabled());
+    await press("Parseller");
+    await row(/^101\/3-B/).click();
+    await press("İfraz–tevhit");
+    await row(/^101\/3-A/).waitFor();
+    await middle();
+    await row(/^101\/3-B/).waitFor();
+    await press("Birleştir");
+    await said(/^2 parsel birleştirildi/);
+
+    await press("Kamulaştırma");
+    await panel.getByText(/önce arazi panelinde yol tasarlayın/).waitFor();
+    await pick("Kamulaştırma alanı").selectOption("KAMU");
+    await panel.getByText("3 parselden toplam 1.980,00 m²").waitFor();
+    await row(/^101\/2/).click();
+    await shot("kadastro-kamulastirma");
+    await press("Çizime ekle");
+    await said(/^KAMULASTIRMA katmanına eklendi/);
+
+    await press("18. madde");
+    await pick("İmar parselleri").selectOption("IMAR");
+    await pick("İmar parsel numaraları").selectOption("IMAR_NO");
+    await pick("Düzenleme sınırı").selectOption("SINIR");
+    await panel.getByLabel("UMUMI", { exact: true }).check();
+    await panel.getByText("0,1810345").waitFor();
+    await panel.getByLabel("En büyük kesinti (%)").fill("10");
+    await panel.getByText(/Gereken oran 0,1810345: sınırı aşan 1\.880,00 m²/).waitFor();
+    await panel.getByLabel("En büyük kesinti (%)").fill("45");
+    await panel.getByText(/Gereken oran/).waitFor({ state: "detached" });
+    await answer({ kayitYolu: "C:\\x\\dagitim.csv" });
+    await press("Çizelge yaz…");
+    await said(/dagitim.csv kaydedildi/);
+    assert.match(readFileSync(projectFile("dagitim.csv"), "utf8"), /DOP oranı;0,1810345\r\n[^]*1\/1;2612,50;101\/1;2612,50;1\/1/);
+    await press("Çizime ekle");
+    await said(/^DAGITIM katmanına eklendi/);
+    await panel.getByRole("row", { name: /^101\/1/ }).first().click();
+    await shot("kadastro-18");
+    await button("Projeyi kaydet");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    await button("Aç");
+    await title("yeni.pegax");
+    await panel.getByText(/^[67] parsel, toplam/).waitFor();
+    await press("18. madde");
+    assert.equal(await pick("Düzenleme sınırı").inputValue(), "SINIR");
+    await button("Kadastro");
+    await panel.waitFor({ state: "hidden" });
+  }
 }

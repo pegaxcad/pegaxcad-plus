@@ -2,7 +2,7 @@
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
 use crate::output::{Job, PlotError};
-use crate::{survey, Work};
+use crate::{cadastre, survey, Work};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -15,6 +15,8 @@ pub enum Task {
     Plot { job: Box<Job>, path: Option<PathBuf> },
     /// ölçü ve nokta işleri
     Survey { job: Box<survey::Job> },
+    /// kadastro ve imar
+    Cadastre { job: Box<cadastre::Job> },
     /// rapor ya da çizelge; yalnız TXT ve CSV
     Write { path: PathBuf, text: String },
 }
@@ -52,6 +54,7 @@ impl Work {
                 PlotError::Io(e) => TaskError { code: "save_io", detail: e.to_string() },
             })?),
             Task::Survey { job } => self.survey(*job),
+            Task::Cadastre { job } => self.cadastre(*job),
             Task::Write { path, text } => {
                 let good = path.extension().is_some_and(|e| ["txt", "csv"].iter().any(|k| e.eq_ignore_ascii_case(k)));
                 if !good {

@@ -1,10 +1,10 @@
-import { useEffect, useState, type ReactNode, type RefObject } from "react";
-import { formatCount, formatNumber, formatPlain, locale, t, type MessageKey } from "../i18n";
+import { useEffect, useState, type RefObject } from "react";
+import { formatCount, formatNumber, formatPlain, t, type MessageKey } from "../i18n";
 import {
   errorText, fileName, pickOutput, pickSurvey, survey, writeText, type Column, type Message, type P2, type PointFormat, type SurveyDrawn, type SurveyFit, type SurveyPreview, type SurveySettings, type SurveySolution, type Traverse,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Check, Choice, Num, Text } from "./form";
+import { Check, Choice, csv, Num, Table, Text } from "./form";
 
 /** `pegax_survey::Settings::default` */
 export const SURVEY_DEFAULTS: SurveySettings = {
@@ -16,13 +16,8 @@ const SEPARATORS = ["tab", "semicolon", "comma", "space"] as const;
 const COLUMNS: readonly Column[] = ["skip", "name", "east", "north", "z", "code", "lat", "lon", "height"];
 const COLOR = "#4fb3d9";
 const WARN = "#f2a33a";
-/** dosyaya yazılan ayraç: virgüllü ondalıkta noktalı virgül */
-const SEP = locale === "tr" ? ";" : ",";
-
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const key = (s: string) => t(`survey${s}` as MessageKey);
-const csv = (rows: (string | number | null)[][]) =>
-  rows.map((r) => r.map((c) => (c === null ? "" : typeof c === "number" ? String(c) : /[";,\n]/.test(c) && (c.includes(SEP) || /["\n]/.test(c)) ? `"${c.replaceAll('"', '""')}"` : c)).join(SEP)).join("\r\n") + "\r\n";
 /** Hata elipsi; `k` kez büyütülmüş. */
 function ellipse(at: P2, [a, b, turn]: readonly [number, number, number], unit: number, k: number): P2[] {
   const w = turn * unit;
@@ -30,17 +25,6 @@ function ellipse(at: P2, [a, b, turn]: readonly [number, number, number], unit: 
     const [u, v] = [k * a * Math.cos((i * Math.PI) / 18), k * b * Math.sin((i * Math.PI) / 18)];
     return [at[0] + u * Math.sin(w) + v * Math.cos(w), at[1] + u * Math.cos(w) - v * Math.sin(w)];
   });
-}
-
-function Table({ head, rows, warn }: { head: string[]; rows: ReactNode[][]; warn?(i: number): boolean }) {
-  return (
-    <div className="grid">
-      <table>
-        <thead><tr>{head.map((h, i) => <th key={i}>{h}</th>)}</tr></thead>
-        <tbody>{rows.map((r, i) => <tr key={i} className={warn?.(i) ? "warn" : undefined}>{r.map((c, k) => <td key={k}>{c}</td>)}</tr>)}</tbody>
-      </table>
-    </div>
-  );
 }
 
 interface Props {
