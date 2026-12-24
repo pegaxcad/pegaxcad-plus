@@ -1,4 +1,4 @@
-//! Çizim (DXF, DWG) → arayüzün okuduğu ikili tampon (`app/tests` bunu kullanır). Kullanım: ekran <girdi> <çıktı.bin>
+//! Çizim (DXF, DWG, NCZ) → arayüzün okuduğu ikili tampon (`app/tests` bunu kullanır). Kullanım: ekran <girdi> <çıktı.bin>
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let a: Vec<_> = std::env::args_os().collect();
     let doc = pegax_io::read_file(a[1].as_ref())?;

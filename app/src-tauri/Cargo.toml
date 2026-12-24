@@ -18,6 +18,7 @@ pegax-dwg.workspace = true
 pegax-dxf.workspace = true
 pegax-io.workspace = true
 pegax-model.workspace = true
+pegax-ncz.workspace = true
 serde = { version = "1", features = ["derive"] }
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

@@ -1,9 +1,12 @@
 //! `pegax-diff <hakem klasörü> <testdata klasörü>`: hakemin ürettiği her `<ad>.json` için çizimi Rust ile okuyup
 //! karşılaştırır. Fark varsa çıkış kodu 1.
 //!
-//! Rust'ın okuyabildiği DWG doğrudan okunur; ayrıca ürettiği kayıtlar hakemin `<ad>.dwg.dxf` dosyasıyla satır satır
+//! DWG ve NCZ doğrudan okunur; ayrıca ürettiği kayıtlar hakemin `<ad>.dxf` dosyasıyla satır satır
 //! karşılaştırılır. Hakemin kaydettiği her `<ad>.r2000.dwg` için aynı çizim Rust ile de kaydedilip bayt bayt
-//! karşılaştırılır. Henüz çevrilmemiş biçimlerde (DWG 2004+, NCZ) hakemin türettiği DXF okunur.
+//! karşılaştırılır.
+//!
+//! `pegax-diff --ncz <hakem klasörü> <dosya>…`: her çizimi `<ad>.rust.ncz` olarak yazar. Hakem bunları da okur; böylece
+//! yazıcı hakemin okuyucusuyla, okuyucu da gerçek dosyalarda geçmeyen durumlarla sınanır.
 
 mod canonical;
 mod compare;
@@ -21,6 +24,11 @@ const SAVED: &str = ".r2000.dwg";
 
 fn main() -> ExitCode {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if let [flag, refs, files @ ..] = args.as_slice() {
+        if flag.as_os_str() == "--ncz" {
+            return write_ncz(refs, files);
+        }
+    }
     let [refs, data] = args.as_slice() else {
         eprintln!("kullanım: pegax-diff <hakem klasörü> <testdata klasörü>");
         return ExitCode::from(2);
@@ -62,11 +70,40 @@ fn main() -> ExitCode {
     ExitCode::SUCCESS
 }
 
+fn write_ncz(refs: &Path, files: &[PathBuf]) -> ExitCode {
+    let mut ok = true;
+    for f in files {
+        let t = Instant::now();
+        let name = f.file_name().unwrap_or_default().to_string_lossy();
+        let doc = match pegax_io::read_file(f) {
+            Ok(doc) => doc,
+            Err(e) => {
+                println!("✗ NCZ {name}: {e}");
+                ok = false;
+                continue;
+            }
+        };
+        let saved = pegax_io::save(&refs.join(format!("{name}.rust.ncz")), &doc);
+        match saved {
+            Ok(s) => println!("NCZ {name}: {} nesne, {} kaydedilmeyen, {} ms", s.written, s.dropped, t.elapsed().as_millis()),
+            // biçimin sınırı: 255 katmana sığmayan çizim NCZ olamaz
+            Err(pegax_io::SaveError::TooManyLayers(n)) => println!("NCZ {name}: {n} katman, yazılmadı"),
+            Err(e) => {
+                println!("✗ NCZ {name}: {e:?}");
+                ok = false;
+            }
+        }
+    }
+    if ok {
+        ExitCode::SUCCESS
+    } else {
+        ExitCode::FAILURE
+    }
+}
+
 fn check(refs: &Path, data: &Path, name: &str) -> bool {
     if let Some(source) = name.strip_suffix(SAVED) {
-        // Rust'ın okuyamadığı biçimde (NCZ) hakemin türettiği DXF kaydedilir
-        let dxf = refs.join(format!("{source}.dxf"));
-        let path = if source.to_uppercase().ends_with(".NCZ") { dxf } else { data.join(source) };
+        let path = data.join(source);
         let t = Instant::now();
         // bozuk sayılı köşeyi hakemin düzenleyicisi 0 sayar, görüntüleyicisi (ve Rust belgesi) atlar; kotu eksik köşeli
         // eğride düzenleyici koordinatları kaydırır. Aynı durumlar düzgün sayılı sentetik-kayit.dxf ile karşılaştırılır, burada yalnız kaydın tamamlandığına bakılır
@@ -99,11 +136,10 @@ fn check(refs: &Path, data: &Path, name: &str) -> bool {
         };
     }
     let derived = refs.join(name);
-    let mut source = name.strip_suffix(".dxf").and_then(|n| [data, refs].map(|d| d.join(n)).into_iter().find(|p| p.exists()));
+    let source = name.strip_suffix(".dxf").and_then(|n| [data, refs].map(|d| d.join(n)).into_iter().find(|p| p.exists()));
     if let Some(dwg) = &source {
         match records::compare(dwg, &derived) {
-            Ok(None) => source = None,
-            Ok(Some(n)) => println!("✓ {name}: {n} DXF grubu hakemle aynı"),
+            Ok(n) => println!("✓ {name}: {n} DXF grubu hakemle aynı"),
             Err(e) => {
                 println!("✗ {name}: {e}");
                 return false;
@@ -111,6 +147,9 @@ fn check(refs: &Path, data: &Path, name: &str) -> bool {
         }
     }
     let t = Instant::now();
+    // Hakem NCZ'yi DXF metninden çözer, sayı çözücüsü 17 basamaklı sayının son bitini yitirir; bu, eşikteki bir köşede
+    // üçgenlemeyi değiştirebilir. Kayıtlar yukarıda bit bit karşılaştırıldı; çizim aynı metinden karşılaştırılır.
+    let source = source.filter(|p| !(derived.exists() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ncz"))));
     let path = source.unwrap_or(if derived.exists() { derived } else { data.join(name) });
     let doc = match pegax_io::read_file(&path) {
         Ok(d) => d,

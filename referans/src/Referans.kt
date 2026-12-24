@@ -27,6 +27,7 @@ fun main(args: Array<String>) {
     for (p in args.drop(1)) {
         val f = File(p); val b = f.readBytes()
         cevir(out, f.name, b)
+        if (f.name.endsWith(".rust.ncz")) continue   // Rust'ın yazdığı NCZ: yalnız okunur
         val ad = f.name + ".r2000.dwg"; val dwg = DwgWriter2000(model(b)).write()
         File(out, ad).writeBytes(dwg)
         if (!eskiDwg(b)) cevir(out, ad, dwg)

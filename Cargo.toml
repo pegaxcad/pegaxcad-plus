@@ -17,6 +17,7 @@ pegax-model = { path = "crates/pegax-model" }
 pegax-graph = { path = "crates/pegax-graph" }
 pegax-dxf = { path = "crates/pegax-dxf" }
 pegax-dwg = { path = "crates/pegax-dwg" }
+pegax-ncz = { path = "crates/pegax-ncz" }
 pegax-io = { path = "crates/pegax-io" }
 pegax-tin = { path = "crates/pegax-tin" }
 libm = "0.2"

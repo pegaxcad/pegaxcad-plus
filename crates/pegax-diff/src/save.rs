@@ -26,15 +26,16 @@ pub fn compare(source: &Path, reference: &Path) -> Result<(Summary, usize), Stri
 /// korunduğu `pegax-dwg/tests/kayit.rs`'te sınanır; burada süzülür ki kalan her şey bayt bayt karşılaştırılabilsin.
 fn read(source: &Path) -> Result<Document, String> {
     let mut b = NoElevation(Builder::default());
-    match pegax_io::with_bytes(source, |x| pegax_dwg::write_dxf(x, &mut b)).map_err(|e| e.to_string())? {
-        Ok(unread) => {
-            let mut doc = b.0.finish();
-            doc.unread = unread;
-            Ok(doc)
-        }
-        Err(pegax_dwg::Error::NotDwg) => pegax_io::read_file(source).map_err(|e| e.to_string()),
-        Err(e) => Err(e.to_string()),
-    }
+    let unread = pegax_io::with_bytes(source, |x| {
+        let binary = pegax_dwg::is_dwg(x) || pegax_ncz::is_ncz(x);
+        binary.then(|| crate::records::write_dxf(x, &mut b)).transpose()
+    });
+    let Some(unread) = unread.map_err(|e| e.to_string())?? else {
+        return pegax_io::read_file(source).map_err(|e| e.to_string());
+    };
+    let mut doc = b.0.finish();
+    doc.unread = unread;
+    Ok(doc)
 }
 
 struct NoElevation(Builder);

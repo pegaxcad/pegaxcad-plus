@@ -10,5 +10,8 @@ rm -rf "$cikti" && mkdir -p "$cikti"
 [ $# -gt 0 ] || set -- testdata/*.*
 referans/calistir.sh --derle
 # dosya başına ayrı JVM, aynı anda en çok 3 (büyük DWG'ler ~2-3 GB kullanır)
+# Rust'ın yazdığı NCZ'leri de hakem okur
+cargo run --release --quiet -p pegax-diff -- --ncz "$cikti" "$@"
+set -- "$@" "$cikti"/*.rust.ncz
 printf '%s\0' "$@" | xargs -0 -P 3 -n 1 referans/calistir.sh "$cikti"
 cargo run --release --quiet -p pegax-diff -- "$cikti" testdata

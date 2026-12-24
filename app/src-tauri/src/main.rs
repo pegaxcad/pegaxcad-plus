@@ -23,9 +23,10 @@ impl From<pegax_io::Error> for CommandError {
         let (code, detail) = match e {
             Io(e) => ("io", e.to_string()),
             Dxf(pegax_dxf::Error::BinaryDxf) => ("binary_dxf", String::new()),
-            Dxf(pegax_dxf::Error::NotDxf) | Dwg(pegax_dwg::Error::NotDwg) => ("not_drawing", String::new()),
+            Dxf(pegax_dxf::Error::NotDxf) | Dwg(pegax_dwg::Error::NotDwg) | Ncz(pegax_ncz::Error::NotNcz) => ("not_drawing", String::new()),
             Dwg(pegax_dwg::Error::Unsupported(version)) => ("dwg_version", version),
             Dwg(pegax_dwg::Error::Corrupt(what)) => ("dwg_corrupt", what.to_owned()),
+            Ncz(pegax_ncz::Error::Truncated) => ("ncz_truncated", String::new()),
         };
         CommandError { code, detail }
     }
@@ -36,6 +37,7 @@ impl From<pegax_io::SaveError> for CommandError {
         match e {
             pegax_io::SaveError::Io(e) => CommandError { code: "save_io", detail: e.to_string() },
             pegax_io::SaveError::TooLarge => CommandError { code: "too_large", detail: String::new() },
+            pegax_io::SaveError::TooManyLayers(n) => CommandError { code: "too_many_layers", detail: n.to_string() },
         }
     }
 }
@@ -43,8 +45,10 @@ impl From<pegax_io::SaveError> for CommandError {
 #[derive(Serialize)]
 struct Saved {
     written: usize,
-    /// DWG 2000'e yazılamayan nesne sayısı
+    /// seçilen biçime yazılamayan nesne sayısı
     dropped: usize,
+    /// NCZ'ye yalnız sınırı yazılan desenli tarama sayısı
+    outlined: usize,
 }
 
 /// Uzun iş arayüzü durdurmasın.
@@ -66,14 +70,14 @@ async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Re
     .await
 }
 
-/// Açık çizimi DWG 2000 olarak kaydeder.
+/// Açık çizimi uzantısına göre DWG 2000 ya da Netcad NCZ olarak kaydeder.
 #[tauri::command]
 async fn save_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
     let doc = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
     let doc = doc.ok_or(CommandError { code: "internal", detail: "açık çizim yok".into() })?;
     blocking(move || {
-        let s = pegax_io::save_dwg(&path, &doc)?;
-        Ok(Saved { written: s.written, dropped: s.dropped })
+        let s = pegax_io::save(&path, &doc)?;
+        Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
     .await
 }

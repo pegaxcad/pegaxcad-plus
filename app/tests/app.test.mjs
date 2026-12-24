@@ -44,7 +44,7 @@ try {
           if (cmd === "plugin:dialog|save") return (window.onerilen = args.options.defaultPath), window.kayitYolu;
           if (cmd === "save_drawing") {
             if (args.path.includes("dolu")) throw { code: "save_io", detail: "disk dolu" };
-            return { written: 1234, dropped: args.path.includes("eksik") ? 5 : 0 };
+            return { written: 1234, dropped: args.path.includes("eksik") ? 5 : 0, outlined: args.path.endsWith(".ncz") ? 7 : 0 };
           }
           if (cmd !== "open_drawing") throw new Error(cmd);
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
@@ -138,7 +138,7 @@ try {
   };
   await saveAs(null); // vazgeçildi: hata iletisi olduğu gibi kalır
   assert.ok(await page.getByRole("alert").isVisible());
-  assert.equal(await page.evaluate(() => window.onerilen), `C:\\Projeler\\${file.replace(/\.[^.]*$/, "")}-2000.dwg`);
+  assert.equal(await page.evaluate(() => window.onerilen), `C:\\Projeler\\${file.replace(/\.[^.]*$/, "")}${/\.ncz$/i.test(file) ? "-plus.ncz" : "-2000.dwg"}`);
   await saveAs("C:\\x\\eksik.dwg");
   const status = page.getByRole("status").filter({ hasText: "kaydedildi" });
   await status.getByText(/^1\.234 nesne yazıldı\. 5 nesne yazılamadı/).waitFor();
@@ -147,6 +147,8 @@ try {
   await page.evaluate(() => (window.kayitYolu = "tam.dwg"));
   await page.keyboard.press("Control+Shift+s");
   await status.getByText("1.234 nesne yazıldı.", { exact: true }).waitFor();
+  await saveAs("proje.ncz");
+  await status.getByText("1.234 nesne yazıldı. 7 taramanın deseni NCZ için çok sık; yalnız sınırları yazıldı.", { exact: true }).waitFor();
   await saveAs("dolu.dwg");
   await page.getByRole("alert").getByText("Dosya yazılamadı: disk dolu").waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));

@@ -50,9 +50,11 @@ export function App() {
       name = fileName(target);
       setWorking(t("saving", name));
       setMessage(null);
-      const { written, dropped } = await saveDrawing(target);
-      const text = t("savedObjects", formatCount(written)) + (dropped ? ` ${t("savedDropped", formatCount(dropped))}` : "");
-      setMessage({ kind: "done", title: t("saved", name), text });
+      const { written, dropped, outlined } = await saveDrawing(target);
+      const text = [t("savedObjects", formatCount(written))];
+      if (dropped) text.push(t("savedDropped", formatCount(dropped)));
+      if (outlined) text.push(t("savedOutlined", formatCount(outlined)));
+      setMessage({ kind: "done", title: t("saved", name), text: text.join(" ") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {

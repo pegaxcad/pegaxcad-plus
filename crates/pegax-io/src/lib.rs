@@ -4,13 +4,72 @@ use pegax_model::Document;
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
-pub use pegax_dwg::write::{Error as SaveError, Summary};
+/// Kaydetme biçimi.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Format {
+    /// AutoCAD 2000 DWG
+    Dwg,
+    /// Netcad
+    Ncz,
+}
+
+impl Format {
+    /// Dosya adının uzantısından; tanınmıyorsa DWG.
+    pub fn of(path: &Path) -> Self {
+        match path.extension() {
+            Some(e) if e.eq_ignore_ascii_case("ncz") => Format::Ncz,
+            _ => Format::Dwg,
+        }
+    }
+}
+
+#[derive(Debug)]
+pub enum SaveError {
+    Io(std::io::Error),
+    /// Dosya biçimin 2 GB sınırını aşıyor.
+    TooLarge,
+    /// Kullanılan katman sayısı NCZ'nin sınırını ([`pegax_ncz::write::MAX_LAYERS`]) aşıyor.
+    TooManyLayers(usize),
+}
+
+impl From<std::io::Error> for SaveError {
+    fn from(e: std::io::Error) -> Self {
+        SaveError::Io(e)
+    }
+}
+impl From<pegax_dwg::write::Error> for SaveError {
+    fn from(e: pegax_dwg::write::Error) -> Self {
+        match e {
+            pegax_dwg::write::Error::Io(e) => SaveError::Io(e),
+            pegax_dwg::write::Error::TooLarge => SaveError::TooLarge,
+        }
+    }
+}
+impl From<pegax_ncz::write::Error> for SaveError {
+    fn from(e: pegax_ncz::write::Error) -> Self {
+        match e {
+            pegax_ncz::write::Error::Io(e) => SaveError::Io(e),
+            pegax_ncz::write::Error::TooLarge => SaveError::TooLarge,
+            pegax_ncz::write::Error::TooManyLayers(n) => SaveError::TooManyLayers(n),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Summary {
+    pub written: usize,
+    /// yazılmayan nesne: kâğıt alanı ve seçilen biçimde karşılığı üretilmeyen türler
+    pub dropped: usize,
+    /// deseni açılamayacak kadar sık olduğu için yalnız sınırı yazılan tarama (NCZ)
+    pub outlined: usize,
+}
 
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
     Dxf(pegax_dxf::Error),
     Dwg(pegax_dwg::Error),
+    Ncz(pegax_ncz::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -19,6 +78,7 @@ impl std::fmt::Display for Error {
             Error::Io(e) => write!(f, "dosya okunamadı: {e}"),
             Error::Dxf(e) => e.fmt(f),
             Error::Dwg(e) => e.fmt(f),
+            Error::Ncz(e) => e.fmt(f),
         }
     }
 }
@@ -37,14 +97,17 @@ pub fn read_file(path: &Path) -> Result<Document, Error> {
 pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     if pegax_dwg::is_dwg(bytes) {
         pegax_dwg::read(bytes).map_err(Error::Dwg)
+    } else if pegax_ncz::is_ncz(bytes) {
+        pegax_ncz::read(bytes).map_err(Error::Ncz)
     } else {
         pegax_dxf::read(bytes).map_err(Error::Dxf)
     }
 }
 
-/// DWG R2000 olarak kaydeder. Önce yanına geçici dosya yazılır, bitince yerine konur: kayıt yarıda kalırsa (disk dolu,
+/// Çizimi [`Format::of`] biçiminde kaydeder. Önce yanına geçici dosya yazılır, bitince yerine konur: kayıt yarıda kalırsa (disk dolu,
 /// elektrik) eski dosya bozulmaz.
-pub fn save_dwg(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
+pub fn save(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
+    let format = Format::of(path);
     // bağlantı ise kendisi değil gösterdiği dosya değişir
     let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
     let name = path.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
@@ -53,7 +116,16 @@ pub fn save_dwg(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
     hidden.push(format!(".{}.tmp", std::process::id()));
     let tmp = Temp(path.with_file_name(hidden));
     let mut out = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create_new(&tmp.0)?);
-    let summary = pegax_dwg::write::write(doc, &pegax_dwg::write::Stamp::now(), &mut out)?;
+    let summary = match format {
+        Format::Dwg => {
+            let s = pegax_dwg::write::write(doc, &pegax_dwg::write::Stamp::now(), &mut out)?;
+            Summary { written: s.written, dropped: s.dropped, outlined: 0 }
+        }
+        Format::Ncz => {
+            let s = pegax_ncz::write::write(doc, &mut out)?;
+            Summary { written: s.written, dropped: s.dropped, outlined: s.outlined }
+        }
+    };
     out.flush()?;
     out.get_ref().sync_all()?;
     drop(out);
@@ -99,16 +171,22 @@ mod tests {
         let path = dir.join("çizim.dwg");
         std::fs::write(&path, "eski").unwrap();
         let mut doc = read(b"0\nSECTION\n2\nENTITIES\n0\nPOINT\n8\nYOL\n10\n1.5\n20\n2\n0\nMLINE\n0\nEOF\n").unwrap();
-        assert_eq!(save_dwg(&path, &doc).unwrap(), Summary { written: 1, dropped: 1 });
+        assert_eq!(save(&path, &doc).unwrap(), Summary { written: 1, dropped: 1, outlined: 0 });
         let back = read_file(&path).unwrap();
         assert_eq!((back.entities.len(), &back.entities.get(0).f()[..2]), (1, &[1.5, 2.0][..]));
+        // uzantı biçimi seçer
+        let ncz = dir.join("çizim.NCZ");
+        assert_eq!(save(&ncz, &doc).unwrap(), Summary { written: 1, dropped: 1, outlined: 0 });
+        assert!(pegax_ncz::is_ncz(&std::fs::read(&ncz).unwrap()));
+        assert_eq!(read_file(&ncz).unwrap().entities.get(0).f()[..2], [1.5, 2.0]);
+        std::fs::remove_file(&ncz).unwrap();
         doc.unread = 3;
-        assert_eq!(save_dwg(&path, &doc).unwrap().dropped, 4);
+        assert_eq!(save(&path, &doc).unwrap().dropped, 4);
 
         // klasör dosyanın yerine geçemez: hata döner, geçici dosya kalmaz
         std::fs::create_dir_all(dir.join("dolu.dwg/x")).unwrap();
-        assert!(matches!(save_dwg(&dir.join("dolu.dwg"), &doc), Err(SaveError::Io(_))));
-        assert!(matches!(save_dwg(&dir.join("yok/a.dwg"), &doc), Err(SaveError::Io(_))));
+        assert!(matches!(save(&dir.join("dolu.dwg"), &doc), Err(SaveError::Io(_))));
+        assert!(matches!(save(&dir.join("yok/a.dwg"), &doc), Err(SaveError::Io(_))));
         assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 2);
         std::fs::remove_dir_all(&dir).unwrap();
     }
