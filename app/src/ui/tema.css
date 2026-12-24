@@ -1,0 +1,58 @@
+/* Tasarım değerleri (tasarim/tasarim/README.md ve ekranlar/*.dc.html). Renk, yazı tipi ve ölçü yalnız burada yazılır;
+   öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur. */
+:root {
+  /* zeminler */
+  --ground: #0d1014;
+  --canvas: #0a0c10; /* tauri.conf.json › backgroundColor ile aynı */
+  --panel: #11151a;
+  --bar: #14181e;
+  --command: #0f1317;
+  --hover: #1e252e;
+  --picked: #1b2129;
+  /* çizgiler */
+  --line: #252c35;
+  --control: #2c343e;
+  --rule: #20262e;
+  /* yazılar */
+  --text: #e6edf3;
+  --text-button: #d5dde5;
+  --text-menu: #c2cbd4;
+  --muted: #8c96a1;
+  --faint: #6b7682;
+  /* anlamlı renkler */
+  --accent: #f5a524;
+  --select: #4cc9f0;
+  --select-light: #8fddf5;
+  --select-fill: rgb(76 201 240 / 7%);
+  --on: #1b2a33;
+  --on-line: #2e5a6e;
+  --good: #3fb950;
+  --bad: #f0645c;
+  --bad-ground: #2a1618;
+  --bad-line: #7a3230;
+  /* çizimin üstündeki işaretler */
+  --cross: #2a323c;
+  --contour: #2d4a63;
+  --contour-minor: #1f3142;
+  --contour-text: #4a6c8a;
+  /* yazı tipleri */
+  --font: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
+  /* yazı boyları */
+  --size: 12px;
+  --size-small: 11px;
+  --size-label: 10px;
+  /* ölçüler */
+  --header: 38px;
+  --ribbon: 73px;
+  --sheets: 26px;
+  --command-height: 69px;
+  --status: 31px;
+  --explorer: 253px; /* 232 + iç boşluk + çizgi */
+  --properties: 317px; /* 288 + iç boşluk + çizgi */
+  --field: 28px;
+  --button: 30px;
+  --radius: 6px;
+  --radius-small: 5px;
+  --radius-box: 8px;
+}

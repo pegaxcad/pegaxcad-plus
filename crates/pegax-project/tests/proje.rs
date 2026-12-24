@@ -93,6 +93,7 @@ fn full(layer: u32) -> serde_json::Value {
         "ground": source, "breaklines": false, "maxEdge": 1.0 / 3.0, "interval": 0.7, "showTriangles": true, "quality": true,
         "reference": { "kind": "surface", "source": { "kind": "points", "layer": null } },
         "edits": [{ "source": source, "tool": "setZ", "x": x, "y": 1e-7, "z": z }],
+        "boundary": [[x, z], [x + 10.0, z], [x, z + 7.5]],
         "section": { "path": [[x, z], [x + 1.0, 4204429.105]], "station": 5e-324, "half": 12.5 },
         "road": {
             "start": 12345.678, "equations": [{ "at": 12400.1, "ahead": 1.0 / 3.0, "decreasing": true }],

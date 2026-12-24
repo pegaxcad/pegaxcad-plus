@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, formatExact, formatNumber, formatPlain, formatSheet, sheet, parseNumber, t, type MessageKey } from "../i18n";
 import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings, type Route, type RouteNote } from "./api";
 import { Stations } from "./stations";
 
@@ -294,10 +294,10 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
     const rows = (road?.rows ?? []).map(([s, g, z, ca, fa, cv, fv, mass, sa, sv]) => {
       cut += cv;
       fill += fv;
-      return [kmAt(st, s), ...[g, z, ca, fa, cv, fv, cut, fill, mass, sa, sv].map((v) => (v === v ? formatPlain(v, 3) : ""))];
+      return [sheet(kmAt(st, s)), ...[g, z, ca, fa, cv, fv, cut, fill, mass, sa, sv].map((v) => (v === v ? formatSheet(v, 3) : ""))];
     });
-    const layers = report?.pavement.layers.map((l, i) => [form.layers[i]?.name ?? "", formatPlain(l.area, 2), formatPlain(l.volume, 3), l.mass === null ? "" : formatPlain(l.mass, 3)]) ?? [];
-    if (layers.length) rows.push([], [t("roadLayer"), "m²", "m³", "t"], ...layers, [t("roadLayersRest"), "", formatPlain(report!.pavement.rest, 3), ""]);
+    const layers = report?.pavement.layers.map((l, i) => [form.layers[i]?.name ?? "", formatSheet(l.area, 2), formatSheet(l.volume, 3), l.mass === null ? "" : formatSheet(l.mass, 3)]) ?? [];
+    if (layers.length) rows.push([], [t("roadLayer"), "m²", "m³", "t"], ...layers, [t("roadLayersRest"), "", formatSheet(report!.pavement.rest, 3), ""]);
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
   const m3 = (v: number) => `${formatNumber(v, 1)} m³`;

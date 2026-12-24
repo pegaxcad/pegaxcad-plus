@@ -89,6 +89,8 @@ pub enum Request {
     Info {
         ids: Vec<u32>,
     },
+    /// nokta sayısı, katman katman
+    Points,
     Add {
         shapes: Vec<Shape>,
         layer: Option<String>,
@@ -232,6 +234,7 @@ impl Editor {
             Snap { x, y, max, from, visible } => return Ok(json!(self.snap([x, y], max, from, &visible))),
             Outline { ids } => return Ok(json!(self.outline(&ids))),
             Info { ids } => return Ok(self.info(&ids)),
+            Points => return Ok(json!(self.points())),
             Add { shapes, layer, color } => {
                 let list = shapes.iter().map(|s| shape(s, layer.as_deref(), color)).collect::<Result<Vec<_>, _>>()?;
                 self.commit(vec![], &list)?
@@ -450,6 +453,42 @@ impl Editor {
         out
     }
 
+    /// Kapalı çizginin içindeki yazılardan ortasına en yakın olanı ve yeri: parsel, yapı, alan adı. Nokta bulunan
+    /// katmandaki yazı o noktanın adı ya da kotudur, alana ad olmaz.
+    fn name_in(&self, t: &Track) -> Option<(String, P2)> {
+        let v: Vec<P2> = t
+            .els
+            .iter()
+            .flat_map(|e| {
+                let n = if matches!(e, El::Arc(_)) { 16 } else { 1 };
+                (0..n).map(move |k| e.at(k as f64 / n as f64))
+            })
+            .collect();
+        let c = centroid(&v);
+        let shown = || self.doc().entities.iter().filter(|e| !e.is_hidden() && !e.is_paper());
+        let of_points: std::collections::HashSet<_> = shown().filter(|e| e.kind() == Kind::Point).map(|e| e.layer()).collect();
+        let texts = shown().filter(|e| matches!(e.kind(), Kind::Text | Kind::MText) && !of_points.contains(&e.layer()));
+        let inside = texts.filter_map(|e| {
+            let p = [*e.f().first()?, *e.f().get(1)?];
+            prims::inside(&v, p).then(|| (dist(p, c), e))
+        });
+        let (_, e) = inside.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let e = Entity::of(self.doc(), &e);
+        let s = e.s.first().cloned().flatten()?;
+        let s = if e.kind == Kind::MText { pegax_model::mtext::parse(&s).text } else { s };
+        let at = [e.f[0], e.f[1]];
+        Some((s.lines().next()?.trim().to_owned(), at)).filter(|s| !s.0.is_empty())
+    }
+    /// Katman adı, nokta sayısı; çok noktalıdan aza.
+    fn points(&self) -> Vec<(String, usize)> {
+        let mut n: BTreeMap<String, usize> = BTreeMap::new();
+        for e in self.doc().entities.iter().filter(|e| e.kind() == Kind::Point && !e.is_hidden() && !e.is_paper()) {
+            *n.entry(self.doc().name(e.layer()).unwrap_or("0").to_owned()).or_default() += 1;
+        }
+        let mut n: Vec<_> = n.into_iter().collect();
+        n.sort_by_key(|(_, k)| std::cmp::Reverse(*k));
+        n
+    }
     fn info(&self, ids: &[u32]) -> Value {
         let list: Vec<Entity> = ids.iter().filter_map(|i| self.entity(*i).ok()).collect();
         let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
@@ -467,7 +506,12 @@ impl Editor {
             let first = list.first().map(f);
             first.filter(|v| list.iter().all(|e| f(e) == *v)).unwrap_or(Value::Null)
         };
-        let single = if let [e] = &list[..] { single(e) } else { Value::Null };
+        let mut single = if let [e] = &list[..] { single(e) } else { Value::Null };
+        if let [e] = &list[..] {
+            let name = ops::to_track(e).filter(|t| t.closed).and_then(|t| self.name_in(&t));
+            single["title_at"] = json!(name.as_ref().map(|n| n.1));
+            single["title"] = json!(name.map(|n| n.0));
+        }
         json!({
             "count": list.len(),
             "kinds": kinds,
@@ -755,6 +799,7 @@ fn single(e: &Entity) -> Value {
         "kind": format!("{:?}", e.kind),
         "vertices": vertices(&w),
         "closed": t.as_ref().is_some_and(|t| t.closed),
+        "curved": t.as_ref().is_some_and(|t| t.els.iter().any(|e| matches!(e, El::Arc(_)))),
         "text": is_text.then(|| if e.kind == Kind::MText { pegax_model::mtext::parse(&s(0).unwrap_or_default()).text } else { s(0).unwrap_or_default() }),
         "height": is_text.then(|| e.f[3]),
         "radius": matches!(e.kind, Kind::Circle | Kind::Arc).then(|| w.f[3]),

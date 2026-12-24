@@ -1,0 +1,191 @@
+/** Test ortamı: derlenmiş arayüz Chromium'da, çekirdek yan süreçte (`arazi` örneği); yalnız Tauri IPC'si taklit edilir. */
+import assert from "node:assert/strict";
+import { execFileSync, spawn } from "node:child_process";
+import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { createInterface } from "node:readline";
+import { chromium } from "playwright";
+import { preview } from "vite";
+
+const root = join(import.meta.dirname, "../..");
+
+/** Ekrandaki sayı: basamaklar boşlukla (bölünmeyen) ayrılır, ondalık noktadır. */
+export const shown = (v, digits) => {
+  const [whole, rest] = v.toFixed(digits).split(".");
+  return whole.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + (rest ? `.${rest}` : "");
+};
+/** Menüdeki yeri. */
+const MENU = {
+  Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…"],
+  Görünüm: ["Tümünü göster"],
+  Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak"],
+};
+/** Menüden bir iş. */
+export const menu = (page) => async (item) => {
+  const [title] = Object.entries(MENU).find(([, items]) => items.includes(item));
+  await page.getByRole("menuitem", { name: title, exact: true }).click();
+  await page.getByRole("menu", { name: title }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
+};
+
+export async function start({ file, engine = "webgl2", port, viewport, scale = 1 }) {
+
+  const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
+  execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
+
+  // arazi hesapları Rust çekirdeğinden gelir: satır başına bir istek, bir yanıt
+  const terrain = spawn(join(root, "target/release/examples/arazi"), [join(root, "testdata", file), join(dirname(bin), "kurtarma")], { stdio: ["pipe", "pipe", "inherit"] });
+  const replies = createInterface({ input: terrain.stdout })[Symbol.asyncIterator]();
+  let queue = Promise.resolve();
+  const ask = (q) => (queue = queue.then(async () => (terrain.stdin.write(`${JSON.stringify(q)}\n`), JSON.parse((await replies.next()).value))));
+
+  const drawing = {
+    name: "cizim",
+    configurePreviewServer: (s) => void s.middlewares.use("/__cizim", (_, res) => createReadStream(bin).pipe(res)),
+  };
+  const server = await preview({ root: join(root, "app"), preview: { port }, plugins: [drawing] });
+  const crash = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"]; // ilk karede kopar
+  const args = engine === "otomatik" ? crash : engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
+  const browser = await chromium.launch({ args });
+  const stop = async () => {
+    terrain.kill();
+    await browser.close();
+    await server.close();
+  };
+  const page = await browser.newPage({ viewport, deviceScaleFactor: scale });
+  const problems = [];
+  page.on("pageerror", (e) => problems.push(String(e)));
+  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  await page.exposeFunction("arazi", ask);
+  await page.exposeFunction("landxmlYaz", (args) => ask({ ...args, cmd: "save", path: projectFile(args.path) }));
+  // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
+  const projectFile = (path) => join(dirname(bin), path.split(/[\\/]/).pop());
+  await page.exposeFunction("proje", async (cmd, args) => {
+    const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
+    return cmd === "projectSave" ? args.path : r;
+  });
+  // modüllerin yazdığı dosyalar da geçici klasöre gider
+  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job?.path && { job: { ...q.job, path: projectFile(q.job.path) } }) } }));
+  /** Diskteki kurtarma kopyaları. */
+  const copies = () => {
+    const dir = join(dirname(bin), "kurtarma");
+    return existsSync(dir) ? readdirSync(dir).filter((n) => /^\d.*\.pegax$/.test(n)).map((n) => JSON.parse(readFileSync(join(dir, n), "utf8"))) : [];
+  };
+  const until = async (ok, what) => {
+    for (let k = 0; !ok(copies()); k++) {
+      assert.ok(k < 100, `${what}: ${JSON.stringify(copies()).slice(0, 300)}`);
+      await page.waitForTimeout(100);
+    }
+  };
+  await page.exposeFunction("araziTampon", async (cmd, more) => {
+    const path = `${bin}.arazi`;
+    await ask({ cmd, path, ...more });
+    return readFileSync(path).toString("base64");
+  });
+  await page.addInitScript(
+    ([engine, file]) => {
+      localStorage.setItem("cizici", engine);
+      window.sonraki = `C:\\Projeler\\${file}`;
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
+      // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
+      const { clearRect, stroke } = CanvasRenderingContext2D.prototype;
+      Object.assign(CanvasRenderingContext2D.prototype, {
+        clearRect(...a) { this.cizilen = []; clearRect.apply(this, a); },
+        stroke(...a) { (this.cizilen ??= []).push(this.strokeStyle); stroke.apply(this, a); },
+      });
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
+      window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: (f) => ((window.dinleyen = f), 1),
+        invoke: async (cmd, args) => {
+          if (cmd === "plugin:event|listen") return args.event === "tauri://close-requested" ? 1 : 0;
+          if (cmd === "plugin:event|unlisten") return;
+          if (cmd === "plugin:window|destroy") return void (window.kapandi = true);
+          if (cmd === "plugin:dialog|message") return (window.soruldu = (window.soruldu ?? 0) + 1), window.cevap;
+          if (cmd === "plugin:dialog|open") return (window.acmaBasligi = args.options.title), args.options.title ? window.cizimYeri : window.sonraki;
+          if (cmd === "startup_file") {
+            const path = sessionStorage.getItem("baslangic");
+            sessionStorage.removeItem("baslangic");
+            return path;
+          }
+          if (cmd === "project_save") return window.proje("projectSave", args);
+          if (cmd === "project_restore") return window.proje("projectRestore", args);
+          if (cmd.startsWith("recovery_")) {
+            if (cmd === "recovery_write" && window.diskDolu) throw { code: "save_io", detail: "disk dolu" };
+            const r = await window.proje(cmd.replace(/_(.)/, (_, c) => c.toUpperCase()), args ?? {});
+            if (r.code) throw r;
+            return r;
+          }
+          if (cmd === "project_open") {
+            const r = await window.proje("projectOpen", args);
+            if (r.code) throw r;
+            return r;
+          }
+          if (cmd === "plugin:dialog|save") return (window.onerilen = args.options.defaultPath), window.kayitYolu;
+          if (cmd === "save_drawing") {
+            if (args.path.includes("dolu")) throw { code: "save_io", detail: "disk dolu" };
+            return { written: 1234, dropped: args.path.includes("eksik") ? 5 : 0, outlined: args.path.endsWith(".ncz") ? 7 : 0 };
+          }
+          if (cmd === "crs_list")
+            return [[5254, "ITRF96 TM30", "Türkiye"], [32635, "WGS84 UTM 35N", ""], [2320, "ED50 / TM30", "Türkiye"], ...Array.from({ length: 150 }, (_, i) => [9000 + i, `Deneme ${i}`, "Utopya"])];
+          if (cmd === "locate") {
+            window.istek = (window.istek ?? 0) + 1;
+            window.suren = (window.suren ?? 0) + 1;
+            window.enCok = Math.max(window.enCok ?? 0, window.suren);
+            await new Promise((r) => setTimeout(r, 30));
+            window.suren--;
+            window.son = args;
+            return args.epsg === 2320 ? null : { lat: 39.5, lon: 30.25, inside: args.epsg === 5254, undulation: 37.456, model: "TG-20" };
+          }
+          if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
+          if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
+          if (cmd === "terrain_heights") return window.arazi({ cmd: "heights", ...args });
+          if (cmd === "plugin:app|version") return "0.0.0";
+          if (cmd === "terrain_pick") return window.arazi({ cmd: "pick", ...args });
+          if (cmd === "drawing_notes") return window.arazi({ cmd: "notes" });
+          if (cmd === "landxml_routes") {
+            const r = await window.arazi({ cmd: "routes", path: args.path });
+            if (r.code) throw r;
+            return r;
+          }
+          if (cmd === "terrain_save" && args.path.endsWith(".xml")) return window.landxmlYaz(args);
+          if (cmd === "terrain_save") return (window.kaydedilen = args.path), (window.yolKaydi = args.road), { written: 3000, dropped: 0, outlined: 0 };
+          if (cmd === "terrain_overlay" || cmd === "terrain_sections" || cmd === "terrain_road")
+            return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "terrain_update") {
+            (window.ayarlar ??= []).push(args.settings);
+            await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
+            return window.arazi({ cmd: "update", settings: args.settings });
+          }
+          const buffer = async (cmd, more) => Uint8Array.from(atob(await window.araziTampon(cmd, more)), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "edit") {
+            const r = await window.arazi({ cmd: "edit", request: args.request });
+            if (r?.code === "edit") throw r;
+            return r;
+          }
+          if (cmd === "show_output") return void (window.gosterilen = args.path);
+          if (cmd === "task") {
+            const r = await window.gorev(args.task);
+            if (r?.code) throw r;
+            return r;
+          }
+          if (cmd === "edit_view") {
+            const b = await buffer("view", { redraw: args.redraw });
+            window.cizilenDuzen = (window.cizilenDuzen ?? 0) + 1;
+            return b;
+          }
+          if (cmd !== "open_drawing") throw new Error(cmd);
+          if (args.path === null) return buffer("blank");
+          if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
+          if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
+          await window.arazi({ cmd: "open" });
+          return (await fetch("/__cizim")).arrayBuffer();
+        },
+      };
+    },
+    [engine, file],
+  );
+  if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
+  await page.goto(`http://localhost:${port}`);
+  return { page, problems, ask, bin, copies, until, projectFile, stop };
+}

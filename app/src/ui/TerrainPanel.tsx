@@ -8,6 +8,9 @@ import {
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
+import { area as signedArea } from "./draft";
+import type { TerrainBrief } from "./Explorer";
+import { PanelHead } from "./form";
 import { SectionChart } from "./SectionChart";
 
 type Point = { x: number; y: number };
@@ -16,11 +19,19 @@ export interface TerrainHandle {
   click(p: Point): void;
   /** Sağ tık: süren çizimi bitirir ya da aracı bırakır. */
   finish(): void;
+  /** Kazı ve dolgunun sınırı. */
+  boundary(p: [number, number][]): void;
+  show(tab: "surface" | "road"): void;
 }
 
 interface Props {
   ref: Ref<TerrainHandle>;
   open: boolean;
+  onClose(): void;
+  /** imlecin altındaki zemin kotu */
+  onHeight(z: number | null): void;
+  /** sonuçların proje gezginindeki özeti */
+  onBrief(b: TerrainBrief): void;
   /** tıklama ve tuşlar çizim panelinin */
   passive: boolean;
   /** bir araç seçildi: tıklamalar bu panele gelmeli */
@@ -49,6 +60,7 @@ interface Form {
   /** "", "level" ya da kaynak */
   reference: string;
   level: string;
+  boundary: [number, number][];
   showTriangles: boolean;
   quality: boolean;
   edits: Edit[];
@@ -58,7 +70,7 @@ interface Form {
   road: RoadForm;
 }
 const EMPTY: Form = {
-  ground: "", breaklines: true, maxEdge: "", interval: "", reference: "", level: "", showTriangles: false, quality: false,
+  ground: "", breaklines: true, maxEdge: "", interval: "", reference: "", level: "", boundary: [], showTriangles: false, quality: false,
   edits: [], section: [], station: "", half: "20", road: EMPTY_ROAD,
 };
 
@@ -85,6 +97,7 @@ function settingsOf(f: Form): TerrainSettings | null {
       f.reference === "level" ? (level === null ? { kind: "none" } : { kind: "level", z: level })
       : f.reference ? { kind: "surface", source: parseSource(f.reference) }
       : { kind: "none" },
+    boundary: f.boundary,
     showTriangles: f.showTriangles,
     quality: f.quality,
     edits: f.edits,
@@ -100,6 +113,7 @@ function formOf(s: TerrainSettings): Form {
     ground: source(s.ground), breaklines: s.breaklines, maxEdge: s.maxEdge ? formatExact(s.maxEdge) : "", interval: formatExact(s.interval),
     reference: s.reference.kind === "surface" ? source(s.reference.source) : s.reference.kind === "level" ? "level" : "",
     level: s.reference.kind === "level" ? formatExact(s.reference.z) : "",
+    boundary: s.boundary,
     showTriangles: s.showTriangles, quality: s.quality, edits: s.edits,
     section: s.section.path, station: formatExact(s.section.station), half: s.section.half ? formatExact(s.section.half) : "",
     road: roadForm(s.road),
@@ -128,6 +142,7 @@ const drawing = (t: Tool | null) => t === "section" || t === "road";
 /** Eleman, imlece en çok bu kadar piksel uzakta aranır. */
 const REACH = 10;
 const HIGHLIGHT = "#ffffff";
+const BOUNDARY = "#f5a524";
 const LINE = "#ff7ad9";
 /** yol: eksen, platform kenarı, şev ucu, some hattı */
 const [AXIS, EDGE, TOE, BENCH, TANGENT] = ["#ff5c5c", "#e6e9ec", "#5fbf6a", "#4fb8c9", "#7d8894"];
@@ -157,7 +172,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -182,6 +197,8 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
   const work = useRef({ live: true, open, passive, sources: -1, wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
     /** eklenen, henüz sonucu görülmeyen düzeltme */
     fresh: -1,
+    /** yüzey kuruldu: imleç kotu panel kapalıyken de okunur */
+    built: false,
     draft: [] as [number, number][],
     hover: null as Pick | null,
     /** kesit grafiklerinde imlecin planda gösterilen yeri */
@@ -199,10 +216,11 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
     c.asking = true;
     try {
       for (;;) {
-        const at = c.open ? c.at : null;
+        const at = c.open || c.built ? c.at : null;
         const s = at && (await terrainAt(at.x, at.y).catch(() => null));
         if (!c.live) return;
         if (at && c.at !== at) continue;
+        onHeight(s?.z ?? null);
         z.current!.value = s ? `${formatNumber(s.z, 3)} m` : "–";
         slope.current!.value = s?.slope != null ? `%${formatNumber(s.slope, 2)}` : "–";
         aspect.current!.value = s?.aspect != null ? `${formatNumber(s.aspect, 2)} grad` : "–";
@@ -217,7 +235,8 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
     const c = work.current;
     const s: Sketch = { shapes: [], marks: [] };
     if (c.open) {
-      const { section, station, half } = c.form;
+      const { section, station, half, boundary } = c.form;
+      if (boundary.length && c.tab === "surface") s.shapes.push({ points: boundary, color: BOUNDARY, closed: true, dashed: true });
       const at = c.at && ([c.at.x, c.at.y] as [number, number]);
       if (c.road && c.tool !== "road") {
         for (const points of c.road.benches) s.shapes.push({ points, color: BENCH, width: 1 });
@@ -380,13 +399,18 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
     cursor(p) {
       const c = work.current;
       c.at = p;
+      if (c.open || c.built) void ask();
       if (!c.open) return;
-      void ask();
       if (drawing(c.tool) || c.moving >= 0) paint();
       else if (editTool(c.tool)) void seek();
     },
     click: (p) => void click(p),
     finish,
+    boundary: (boundary) => {
+      setTab("surface");
+      setForm((f) => ({ ...f, boundary }));
+    },
+    show: setTab,
   }));
 
   const save = async (road: boolean) => {
@@ -450,6 +474,7 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
           }
         }
         if (c.wanted || !c.live) continue;
+        c.built = !!r.surface;
         setReport(r);
         setError("");
         void ask();
@@ -496,11 +521,25 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
         setChoices(list);
         if (!first) return;
         if (initial && !choices) setForm(formOf(initial));
-        else if (list.length) setForm(fresh(list));
+        else if (list.length) setForm((f) => ({ ...fresh(list), boundary: f.boundary }));
       },
       (e) => work.current.live && setError(errorText(e)),
     );
   }, [open, revision]);
+
+  const nameOf = (s: string) => {
+    const c = s && s !== "level" && choices?.find((c) => JSON.stringify(c.source) === s);
+    return c ? c.layer || t("terrainAll") : "";
+  };
+  const level = form.reference === "level" ? parseNumber(form.level) : null;
+  useEffect(() => {
+    onBrief({
+      ground: report?.surface ? nameOf(form.ground) : "",
+      reference: level !== null && Number.isFinite(level) ? t("explorerPlatform", `${level >= 0 ? "+" : ""}${formatNumber(level, 2)}`) : nameOf(form.reference),
+      net: report?.volume?.area ? report.volume.cut - report.volume.fill : null,
+      road: report?.road && !report.road.problems.length ? { length: report.road.length, net: report.road.cut - report.road.fill } : null,
+    });
+  }, [report]);
 
   const settings = settingsOf(form);
   const key = settings && JSON.stringify(settings);
@@ -577,7 +616,7 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
 
   return (
     <aside className="terrain" hidden={!open} aria-label={t("terrain")} onKeyDown={(e) => e.key === "Home" && e.stopPropagation()}>
-      <h2>{t("terrain")} {working && <small role="status">{t("terrainWorking")}</small>}</h2>
+      <PanelHead title={t("terrain")} onClose={onClose}>{working && <small role="status"> {t("terrainWorking")}</small>}</PanelHead>
       {!!choices?.length && (
         <div className="tabs" role="tablist">
           {([["surface", "surfaceTab"], ["road", "road"]] as const).map(([k, name]) => (
@@ -617,6 +656,12 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
             </select>
           </label>
           {form.reference === "level" && number("level", t("terrainLevelValue"), finite)}
+          {form.boundary.length > 0 && (
+            <div className="boundary" title={t("terrainBoundaryHint")}>
+              <span>{t("terrainBoundary", formatCount(form.boundary.length), formatNumber(Math.abs(signedArea(form.boundary)), 2))}</span>
+              <button onClick={() => set({ boundary: [] })}>{t("terrainBoundaryClear")}</button>
+            </div>
+          )}
           {report && !s && form.ground && !working && <p className="warn">{t("terrainFailed")}</p>}
           {s && s.duplicates > 0 && <p className="warn">{t("terrainDuplicates", formatCount(s.duplicates))}</p>}
           {s && s.failedBreaklines > 0 && <p className="warn">{t("terrainFailedBreaklines", formatCount(s.failedBreaklines))}</p>}

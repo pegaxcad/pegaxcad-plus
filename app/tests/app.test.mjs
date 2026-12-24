@@ -5,14 +5,10 @@
  * (CI makinesinin yazılım ekran kartında WebGPU çöküyor). EKRAN=<klasör> verilirse ekran görüntüleri yazılır.
  */
 import assert from "node:assert/strict";
-import { execFileSync, spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { createInterface } from "node:readline";
-import { chromium } from "playwright";
-import { preview } from "vite";
 import { modules } from "./moduller.mjs";
+import { menu, shown, start } from "./ortam.mjs";
 
 const root = join(import.meta.dirname, "../..");
 const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
@@ -20,183 +16,40 @@ const engine = process.env.CIZICI ?? "webgl2";
 const port = Number(process.env.PORT) || (engine !== "webgl2" ? 4178 : 4179);
 const shots = process.env.EKRAN;
 
-const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
-execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
-
-// arazi hesapları Rust çekirdeğinden gelir: satır başına bir istek, bir yanıt
-const terrain = spawn(join(root, "target/release/examples/arazi"), [join(root, "testdata", file), join(dirname(bin), "kurtarma")], { stdio: ["pipe", "pipe", "inherit"] });
-const replies = createInterface({ input: terrain.stdout })[Symbol.asyncIterator]();
-let queue = Promise.resolve();
-const ask = (q) => (queue = queue.then(async () => (terrain.stdin.write(`${JSON.stringify(q)}\n`), JSON.parse((await replies.next()).value))));
-
-const drawing = {
-  name: "cizim",
-  configurePreviewServer: (s) => void s.middlewares.use("/__cizim", (_, res) => createReadStream(bin).pipe(res)),
-};
-const server = await preview({ root: join(root, "app"), preview: { port }, plugins: [drawing] });
-const crash = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"]; // ilk karede kopar
-const args = engine === "otomatik" ? crash : engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
-const browser = await chromium.launch({ args });
+const { page, problems, ask, bin, copies, until, projectFile, stop } = await start({ file, engine, port, viewport: { width: 1280, height: 800 }, scale: shots ? 2 : 1 });
 try {
-  const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, deviceScaleFactor: shots ? 2 : 1 });
-  const problems = [];
-  page.on("pageerror", (e) => problems.push(String(e)));
-  page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
-  await page.exposeFunction("arazi", ask);
-  await page.exposeFunction("landxmlYaz", (args) => ask({ ...args, cmd: "save", path: projectFile(args.path) }));
-  // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
-  const projectFile = (path) => join(dirname(bin), path.split(/[\\/]/).pop());
-  await page.exposeFunction("proje", async (cmd, args) => {
-    const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
-    return cmd === "projectSave" ? args.path : r;
-  });
-  // modüllerin yazdığı dosyalar da geçici klasöre gider
-  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job?.path && { job: { ...q.job, path: projectFile(q.job.path) } }) } }));
-  /** Diskteki kurtarma kopyaları. */
-  const copies = () => {
-    const dir = join(dirname(bin), "kurtarma");
-    return existsSync(dir) ? readdirSync(dir).filter((n) => /^\d.*\.pegax$/.test(n)).map((n) => JSON.parse(readFileSync(join(dir, n), "utf8"))) : [];
-  };
-  const until = async (ok, what) => {
-    for (let k = 0; !ok(copies()); k++) {
-      assert.ok(k < 100, `${what}: ${JSON.stringify(copies()).slice(0, 300)}`);
-      await page.waitForTimeout(100);
-    }
-  };
-  await page.exposeFunction("araziTampon", async (cmd, more) => {
-    const path = `${bin}.arazi`;
-    await ask({ cmd, path, ...more });
-    return readFileSync(path).toString("base64");
-  });
-  await page.addInitScript(
-    ([engine, file]) => {
-      localStorage.setItem("cizici", engine);
-      window.sonraki = `C:\\Projeler\\${file}`;
-      Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
-      // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
-      const { clearRect, stroke } = CanvasRenderingContext2D.prototype;
-      Object.assign(CanvasRenderingContext2D.prototype, {
-        clearRect(...a) { this.cizilen = []; clearRect.apply(this, a); },
-        stroke(...a) { (this.cizilen ??= []).push(this.strokeStyle); stroke.apply(this, a); },
-      });
-      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
-      window.__TAURI_INTERNALS__ = {
-        metadata: { currentWindow: { label: "main" } },
-        transformCallback: (f) => ((window.dinleyen = f), 1),
-        invoke: async (cmd, args) => {
-          if (cmd === "plugin:event|listen") return args.event === "tauri://close-requested" ? 1 : 0;
-          if (cmd === "plugin:event|unlisten") return;
-          if (cmd === "plugin:window|destroy") return void (window.kapandi = true);
-          if (cmd === "plugin:dialog|message") return (window.soruldu = (window.soruldu ?? 0) + 1), window.cevap;
-          if (cmd === "plugin:dialog|open") return (window.acmaBasligi = args.options.title), args.options.title ? window.cizimYeri : window.sonraki;
-          if (cmd === "startup_file") {
-            const path = sessionStorage.getItem("baslangic");
-            sessionStorage.removeItem("baslangic");
-            return path;
-          }
-          if (cmd === "project_save") return window.proje("projectSave", args);
-          if (cmd === "project_restore") return window.proje("projectRestore", args);
-          if (cmd.startsWith("recovery_")) {
-            if (cmd === "recovery_write" && window.diskDolu) throw { code: "save_io", detail: "disk dolu" };
-            const r = await window.proje(cmd.replace(/_(.)/, (_, c) => c.toUpperCase()), args ?? {});
-            if (r.code) throw r;
-            return r;
-          }
-          if (cmd === "project_open") {
-            const r = await window.proje("projectOpen", args);
-            if (r.code) throw r;
-            return r;
-          }
-          if (cmd === "plugin:dialog|save") return (window.onerilen = args.options.defaultPath), window.kayitYolu;
-          if (cmd === "save_drawing") {
-            if (args.path.includes("dolu")) throw { code: "save_io", detail: "disk dolu" };
-            return { written: 1234, dropped: args.path.includes("eksik") ? 5 : 0, outlined: args.path.endsWith(".ncz") ? 7 : 0 };
-          }
-          if (cmd === "crs_list")
-            return [[5254, "ITRF96 TM30", "Türkiye"], [32635, "WGS84 UTM 35N", ""], [2320, "ED50 / TM30", "Türkiye"], ...Array.from({ length: 150 }, (_, i) => [9000 + i, `Deneme ${i}`, "Utopya"])];
-          if (cmd === "locate") {
-            window.istek = (window.istek ?? 0) + 1;
-            window.suren = (window.suren ?? 0) + 1;
-            window.enCok = Math.max(window.enCok ?? 0, window.suren);
-            await new Promise((r) => setTimeout(r, 30));
-            window.suren--;
-            window.son = args;
-            return args.epsg === 2320 ? null : { lat: 39.5, lon: 30.25, inside: args.epsg === 5254, undulation: 37.456, model: "TG-20" };
-          }
-          if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
-          if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
-          if (cmd === "terrain_pick") return window.arazi({ cmd: "pick", ...args });
-          if (cmd === "drawing_notes") return window.arazi({ cmd: "notes" });
-          if (cmd === "landxml_routes") {
-            const r = await window.arazi({ cmd: "routes", path: args.path });
-            if (r.code) throw r;
-            return r;
-          }
-          if (cmd === "terrain_save" && args.path.endsWith(".xml")) return window.landxmlYaz(args);
-          if (cmd === "terrain_save") return (window.kaydedilen = args.path), (window.yolKaydi = args.road), { written: 3000, dropped: 0, outlined: 0 };
-          if (cmd === "terrain_overlay" || cmd === "terrain_sections" || cmd === "terrain_road")
-            return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
-          if (cmd === "terrain_update") {
-            (window.ayarlar ??= []).push(args.settings);
-            await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
-            return window.arazi({ cmd: "update", settings: args.settings });
-          }
-          const buffer = async (cmd, more) => Uint8Array.from(atob(await window.araziTampon(cmd, more)), (c) => c.charCodeAt(0)).buffer;
-          if (cmd === "edit") {
-            const r = await window.arazi({ cmd: "edit", request: args.request });
-            if (r?.code === "edit") throw r;
-            return r;
-          }
-          if (cmd === "show_output") return void (window.gosterilen = args.path);
-          if (cmd === "task") {
-            const r = await window.gorev(args.task);
-            if (r?.code) throw r;
-            return r;
-          }
-          if (cmd === "edit_view") {
-            const b = await buffer("view", { redraw: args.redraw });
-            window.cizilenDuzen = (window.cizilenDuzen ?? 0) + 1;
-            return b;
-          }
-          if (cmd !== "open_drawing") throw new Error(cmd);
-          if (args.path === null) return buffer("blank");
-          if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
-          if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
-          await window.arazi({ cmd: "open" });
-          return (await fetch("/__cizim")).arrayBuffer();
-        },
-      };
-    },
-    [engine, file],
-  );
-  if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
-  await page.goto(`http://localhost:${port}`);
   const changes = { overlayChanged: 0, sectionsChanged: 0, roadChanged: 0 };
   const footer = page.locator("footer");
+  const choose = menu(page);
+  /** Çizici kuruldu; adını verir. */
+  const drawn = async (kind, more) => (await page.locator(kind ? `footer[data-renderer="${kind}"]` : "footer[data-renderer^=Web]").waitFor(more), footer.getAttribute("data-renderer"));
   const shot = (n) => shots && page.screenshot({ path: join(shots, `${engine}-${n}.png`) });
   /** Tuvalin (yazısız) zeminden farklı piksel sayısı. */
   const ink = async () => {
+    // koordinat kareleri, kuzey oku ve ölçek çizimin parçası değildir
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const png = (await page.locator(".canvas").screenshot()).toString("base64");
+    const png = (await page.locator(".canvas").screenshot({ style: ".decor { visibility: hidden }" })).toString("base64");
     return page.evaluate(async (b64) => {
       const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
       const c = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
       c.drawImage(bmp, 0, 0);
       const p = c.getImageData(0, 0, bmp.width, bmp.height).data;
       let n = 0;
-      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - 0x11) + Math.abs(p[i + 1] - 0x14) + Math.abs(p[i + 2] - 0x17) > 30) n++;
+      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - 0x0a) + Math.abs(p[i + 1] - 0x0c) + Math.abs(p[i + 2] - 0x10) > 30) n++;
       return n;
     }, png);
   };
-  const cursor = async () => (await page.locator("footer output").allInnerTexts()).slice(0, 2).map(Number);
+  const cursor = async () => (await page.locator("footer output").allInnerTexts()).slice(0, 2).map((v) => Number(v.replace(/\s/g, "")));
 
   await page.getByRole("heading", { name: "Açık çizim yok" }).waitFor();
   await shot("bos");
   await page.keyboard.press("Control+o");
+  await page.locator(".explorer").getByText("Katmanlar", { exact: true }).click();
+  await page.locator(".explorer").getByText("Koordinat sistemi", { exact: true }).click();
   await page.locator("aside li").first().waitFor();
-  await footer.getByText({ webgpu: "WebGPU", webgl2: "WebGL2", otomatik: /WebGPU|WebGL2/ }[engine]).waitFor();
+  await drawn({ webgpu: "WebGPU", webgl2: "WebGL2" }[engine]);
   // WebGPU ilk karelerden sonra kopabilir: geçiş olacaksa bitmesi beklenir (olmazsa WebGPU ile sürer)
-  if (engine === "otomatik") await footer.getByText("WebGL2").waitFor({ timeout: 5000 }).catch(() => {});
+  if (engine === "otomatik") await drawn("WebGL2", { timeout: 5000 }).catch(() => {});
   assert.equal(await page.locator("header .file").innerText(), basename(file));
   // okurken çıkan notlar
   if (file === "sentetik.xml") {
@@ -228,7 +81,7 @@ try {
 
   // koordinat sistemi: imlecin enlemi, boylamı, geoidi; aynı anda tek istek, sonuç imlecin son yerine ait
   const place = async (want) => {
-    await page.waitForFunction((w) => [...document.querySelectorAll("footer output")].slice(2).map((o) => o.value).join(" ") === w, want);
+    await page.waitForFunction((w) => [...document.querySelectorAll(".place output")].map((o) => o.value).join(" ") === w, want);
   };
   await page.mouse.move(500, 300, { steps: 20 });
   await page.mouse.move(700, 450, { steps: 20 });
@@ -246,7 +99,7 @@ try {
   assert.equal(await footer.getByRole("option").count(), 1);
   await shot("sistem");
   await page.keyboard.press("Enter");
-  assert.equal(await pick.innerText(), "ED50 / TM30");
+  assert.equal(await pick.innerText(), "EPSG:2320 ED50 / TM30");
   await page.mouse.move(701, 450);
   await place("– – –"); // dünya dışına düşen konum
   await footer.getByText("alan dışı").waitFor();
@@ -258,7 +111,7 @@ try {
   await pick.click();
   await page.keyboard.press("ArrowDown");
   await page.keyboard.press("Enter");
-  assert.equal(await pick.innerText(), "WGS84 UTM 35N");
+  assert.equal(await pick.innerText(), "EPSG:32635 WGS84 UTM 35N");
   await page.mouse.move(700, 450);
   await place("39.50000000° 30.25000000° 37.46 m (TG-20)");
   assert.ok(await footer.getByText("alan dışı").isVisible());
@@ -266,7 +119,8 @@ try {
   await pick.blur();
   // dar pencerede uzun durum çubuğu çizim alanını taşırmaz
   await page.setViewportSize({ width: 800, height: 800 });
-  assert.equal(await page.locator(".stage").evaluate((e) => e.getBoundingClientRect().right), 800);
+  const edges = await page.evaluate(() => [".stage", ".properties"].map((q) => (({ left, right }) => ({ left, right }))(document.querySelector(q).getBoundingClientRect())));
+  assert.ok(edges[1].right === 800 && edges[0].right === edges[1].left && edges[0].left < edges[0].right, JSON.stringify(edges));
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // tümünü göster: başlangıç görünümüne döner
@@ -295,7 +149,7 @@ try {
   const panel = page.getByRole("complementary", { name: "Arazi" });
   const ready = () => panel.getByText("Hesaplanıyor…").waitFor({ state: "detached" });
   const row = (name) => panel.locator("dt", { hasText: name }).first().locator("+ dd").innerText();
-  await page.getByRole("button", { name: "Arazi" }).click();
+  await choose("Arazi");
   if (!choices.length) await panel.getByText(/^Bu çizimde yüzey kaynağı yok/).waitFor();
   else {
     await page.getByRole("button", { name: "Tümünü kapat" }).click();
@@ -303,7 +157,7 @@ try {
     await ready();
     const area = await row("Plan alanı");
     const report = await ask({ cmd: "update", settings: { ground: choices[0].source, breaklines: true } });
-    assert.equal(area, `${report.surface.area.toLocaleString("tr", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m²`);
+    assert.equal(area, `${shown(report.surface.area, 1)} m²`);
     await page.keyboard.press("Home");
     const contours = await ink();
     assert.ok(contours > 500, `eşyükselti görünmüyor: ${contours}`);
@@ -332,8 +186,8 @@ try {
     await panel.getByLabel("Kot (m)", { exact: true }).fill(String(Math.floor(report.surface.zMin)));
     await panel.getByText("Ortak alan").waitFor();
     await ready();
-    assert.equal(await row("Dolgu"), "0,0 m³");
-    assert.notEqual(await row("Kazı"), "0,0 m³");
+    assert.equal(await row("Dolgu"), "0.0 m³");
+    assert.notEqual(await row("Kazı"), "0.0 m³");
     await shot("arazi");
     // imleçte kot: yüzeyin üstünde bir yer aranır
     const stage = await page.locator(".stage").boundingBox();
@@ -343,7 +197,7 @@ try {
       await page.waitForTimeout(15);
       heights.push(await panel.locator("output").first().innerText());
     }
-    const seen = heights.filter((h) => h !== "–").map((h) => Number(h.replace(/[^\d,-]/g, "").replace(",", ".")));
+    const seen = heights.filter((h) => h !== "–").map((h) => Number(h.replace(/[^\d.-]/g, "")));
     assert.ok(seen.length && seen.every((z) => z >= report.surface.zMin - 0.001 && z <= report.surface.zMax + 0.001), `imleç kotu: ${heights}`);
     // düzeltme: imlecin altındaki köşenin kotu; hacim yenilenir, Ctrl+Z geri alır
     await page.evaluate(() => (window.gecikme = 0));
@@ -360,7 +214,7 @@ try {
     const near = [stage.x + (stage.width * (on % 10)) / 10, stage.y + (stage.height * on) / 60];
     const place = [world[0][0] + (near[0] - m0[0]) / k, world[0][1] - (near[1] - m0[1]) / k];
     const v = await ask({ cmd: "pick", tool: "setZ", x: place[0], y: place[1], max: 1e6 });
-    const tr = (n, d) => n.toLocaleString("tr", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+    const tr = (n, d) => n.toFixed(d);
     const cut = await row("Kazı");
     await panel.getByRole("button", { name: "Kot değiştir" }).click();
     await page.mouse.move(...screen(v.x, v.y));
@@ -435,7 +289,7 @@ try {
     // yüzeyi kaydet
     await page.evaluate(() => (window.kayitYolu = "C:\\x\\zemin.dwg"));
     await panel.getByRole("button", { name: "Yüzeyi kaydet…" }).click();
-    await page.getByRole("status").getByText("3.000 nesne yazıldı.").waitFor();
+    await page.getByRole("status").getByText("3 000 nesne yazıldı.").waitFor();
     assert.match(await page.evaluate(() => window.onerilen), /-yuzey\.(dwg|ncz)$/);
     assert.equal(await page.evaluate(() => window.kaydedilen), "C:\\x\\zemin.dwg");
     await page.getByRole("button", { name: "Kapat", exact: true }).click();
@@ -462,10 +316,10 @@ try {
       let road = await roadOf();
       assert.deepEqual(road.problems, []);
       const row = (name) => panel.locator(`dt:text-is("${name}") + dd`).first().innerText();
-      const shown = (v, digits, unit) => `${v.toLocaleString("tr", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${unit}`;
-      assert.equal(await row("Yol boyu"), shown(road.length, 2, "m"));
-      assert.equal(await row("Kazı"), shown(road.cut, 1, "m³"));
-      assert.equal(await row("Dolgu"), shown(road.fill, 1, "m³"));
+      const measured = (v, digits, unit) => `${shown(v, digits)} ${unit}`;
+      assert.equal(await row("Yol boyu"), measured(road.length, 2, "m"));
+      assert.equal(await row("Kazı"), measured(road.cut, 1, "m³"));
+      assert.equal(await row("Dolgu"), measured(road.fill, 1, "m³"));
       assert.equal(await panel.locator(".issues li").count(), road.issues.length);
       const last = panel.locator(".issues li button").last();
       await last.scrollIntoViewIfNeeded();
@@ -515,8 +369,8 @@ try {
         await ready();
         const stripped = await roadOf();
         assert.ok(stripped.strip > 0 && Math.abs(stripped.fill - stripped.cut - stripped.strip - (old.fill - old.cut)) < 1e-6 * (1 + old.fill), "sıyırma dengesi");
-        assert.equal(await row("Sıyırma"), shown(stripped.strip, 1, "m³"));
-        assert.equal(await row("Sıyırma alanı"), shown(stripped.cross.strip, 2, "m²"));
+        assert.equal(await row("Sıyırma"), measured(stripped.strip, 1, "m³"));
+        assert.equal(await row("Sıyırma alanı"), measured(stripped.cross.strip, 2, "m²"));
         await page.getByRole("region", { name: /^En kesit/ }).getByText("Sıyrılmış", { exact: true }).waitFor();
         const corners = async () => (await roadCross.locator("path").first().getAttribute("d")).match(/[ML]/g).length;
         const plain = await corners();
@@ -614,7 +468,7 @@ try {
           const L = round.length;
           const [p, q] = [0.3, 0.6].map((k) => Math.round((12000 + L * k) * 10) / 10);
           const back = Math.round(L * 2) / 10;
-          const text = (v) => String(Math.round(v * 1e6) / 1e6).replace(".", ",");
+          const text = (v) => String(Math.round(v * 1e6) / 1e6);
           const field = (i, k) => panel.getByLabel(`${i}. ${k} (m)`);
           const pvi = () => Promise.all([1, 2, 3].map((i) => panel.getByLabel(`${i}. İstasyon`).inputValue()));
           const lineStart = (await sent()).pvis;
@@ -651,7 +505,7 @@ try {
           assert.equal(await place.getAttribute("aria-invalid"), "true", "atlanan istasyon kabul edildi");
           await place.fill(text(q + 5000 - back) + "/3");
           await ready();
-          await page.getByRole("region", { name: /^En kesit, 17\+\d{3},\d\d = 1[67]\+\d{3},\d\d/ }).waitFor();
+          await page.getByRole("region", { name: /^En kesit, 17\+\d{3}\.\d\d = 1[67]\+\d{3}\.\d\d/ }).waitFor();
           await panel.getByRole("button", { name: "Kübajı kopyala" }).click();
           assert.equal((await page.evaluate(() => window.pano)).split("\n").filter((l) => l.split("\t")[0].includes(" = ")).length, 2);
           await field(1, "Geri").scrollIntoViewIfNeeded();
@@ -717,7 +571,7 @@ try {
       await roadLine.waitFor();
       await page.evaluate(() => (window.kayitYolu = "C:\\x\\yol.dwg"));
       await panel.getByRole("button", { name: "Yolu kaydet…" }).click();
-      await page.getByRole("status").getByText("3.000 nesne yazıldı.").waitFor();
+      await page.getByRole("status").getByText("3 000 nesne yazıldı.").waitFor();
       assert.match(await page.evaluate(() => window.onerilen), /-yol\.(dwg|ncz)$/);
       assert.equal(await page.evaluate(() => window.yolKaydi), true);
       await page.getByRole("button", { name: "Kapat", exact: true }).click();
@@ -735,7 +589,7 @@ try {
       // farklı adla: eski dosya kalır, sonraki kayıt yenisine gider
       const first = readFileSync(projectFile("iş.pegax"), "utf8");
       await page.evaluate(() => (window.kayitYolu = "C:\\x\\iş 2.pegax"));
-      await page.getByRole("button", { name: "Projeyi farklı adla kaydet…" }).click();
+      await choose("Projeyi farklı adla kaydet…");
       await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();
       await page.getByRole("button", { name: "Kapat", exact: true }).click();
       assert.equal(await page.evaluate(() => window.onerilen), "C:\\x\\iş.pegax");
@@ -766,13 +620,13 @@ try {
       assert.equal(readFileSync(projectFile("iş.pegax"), "utf8"), project);
       await page.evaluate(() => ((window.cevap = "Vazgeç"), (window.sonraki = "C:\\x\\iş.pegax")));
       const opens = await page.evaluate(() => window.ayarlar.length);
-      await page.getByRole("button", { name: "Aç", exact: true }).click();
+      await choose("Aç…");
       await page.waitForFunction(() => window.soruldu === 1);
       await page.evaluate(() => window.dinleyen({ event: "tauri://close-requested", id: 1 }));
       assert.deepEqual(await page.evaluate(() => [window.soruldu, !!window.kapandi, window.ayarlar.length]), [2, false, opens]);
       await page.evaluate(() => (window.cevap = "Kaydetmeden devam et"));
       await page.getByRole("button", { name: "Tümünü aç" }).click();
-      await page.getByRole("button", { name: "Aç", exact: true }).click();
+      await choose("Aç…");
       await page.waitForFunction((n) => window.ayarlar.length > n, opens);
       await panel.getByRole("tab", { name: "Yol" }).click();
       await roadLine.waitFor();
@@ -795,7 +649,7 @@ try {
       await importRoute(join(root, "testdata/sentetik.xml"));
       await routes.waitFor();
       assert.equal(await routes.getByRole("listitem").count(), 10);
-      assert.ok(await routes.getByRole("button", { name: /Yarım klotoid.*0\+090,00 yerindeki klotoid/ }).isDisabled());
+      assert.ok(await routes.getByRole("button", { name: /Yarım klotoid.*0\+090\.00 yerindeki klotoid/ }).isDisabled());
       assert.ok(await routes.getByRole("button", { name: /Yumurta/ }).isEnabled());
       assert.ok(await routes.getByRole("button", { name: /Bloss.*klotoid değil \(bloss\)/ }).isDisabled());
       assert.equal(await panel.getByText(/\{\d\}|undefined|NaN/).count(), 0, "eksik metin");
@@ -805,7 +659,7 @@ try {
       await routes.waitFor({ state: "detached" });
       assert.equal(await panel.getByLabel("S2 Klotoid (m)").inputValue(), "40");
       assert.equal(await panel.getByLabel("S2 Çıkış (m)").inputValue(), "25");
-      assert.deepEqual(await Promise.all([2, 3, 4, 6].map((i) => panel.getByLabel(`S${i} Dever (%)`).inputValue())), ["5,5", "4,25", "", "7"]);
+      assert.deepEqual(await Promise.all([2, 3, 4, 6].map((i) => panel.getByLabel(`S${i} Dever (%)`).inputValue())), ["5.5", "4.25", "", "7"]);
       await page.waitForFunction(() => window.ayarlar.at(-1).road?.pis.length === 7);
       await ready();
       assert.deepEqual((await sent()).pis[1].ls2, 25);
@@ -814,8 +668,8 @@ try {
         const got = await roadOf();
         assert.deepEqual(got.problems, []);
         await roadLine.waitFor();
-        await panel.getByText(/^S2 · sapma 32,41° · teğet [\d,]+ \/ [\d,]+ m$/).waitFor();
-        await page.getByRole("button", { name: "Tümünü göster" }).click();
+        await panel.getByText(/^S2 · sapma 32\.41° · teğet [\d.]+ \/ [\d.]+ m$/).waitFor();
+        await choose("Tümünü göster");
         await shot("landxml-yol");
         // yumurta eğrileri ve başlangıç km'siyle alma
         await importRoute(join(root, "testdata/sentetik.xml"));
@@ -824,7 +678,7 @@ try {
         await ready();
         const loop = await roadOf();
         assert.deepEqual([loop.problems, loop.curves.map((c) => [c.r, c.r2].map(Math.round))], [[], [[70, 70], [70, 40], [40, 90]]]);
-        assert.equal(await panel.getByLabel("Başlangıç km'si (m)").inputValue(), "12345,678");
+        assert.equal(await panel.getByLabel("Başlangıç km'si (m)").inputValue(), "12345.678");
         assert.equal(await panel.getByLabel("S3 R2 (m)").inputValue(), "40");
         assert.equal(await panel.getByLabel("S3 Ara klotoid (m)").inputValue(), "25");
         assert.equal(await panel.getByLabel("S2 R2 (m)").count(), 0);
@@ -867,7 +721,7 @@ try {
         // elle dever: denetime ve en kesite yansır, geçersizi işaretlenir
         await panel.getByLabel("S2 Dever (%)").fill("14");
         await ready();
-        await panel.getByText(/^Uyarı Dever azamiden çok: %14,0, en çok %8,0/).first().waitFor();
+        await panel.getByText(/^Uyarı Dever azamiden çok: %14\.0, en çok %8\.0/).first().waitFor();
         assert.equal((await sent()).pis[1].e, 14);
         await panel.getByLabel("S2 Dever (%)").scrollIntoViewIfNeeded();
         await shot("dever");
@@ -887,19 +741,19 @@ try {
       await panel.getByRole("tab", { name: "Yüzey" }).click();
     }
     // panel kapanınca bindirme kalkar, açılınca ayarlarıyla geri gelir
-    await page.getByRole("button", { name: "Arazi" }).click();
+    await choose("Arazi");
     assert.equal(await ink(), 0, "bindirme kapanmadı");
-    await page.getByRole("button", { name: "Arazi" }).click();
+    await choose("Arazi");
     assert.ok((await ink()) > 500);
     assert.ok(await panel.getByLabel("Üçgenleri göster").isChecked());
     await page.getByRole("button", { name: "Tümünü aç" }).click();
   }
-  await page.getByRole("button", { name: "Arazi" }).click();
+  await choose("Arazi");
 
   // proje, arazisi olsun olmasın: katman ve sistem geri gelir; bozuk dosya, değişmiş ve yeri değişmiş çizim
   {
     const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
-    const open = () => page.getByRole("button", { name: "Aç", exact: true }).click();
+    const open = () => choose("Aç…");
     const header = page.locator("header .file");
     const first = page.locator("aside li input").first();
     await answer({ cevap: "Kaydetmeden devam et", sonraki: `C:\\Projeler\\${file}`, kayitYolu: "C:\\x\\genel.pegax" });
@@ -908,7 +762,7 @@ try {
     const asked = await page.evaluate(() => window.soruldu ?? 0);
     const was = await first.isChecked();
     await first.click();
-    await page.getByRole("button", { name: "Projeyi kaydet" }).click();
+    await choose("Projeyi kaydet");
     await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();
     await first.click();
     await page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" }).waitFor();
@@ -940,44 +794,50 @@ try {
 
   // hata iletisi; açık çizim kaybolmaz
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
-  await page.getByRole("button", { name: "Aç", exact: true }).click();
+  await choose("Aç…");
   await page.getByRole("alert").getByText(/^DWG R11\/R12 sürümü okunamıyor/).waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   // farklı kaydet: önerilen ad asıl dosyadan ayrı; sonuç, kayıp nesne ve hata iletileri
   const saveAs = async (path) => {
     await page.evaluate((p) => (window.kayitYolu = p), path);
-    await page.getByRole("button", { name: "Farklı kaydet" }).click();
+    await choose("Çizimi farklı kaydet…");
   };
   await saveAs(null); // vazgeçildi: hata iletisi olduğu gibi kalır
   assert.ok(await page.getByRole("alert").isVisible());
   assert.equal(await page.evaluate(() => window.onerilen), `C:\\Projeler\\${file.replace(/\.[^.]*$/, "")}${/\.ncz$/i.test(file) ? "-plus.ncz" : "-2000.dwg"}`);
   await saveAs("C:\\x\\eksik.dwg");
   const status = page.getByRole("status").filter({ hasText: "kaydedildi" });
-  await status.getByText(/^1\.234 nesne yazıldı\. 5 nesne yazılamadı/).waitFor();
+  await status.getByText(/^1\s234 nesne yazıldı\. 5 nesne yazılamadı/).waitFor();
   assert.equal(await page.getByRole("alert").count(), 0);
   await shot("kayit");
   await page.evaluate(() => (window.kayitYolu = "tam.dwg"));
   await page.keyboard.press("Control+Shift+s");
-  await status.getByText("1.234 nesne yazıldı.", { exact: true }).waitFor();
+  await status.getByText("1 234 nesne yazıldı.", { exact: true }).waitFor();
   await saveAs("proje.ncz");
-  await status.getByText("1.234 nesne yazıldı. 7 taramanın deseni NCZ için çok sık; yalnız sınırları yazıldı.", { exact: true }).waitFor();
+  await status.getByText("1 234 nesne yazıldı. 7 taramanın deseni NCZ için çok sık; yalnız sınırları yazıldı.", { exact: true }).waitFor();
   await saveAs("dolu.dwg");
   await page.getByRole("alert").getByText("Dosya yazılamadı: disk dolu").waitFor();
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
-  const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
+  const used = await drawn();
   // çizim ve düzenleme: boş çizimde araçlar, koordinat girişi, yakalama, seçim, geri alma, proje
   {
     const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
     const state = () => ask({ cmd: "edit", request: { cmd: "state" } });
     const all = async () => ask({ cmd: "edit", request: { cmd: "all", visible: (await state()).layers.map(() => true) } });
     const info = async (ids) => ask({ cmd: "edit", request: { cmd: "info", ids } });
-    const edit = page.getByRole("complementary", { name: "Çizim", exact: true });
+    const edit = page.getByRole("complementary", { name: "Özellikler", exact: true });
     const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
-    const tool = (n) => edit.getByRole("button", { name: n, exact: true }).click();
+    const command = page.getByLabel("Komut satırı");
+    /** Aracı komut satırından seçer. */
+    const tool = async (n) => {
+      await command.fill(n);
+      await page.keyboard.press("Enter");
+      await command.blur();
+    };
     const type = async (s) => {
-      await edit.getByLabel("Koordinat ya da uzunluk").fill(s);
+      await command.fill(s);
       await page.keyboard.press("Enter");
     };
     /** `count`. değişiklik ekrana gelsin. */
@@ -989,17 +849,17 @@ try {
       await page.waitForTimeout(80);
     };
     await answer({ cevap: "Kaydetmeden devam et" });
-    await page.getByRole("button", { name: "Yeni", exact: true }).click();
+    await choose("Yeni");
+    await page.waitForFunction(() => document.querySelector("header .file").innerText === "adsız");
     await edit.waitFor();
-    assert.equal(await page.locator("header .file").innerText(), "adsız");
     assert.equal(await ink(), 0);
     let n = 0;
     // yazılan koordinatlar: mutlak, göreli, kutupsal (derece ve grad), imleç yönünde uzunluk
-    await tool("Çizgi");
+    await tool("Polyline");
     for (const s of ["500000,4400000", "@40,0", "@30<90", "@40<300g"]) await type(s);
     assert.equal(await ink() > 50, true, "taslak görünmüyor");
     await page.locator(".stage").focus().catch(() => {});
-    await edit.getByLabel("Koordinat ya da uzunluk").blur();
+    await command.blur();
     await page.keyboard.press("c");
     await settled(++n);
     let [parcel] = await all();
@@ -1011,7 +871,7 @@ try {
     const [m0, m1] = [[stage.x + 100, stage.y + 100], [stage.x + 400, stage.y + 300]];
     let [w, k] = [[], 1];
     const showAll = async () => {
-      await page.getByRole("button", { name: "Tümünü göster" }).click();
+      await choose("Tümünü göster");
       await page.waitForTimeout(100);
       w = [];
       for (const m of [m0, m1]) {
@@ -1045,7 +905,7 @@ try {
     await click(20, 15); // kesişim yok; orta noktayı yakalar
     await type("5");
     await settled(++n);
-    await tool("Buda");
+    await tool("Kırp");
     await click(20 - 1.6, 15 - 1.2);
     await settled(++n);
     const cut = await info(await all());
@@ -1065,7 +925,7 @@ try {
       await page.mouse.up();
       await page.waitForTimeout(100);
     };
-    const count = () => edit.locator("h2 small").innerText();
+    const count = () => edit.getAttribute("data-count");
     // seçim yanıtı yük altında gecikebilir: beklenen sayı süre dolana dek yoklanır
     const counted = async (n) => {
       for (let k = 0; k < 50 && (await count()) !== n; k++) await page.waitForTimeout(100);
@@ -1073,7 +933,7 @@ try {
     };
     await drag(at(12, 8), at(28, 22));
     await counted("1");
-    assert.equal(await edit.locator("dt", { hasText: "Yarıçap" }).locator("+ dd").innerText(), "5,000 m");
+    assert.equal(await edit.locator("dt", { hasText: "Yarıçap" }).locator("+ dd").innerText(), "5.000 m");
     await drag(at(28, 22), at(12, 8));
     await counted("3");
     // taşıma: önce seçim, sonra iki nokta
@@ -1094,10 +954,12 @@ try {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     // katman, nokta ve adın artması
-    await edit.getByLabel("Yeni katman ekle").fill("NİRENGİ");
+    const layer = page.getByRole("button", { name: /^Geçerli katman/ });
+    await layer.click();
+    await page.getByLabel("Yeni katman ekle").fill("NİRENGİ");
     await page.keyboard.press("Enter");
     await settled(++n);
-    assert.equal(await edit.getByLabel("Yeni nesnelerin katmanı").inputValue(), "NİRENGİ");
+    await page.getByRole("button", { name: "Geçerli katman: NİRENGİ" }).waitFor();
     await tool("Nokta");
     await edit.getByLabel("Ad", { exact: true }).fill("P9");
     await edit.getByLabel("Kot (m)", { exact: true }).first().fill("101,5");
@@ -1131,7 +993,7 @@ try {
     // özellik ve etiket
     await edit.getByLabel("Renk").selectOption("Sarı");
     await settled(++n);
-    await edit.getByText("Ölçü yazıları").click();
+    await edit.getByText("Değiştir", { exact: true }).click();
     await edit.getByRole("button", { name: "Alan yaz" }).click();
     await settled(++n);
     await edit.getByRole("button", { name: "Kenar uzunlukları" }).click();
@@ -1142,11 +1004,11 @@ try {
     await shot("cizim");
     assert.equal(await edit.getByText(/\{\d\}|undefined|NaN/).count(), 0, "eksik metin");
     // ölçme
-    await tool("Ölç");
+    await tool("Mesafe");
     await click(0, 30);
     await click(40, 30);
     await page.mouse.move(...at(40, 0));
-    await page.waitForFunction((v) => document.querySelector(".edit .measure").textContent === v, "30,000 m · 200,0000 g · toplam 70,000 m · Alan 600,00 m²");
+    await page.waitForFunction((v) => document.querySelector(".command output").value === v, "30.000 m · 200.0000 g · toplam 70.000 m · Alan 600.00 m²");
     await shot("cizim-olcme");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
@@ -1166,20 +1028,20 @@ try {
     await settled(++n);
     assert.ok(Math.abs((await ink()) - before) < before / 50, "geri alma");
     await answer({ kayitYolu: "C:\\x\\yeni.pegax" });
-    await page.getByRole("button", { name: "Projeyi kaydet" }).click();
+    await choose("Projeyi kaydet");
     await page.getByRole("button", { name: "Kapat", exact: true }).click();
     assert.equal(await mark.count(), 0);
     assert.equal(await page.locator("header .file").innerText(), "yeni.pegax");
     const kept = await info(await all());
     // açık çizimi düzenleme: silinen ekrandan kalkar, geri gelir; projeyle saklanır
     await answer({ sonraki: `C:\\Projeler\\${file}` });
-    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await choose("Aç…");
     await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
     if (file === "sentetik.xml") await page.getByRole("button", { name: "Kapat", exact: true }).click();
     await page.evaluate(() => (window.cizilenDuzen = 0));
     const whole = await ink();
     await page.keyboard.press("Control+a");
-    await page.waitForFunction(() => document.querySelector(".edit h2 small"));
+    await page.waitForFunction(() => document.querySelector(".edit").dataset.count !== "0");
     await page.keyboard.press("Delete");
     await settled(1);
     assert.equal(await ink(), 0, "dosyadan gelen nesneler silinmedi");
@@ -1187,14 +1049,12 @@ try {
     await settled(2);
     assert.equal(await ink(), whole, "geri alınca aynı görüntü gelmeli");
     await answer({ sonraki: "C:\\x\\yeni.pegax" });
-    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await choose("Aç…");
     await page.waitForFunction(() => document.querySelector("header .file").innerText === "yeni.pegax");
     await page.waitForTimeout(200);
     assert.deepEqual(await info(await all()), kept);
     assert.ok((await ink()) > 500, "açılan yeni çizim görünmüyor");
     assert.equal(await mark.count(), 0);
-    await page.getByRole("button", { name: "Çizim", exact: true }).click();
-    await edit.waitFor({ state: "hidden" });
   }
   await modules({ page, file, ask, projectFile, shot });
   // otomatik kayıt ve kurtarma: sayfa yeniden yüklenince çalışma ancak diskteki kopyadan geri gelir
@@ -1203,10 +1063,10 @@ try {
     const first = page.locator("aside li input").first();
     const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
     const list = page.getByRole("region", { name: "Kurtarılabilir çalışma" });
-    const header = async (text) => page.waitForFunction((n) => document.querySelector("header .file").innerText.replace("• ", "") === n, text);
+    const header = async (text) => page.waitForFunction((n) => document.querySelector("header .file").innerText.replace(/^•\s*/, "") === n, text);
     await until((c) => !c.length, "önceki kopyalar");
     await answer({ cevap: "Kaydetmeden devam et", sonraki: "C:\\x\\genel.pegax" });
-    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await choose("Aç…");
     await header(`genel.pegax — ${file}`);
     // yazılamazsa bir kez söylenir, sonraki değişiklikte yeniden denenir
     await answer({ diskDolu: true });
@@ -1252,7 +1112,7 @@ try {
     // aynı dosya yeniden açılınca, az önce bırakılan kendi çalışması önerilmez
     await answer({ cevap: "Kaydetmeden devam et", sonraki: "C:\\x\\genel.pegax" });
     const asked = await page.evaluate(() => window.soruldu);
-    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await choose("Aç…");
     await until((c) => !c.length, "bırakılan");
     assert.equal(await page.evaluate(() => window.soruldu), asked + 1);
     assert.equal(await mark.count(), 0);
@@ -1287,8 +1147,10 @@ try {
 
   assert.deepEqual(problems, []);
   console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim, yol), koordinat sistemi, proje, hata iletisi, kaydetme, çizim ve düzenleme, kurtarma`);
+} catch (e) {
+  if (shots) await page.screenshot({ path: join(shots, `${engine}-hata.png`) });
+  console.error(problems);
+  throw e;
 } finally {
-  terrain.kill();
-  await browser.close();
-  await server.close();
+  await stop();
 }

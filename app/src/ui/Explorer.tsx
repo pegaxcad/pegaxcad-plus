@@ -1,0 +1,129 @@
+import { useState, type ReactNode, type Ref } from "react";
+import type { Layer } from "../drawing/wire";
+import { formatCount, formatNumber, t } from "../i18n";
+import { css } from "../render/texts";
+import type { Command } from "./commands";
+
+/** Arazi çalışmasının ağaçta gösterilen özeti. */
+export interface TerrainBrief {
+  /** zemin yüzeyinin adı; kurulmadıysa boş */
+  ground: string;
+  /** karşılaştırılan yüzeyin adı ya da kotu */
+  reference: string;
+  /** kazı − dolgu, m³ */
+  net: number | null;
+  /** tasarlanan yolun boyu, kazı − dolgu */
+  road: { length: number; net: number } | null;
+}
+export const NO_TERRAIN: TerrainBrief = { ground: "", reference: "", net: null, road: null };
+
+interface Props {
+  name: string;
+  layers: Layer[];
+  visible: boolean[];
+  onVisible(v: boolean[]): void;
+  /** katman başına nokta sayısı */
+  points: [string, number][];
+  terrain: TerrainBrief;
+  /** açık modüllerin adları; tıklanınca paneli açılır */
+  modules: Command[];
+  onTerrain(road: boolean): void;
+  epsg: number;
+  /** imlecin yeri; App doğrudan yazar */
+  place: { lat: Ref<HTMLOutputElement>; lon: Ref<HTMLOutputElement>; geoid: Ref<HTMLOutputElement> };
+  tasks: Command[];
+}
+
+type Branch = "project" | "layers" | "points" | "surfaces" | "results" | "crs";
+const START: Branch[] = ["project", "surfaces", "results"];
+const KEY = "gezginAcik";
+const saved = (): Branch[] => {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? "") as Branch[];
+  } catch {
+    return START;
+  }
+};
+const signed = (v: number) => `${v > 0 ? "+" : ""}${formatNumber(v, 1)} m³`;
+
+export function Explorer({ name, layers, visible, onVisible, points, terrain, modules, onTerrain, epsg, place, tasks }: Props) {
+  const [open, setOpen] = useState(saved);
+  const is = (b: Branch) => open.includes(b);
+  const toggle = (b: Branch) => {
+    const next = is(b) ? open.filter((x) => x !== b) : [...open, b];
+    localStorage.setItem(KEY, JSON.stringify(next));
+    setOpen(next);
+  };
+  /** Dalın adı ve içi; `arrow` yoksa ok yalnız açıkken görünür. */
+  const branch = (b: Branch, title: string, value: ReactNode, children: ReactNode, className = "") => (
+    <>
+      <button className={`tr ${b === "project" ? "" : "in1"} ${className}`} aria-expanded={is(b)} onClick={() => toggle(b)}>
+        <span className="name">{is(b) ? "▾ " : ""}{title}</span>
+        {value !== null && <output>{value}</output>}
+      </button>
+      {is(b) && children}
+    </>
+  );
+  const leaf = (title: string, value: ReactNode, run?: () => void, accent = false) => (
+    <button key={title} className="tr in2" disabled={!run} onClick={run}>
+      <span className="name">{title}</span>
+      {value !== null && <output className={accent ? "accent" : undefined}>{value}</output>}
+    </button>
+  );
+  const none = (text: string) => <p className="none">{text}</p>;
+  const all = (on: boolean) => onVisible(visible.map(() => on));
+  const pointCount = points.reduce((n, p) => n + p[1], 0);
+  return (
+    <aside className="explorer" aria-label={t("explorer")}>
+      <h2 className="sec">{t("explorer")}</h2>
+      {branch("project", name, null, (
+        <>
+          {branch("layers", t("layers"), formatCount(layers.length), (
+            <div className="layers">
+              <div className="row">
+                <button onClick={() => all(true)}>{t("allOn")}</button>
+                <button onClick={() => all(false)}>{t("allOff")}</button>
+              </div>
+              <ul>
+                {layers.map((l, i) => (
+                  <li key={i}>
+                    <label title={l.name}>
+                      <input type="checkbox" checked={visible[i] ?? true} aria-label={t("layerToggle", l.name)} onChange={(e) => onVisible(visible.with(i, e.target.checked))} />
+                      <i style={{ background: css(l.color) }} />
+                      <span className="name">{l.name}</span>
+                      <small>{formatCount(l.count)}</small>
+                    </label>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+          {branch("points", t("explorerPoints"), formatCount(pointCount), points.length ? points.map(([n, k]) => leaf(n, formatCount(k))) : none(t("explorerNoPoints")))}
+          {branch("surfaces", t("explorerSurfaces"), null, terrain.ground ? (
+            <>
+              {leaf(terrain.ground, null, () => onTerrain(false))}
+              {terrain.reference && leaf(terrain.reference, null, () => onTerrain(false))}
+            </>
+          ) : none(t("explorerNoSurface")))}
+          {branch("results", t("explorerResults"), null, (
+            <>
+              {terrain.net !== null && leaf(t("explorerVolume"), signed(terrain.net), () => onTerrain(false), true)}
+              {terrain.road && leaf(t("explorerRoad"), signed(terrain.road.net), () => onTerrain(true), true)}
+              {modules.map((m) => leaf(m.title, null, m.run))}
+              {terrain.net === null && !terrain.road && !modules.length && none(t("explorerNoResult"))}
+            </>
+          ))}
+          {branch("crs", t("crs"), epsg, null)}
+          {/* kapalıyken de yazılır: imleç değerleri doğrudan bu alanlara gider */}
+          <dl className="place" hidden={!is("crs")}>
+            <dt>{t("latitude")}</dt><dd><output ref={place.lat}>–</output></dd>
+            <dt>{t("longitude")}</dt><dd><output ref={place.lon}>–</output></dd>
+            <dt title={t("geoidTitle")}>{t("geoid")}</dt><dd><output ref={place.geoid}>–</output></dd>
+          </dl>
+        </>
+      ), "root")}
+      <h2 className="sec tasks">{t("tasks")}</h2>
+      {tasks.map((c) => <button key={c.title} className="tr" disabled={c.disabled} title={c.hint} onClick={c.run}>{c.title}</button>)}
+    </aside>
+  );
+}

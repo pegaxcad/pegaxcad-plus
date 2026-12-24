@@ -110,5 +110,3 @@ export const rgb = (argb: number): [number, number, number] => [((argb >> 16) & 
 
 /** Nokta işareti (+) yarı boyu, CSS pikseli. */
 export const POINT_HALF = 4;
-/** Tuval zemini; `style.css` › --canvas ile aynı. */
-export const BACKGROUND: [number, number, number] = [0x11 / 255, 0x14 / 255, 0x17 / 255];

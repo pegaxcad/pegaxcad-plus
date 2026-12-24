@@ -1,6 +1,7 @@
 import { layout, type Layout, type Measurer } from "../drawing/textLayout";
 import type { View } from "../drawing/view";
 import { TEXT_ATTRIBUTES, TEXT_GEOMETRY, type Drawing } from "../drawing/wire";
+import { theme } from "../ui/theme";
 import { resize } from "./renderer";
 
 /** Bundan küçük yazılar okunmaz; çizilmez (CSS pikseli). */
@@ -8,7 +9,7 @@ const MIN_PX = 3;
 /** Kare başına üst sınır: çok yazılı çizimde kaydırma akıcı kalır. */
 const MAX_PER_FRAME = 15_000;
 const FONT_PX = 100;
-const font = (serif: boolean) => `${FONT_PX}px ${serif ? '"Times New Roman", serif' : '"Segoe UI", "DejaVu Sans", sans-serif'}`;
+const font = (serif: boolean) => `${FONT_PX}px ${serif ? '"Times New Roman", serif' : theme("font")}`;
 
 /** Yazılar, çizgi tuvalinin üstündeki saydam 2B tuvale çizilir. Yerleşim ilk görünüşte hesaplanıp saklanır. */
 export class TextPainter {

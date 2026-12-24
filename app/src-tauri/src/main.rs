@@ -281,6 +281,13 @@ fn terrain_at(x: f64, y: f64, state: tauri::State<'_, Open>) -> Result<Option<Sp
     Ok(state.get()?.terrain().at(x, y))
 }
 
+/// Zeminin verilen yerlerdeki kotu.
+#[tauri::command]
+async fn terrain_heights(points: Vec<[f64; 2]>, state: tauri::State<'_, Open>) -> Result<Vec<Option<f64>>, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(work.terrain().heights(&points))).await
+}
+
 /// Düzeltme aracının `max` metre içinde bulduğu köşe, kenar ya da üçgen.
 #[tauri::command]
 async fn terrain_pick(tool: Tool, x: f64, y: f64, max: f64, state: tauri::State<'_, Open>) -> Result<Option<Pick>, CommandError> {
@@ -406,6 +413,7 @@ fn main() {
             terrain_update,
             terrain_overlay,
             terrain_at,
+            terrain_heights,
             terrain_pick,
             terrain_sections,
             terrain_road,

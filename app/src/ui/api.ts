@@ -101,6 +101,8 @@ export interface TerrainSettings {
   /** null: önerilen */
   interval: number | null;
   reference: { kind: "none" } | { kind: "level"; z: number } | { kind: "surface"; source: Source };
+  /** kazı ve dolgunun sınırı; boşsa bütün ortak alan */
+  boundary: P2[];
   showTriangles: boolean;
   quality: boolean;
   edits: Edit[];
@@ -199,6 +201,8 @@ export interface TerrainReport {
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport>("terrain_update", { settings });
 export const terrainOverlay = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("terrain_overlay"));
+/** Kurulmuş zeminin verilen yerlerdeki kotu; dışında null. */
+export const terrainHeights = (points: P2[]) => invoke<(number | null)[]>("terrain_heights", { points });
 export const terrainAt = (x: number, y: number) => invoke<{ z: number; slope: number | null; aspect: number | null } | null>("terrain_at", { x, y });
 
 export const terrainPick = (tool: EditTool, x: number, y: number, max: number) => invoke<Pick | null>("terrain_pick", { tool, x, y, max });
@@ -520,7 +524,7 @@ export interface Info {
   color: number | null;
   length: number | null;
   area: number | null;
-  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null } | null;
+  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 export const change = (c: Change) => edit<EditState>(c);
@@ -530,5 +534,7 @@ export const editWindow = (a: P2, b: P2, crossing: boolean, visible: readonly bo
 export const editAll = (visible: readonly boolean[]) => edit<number[]>({ cmd: "all", visible });
 export const editOutline = (ids: number[]) => edit<P2[][]>({ cmd: "outline", ids });
 export const editInfo = (ids: number[]) => edit<Info>({ cmd: "info", ids });
+/** Katman adı ve nokta sayısı, çoktan aza. */
+export const editPoints = () => edit<[string, number][]>({ cmd: "points" });
 /** Eklenenler ya da (`redraw`) bütün çizim. */
 export const editView = async (redraw: boolean): Promise<Drawing> => decode(await invoke<ArrayBuffer>("edit_view", { redraw }));

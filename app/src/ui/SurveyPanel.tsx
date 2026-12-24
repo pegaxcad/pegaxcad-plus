@@ -1,17 +1,18 @@
 import { useEffect, useState, type RefObject } from "react";
-import { formatCount, formatNumber, formatPlain, t, type MessageKey } from "../i18n";
+import { formatCount, formatNumber, formatPlain, formatSheet, sheet, t, type MessageKey } from "../i18n";
 import {
   errorText, fileName, pickOutput, pickSurvey, survey, writeText, type Column, type Message, type P2, type PointFormat, type SurveyDrawn, type SurveyFit, type SurveyPreview, type SurveySettings, type SurveySolution, type Traverse,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Check, Choice, csv, Num, Table, Text } from "./form";
+import { Check, Choice, csv, Num, Table, Text, PanelHead } from "./form";
 
 /** `pegax_survey::Settings::default` */
 export const SURVEY_DEFAULTS: SurveySettings = {
   book: "", angle: "gon", direction: 10, distance: 5, distancePpm: 5, centering: 2, refraction: 0.13, scale: 0, route: "", back: "", ahead: "", geoid: true, average: true, pairs: "", affine: false, layer: "",
 };
 const TABS = ["points", "book", "route", "fit"] as const;
-type Tab = (typeof TABS)[number];
+export type SurveyTab = (typeof TABS)[number];
+type Tab = SurveyTab;
 const SEPARATORS = ["tab", "semicolon", "comma", "space"] as const;
 const COLUMNS: readonly Column[] = ["skip", "name", "east", "north", "z", "code", "lat", "lon", "height"];
 const COLOR = "#4fb3d9";
@@ -29,6 +30,9 @@ function ellipse(at: P2, [a, b, turn]: readonly [number, number, number], unit: 
 
 interface Props {
   open: boolean;
+  onClose(): void;
+  /** değişince istenen sekme açılır */
+  goto: { tab: Tab };
   canvas: RefObject<CanvasHandle | null>;
   /** açık dosya; çıktının adı ondan önerilir */
   path: string;
@@ -41,9 +45,10 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function SurveyPanel({ open, canvas, path, epsg, visible, settings: given, onChange, onDrawn, onMessage }: Props) {
+export function SurveyPanel({ open, onClose, goto, canvas, path, epsg, visible, settings: given, onChange, onDrawn, onMessage }: Props) {
   const s = { ...SURVEY_DEFAULTS, ...given };
   const [tab, setTab] = useState<Tab>("points");
+  useEffect(() => setTab(goto.tab), [goto]);
   const [file, setFile] = useState("");
   const [found, setFound] = useState<SurveyPreview | null>(null);
   const [format, setFormat] = useState<PointFormat | null>(null);
@@ -167,11 +172,12 @@ export function SurveyPanel({ open, canvas, path, epsg, visible, settings: given
     });
 
   const layerField = <Text label={t("surveyLayer")} value={s.layer} placeholder={t("surveyLayerName")} onChange={(layer) => set({ layer })} />;
-  const angle = (v: number | null) => (v === null ? null : formatPlain(v, s.angle === "gon" ? 4 : 5));
+  const angle = (v: number | null, write = formatPlain) => (v === null ? null : write(v, s.angle === "gon" ? 4 : 5));
   const mm = (v: number | null) => (v === null ? null : formatNumber(v * 1000, 1));
 
   return (
     <aside className="terrain survey" hidden={!open} aria-label={t("survey")}>
+      <PanelHead title={t("survey")} onClose={onClose} />
       <div className="tabs" role="group" aria-label={t("survey")}>
         {TABS.map((v) => <button key={v} aria-pressed={tab === v} onClick={() => setTab(v)}>{key(capital(v))}</button>)}
       </div>
@@ -326,9 +332,9 @@ export function SurveyPanel({ open, canvas, path, epsg, visible, settings: given
           <div className="tools">
             <button disabled={busy} onClick={() => draw(true)}>{t("surveyDraw")}</button>
             <button disabled={busy} onClick={() => report(t("surveySuffixRoute"), [
-              ...closings(traverse, small).map((c) => [c.name, c.value, c.limit]), [],
+              ...closings(traverse, small).map((c) => [c.name, sheet(c.value), sheet(c.limit)]), [],
               [t("surveyPoint"), t("surveyBreak"), t("surveyAzimuth"), t("surveySide"), t("surveySideDifference"), "Y", "X", "Z"],
-              ...traverse.legs.map((l) => [l.name, angle(l.angle), angle(l.azimuth), l.length && formatPlain(l.length, 4), l.difference === null ? null : formatPlain(l.difference, 4), formatPlain(l.at[0], 4), formatPlain(l.at[1], 4), l.z === null ? null : formatPlain(l.z, 4)]),
+              ...traverse.legs.map((l) => [l.name, angle(l.angle, formatSheet), angle(l.azimuth, formatSheet), l.length && formatSheet(l.length, 4), l.difference === null ? null : formatSheet(l.difference, 4), formatSheet(l.at[0], 4), formatSheet(l.at[1], 4), l.z === null ? null : formatSheet(l.z, 4)]),
             ])}>{t("surveyReport")}</button>
           </div>
         </>
@@ -411,7 +417,7 @@ function Solved({ s, unit, angle, mm }: { s: SurveySolution; unit: string; angle
   );
 }
 function bookRows(s: SurveySolution, unit: string): (string | number | null)[][] {
-  const n = (v: number | null | undefined, d: number) => (v === null || v === undefined ? null : formatPlain(v, d));
+  const n = (v: number | null | undefined, d: number) => (v === null || v === undefined ? null : formatSheet(v, d));
   const quality = (name: string, q: SurveySolution["plan"]) => (q ? [[name, n(q.s0, 4), t("surveyDof"), q.dof, "τ", n(q.limit, 3)]] : []);
   return [
     ...quality(t("surveyS0Plan"), s.plan), ...quality(t("surveyS0Height"), s.height), [],

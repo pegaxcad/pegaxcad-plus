@@ -76,6 +76,8 @@ pub struct Settings {
     /// eşyükselti aralığı; yoksa önerilen
     pub interval: Option<f64>,
     pub reference: Reference,
+    /// kazı ve dolgunun sınırı: kapalı çokgen; boşsa iki yüzeyin ortak alanının bütünü
+    pub boundary: Vec<[f64; 2]>,
     pub show_triangles: bool,
     pub quality: bool,
     /// yapılış sırasıyla düzeltmeler
@@ -383,6 +385,7 @@ struct Nodes {
     interval: NodeId,
     reference_spec: NodeId,
     level: NodeId,
+    boundary: NodeId,
     show_triangles: NodeId,
     check_quality: NodeId,
     ground_edits: NodeId,
@@ -456,12 +459,14 @@ impl Work {
         let contours = g.computed(&[ground, interval], |v| {
             Value::Contours(get!(v[0], Ground).as_deref().map(|g| Arc::new(contours(&g.tin, *get!(v[1], Interval)))))
         });
-        let volume = g.computed(&[ground, reference, level], |v| {
+        let boundary = g.input(Value::Section(Section::default()));
+        let volume = g.computed(&[ground, reference, level, boundary], |v| {
             let Some(g) = get!(v[0], Ground) else { return Value::Volume(None) };
             let max = analysis::MAX_CELLS;
+            let area = Some(&get!(v[3], Section).path[..]).filter(|p| p.len() > 2);
             Value::Volume(match design(v[1], v[2]) {
-                Design::Surface(r) => Some(analysis::volume(&g.tin, |x, y| r.z_at(x, y), None, max)),
-                Design::Level(z) => Some(analysis::volume(&g.tin, |_, _| z, None, max)),
+                Design::Surface(r) => Some(analysis::volume(&g.tin, |x, y| r.z_at(x, y), area, max)),
+                Design::Level(z) => Some(analysis::volume(&g.tin, |_, _| z, area, max)),
                 Design::None => None,
             })
         });
@@ -492,6 +497,7 @@ impl Work {
             interval,
             reference_spec,
             level,
+            boundary,
             show_triangles,
             check_quality,
             ground_edits,
@@ -535,6 +541,7 @@ impl Work {
             (n.reference_edits, Value::Edits(edits(source).map(|e| e.1).collect())),
             (n.road, Value::Road(s.road.as_ref().filter(|r| !r.pis.is_empty()).map(|r| Box::new(Road { station: None, ..r.clone() })))),
             (n.station, Value::Level(s.road.as_ref().and_then(|r| Some(r.station? - r.start)).filter(|s| s.is_finite()))),
+            (n.boundary, Value::Section(Section { path: s.boundary.clone(), ..Default::default() })),
             (n.path, Value::Section(Section { path: s.section.path.clone(), ..Default::default() })),
             (n.cross, Value::Section(if s.section.station.is_some() { s.section.clone() } else { Section::default() })),
         ] {
@@ -701,6 +708,11 @@ impl Terrain {
         }
         let tin = lock(&self.ground).clone().ok_or_else(missing)?;
         write(out, stamp, &[(name, &tin.m)], &mut [])
+    }
+    /// Zeminin verilen yerlerdeki kotu; dışında `None`.
+    pub fn heights(&self, points: &[[f64; 2]]) -> Vec<Option<f64>> {
+        let t = lock(&self.ground).clone();
+        points.iter().map(|p| t.as_ref().map(|t| t.z_at(p[0], p[1])).filter(|z| !z.is_nan())).collect()
     }
     pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
         let t = lock(&self.ground).clone()?;

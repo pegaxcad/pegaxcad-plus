@@ -101,3 +101,16 @@ export const ortho = (from: P2, p: P2): P2 => (Math.abs(p[0] - from[0]) >= Math.
 
 /** Sonundaki sayıyı bir artırır: "P9" → "P10", "007" → "008"; sayı yoksa aynısı. */
 export const nextName = (s: string) => s.replace(/\d+$/, (n) => String(BigInt(n) + 1n).padStart(n.length, "0"));
+
+/** Kutupsal kip: doğrultu `step` derecenin katına `reach` dereceden yakınsa ona oturur; uzaklık değişmez (dik izdüşüm). */
+export function polar(from: P2, to: P2, step = 15, reach = 3): P2 {
+  const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
+  const a = Math.atan2(dy, dx) / RAD;
+  const k = Math.round(a / step) * step;
+  if (!(dx || dy) || Math.abs(a - k) > reach) return to;
+  const [c, s] = [Math.cos(k * RAD), Math.sin(k * RAD)];
+  const l = dx * c + dy * s;
+  return [from[0] + l * c, from[1] + l * s];
+}
+/** En yakın ızgara noktası. */
+export const toGrid = (p: P2, step: number): P2 => [Math.round(p[0] / step) * step, Math.round(p[1] / step) * step];

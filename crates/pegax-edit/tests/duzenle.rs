@@ -438,3 +438,31 @@ fn vertices_labels_and_properties() {
     let x = e.entity(p).unwrap();
     assert_eq!((x.layer.as_deref(), x.color, x.f[2], x.f[6]), (Some("SINIR"), 1, 12.0, 12.0));
 }
+
+/// Kapalı çizginin adı, içindeki yazılardan ortasına en yakın olanıdır; nokta sayıları katman katman.
+#[test]
+fn names_of_areas_and_point_counts() {
+    let (mut e, _) = Editor::new(pegax_edit::blank());
+    let mut add = |layer: &str, shape: Value| {
+        let r = call(&mut e, json!({"cmd": "add", "shapes": [shape], "layer": layer, "color": null})).unwrap();
+        r["added"][0].as_u64().unwrap()
+    };
+    let path = |p: Value, closed: bool| json!({"kind": "path", "points": p, "closed": closed});
+    let square = add("PARSEL", path(json!([[0, 0, 0, 0], [40, 0, 0, 0], [40, 30, 0, 0], [0, 30, 0, 0]]), true));
+    // yarım daireye bağlı alan: yazı yalnız yayın içinde
+    let round = add("PARSEL", path(json!([[100, 0, 0, 0], [120, 0, 0, 1.0]]), true));
+    let open = add("YOL", path(json!([[0, 0, 0, 0], [40, 0, 0, 0], [40, 30, 0, 0]]), false));
+    for (x, y, t) in [(3.0, 3.0, "kose"), (19.0, 14.0, "128/4"), (60.0, 10.0, "disarida"), (110.0, 5.0, "daire")] {
+        add("YAZI", json!({"kind": "text", "p": [x, y, 0], "height": 2, "text": t}));
+    }
+    // ortaya daha yakın ama nokta katmanında: noktanın adıdır
+    add("A", json!({"kind": "text", "p": [20, 15, 0], "height": 2, "text": "P1 100.25"}));
+    for k in 0..3 {
+        add(if k == 0 { "A" } else { "B" }, json!({"kind": "point", "p": [k, 1, 5]}));
+    }
+    let mut title = |id: u64| call(&mut e, json!({"cmd": "info", "ids": [id]})).unwrap()["single"]["title"].clone();
+    let round = [title(round), title(open), title(square)];
+    assert_eq!(round, [json!("daire"), Value::Null, json!("128/4")]);
+    assert_eq!(call(&mut e, json!({"cmd": "info", "ids": [square]})).unwrap()["single"]["title_at"], json!([19.0, 14.0]));
+    assert_eq!(call(&mut e, json!({"cmd": "points"})).unwrap(), json!([["B", 2], ["A", 1]]));
+}

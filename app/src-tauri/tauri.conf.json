@@ -10,7 +10,7 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "PegaXCad+", "width": 1280, "height": 800, "minWidth": 720, "minHeight": 480, "theme": "Dark", "backgroundColor": "#111417" }],
+    "windows": [{ "title": "PegaXCad+", "width": 1440, "height": 900, "minWidth": 720, "minHeight": 480, "theme": "Dark", "backgroundColor": "#0A0C10" }],
     "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {
@@ -18,7 +18,7 @@
     "targets": ["msi"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico", "icons/icon.png"],
     "fileAssociations": [{ "ext": ["pegax"], "name": "PegaXCadPlus.Project", "description": "PegaXCad+ projesi", "mimeType": "application/x-pegaxcad-project", "role": "Editor" }],
-    "resources": { "../../third_party/ACadSharp-LICENSE.txt": "licenses/ACadSharp-LICENSE.txt", "../../third_party/GEOIT-ATIF.txt": "licenses/GEOIT-ATIF.txt", "../../third_party/LiberationSans-OFL.txt": "licenses/LiberationSans-OFL.txt" },
+    "resources": { "../../third_party/ACadSharp-LICENSE.txt": "licenses/ACadSharp-LICENSE.txt", "../../third_party/GEOIT-ATIF.txt": "licenses/GEOIT-ATIF.txt", "../../third_party/LiberationSans-OFL.txt": "licenses/LiberationSans-OFL.txt", "../../third_party/Inter-OFL.txt": "licenses/Inter-OFL.txt", "../../third_party/JetBrainsMono-OFL.txt": "licenses/JetBrainsMono-OFL.txt" },
     "windows": { "wix": { "language": "tr-TR" } }
   }
 }

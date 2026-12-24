@@ -5,12 +5,14 @@ import { t } from "../i18n";
 import { NOTHING, type Hidden } from "../render/plan";
 import { createRenderer, resize, type Renderer } from "../render/renderer";
 import { TextPainter } from "../render/texts";
+import { drawDecor } from "../render/decor";
+import { monoFont, theme, uiFont } from "./theme";
 
 /** Araçların geçici çizimi (dünya koordinatı): seçilecek eleman, kesit hattı. */
 export interface Sketch {
   shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** ARGB değil CSS */ fill?: string }[];
   /** `square`: tutamak */
-  marks: { at: readonly [number, number]; color: string; square?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean }[];
+  marks: { at: readonly [number, number]; color: string; square?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean }[];
 }
 
 export interface CanvasHandle {
@@ -40,6 +42,8 @@ interface Props {
   /** çizimin üstündeki hesap sonucu; değişmesi görünümü oynatmaz */
   overlay: Drawing | null;
   visible: readonly boolean[];
+  /** ızgara noktaları */
+  grid: boolean;
   ref: Ref<CanvasHandle>;
   /** İmlecin dünya koordinatı. React'i her fare olayında çizdirmemek için doğrudan çağrılır. */
   onCursor(p: { x: number; y: number } | null): void;
@@ -52,23 +56,26 @@ interface Props {
   onFinish(): void;
 }
 
-export function Canvas({ drawing, opened, additions, hidden, selecting, overlay, visible, ref, onCursor, onRenderer, onClick, onWindow, onFinish }: Props) {
+export function Canvas({ drawing, opened, additions, hidden, selecting, overlay, visible, grid, ref, onCursor, onRenderer, onClick, onWindow, onFinish }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
   const overlayTexts = useRef<HTMLCanvasElement>(null);
   const sketchCanvas = useRef<HTMLCanvasElement>(null);
+  const decor = useRef<HTMLCanvasElement>(null);
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   // çizim durumu React dışında: kaydırma/yakınlaştırma yeniden render etmez
-  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, additions, hidden, overlay, visible, selecting, sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch] });
+  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, additions, hidden, overlay, visible, grid, selecting, sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch] });
   s.current.selecting = selecting;
   s.current.visible = visible;
+  s.current.grid = grid;
 
   const redraw = () => {
     const c = s.current;
     c.frame ||= requestAnimationFrame(() => {
       c.frame = 0;
       c.renderer?.draw(c.view, c.visible);
+      if (c.drawing) drawDecor(decor.current!, c.view, c.grid, t("northLetter"));
       c.texts?.draw(c.view, c.visible);
       c.overlayTexts?.draw(c.view, null);
       drawSketch(sketchCanvas.current!, c.view, c.sketches);
@@ -140,7 +147,7 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
     };
     void start();
     // ekran kartı süreci çökerse yazı tuvali de silinir (donuk beyaz); tarayıcı geri verene kadar gizlenir
-    const texts = [textCanvas.current!, overlayTexts.current!, sketchCanvas.current!];
+    const texts = [decor.current!, textCanvas.current!, overlayTexts.current!, sketchCanvas.current!];
     const textLost = (e: Event) => void ((e.target as HTMLElement).style.visibility = "hidden");
     const textRestored = (e: Event) => {
       (e.target as HTMLElement).style.visibility = "";
@@ -211,7 +218,7 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
     redraw();
   }, [overlay]);
 
-  useEffect(redraw, [visible]);
+  useEffect(redraw, [visible, grid]);
 
   // React'in wheel dinleyicisi pasif; sayfa kaymasını önlemek için doğrudan bağlanır
   useEffect(() => {
@@ -272,6 +279,7 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
       }}
       onPointerLeave={() => onCursor(null)}
     >
+      <canvas ref={decor} className="texts decor" />
       <canvas ref={textCanvas} className="texts" />
       <canvas ref={overlayTexts} className="texts" />
       <canvas ref={sketchCanvas} className="texts" />
@@ -302,19 +310,31 @@ function drawSketch(canvas: HTMLCanvasElement, v: View, sketches: readonly Sketc
     }
     ctx.setLineDash([]);
     ctx.lineWidth = 2;
-    ctx.font = "12px 'Segoe UI', 'DejaVu Sans', sans-serif";
+    ctx.font = uiFont(12);
     for (const m of s.marks) {
       ctx.strokeStyle = m.color;
       const [x, y] = at(m.at);
       if (m.plain) {
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(-(m.turn ?? 0));
+        ctx.textAlign = m.start ? "start" : "center";
+        if (m.mono) ctx.font = monoFont(11);
+        ctx.lineJoin = "round";
+        ctx.lineWidth = 3;
+        ctx.strokeStyle = theme("canvas");
+        ctx.strokeText(m.label ?? "", 0, m.down ?? 4);
         ctx.fillStyle = m.color;
-        ctx.textAlign = "center";
-        ctx.fillText(m.label ?? "", x, y + 4);
-        ctx.textAlign = "start";
+        ctx.fillText(m.label ?? "", 0, m.down ?? 4);
+        ctx.restore();
         continue;
       }
       ctx.beginPath();
-      if (m.square) ctx.rect(x - 4, y - 4, 8, 8);
+      if (m.square) {
+        ctx.fillStyle = theme("canvas");
+        ctx.rect(x - 4, y - 4, 8, 8);
+        ctx.fill();
+      }
       else ctx.arc(x, y, 6, 0, 2 * Math.PI);
       ctx.stroke();
       if (m.label) {

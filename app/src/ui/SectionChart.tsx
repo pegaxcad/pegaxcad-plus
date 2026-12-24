@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { formatNumber, formatPlain, t } from "../i18n";
+import { formatNumber, formatSheet, t } from "../i18n";
 import type { Section } from "./api";
 import type { Stations } from "./stations";
 
@@ -88,7 +88,9 @@ export function SectionChart({ title, section, labels, third, unit, extra, stati
     const pad = Math.max((hi - lo) * 0.06, 0.05);
     const range: [number, number] = drag?.range ?? (seen ? [lo - pad, hi + pad] : [0, 1]);
     const [z0, z1] = range;
-    const [d0, d1] = [d[0], Math.max(d[d.length - 1], d[0] + 1e-6)];
+    // zemini hiç kesmeyen kesitte yalnız tasarım çizgisi vardır
+    const span = d.length ? d : rd.length ? rd : [0];
+    const [d0, d1] = [span[0], Math.max(span[span.length - 1], span[0] + 1e-6)];
     const kx = (width - LEFT - RIGHT) / (d1 - d0);
     const kz = (HEIGHT - TOP - BOTTOM) / (z1 - z0);
     const x = (v: number) => LEFT + (v - d0) * kx;
@@ -131,7 +133,7 @@ export function SectionChart({ title, section, labels, third, unit, extra, stati
     return h === h ? ` ${unit ? `${formatNumber(h, 0)} ${unit}` : formatNumber(h, 3)}` : "";
   };
   const copy = () => {
-    const cell = (v: number) => (v === v ? formatPlain(v, 3) : "");
+    const cell = (v: number) => (v === v ? formatSheet(v, 3) : "");
     const head = [t("terrainDistance"), first, ...(reference.length ? [second] : []), ...(third ? [third.label] : [])];
     const split = section.referenceD || (third && third.d !== d);
     const at = split ? [...new Set([...d, ...rd, ...(third?.d.filter((_, i) => third.z[i] === third.z[i]) ?? [])])].sort((a, b) => a - b) : Array.from(d);

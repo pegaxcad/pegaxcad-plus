@@ -1,9 +1,9 @@
 import { useEffect, useImperativeHandle, useState, type Ref, type RefObject } from "react";
 import type { Layer } from "../drawing/wire";
-import { formatCount, formatNumber, formatPlain, t, type MessageKey } from "../i18n";
+import { formatCount, formatNumber, formatSheet, t, type MessageKey } from "../i18n";
 import { errorText, fileName, junction, pickOutput, writeText, type Junction, type JunctionArmEdit, type JunctionEdit, type JunctionResult, type JunctionSettings, type Message, type P2 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Check, Choice, csv, Num, Table, Text } from "./form";
+import { Check, Choice, csv, Num, Table, Text, PanelHead } from "./form";
 
 /** `pegax_project::JunctionSettings::default` */
 export const JUNCTION_DEFAULTS: JunctionSettings = {
@@ -29,6 +29,7 @@ export interface JunctionHandle {
 interface Props {
   ref: Ref<JunctionHandle>;
   open: boolean;
+  onClose(): void;
   canvas: RefObject<CanvasHandle | null>;
   /** açık dosya; çıktının adı ondan önerilir */
   path: string;
@@ -42,7 +43,7 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function JunctionPanel({ ref, open, canvas, path, layers, revision, results, settings: given, onChange, onDrawn, onMessage }: Props) {
+export function JunctionPanel({ ref, open, onClose, canvas, path, layers, revision, results, settings: given, onChange, onDrawn, onMessage }: Props) {
   const s = { ...JUNCTION_DEFAULTS, ...given };
   const [r, setResult] = useState<JunctionResult | null>(null);
   const [picked, setPicked] = useState<P2 | null>(null);
@@ -158,14 +159,15 @@ export function JunctionPanel({ ref, open, canvas, path, layers, revision, resul
       const tabs = r.junctions.find((v) => v.layers)?.layers ?? [];
       await writeText(file, csv([
         [t("junction"), t("junKind"), t("junX"), t("junY"), t("junArea"), t("junIslands"), ...tabs.map((l, i) => `${l.name || i + 1} (m³)`), t("utilNote")],
-        ...r.junctions.map((v) => [v.name, kind(v), formatPlain(v.at[0], 3), formatPlain(v.at[1], 3), v.area === undefined ? null : formatPlain(v.area, 2), v.islandArea === undefined ? null : formatPlain(v.islandArea, 2),
-          ...tabs.map((_, i) => (v.layers ? formatPlain(v.layers[i].volume, 3) : null)), problem(v)]),
+        ...r.junctions.map((v) => [v.name, kind(v), formatSheet(v.at[0], 3), formatSheet(v.at[1], 3), v.area === undefined ? null : formatSheet(v.area, 2), v.islandArea === undefined ? null : formatSheet(v.islandArea, 2),
+          ...tabs.map((_, i) => (v.layers ? formatSheet(v.layers[i].volume, 3) : null)), problem(v)]),
       ]));
       onMessage({ kind: "done", title: t("saved", fileName(file)), text: t("surveyReportText") });
     });
 
   return (
     <aside className="terrain survey" hidden={!open} aria-label={t("junction")}>
+      <PanelHead title={t("junction")} onClose={onClose} />
       <Choice label={t("junAxes")} value={s.layer} options={[["", t("cadChoose")], ...[...new Set(s.layer ? [...names, s.layer] : names)].map((n) => [n, n] as const)]} onChange={(layer) => set({ layer })} />
       {!s.layer && <p className="hint">{t("junHint")}</p>}
       <div className="pair">

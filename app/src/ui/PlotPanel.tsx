@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObj
 import { formatCount, formatNumber, locale, t, type MessageKey } from "../i18n";
 import { errorText, fileName, pickPdfPath, plot, showOutput, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings } from "./api";
 import type { CanvasHandle } from "./Canvas";
-import { Check, Choice, Num, Text } from "./form";
+import { Check, Choice, Num, Text, PanelHead } from "./form";
 
 /** `pegax_plot::Settings::default` */
 export const PLOT_DEFAULTS: PlotSettings = {
@@ -33,6 +33,7 @@ export interface PlotHandle {
 interface Props {
   ref: Ref<PlotHandle>;
   open: boolean;
+  onClose(): void;
   canvas: RefObject<CanvasHandle | null>;
   /** açık dosya; çıktının adı ondan önerilir */
   path: string;
@@ -47,7 +48,7 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function PlotPanel({ ref, open, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage }: Props) {
+export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage }: Props) {
   const s = given ?? PLOT_DEFAULTS;
   const [view, setView] = useState<PlotJob["view"]>("plan");
   const [found, setFound] = useState<PlotOutput | null>(null);
@@ -119,6 +120,7 @@ export function PlotPanel({ ref, open, canvas, path, system, visible, settings: 
   );
   return (
     <aside className="terrain plot" hidden={!open} aria-label={t("plot")}>
+      <PanelHead title={t("plot")} onClose={onClose} />
       <div className="tabs" role="group" aria-label={t("plotView")}>
         {VIEWS.map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{t(`plot${capital(v)}` as MessageKey)}</button>)}
       </div>

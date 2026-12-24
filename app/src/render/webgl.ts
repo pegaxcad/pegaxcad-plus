@@ -1,5 +1,6 @@
 import type { Drawing } from "../drawing/wire";
-import { BACKGROUND, eachPage, NOTHING, PAGE_BYTES, patch, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type Hidden, type PointRuns } from "./plan";
+import { rgbOf } from "../ui/theme";
+import { eachPage, NOTHING, PAGE_BYTES, patch, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type Hidden, type PointRuns } from "./plan";
 import { resize, type Renderer } from "./renderer";
 
 const VERTEX = `#version 300 es
@@ -81,7 +82,7 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
     draw(v, visible) {
       resize(canvas, v);
       gl.viewport(0, 0, canvas.width, canvas.height);
-      gl.clearColor(...BACKGROUND, 1);
+      gl.clearColor(...rgbOf("canvas"), 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
       const [w, h] = [2 / v.width, 2 / v.height];
       gl.uniform2f(scale, w * v.scale, h * v.scale);

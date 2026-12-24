@@ -1,13 +1,13 @@
 import { useEffect, useImperativeHandle, useMemo, useState, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Layer } from "../drawing/wire";
-import { formatCount, formatNumber, formatPlain, t, type MessageKey } from "../i18n";
+import { formatCount, formatNumber, formatSheet, t, type MessageKey } from "../i18n";
 import {
   errorText, fileName, pickOutput, utility, writeText, type GravitySettings, type Message, type P2, type Section, type UtilityNet, type UtilityNode, type UtilityNodeEdit, type UtilityPipe, type UtilityPipeEdit, type UtilityProfile, type UtilityResult,
   type UtilitySettings, type WaterSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Check, Choice, csv, Field, Num, Table, Text } from "./form";
+import { Check, Choice, csv, Field, Num, Table, Text, PanelHead } from "./form";
 import { SectionChart } from "./SectionChart";
 
 /** `pegax_project::UtilitySettings::default` */
@@ -37,7 +37,7 @@ const VERTICAL = 10;
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const num = (v: number, d = 2) => formatNumber(v, d);
-const plain = (v: number | null | undefined, d = 2) => (v == null ? null : formatPlain(v, d));
+const plain = (v: number | null | undefined, d = 2) => (v == null ? null : formatSheet(v, d));
 const gap = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 
 export interface UtilityHandle {
@@ -46,6 +46,7 @@ export interface UtilityHandle {
 interface Props {
   ref: Ref<UtilityHandle>;
   open: boolean;
+  onClose(): void;
   canvas: RefObject<CanvasHandle | null>;
   /** boy kesitin yeri */
   dock: HTMLElement | null;
@@ -61,7 +62,7 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function UtilityPanel({ ref, open, canvas, dock, path, layers, revision, results, settings: given, onChange, onDrawn, onMessage }: Props) {
+export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, revision, results, settings: given, onChange, onDrawn, onMessage }: Props) {
   const s: UtilitySettings = { sewer: { ...UTILITY_DEFAULTS.sewer, ...given?.sewer }, storm: { ...UTILITY_DEFAULTS.storm, ...given?.storm }, water: { ...UTILITY_DEFAULTS.water, ...given?.water } };
   const [net, setNet] = useState<UtilityNet>("sewer");
   const [result, setResult] = useState<{ net: UtilityNet; r: UtilityResult } | null>(null);
@@ -270,6 +271,7 @@ export function UtilityPanel({ ref, open, canvas, dock, path, layers, revision, 
 
   return (
     <aside className="terrain survey" hidden={!open} aria-label={t("utility")}>
+      <PanelHead title={t("utility")} onClose={onClose} />
       <div className="tabs" role="group" aria-label={t("utility")}>
         {NETS.map((v) => (
           <button key={v} aria-pressed={net === v} onClick={() => {

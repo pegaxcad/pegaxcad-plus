@@ -1,5 +1,9 @@
 import { createRoot } from "react-dom/client";
-import { App } from "./ui/App";
+import "@fontsource-variable/inter/wght.css";
+import "@fontsource-variable/jetbrains-mono/wght.css";
+import "./ui/tema.css";
 import "./ui/style.css";
+import { App } from "./ui/App";
+import { fontsReady } from "./ui/theme";
 
-createRoot(document.getElementById("root")!).render(<App />);
+void fontsReady().then(() => createRoot(document.getElementById("root")!).render(<App />));

@@ -1,5 +1,6 @@
 import type { Drawing } from "../drawing/wire";
-import { BACKGROUND, eachPage, NOTHING, PAGE_BYTES, patch, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type Hidden, type PointRuns } from "./plan";
+import { rgbOf } from "../ui/theme";
+import { eachPage, NOTHING, PAGE_BYTES, patch, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type Hidden, type PointRuns } from "./plan";
 import { resize, type Renderer } from "./renderer";
 
 const SHADER = /* wgsl */ `
@@ -116,7 +117,7 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
         msaa = device.createTexture({ size: [canvas.width, canvas.height], format, sampleCount: 4, usage: GPUTextureUsage.RENDER_ATTACHMENT });
       }
       const enc = device.createCommandEncoder();
-      const [r, g, b] = BACKGROUND;
+      const [r, g, b] = rgbOf("canvas");
       const pass = enc.beginRenderPass({
         colorAttachments: [{
           view: msaa.createView(), resolveTarget: ctx.getCurrentTexture().createView(),

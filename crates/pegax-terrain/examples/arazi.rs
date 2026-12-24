@@ -8,7 +8,7 @@
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
 //! `{"cmd":"recoveryWrite","file":null,"work":{…}}`, `recoveryList`, `recoveryOpen`, `recoveryDiscard` (`id`), `recoveryRelease`, `recoveryClear`,
-//! `{"cmd":"pick","tool":"flip","x":…,"y":…,"max":…}`, `{"cmd":"at","x":…,"y":…}`
+//! `{"cmd":"pick","tool":"flip","x":…,"y":…,"max":…}`, `{"cmd":"at","x":…,"y":…}`, `{"cmd":"heights","points":[[x,y],…]}`
 
 use pegax_project::Work;
 use serde_json::{json, Value};
@@ -110,6 +110,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 let n = |k: &str| q[k].as_f64().ok_or("sayı");
                 serde_json::to_value(w.terrain().pick(serde_json::from_value(q["tool"].clone())?, n("x")?, n("y")?, n("max")?))?
             }
+            Some("heights") => serde_json::to_value(w.terrain().heights(&serde_json::from_value::<Vec<[f64; 2]>>(q["points"].take())?))?,
             Some("at") => serde_json::to_value(w.terrain().at(q["x"].as_f64().ok_or("x")?, q["y"].as_f64().ok_or("y")?))?,
             _ => return Err("bilinmeyen istek".into()),
         };

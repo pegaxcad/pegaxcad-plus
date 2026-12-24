@@ -1,6 +1,17 @@
 /** Panellerin ortak alanları. */
 import { useEffect, useState, type ReactNode } from "react";
-import { formatExact, locale, parseNumber } from "../i18n";
+import { formatExact, locale, parseNumber, t } from "../i18n";
+import { Icon } from "./icons";
+
+/** Panelin başlığı ve kapatma düğmesi. */
+export function PanelHead({ title, onClose, children }: { title: string; onClose(): void; children?: ReactNode }) {
+  return (
+    <div className="panelhead">
+      <h2 className="sec">{title}{children}</h2>
+      <button aria-label={t("closePanel", title)} title={t("closePanel", title)} onClick={onClose}><Icon name="close" size={12} width={2} /></button>
+    </div>
+  );
+}
 
 export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return <label className="field" title={title}>{label}{children}</label>;

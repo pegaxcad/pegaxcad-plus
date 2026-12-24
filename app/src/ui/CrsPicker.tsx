@@ -54,11 +54,11 @@ export function CrsPicker({ list, epsg, onChange }: { list: Crs[]; epsg: number;
     e.preventDefault();
   };
 
-  const name = list.find((c) => c[0] === epsg)?.[1] ?? `EPSG:${epsg}`;
+  const name = list.find((c) => c[0] === epsg)?.[1] ?? "";
   return (
     <span className="crs" ref={root}>
       <button ref={button} title={t("crsTitle")} aria-label={`${t("crs")}: ${name}`} aria-expanded={open} onClick={() => (open ? close() : setOpen(true))}>
-        {name}
+        EPSG:{epsg} {name}
       </button>
       {open && (
         <div className="picker" onKeyDown={onKey}>

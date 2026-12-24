@@ -1,11 +1,11 @@
 import { useEffect, useImperativeHandle, useState, type Ref, type RefObject } from "react";
 import type { Layer } from "../drawing/wire";
-import { formatCount, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, formatNumber, formatSheet, parseNumber, t, type MessageKey } from "../i18n";
 import {
   cadastre, errorText, fileName, pickOutput, writeText, type Arrangement, type CadastreSettings, type Message, type P2, type ParcelList, type ParcelMerge, type ParcelSplit, type ParcelTaking, type SplitBy, type SplitWay,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Check, Choice, csv, Field, Num, Table, Text } from "./form";
+import { Check, Choice, csv, Field, Num, Table, Text, PanelHead } from "./form";
 
 /** `pegax_project::CadastreSettings::default` */
 export const CADASTRE_DEFAULTS: CadastreSettings = {
@@ -22,16 +22,19 @@ const SNAP = 12;
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const m2 = (v: number) => formatNumber(v, 2);
-const plain = (v: number) => formatPlain(v, 2);
+const plain = (v: number) => formatSheet(v, 2);
 const rate = (v: number) => formatNumber(v, 7);
 const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
 
 export interface CadastreHandle {
   click(p: { x: number; y: number }): void;
+  /** `layer`'daki parseli bölmeye başlar; `at` parselin içindedir. */
+  split(layer: string, at: P2): void;
 }
 interface Props {
   ref: Ref<CadastreHandle>;
   open: boolean;
+  onClose(): void;
   canvas: RefObject<CanvasHandle | null>;
   /** açık dosya; çıktının adı ondan önerilir */
   path: string;
@@ -44,7 +47,7 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function CadastrePanel({ ref, open, canvas, path, layers, revision, settings: given, onChange, onDrawn, onMessage }: Props) {
+export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revision, settings: given, onChange, onDrawn, onMessage }: Props) {
   const s = { ...CADASTRE_DEFAULTS, ...given };
   const [tab, setTab] = useState<Tab>("list");
   const [list, setList] = useState<ParcelList | null>(null);
@@ -127,6 +130,12 @@ export function CadastrePanel({ ref, open, canvas, path, layers, revision, setti
         }
       })();
     },
+    split(layer, p) {
+      if (layer && layer !== s.parcels) set({ parcels: layer });
+      setTab("split");
+      setMode("split");
+      setAt({ p, near: SNAP * (canvas.current?.pixel() ?? 0) });
+    },
   }));
 
   // çizimdeki önizleme
@@ -188,6 +197,7 @@ export function CadastrePanel({ ref, open, canvas, path, layers, revision, setti
 
   return (
     <aside className="terrain survey" hidden={!open} aria-label={t("cadastre")}>
+      <PanelHead title={t("cadastre")} onClose={onClose} />
       <div className="tabs" role="group" aria-label={t("cadastre")}>
         {TABS.map((v) => <button key={v} aria-pressed={tab === v} onClick={() => setTab(v)}>{t(`cad${capital(v)}` as MessageKey)}</button>)}
       </div>
@@ -368,7 +378,7 @@ function shares(p: Arrangement) {
 function arrangeRows(p: Arrangement): (string | number | null)[][] {
   return [
     [t("cadSiteArea"), plain(p.site)], [t("cadRegistered"), plain(p.registered)], [t("cadFree"), plain(p.free)], [t("cadPublicArea"), plain(p.public)], [t("cadPlotted"), plain(p.plotted)],
-    [t("cadNeed"), plain(p.need)], [t("cadRate"), formatPlain(p.rate, 7)], [],
+    [t("cadNeed"), plain(p.need)], [t("cadRate"), formatSheet(p.rate, 7)], [],
     [t("cadParcel"), t("cadTitleArea"), t("cadComputed"), t("cadCeded"), t("cadCut"), t("cadExpropriated"), t("cadDue")],
     ...p.parcels.map((r) => [r.name, plain(r.area), plain(r.computed), plain(r.ceded), r.exempt ? t("cadExempt") : plain(r.cut), plain(r.taken), plain(r.left)]), [],
     [t("cadPlot"), t("cadPlotArea"), t("cadParcel"), "m²", t("cadShare")],

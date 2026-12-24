@@ -126,6 +126,19 @@ fn polylines_are_breaklines_and_heights_stay_exact() {
     let spot = t.at(500_050.0, 4_400_010.0).unwrap();
     assert!((spot.slope.unwrap() - 24.385).abs() < 1e-6 && (spot.aspect.unwrap() - 200.0).abs() < 1e-6, "{spot:?}");
     assert!(t.at(499_999.0, 4_400_010.0).is_none());
+    // sınırın içindeki kazı: y boyunca 5.123'ten 10'a çıkan prizma, 80 m
+    let mut b = Settings { reference: Reference::Level { z: 950.0 }, ..s.clone() };
+    let at = |x: f64, y: f64| [500_000.0 + x, 4_400_000.0 + y];
+    b.boundary = vec![at(10.0, 0.0), at(90.0, 0.0), at(90.0, 20.0), at(10.0, 20.0)];
+    let v = t.update(&b).volume.unwrap();
+    assert!((v.cut - 80.0 * 20.0 * (5.123 + 10.0) / 2.0).abs() < 1e-6 && (v.area - 1600.0).abs() < 1e-6 && v.fill == 0.0, "{v:?}");
+    // üçgen sınır: kesit alanının x boyunca doğrusal azalan payı
+    b.boundary.pop();
+    let tri = t.update(&b).volume.unwrap();
+    // ∫ (5.123 + 0.24385·y)·(80 − 4·y) dy, y: 0–20
+    assert!((tri.cut - (5.123 * 800.0 + 0.24385 * (40.0 * 400.0 - 4.0 / 3.0 * 8000.0))).abs() < 1.0, "{tri:?}");
+    let h = t.heights(&[at(50.0, 20.0), at(-5.0, 0.0)]);
+    assert!((h[0].unwrap() - 960.0).abs() < 1e-9 && h[1].is_none());
     // kırıklık hattı kapatılınca yalnız nokta yüzeyi değişir
     s.breaklines = false;
     t.update(&s);
