@@ -1,6 +1,6 @@
 //! Ayarlardan yol: güzergâh, kırmızı çizgi, dever, genişletme ve tip kesit. Verilmeyen değerler KGM el kitabından önerilir.
 
-use crate::alignment::{Alignment, Pi, Problem};
+use crate::alignment::{Alignment, Curve, Pi, Problem};
 use crate::profile::{Profile, Pvi};
 use crate::standard::{self, at, RoadClass, Super, Topo};
 use serde::{Deserialize, Serialize};
@@ -10,6 +10,8 @@ use serde::{Deserialize, Serialize};
 #[serde(rename_all = "camelCase", default)]
 pub struct Road {
     pub pis: Vec<Pi>,
+    /// yolun başındaki istasyon (km), m; `pvis` ve `station` buna göredir
+    pub start: f64,
     /// ikiden azsa zeminin iki ucunu birleştiren tek eğim
     pub pvis: Vec<Pvi>,
     pub class: String,
@@ -48,6 +50,7 @@ impl Default for Road {
     fn default() -> Road {
         Road {
             pis: vec![],
+            start: 0.0,
             pvis: vec![],
             class: "2".into(),
             topo: Topo::Rolling,
@@ -147,10 +150,14 @@ struct Bend {
     runoff: [f64; 2],
     full: [f64; 2],
     widening: f64,
+    /// kurbun ikinci dairesi sonraki `Bend`'dir: arada tam değerden tam değere doğrusal geçilir
+    linked: bool,
 }
 
+/// Tasarım. İçerideki bütün istasyonlar yolun başından ölçülür; `start` yalnız gösterirken eklenir.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Design {
+    pub start: f64,
     pub class: &'static RoadClass,
     pub used: Used,
     pub alignment: Alignment,
@@ -179,7 +186,8 @@ impl Design {
             }
         };
         let alignment = Alignment::new(&r.pis, || round_up(standard::rmin(v, used.emax), 5.0), auto_ls)?;
-        let mut pvis = r.pvis.clone();
+        let start = Some(r.start).filter(|s| s.is_finite()).unwrap_or(0.0);
+        let mut pvis: Vec<Pvi> = r.pvis.iter().map(|p| Pvi { s: p.s - start, ..*p }).collect();
         if pvis.len() < 2 {
             let g = ground(&alignment);
             let mut known = g.iter().filter(|p| !p[1].is_nan());
@@ -198,8 +206,9 @@ impl Design {
                 round_up((k * a).max(0.6 * v), 10.0)
             }
         })?;
-        let mut d = Design { class, used, alignment, profile, curve_correction: r.curve_correction, bends: vec![], crossfall: vec![] };
-        d.bends = d.alignment.curves.iter().map(|c| bend(c, &used, class, r)).collect();
+        let mut d =
+            Design { start, class, used, alignment, profile, curve_correction: r.curve_correction, bends: vec![], crossfall: vec![] };
+        d.bends = d.alignment.curves.iter().flat_map(|c| bends(c, &used, class, r)).collect();
         d.crossfall = crossfall(&d.bends, used.crossfall / 100.0);
         Ok(d)
     }
@@ -211,11 +220,17 @@ impl Design {
         let (a, b) = (&c[i - 1], &c[i]);
         let f = ((s - a[0]) / (b[0] - a[0]).max(1e-12)).clamp(0.0, 1.0);
         let mut out = [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0 });
-        for b in &self.bends {
+        for (i, b) in self.bends.iter().enumerate() {
             let [f0, f1] = b.full;
             let ramp = |d: f64, l: f64| if l > 0.0 { (1.0 - d / l).clamp(0.0, 1.0) } else { (d <= 0.0) as u8 as f64 };
             // iç yanda; dever geçişiyle birlikte açılır
-            let w = b.widening * ramp(f0 - s, b.runoff[0]).min(ramp(s - f1, b.runoff[1]));
+            let before = i.checked_sub(1).is_some_and(|j| self.bends[j].linked);
+            let l = [if before { 0.0 } else { b.runoff[0] }, if b.linked { 0.0 } else { b.runoff[1] }];
+            let mut w = b.widening * ramp(f0 - s, l[0]).min(ramp(s - f1, l[1]));
+            if b.linked && s > f1 && s < self.bends[i + 1].full[0] {
+                let n = &self.bends[i + 1];
+                w = b.widening + (n.widening - b.widening) * (s - f1) / (n.full[0] - f1);
+            }
             let side = &mut out[(b.dir < 0.0) as usize];
             side.widening = side.widening.max(w);
         }
@@ -228,12 +243,42 @@ impl Design {
     }
 }
 
-fn bend(c: &crate::alignment::Curve, u: &Used, class: &RoadClass, r: &Road) -> Bend {
+/// Kurbun daireleri; iki dairelide dever ve genişletme ara klotoid boyunca birinden ötekine geçer.
+fn bends(c: &Curve, u: &Used, class: &RoadClass, r: &Road) -> Vec<Bend> {
+    if !c.compound() {
+        return vec![bend(c, u, class, r)];
+    }
+    let mut a = bend(&Curve { cs: c.m1, ls2: c.lm, ..*c }, u, class, r);
+    let mut b = bend(&Curve { r: c.r2, sc: c.m2, ls: c.lm, ..*c }, u, class, r);
+    a.linked = true;
+    // dever farkı için gereken rakortman; ara klotoide sığmayan kısmı yatık (deveri az) dairededir
+    let steep = if a.e >= b.e { &a } else { &b };
+    let need = if steep.e > 0.0 { runoff(u, class, steep.e * 100.0) * (a.e - b.e).abs() / steep.e } else { 0.0 };
+    let short = (need - c.lm).max(0.0);
+    (a.full[1], b.full[0]) = (c.m1, c.m2);
+    if a.e < b.e {
+        a.full[1] = (c.m1 - short).max((c.sc + c.m1) / 2.0);
+        a.full[0] = a.full[0].min(a.full[1]);
+    } else {
+        b.full[0] = (c.m2 + short).min((c.m2 + c.cs) / 2.0);
+        b.full[1] = b.full[1].max(b.full[0]);
+    }
+    let gap = b.full[0] - a.full[1];
+    (a.runoff[1], b.runoff[0]) = (a.runoff[1].max(gap), b.runoff[0].max(gap));
+    vec![a, b]
+}
+
+/// Dever rakortmanı; `e` yüzde.
+fn runoff(u: &Used, class: &RoadClass, e: f64) -> f64 {
+    standard::lr(u.speed, e, if class.divided { 2.0 } else { 1.0 }, 3.5).max(1.0)
+}
+
+fn bend(c: &Curve, u: &Used, class: &RoadClass, r: &Road) -> Bend {
     let lanes = if class.divided { 2.0 } else { 1.0 };
     let (e, state) =
         if r.superelevation { standard::superelevation(u.speed, c.r, u.emax, u.crossfall) } else { (u.crossfall, Super::Crown) };
     // rakortman: klotoid boyunca (sığmazsa aliymandan başlar); klotoidsiz kurpta bir kısmı aliymanda (Tablo 3-15)
-    let lr = standard::lr(u.speed, e, lanes, 3.5).max(1.0);
+    let lr = runoff(u, class, e);
     let part = |ls: f64| if ls > 0.0 { (ls.max(lr), 0.0) } else { (lr, (1.0 - standard::lr_on_tangent(u.speed, lanes)) * lr) };
     let [(runoff_in, inside_in), (runoff_out, inside_out)] = [part(c.ls), part(c.ls2)];
     let mid = (c.sc + c.cs) / 2.0;
@@ -245,6 +290,7 @@ fn bend(c: &crate::alignment::Curve, u: &Used, class: &RoadClass, r: &Road) -> B
         runoff: [runoff_in, runoff_out],
         full: [(c.sc + inside_in).min(mid), (c.cs - inside_out).max(mid)],
         widening: if widening.is_nan() { 0.0 } else { widening },
+        linked: false,
     }
 }
 
@@ -292,7 +338,7 @@ mod tests {
     use super::*;
 
     pub(crate) fn design(pis: &[(f64, f64, Option<f64>, Option<f64>)], f: impl Fn(&mut Road)) -> Design {
-        let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None }).collect();
+        let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None, ..Default::default() }).collect();
         let mut r = Road { pis, pvis: vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 1000.0, z: 110.0, l: None }], ..Default::default() };
         f(&mut r);
         Design::new(&r, |_| vec![]).unwrap()
@@ -359,5 +405,57 @@ mod tests {
             let [l, r] = d.sides(c[0].cs + (c[1].sc - c[0].cs) * i as f64 / 100.0);
             assert!((l.slope + r.slope).abs() < 1e-9);
         }
+    }
+
+    /// Yumurta eğrisi: her dairede kendi deveri ve genişletmesi, ara klotoidde doğrusal geçiş; hiçbir yerde sıçrama yok.
+    #[test]
+    fn superelevation_of_a_two_radius_curve() {
+        for (r1, r2, lm) in [(250.0, 120.0, 50.0), (120.0, 250.0, 50.0), (250.0, 120.0, 0.0), (120.0, 250.0, 0.0), (120.0, 250.0, 5.0)] {
+            let mut pis: Vec<Pi> = [(0.0, 0.0), (600.0, 0.0), (600.0, 700.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
+            pis[1] = Pi { r: Some(r1), r2: Some(r2), ls: Some(50.0), lm: Some(lm), ..pis[1] };
+            let pvis = vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 1000.0, z: 110.0, l: None }];
+            let d = Design::new(&Road { pis, pvis, speed: Some(60.0), ..Default::default() }, |_| vec![]).unwrap();
+            let c = d.alignment.curves[0];
+            let e = |r: f64| standard::superelevation(60.0, r, 8.0, 2.0).0 / 100.0;
+            let w = |r: f64| standard::widening(r, 60.0, 7.0, "WB-12", 2);
+            assert!(e(120.0) > e(250.0) && w(120.0) > w(250.0));
+            // dairelerin birleşmeden uzak yarısı
+            for (s, r) in [(c.sc + (c.m1 - c.sc) * 0.45, r1), (c.cs - (c.cs - c.m2) * 0.45, r2)] {
+                let [l, q] = d.sides(s);
+                assert!((l.slope + e(r)).abs() < 1e-9 && (q.slope - e(r)).abs() < 1e-9, "{r} {q:?} {}", e(r));
+                assert!((l.widening - w(r)).abs() < 1e-9 && q.widening == 0.0);
+            }
+            if lm > 0.0 {
+                let [l, q] = d.sides((d.bends[0].full[1] + d.bends[1].full[0]) / 2.0);
+                assert!((q.slope - (e(r1) + e(r2)) / 2.0).abs() < 1e-9 && (l.widening - (w(r1) + w(r2)) / 2.0).abs() < 1e-9);
+            }
+            // sert dairede dever baştan sona tamdır
+            let hard = if r1 < r2 { c.m1 } else { c.m2 };
+            assert!((d.sides(hard)[1].slope - e(120.0)).abs() < 1e-9);
+            // ara klotoid kısaysa geçiş yatık dairede tamamlanır: gereken rakortmandan kısa olamaz
+            let need = runoff(&d.used, d.class, e(120.0) * 100.0) * (e(120.0) - e(250.0)) / e(120.0);
+            assert!(d.bends[1].full[0] - d.bends[0].full[1] >= need.max(lm) - 1e-9);
+            let mut last = d.sides(0.0);
+            for i in 1..(d.alignment.length * 10.0) as usize {
+                let now = d.sides(i as f64 / 10.0);
+                for k in 0..2 {
+                    assert!((now[k].slope - last[k].slope).abs() < 5e-4 && (now[k].widening - last[k].widening).abs() < 5e-2, "{i}");
+                }
+                last = now;
+            }
+        }
+    }
+
+    /// Başlangıç km'si yalnız etikettir: aynı yerdeki aynı yol.
+    #[test]
+    fn start_station_moves_only_the_labels() {
+        let pis = [(0.0, 0.0, None, None), (500.0, 0.0, None, None), (900.0, 300.0, None, None)];
+        let shift = |start: f64| {
+            design(&pis, |r| {
+                r.start = start;
+                r.pvis = [(0.0, 100.0), (300.0, 104.0), (850.0, 101.0)].map(|p| Pvi { s: start + p.0, z: p.1, l: None }).into();
+            })
+        };
+        assert_eq!(shift(12_500.0), Design { start: 12_500.0, ..shift(0.0) });
     }
 }

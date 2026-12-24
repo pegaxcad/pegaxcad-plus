@@ -47,6 +47,38 @@
 </CoordGeom>
 
 </Alignment>
+<Alignment name="Kavşak kolu" length="476.46998508305296" staStart="12345.678"><CoordGeom>
+<Line length="40"><Start>4204260.0 465420.0</Start><End>4204273.680805733 465457.587704831</End></Line>
+<Spiral length="30" radiusStart="INF" radiusEnd="70" rot="ccw" spiType="clothoid"><Start>4204273.680805733 465457.587704831</Start><PI>4204280.537734121 465476.426960744</PI><End>4204285.901427291 465484.918810908</End></Spiral>
+<Curve rot="ccw" radius="70" crvType="arc"><Start>4204285.901427291 465484.918810908</Start><Center>4204345.08433085 465447.537212142</Center><End>4204411.762333973 465468.845518024</End></Curve>
+<Spiral length="25" radiusStart="70" radiusEnd="40" rot="ccw" spiType="clothoid"><Start>4204411.762333973 465468.845518024</Start><PI>4204415.991845021 465455.610521661</PI><End>4204413.89273081 465444.189052301</End></Spiral>
+<Curve rot="ccw" radius="40" crvType="arc"><Start>4204413.89273081 465444.189052301</Start><Center>4204374.551635919 465451.419422474</Center><End>4204360.599601882 465413.931547818</End></Curve>
+<Spiral length="20" radiusStart="40" radiusEnd="90" rot="ccw" spiType="clothoid"><Start>4204360.599601882 465413.931547818</Start><PI>4204352.331487717 465417.008729742</PI><End>4204343.747800775 465424.497846759</End></Spiral>
+<Curve rot="ccw" radius="90" crvType="arc"><Start>4204343.747800775 465424.497846759</Start><Center>4204402.916461327 465492.314287306</Center><End>4204313.999069988 465478.396761757</End></Curve>
+<Spiral length="40" radiusStart="90" radiusEnd="INF" rot="ccw" spiType="clothoid"><Start>4204313.999069988 465478.396761757</Start><PI>4204311.927467617 465491.631979328</PI><End>4204313.716370892 465518.308037873</End></Spiral>
+<Line length="30"><Start>4204313.716370892 465518.308037873</Start><End>4204315.723670099 465548.240808374</End></Line>
+</CoordGeom>
+<Profile><ProfAlign name="Kol"><PVI>12345.678 815</PVI><ParaCurve length="80">12500 819</ParaCurve><PVI>12822.147985083053 817</PVI></ProfAlign></Profile>
+</Alignment>
+<Alignment name="Yaysız" length="273.30382858376186" staStart="0.0"><CoordGeom>
+<Line length="40"><Start>4204100.0 465420.0</Start><End>4204100.0 465460.0</End></Line>
+<Spiral length="50" radiusStart="INF" radiusEnd="100" rot="ccw" spiType="clothoid"><Start>4204100.0 465460.0</Start><PI>4204100.0 465493.443117357</PI><End>4204104.148102427 465509.688402921</End></Spiral>
+<Spiral length="35" radiusStart="100" radiusEnd="INF" rot="ccw" spiType="clothoid"><Start>4204104.148102427 465509.688402921</Start><PI>4204107.042927205 465521.025455467</PI><End>4204116.679224228 465542.317226871</End></Spiral>
+<Line length="30"><Start>4204116.679224228 465542.317226871</Start><End>4204129.04884768 465569.64838886</End></Line>
+<Curve rot="cw" radius="60" crvType="arc"><Start>4204129.04884768 465569.64838886</Start><Center>4204074.386523703 465594.387635764</Center><End>4204133.353127212 465605.475452078</End></Curve>
+<Spiral length="20" radiusStart="60" radiusEnd="140" rot="cw" spiType="clothoid"><Start>4204133.353127212 465605.475452078</Start><PI>4204131.743272139 465614.036893134</PI><End>4204127.061636759 465624.409839755</End></Spiral>
+<Curve rot="cw" radius="140" crvType="arc"><Start>4204127.061636759 465624.409839755</Start><Center>4203999.456276658 465566.817547967</Center><End>4204107.807607586 465655.474127452</End></Curve>
+<Line length="25"><Start>4204107.807607586 465655.474127452</Start><End>4204091.976075536 465674.822579403</End></Line>
+</CoordGeom>
+
+</Alignment>
+<Alignment name="Yarım klotoid" length="120.0" staStart="0.0"><CoordGeom>
+<Line length="40"><Start>4204060.0 465420.0</Start><End>4204060.0 465460.0</End></Line>
+<Spiral length="50" radiusStart="INF" radiusEnd="100" rot="ccw" spiType="clothoid"><Start>4204060.0 465460.0</Start><PI>4204060.0 465493.443117357</PI><End>4204064.148102427 465509.688402921</End></Spiral>
+<Line length="30"><Start>4204064.148102427 465509.688402921</Start><End>4204071.570221204 465538.755775573</End></Line>
+</CoordGeom>
+
+</Alignment>
 <Alignment name="Bloss" length="134.90658503988658" staStart="0.0"><CoordGeom>
 <Line length="50"><Start>4204450.0 465100.0</Start><End>4204450.0 465150.0</End></Line>
 <Spiral length="30" radiusStart="INF" radiusEnd="200" rot="ccw" spiType="bloss"><Start>4204450.0 465150.0</Start><PI>4204450.0 465170.005896036</PI><End>4204450.749698714 465179.983129394</End></Spiral>

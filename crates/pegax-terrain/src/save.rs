@@ -50,6 +50,12 @@ pub(crate) fn document(m: &TinModel, layers: &[String], contours: &[Contour]) ->
     doc
 }
 
+/// 100 m'nin `i` katı: 12+300; başlangıçtan önce −0+100.
+fn km_label(i: i64) -> String {
+    let n = i.abs();
+    format!("{}{}+{:03}", if i < 0 { "-" } else { "" }, n / 10, n % 10 * 100)
+}
+
 /// Eksen, kenarlar ve şev uçları kotlu 3B çoklu çizgi; some noktaları kotsuz; her 100 m'de km yazısı.
 pub(crate) fn road(d: &Design, w: &Works) -> Document {
     let mut doc = empty();
@@ -68,8 +74,12 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
     e.push_i(0);
     e.finish(Kind::LwPolyline, &Common::on(tangents), e.len() as u32);
     let (a, height) = (&d.alignment, 2.0);
-    for i in 0..=(a.length / 100.0) as usize {
-        let s = i as f64 * 100.0;
+    // yuvarlak km'ler; yolun başı tam 100 m'de olmayabilir
+    for i in (d.start / 100.0).ceil() as i64.. {
+        let s = i as f64 * 100.0 - d.start;
+        if s > a.length {
+            break;
+        }
         let (at, side) = (a.at(s), d.sides(s)[0]);
         // sol kenarın dışında, eksene dik
         let p = at.aside(-(d.half_width(&side) + height));
@@ -80,7 +90,7 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
         e.push_i(0);
         e.push_i(NameId::NONE.0 as i32);
         e.push_i(0);
-        e.push_str(Some(&[&format!("{}+{:03}", i / 10, i % 10 * 100)]));
+        e.push_str(Some(&[&km_label(i)]));
         e.finish(Kind::Text, &Common::on(km), e.len() as u32);
     }
     doc

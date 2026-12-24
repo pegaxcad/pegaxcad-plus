@@ -2,7 +2,7 @@
 //! Çevrilen yol yeniden kurulur ve dosyadaki eleman uçlarıyla karşılaştırılır; tutmayan güzergâh alınmaz.
 
 use crate::{Alignment, Element, LandXml, Profile, Vertex, P3};
-use pegax_calc::alignment::{Alignment as Axis, Pi};
+use pegax_calc::alignment::{clothoid, compound, Alignment as Axis, Pi};
 use pegax_calc::profile::Pvi;
 use pegax_geom::math::{atan2, cos, hypot, sin};
 use serde::Serialize;
@@ -16,7 +16,7 @@ pub enum Obstacle {
     NoPlace,
     /// ardışık iki eleman birleşmiyor; aradaki uzaklık
     Gap { s: f64, distance: f64 },
-    /// iki kurbun arasında, aliymana inmeyen klotoid
+    /// klotoid aliymana inmiyor ve aynı yöne dönen bir kurpla da sürmüyor
     SpiralBetween { s: f64 },
     /// klotoid dışında geçiş eğrisi
     SpiralKind { s: f64, name: String },
@@ -34,10 +34,6 @@ pub enum Remark {
     Deviation {
         distance: f64,
     },
-    /// dosyada başlangıç istasyonu; yolda 0'dan başlar
-    Start {
-        s: f64,
-    },
     /// istasyon eşitliği var: kırmızı çizgi alınmadı
     Equations,
     NoProfile,
@@ -51,6 +47,8 @@ pub enum Remark {
 pub struct Route {
     pub name: String,
     pub profile: String,
+    /// başlangıç istasyonu; `pvis` buna göredir
+    pub start: f64,
     /// engel varsa boş
     pub pis: Vec<Pi>,
     pub pvis: Vec<Pvi>,
@@ -123,17 +121,8 @@ struct Part {
     b: P2,
     /// baştaki ve sondaki doğrultu
     u: [P2; 2],
-    bend: Option<Bend>,
-}
-#[derive(Clone, Copy)]
-struct Bend {
-    c: P2,
-    r: f64,
-    ls: f64,
-    ls2: f64,
-    /// klotoidlerle birlikte toplam dönüş
-    delta: f64,
-    dir: f64,
+    /// some noktası; dönmeyen kurpta yok
+    bend: Option<Pi>,
 }
 
 fn line(a: P2, b: P2) -> Option<Part> {
@@ -165,53 +154,118 @@ fn radius(measured: f64, written: Option<f64>) -> f64 {
     written.filter(near).unwrap_or(if (rounded - measured).abs() < 2e-4 { rounded } else { measured })
 }
 
+/// Ara klotoidin bir yanına verilen en büyük yay: some noktası 180°'ye yaklaştıkça uzaklaşır.
+const SIDE: f64 = PI * 0.3;
+/// Tek dairenin bir some noktasına verilen en büyük yayı.
+const WIDEST: f64 = PI * 0.6;
+
+/// Klotoidlerle art arda bağlı, aynı yöne dönen daireler.
+struct Chain {
+    /// merkez, yarıçap ve yay
+    arcs: Vec<(P2, Arc)>,
+    /// daire başları ve son dairenin sonu
+    ends: Vec<[P2; 2]>,
+    /// ardışık daireler arasındaki klotoid boyları
+    links: Vec<f64>,
+    /// giriş ve çıkış klotoidi: boyu ve aliymandaki ucu
+    entry: Option<(f64, P2)>,
+    exit: Option<(f64, P2)>,
+}
+
+/// Klotoidin sonundaki, boyu sıfır daire: iki klotoid yaysız birleşebilir.
+fn no_arc(b: P3, pi: P3, r: f64, left: bool) -> (P2, Arc) {
+    let (dir, u) = (if left { 1.0 } else { -1.0 }, unit(sub(flat(b), flat(pi))));
+    ([b[0] - u[1] * dir * r, b[1] + u[0] * dir * r], Arc { r, angle: 0.0, dir, u })
+}
+
+/// `i`'den başlayan kurp; ardındaki elemanın sırasını da verir.
+fn chain(e: &[Element], mut i: usize, mut s: f64) -> Result<(Chain, usize), Obstacle> {
+    let mut c = Chain { arcs: vec![], ends: vec![], links: vec![], entry: None, exit: None };
+    let known = |e: &Element, s: f64| match e {
+        Element::Spiral { other: Some(name), .. } => Err(Obstacle::SpiralKind { s, name: name.clone() }),
+        _ => Ok(()),
+    };
+    // yaysız birleşen klotoidin ucundaki daire
+    let mut tip = None;
+    let mut left = None;
+    if let Element::Spiral { a, b, pi, length, r, left: l, .. } = &e[i] {
+        known(&e[i], s)?;
+        if r[0].is_finite() || r[1].is_infinite() {
+            return Err(Obstacle::SpiralBetween { s });
+        }
+        (c.entry, tip, left) = (Some((*length, flat(*a))), Some((*b, *pi, r[1])), Some(*l));
+        s += length;
+        i += 1;
+    }
+    loop {
+        let at = s;
+        match e.get(i) {
+            Some(Element::Curve { a, b, c: center, r, left: l }) => {
+                let mut arc = Arc::new(*a, *b, *center, *l);
+                arc.r = radius(arc.r, *r);
+                if hypot(b[0] - a[0], b[1] - a[1]) < POINT {
+                    // zincirin içindeki sıfır boylu yay
+                    arc.angle = 0.0;
+                }
+                c.arcs.push((flat(*center), arc));
+                c.ends.push([flat(*a), flat(*b)]);
+                s += length(&e[i]);
+                i += 1;
+            }
+            Some(Element::Spiral { r, .. }) if r[0].is_finite() && tip.is_some() => {
+                let (b, pi, r) = tip.expect("yukarıda bakıldı");
+                c.arcs.push(no_arc(b, pi, r, left == Some(true)));
+                c.ends.push([flat(b); 2]);
+            }
+            _ => return Err(Obstacle::SpiralBetween { s: at }),
+        }
+        let dir = c.arcs[c.arcs.len() - 1].1.dir;
+        if left.is_some_and(|l| l != (dir > 0.0)) {
+            return Err(Obstacle::SpiralBetween { s: at });
+        }
+        left = Some(dir > 0.0);
+        // aliymandan başlayan klotoid sonraki kurbundur
+        let Some(Element::Spiral { b, pi, length, r, left: l, .. }) =
+            e.get(i).filter(|e| matches!(e, Element::Spiral { r, .. } if r[0].is_finite()))
+        else {
+            return Ok((c, i));
+        };
+        known(&e[i], s)?;
+        if *l != (dir > 0.0) {
+            return Err(Obstacle::SpiralBetween { s });
+        }
+        i += 1;
+        if r[1].is_infinite() {
+            c.exit = Some((*length, flat(*b)));
+            return Ok((c, i));
+        }
+        c.links.push(*length);
+        tip = Some((*b, *pi, r[1]));
+        s += length;
+    }
+}
+
 fn parts(a: &Alignment) -> Result<Vec<Part>, Obstacle> {
     let mut out = vec![];
     let mut s = a.start;
     let mut i = 0;
     let e = &a.elements;
     while i < e.len() {
-        let mut entry = None;
-        if let Element::Spiral { r, other, .. } = &e[i] {
-            if let Some(name) = other {
-                return Err(Obstacle::SpiralKind { s, name: name.clone() });
-            }
-            // giriş klotoidi: aliymandan başlar, ardından yayı gelir
-            if r[0].is_finite() || r[1].is_infinite() || !matches!(e.get(i + 1), Some(Element::Curve { .. })) {
-                return Err(Obstacle::SpiralBetween { s });
-            }
-            entry = Some(&e[i]);
-            s += length(&e[i]);
-            i += 1;
-        }
+        let from = i;
         match &e[i] {
             Element::Line([p, q]) => out.extend(line(flat(*p), flat(*q))),
             Element::Path(p) => out.extend(p.windows(2).filter_map(|w| line(flat(w[0]), flat(w[1])))),
             // güzergâhta tam daire olmaz: uçları aynı yay yer tutar
-            Element::Curve { a, b, .. } if entry.is_none() && hypot(b[0] - a[0], b[1] - a[1]) < POINT => {}
-            Element::Curve { a, b, c, r, left } => {
-                let arc = Arc::new(*a, *b, *c, *left);
-                let r = radius(arc.r, *r);
-                let exit = match e.get(i + 1) {
-                    Some(x @ Element::Spiral { r, other: None, .. }) if r[0].is_finite() && r[1].is_infinite() => Some(x),
-                    // aliymana inmeyen klotoid: sonraki turda bildirilir
-                    _ => None,
-                };
-                let ls = |e: Option<&Element>| e.map_or(0.0, length);
-                bend(&mut out, [*a, *b, *c], &arc, r, [ls(entry), ls(exit)]);
-                if let (Some(x), Some(p)) = (entry, out.iter_mut().rev().find(|p| p.a == flat(*a))) {
-                    p.a = flat(x.ends()[0]);
-                }
-                if let (Some(x), Some(p)) = (exit, out.last_mut()) {
-                    p.b = flat(x.ends()[1]);
-                    s += length(&e[i]);
-                    i += 1;
-                }
+            Element::Curve { a, b, .. } if hypot(b[0] - a[0], b[1] - a[1]) < POINT => {}
+            _ => {
+                let c;
+                (c, i) = chain(e, i, s)?;
+                c.parts(&mut out);
+                i -= 1;
             }
-            Element::Spiral { .. } => return Err(Obstacle::SpiralBetween { s }),
         }
-        s += length(&e[i]);
         i += 1;
+        s += e[from..i].iter().map(length).sum::<f64>();
     }
     if out.is_empty() {
         return Err(Obstacle::NoPlace);
@@ -219,38 +273,97 @@ fn parts(a: &Alignment) -> Result<Vec<Part>, Obstacle> {
     Ok(out)
 }
 
-/// Yay ve klotoidleri; geniş yay parçalara bölünür (some noktası 180°'ye yaklaştıkça uzaklaşır).
-fn bend(out: &mut Vec<Part>, [a, b, c]: [P3; 3], arc: &Arc, r: f64, ls: [f64; 2]) {
-    let n = (arc.angle / (PI * 0.6)).ceil().max(1.0) as usize;
-    let step = arc.angle / n as f64;
-    let (a, b, c) = (flat(a), flat(b), flat(c));
-    for i in 0..n {
-        let (ls, ls2) = (if i == 0 { ls[0] } else { 0.0 }, if i == n - 1 { ls[1] } else { 0.0 });
-        let at = |i: usize| turn(sub(a, c), arc.dir * step * i as f64);
-        let (p, q) = (at(i), at(i + 1));
-        let u = turn(arc.u, arc.dir * step * i as f64);
-        let [before, after] = [ls, ls2].map(|l| l / (2.0 * r));
-        out.push(Part {
-            a: if i == 0 { a } else { [c[0] + p[0], c[1] + p[1]] },
-            b: if i == n - 1 { b } else { [c[0] + q[0], c[1] + q[1]] },
-            u: [turn(u, -arc.dir * before), turn(u, arc.dir * (step + after))],
-            bend: Some(Bend { c, r, ls, ls2, delta: step + before + after, dir: arc.dir }),
-        });
+impl Chain {
+    /// Her ara klotoid, iki yanındaki yayın bir kısmıyla bir some noktası olur; yayların kalanı ayrı some noktalarıdır.
+    fn parts(&self, out: &mut Vec<Part>) {
+        let last = self.arcs.len() - 1;
+        // yayın önceki ve sonraki klotoide verilen kısımları
+        let share = |k: usize| {
+            let angle = self.arcs[k].1.angle;
+            match (k > 0, k < last) {
+                (true, true) => [(angle / 2.0).min(SIDE); 2],
+                (true, false) => [angle.min(SIDE), 0.0],
+                (false, true) => [0.0, angle.min(SIDE)],
+                _ => [0.0; 2],
+            }
+        };
+        for (k, (_, arc)) in self.arcs.iter().enumerate() {
+            let [before, after] = share(k);
+            let free = arc.angle - before - after;
+            // bütünü klotoidlere verilen yayda ayrı some noktası yoktur
+            let whole = last > 0 && free < 1e-9;
+            if !whole {
+                let n = (free / WIDEST).ceil().max(1.0);
+                for i in 0..n as usize {
+                    let at = |i: usize| before + free * i as f64 / n;
+                    let entry = self.entry.filter(|_| k == 0 && i == 0);
+                    let exit = self.exit.filter(|_| k == last && i + 1 == n as usize);
+                    out.extend(self.part([(k, at(i)), (k, at(i + 1))], entry, exit));
+                }
+            }
+            if k < last {
+                let next = share(k + 1)[0];
+                let entry = self.entry.filter(|_| k == 0 && whole);
+                let after_link = self.arcs[k + 1].1.angle - next - share(k + 1)[1];
+                let exit = self.exit.filter(|_| k + 1 == last && after_link < 1e-9);
+                out.extend(self.part([(k, arc.angle - after), (k + 1, next)], entry, exit));
+            }
+        }
+    }
+
+    /// `k`. dairenin başından `angle` dönülünce varılan yer ve doğrultu.
+    fn at(&self, (k, angle): (usize, f64)) -> (P2, P2) {
+        let (c, arc) = &self.arcs[k];
+        let [a, b] = self.ends[k];
+        // uçlarda dosyadaki koordinat
+        let p = if angle < 1e-9 {
+            a
+        } else if arc.angle - angle < 1e-9 {
+            b
+        } else {
+            let v = turn(sub(a, *c), arc.dir * angle);
+            [c[0] + v[0], c[1] + v[1]]
+        };
+        (p, turn(arc.u, arc.dir * angle))
+    }
+
+    /// Aynı dairenin iki yeri ya da ardışık iki daire arasındaki some noktası.
+    fn part(&self, [from, to]: [(usize, f64); 2], entry: Option<(f64, P2)>, exit: Option<(f64, P2)>) -> Option<Part> {
+        let ((p, u), (q, v)) = (self.at(from), self.at(to));
+        let (c, arc) = &self.arcs[from.0];
+        let end = &self.arcs[to.0].1;
+        let [ls, ls2] = [entry, exit].map(|e| e.map_or(0.0, |e| e.0));
+        let [before, after] = [ls / (2.0 * arc.r), ls2 / (2.0 * end.r)];
+        let u = [turn(u, -arc.dir * before), turn(v, arc.dir * after)];
+        let (a, b) = (entry.map_or(p, |e| e.1), exit.map_or(q, |e| e.1));
+        let mut pi = Pi { r: Some(arc.r), ls: Some(ls), ls2: (ls != ls2).then_some(ls2), ..Pi::default() };
+        let delta;
+        if from.0 == to.0 {
+            delta = to.1 - from.1 + before + after;
+            if delta > 1e-6 {
+                [pi.x, pi.y] = corner(*c, arc, u[0], [ls, ls2], delta);
+            }
+        } else {
+            let (lm, la) = (self.links[from.0], (arc.angle - from.1) * arc.r);
+            let l = to.1 * end.r;
+            delta = la / arc.r + lm / 2.0 * (1.0 / arc.r + 1.0 / end.r) + l / end.r + before + after;
+            let shape = compound([arc.r, end.r], [ls, lm, ls2], Some(la), delta).ok()?;
+            [pi.x, pi.y] = [a[0] + u[0][0] * shape.t[0], a[1] + u[0][1] * shape.t[0]];
+            (pi.r2, pi.lm, pi.la) = (Some(end.r), Some(lm), Some(la));
+        }
+        Some(Part { a, b, u, bend: (delta > 1e-6).then_some(pi) })
     }
 }
 
-impl Bend {
-    /// Some noktası merkezden: gelen ve giden aliymanlar merkeze `R + p`, `R + p2` uzaktadır.
-    fn pi(&self, u: P2) -> P2 {
-        let shift = |l: f64| {
-            let [_, y] = if l > 0.0 { pegax_calc::alignment::clothoid(l, self.r * l) } else { [0.0, 0.0] };
-            self.r + y - self.r * (1.0 - cos(l / (2.0 * self.r)))
-        };
-        let (d, d2) = (shift(self.ls), shift(self.ls2));
-        // merkezin gelen aliymandaki izinden some noktasına
-        let along = (d2 - d * cos(self.delta)) / sin(self.delta);
-        [self.c[0] + u[1] * d * self.dir + u[0] * along, self.c[1] - u[0] * d * self.dir + u[1] * along]
-    }
+/// Tek daireli kurbun some noktası merkezden: gelen ve giden aliymanlar merkeze `R + p`, `R + p2` uzaktadır.
+fn corner(c: P2, arc: &Arc, u: P2, ls: [f64; 2], delta: f64) -> P2 {
+    let [d, d2] = ls.map(|l| {
+        let [_, y] = if l > 0.0 { clothoid(l, arc.r * l) } else { [0.0, 0.0] };
+        arc.r + y - arc.r * (1.0 - cos(l / (2.0 * arc.r)))
+    });
+    // merkezin gelen aliymandaki izinden some noktasına
+    let along = (d2 - d * cos(delta)) / sin(delta);
+    [c[0] + u[1] * d * arc.dir + u[0] * along, c[1] - u[0] * d * arc.dir + u[1] * along]
 }
 
 fn convert(a: &Alignment) -> Result<(Vec<Pi>, f64), Obstacle> {
@@ -282,7 +395,7 @@ fn convert(a: &Alignment) -> Result<(Vec<Pi>, f64), Obstacle> {
 }
 
 fn vertices(parts: &[Part], every: bool) -> Vec<Pi> {
-    let point = |p: P2| Pi { x: p[0], y: p[1], r: Some(0.0), ls: Some(0.0), ls2: None };
+    let point = |p: P2| Pi { x: p[0], y: p[1], r: Some(0.0), ls: Some(0.0), ls2: None, ..Default::default() };
     let mut pis = vec![point(parts[0].a)];
     for (i, p) in parts.iter().enumerate() {
         if let Some(before) = i.checked_sub(1).map(|i| &parts[i]) {
@@ -293,13 +406,7 @@ fn vertices(parts: &[Part], every: bool) -> Vec<Pi> {
                 pis.push(point(p.a));
             }
         }
-        if let Some(b) = p.bend {
-            // dönmeyen kurp some noktası gerektirmez
-            if b.delta > 1e-6 {
-                let q = b.pi(p.u[0]);
-                pis.push(Pi { r: Some(b.r), ls: Some(b.ls), ls2: (b.ls != b.ls2).then_some(b.ls2), ..point(q) });
-            }
-        }
+        pis.extend(p.bend);
     }
     pis.push(point(parts[parts.len() - 1].b));
     pis.dedup_by(|b, a| hypot(b.x - a.x, b.y - a.y) < 1e-3 && a.r == Some(0.0) && b.r == Some(0.0));
@@ -319,14 +426,14 @@ fn deviation(a: &Alignment, axis: &Axis) -> f64 {
     distance
 }
 
-/// Düşey some noktaları, güzergâhın başından ölçülerek. Bakışımsız kurp, tepesinde birleşen iki parabol olduğundan iki some
+/// Düşey some noktaları. Bakışımsız kurp, tepesinde birleşen iki parabol olduğundan iki some
 /// noktasıyla aynen yazılır.
-fn vertical(p: &Profile, start: f64) -> Vec<Pvi> {
+fn vertical(p: &Profile) -> Vec<Pvi> {
     let mut v: Vec<Vertex> = p.vertices.clone();
     v.sort_by(|a, b| a.s.total_cmp(&b.s));
     v.dedup_by(|b, a| b.s - a.s < 1e-3);
     let mut out = vec![];
-    let mut add = |s: f64, z: f64, l: f64| out.push(Pvi { s: s - start, z, l: Some(l) });
+    let mut add = |s: f64, z: f64, l: f64| out.push(Pvi { s, z, l: Some(l) });
     for (i, c) in v.iter().enumerate() {
         if i == 0 || i == v.len() - 1 {
             add(c.s, c.z, 0.0);
@@ -357,8 +464,15 @@ impl LandXml {
             let none = Profile::default();
             let known: Vec<&Profile> = a.profiles.iter().filter(|p| p.vertices.len() > 1).collect();
             for p in if known.is_empty() { vec![&none] } else { known } {
-                let mut r =
-                    Route { name: a.name.clone(), profile: p.name.clone(), pis: vec![], pvis: vec![], obstacle: None, remarks: vec![] };
+                let mut r = Route {
+                    name: a.name.clone(),
+                    profile: p.name.clone(),
+                    start: a.start,
+                    pis: vec![],
+                    pvis: vec![],
+                    obstacle: None,
+                    remarks: vec![],
+                };
                 match &axis {
                     Err(e) => r.obstacle = Some(e.clone()),
                     Ok((pis, distance)) => {
@@ -366,15 +480,12 @@ impl LandXml {
                         if *distance > SILENT {
                             r.remarks.push(Remark::Deviation { distance: *distance });
                         }
-                        if a.start.abs() > 0.005 {
-                            r.remarks.push(Remark::Start { s: a.start });
-                        }
                         if p.vertices.is_empty() {
                             r.remarks.push(Remark::NoProfile);
                         } else if a.equations {
                             r.remarks.push(Remark::Equations);
                         } else {
-                            r.pvis = vertical(p, a.start);
+                            r.pvis = vertical(p);
                             if p.vertices.iter().any(|v| v.r.is_some()) {
                                 r.remarks.push(Remark::Circular);
                             }

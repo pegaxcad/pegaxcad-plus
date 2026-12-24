@@ -532,7 +532,7 @@ impl Work {
             (n.ground_edits, Value::Edits(edits(s.ground).map(|e| e.1).collect())),
             (n.reference_edits, Value::Edits(edits(source).map(|e| e.1).collect())),
             (n.road, Value::Road(s.road.as_ref().filter(|r| !r.pis.is_empty()).map(|r| Box::new(Road { station: None, ..r.clone() })))),
-            (n.station, Value::Level(s.road.as_ref().and_then(|r| r.station).filter(|s| s.is_finite()))),
+            (n.station, Value::Level(s.road.as_ref().and_then(|r| Some(r.station? - r.start)).filter(|s| s.is_finite()))),
             (n.path, Value::Section(Section { path: s.section.path.clone(), ..Default::default() })),
             (n.cross, Value::Section(if s.section.station.is_some() { s.section.clone() } else { Section::default() })),
         ] {
@@ -649,7 +649,7 @@ impl Terrain {
             let design = get!(w.graph.get(w.n.design), Design).clone().ok_or_else(missing)?;
             drop(w);
             let d = design.as_ref().as_ref().map_err(|_| missing())?;
-            return write(out, stamp, &[], &[Route { name, axis: &d.alignment, profile: &d.profile }]);
+            return write(out, stamp, &[], &[Route { name, start: d.start, axis: &d.alignment, profile: &d.profile }]);
         }
         let tin = lock(&self.ground).clone().ok_or_else(missing)?;
         write(out, stamp, &[(name, &tin.m)], &[])

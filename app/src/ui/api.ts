@@ -29,6 +29,7 @@ export const pickLandXml = () => open({ title: t("roadImportTitle"), multiple: f
 export interface Route {
   name: string;
   profile: string;
+  start: number;
   pis: RoadSettings["pis"];
   pvis: RoadSettings["pvis"];
   obstacle: RouteNote | null;
@@ -94,7 +95,17 @@ export const ROAD_NUMBERS = [
 export type RoadNumber = (typeof ROAD_NUMBERS)[number];
 /** `pegax_calc::road::Road` */
 export type RoadSettings = Record<RoadNumber | "station", number | null> & {
-  pis: { x: number; y: number; r: number | null; ls: number | null; /** çıkış klotoidi; null: girişinki */ ls2: number | null }[];
+  pis: {
+    x: number; y: number; r: number | null; ls: number | null;
+    /** çıkış klotoidi; null: girişinki */
+    ls2: number | null;
+    /** ikinci daire; null: tek daire */
+    r2: number | null;
+    /** iki daire arasındaki klotoid ve birinci dairenin yay boyu */
+    lm: number | null; la: number | null;
+  }[];
+  /** yolun başındaki istasyon; `pvis` ve `station` buna göredir */
+  start: number;
   pvis: { s: number; z: number; l: number | null }[];
   class: string;
   topo: string;
@@ -102,12 +113,15 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   widening: boolean;
   curveCorrection: boolean;
 };
-/** `pegax_terrain::road::RoadReport` */
+/** `pegax_terrain::road::RoadReport`; istasyonlar `start`tan sayılır */
 export interface RoadReport {
   used: Record<RoadNumber | "maxGrade", number>;
-  problems: { kind: string; at?: number; missing?: number }[];
+  problems: { kind: string; at?: number; missing?: number; max?: number }[];
   length: number;
-  curves: { at: number; r: number; ls: number; ls2: number; delta: number; dir: number; t: number; t2: number; external: number; ts: number; sc: number; cs: number; st: number }[];
+  curves: {
+    at: number; r: number; r2: number; ls: number; lm: number; ls2: number; delta: number; dir: number; t: number; t2: number; external: number;
+    ts: number; sc: number; m1: number; m2: number; cs: number; st: number;
+  }[];
   pvis: { s: number; z: number; l: number }[];
   issues: { s0: number; s1: number; severity: "info" | "warning" | "error"; rule: string; values: (number | null)[]; reference: string }[];
   cut: number;

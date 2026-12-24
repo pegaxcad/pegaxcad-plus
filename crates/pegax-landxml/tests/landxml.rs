@@ -20,7 +20,8 @@ fn axis(r: &Route) -> Alignment {
     Alignment::new(&r.pis, || panic!("yarıçap yazılı"), |_| panic!("klotoid yazılı")).unwrap()
 }
 fn grade(r: &Route) -> Profile {
-    Profile::new(&r.pvis, |_, _| panic!("kurp boyu yazılı")).unwrap()
+    let pvis: Vec<_> = r.pvis.iter().map(|p| Pvi { s: p.s - r.start, ..*p }).collect();
+    Profile::new(&pvis, |_, _| panic!("kurp boyu yazılı")).unwrap()
 }
 fn ends(e: &Element) -> [[f64; 3]; 2] {
     match e {
@@ -38,7 +39,7 @@ fn route<'a>(all: &'a [Route], name: &str) -> &'a Route {
 fn routes_follow_the_file() {
     let x = sample();
     let all = x.routes();
-    for (name, curves) in [("Ana yol", 5), ("Dönüş rampası", 2)] {
+    for (name, curves) in [("Ana yol", 5), ("Dönüş rampası", 2), ("Yumurta", 1), ("Kavşak kolu", 3), ("Yaysız", 2)] {
         let a = axis(route(&all, name));
         assert_eq!(a.curves.len(), curves, "{name}");
         let from = x.alignments.iter().find(|q| q.name == name).unwrap();
@@ -61,17 +62,61 @@ fn what_cannot_be_a_road_is_named() {
     let all = sample().routes();
     assert_eq!(
         all.iter().map(|r| (&r.name[..], &r.profile[..])).collect::<Vec<_>>(),
-        [("Ana yol", "Kırmızı çizgi"), ("Ana yol", "Seçenek 2"), ("Dönüş rampası", "Rampa"), ("Yumurta", ""), ("Bloss", "")]
+        [
+            ("Ana yol", "Kırmızı çizgi"),
+            ("Ana yol", "Seçenek 2"),
+            ("Dönüş rampası", "Rampa"),
+            ("Yumurta", ""),
+            ("Kavşak kolu", "Kol"),
+            ("Yaysız", ""),
+            ("Yarım klotoid", ""),
+            ("Bloss", "")
+        ]
     );
-    assert!(matches!(route(&all, "Yumurta").obstacle, Some(Obstacle::SpiralBetween { s }) if (s - 114.906585).abs() < 1e-5));
+    assert!(matches!(route(&all, "Yarım klotoid").obstacle, Some(Obstacle::SpiralBetween { s }) if s == 90.0));
     assert!(matches!(&route(&all, "Bloss").obstacle, Some(Obstacle::SpiralKind { s, name }) if *s == 50.0 && name == "bloss"));
     assert_eq!(route(&all, "Ana yol").remarks, []);
-    assert_eq!(route(&all, "Dönüş rampası").remarks, [Remark::Start { s: 1000.0 }, Remark::Circular]);
+    assert_eq!(route(&all, "Dönüş rampası").remarks, [Remark::Circular]);
+    assert_eq!((route(&all, "Dönüş rampası").start, route(&all, "Ana yol").start), (1000.0, 0.0));
     let gap = xml("<Alignments><Alignment name=\"a\"><CoordGeom><Line><Start>0 0</Start><End>0 10</End></Line><Line><Start>0 12</Start><End>0 20</End></Line></CoordGeom></Alignment></Alignments>");
     assert_eq!(gap.routes()[0].obstacle, Some(Obstacle::Gap { s: 10.0, distance: 2.0 }));
+    let turned = xml("<Alignments><Alignment name=\"a\"><CoordGeom><Line><Start>0 0</Start><End>0 10</End></Line>\
+        <Curve rot=\"ccw\" radius=\"100\"><Start>0 10</Start><Center>100 10</Center><End>4.466351 39.552021</End></Curve>\
+        <Spiral length=\"10\" radiusStart=\"100\" radiusEnd=\"50\" rot=\"cw\" spiType=\"clothoid\">\
+        <Start>4.466351 39.552021</Start><PI>6 44</PI><End>7 49</End></Spiral>\
+        <Curve rot=\"cw\" radius=\"50\"><Start>7 49</Start><Center>-43 50</Center><End>5 60</End></Curve></CoordGeom></Alignment></Alignments>");
+    assert!(
+        matches!(turned.routes()[0].obstacle, Some(Obstacle::SpiralBetween { s }) if (s - 40.0).abs() < 1e-4),
+        "{:?}",
+        turned.routes()[0]
+    );
     let nowhere =
         xml("<Alignments><Alignment name=\"a\"><CoordGeom><Line length=\"5\"><Start/><End/></Line></CoordGeom></Alignment></Alignments>");
     assert_eq!(nowhere.routes()[0].obstacle, Some(Obstacle::NoPlace));
+}
+
+/// Yumurta eğrisi tek some noktasıdır ve ölçüleri dosyadakilerdir; üç daireli kolun iki ara klotoidi iki some noktası olur.
+#[test]
+fn egg_curves_keep_their_measures() {
+    let all = sample().routes();
+    let r = route(&all, "Yumurta");
+    assert_eq!((r.pis.len(), &r.obstacle), (3, &None));
+    let c = axis(r).curves[0];
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} ≠ {b}");
+    near(c.r, 200.0);
+    near(c.r2, 90.0);
+    let rad = f64::to_radians;
+    for (got, want) in
+        [(c.sc - c.ts, 30.0), (c.m1 - c.sc, 200.0 * rad(10.0)), (c.m2 - c.m1, 30.0), (c.cs - c.m2, 90.0 * rad(20.0)), (c.st - c.cs, 40.0)]
+    {
+        near(got, want);
+    }
+    let r = route(&all, "Kavşak kolu");
+    assert_eq!((r.start, r.pvis[1].s), (12_345.678, 12_500.0));
+    let c = axis(r).curves;
+    assert_eq!(c.iter().map(|c| c.compound()).collect::<Vec<_>>(), [false, true, true]);
+    assert!(c.iter().all(|c| c.delta < 2.6), "{:?}", c.iter().map(|c| c.delta).collect::<Vec<_>>());
+    near(c.iter().map(|c| c.delta).sum(), rad(270.0) + 15.0 / 70.0 + 12.5 / 70.0 + 12.5 / 40.0 + 10.0 / 40.0 + 10.0 / 90.0 + 20.0 / 90.0);
 }
 
 /// Bakışımsız düşey kurp: aynı teğetlerde, kısa ve uzun yanda ayrı parabol (kapalı formül).
@@ -93,33 +138,38 @@ fn unequal_vertical_curve() {
     ] {
         assert!((p.z(s) - z).abs() < 1e-9, "{s}: {} ≠ {z}", p.z(s));
     }
-    // dairesel kurp aynı boyda parabol; istasyon baştan ölçülür
+    // dairesel kurp aynı boyda parabol
     let r = route(&all, "Dönüş rampası");
-    assert_eq!(r.pvis[1], Pvi { s: 200.0, z: 819.0, l: Some(40.0) });
+    assert_eq!(r.pvis[1], Pvi { s: 1200.0, z: 819.0, l: Some(40.0) });
 }
 
 /// Yazılıp yeniden okunan yol ve yüzey aynıdır.
 #[test]
 fn write_and_read_back() {
     let x = sample();
-    let all = x.routes();
+    let mut all = x.routes();
+    // kırmızı çizgisi olmayan güzergâha düz bir çizgi: yatayı da yazılıp okunsun
+    for r in all.iter_mut().filter(|r| r.obstacle.is_none() && r.pvis.is_empty()) {
+        let l = axis(r).length;
+        r.pvis = [0.0, l].map(|s| Pvi { s: r.start + s, z: 800.0, l: Some(0.0) }).into();
+    }
     let good: Vec<_> = all.iter().filter(|r| r.obstacle.is_none()).map(|r| (r, axis(r), grade(r))).collect();
     let tins: Vec<(&str, TinModel)> = x.surfaces[..2].iter().map(|s| (&s.name[..], tin(&surface_document(s)))).collect();
     let text = |good: &[(&Route, Alignment, Profile)], tins: &[(&str, TinModel)]| {
         let mut out = vec![];
-        let routes: Vec<_> = good.iter().map(|(r, axis, profile)| write::Route { name: &r.name, axis, profile }).collect();
+        let routes: Vec<_> = good.iter().map(|(r, axis, profile)| write::Route { name: &r.name, start: r.start, axis, profile }).collect();
         let n = write(&mut out, ["2026-01-01", "00:00:00"], &tins.iter().map(|t| (t.0, &t.1)).collect::<Vec<_>>(), &routes).unwrap();
         (n, String::from_utf8(out).unwrap())
     };
     let (n, first) = text(&good, &tins);
     let y = read(first.as_bytes()).unwrap();
-    assert_eq!(y.alignments.len(), 3);
+    assert_eq!(y.alignments.len(), 6);
     assert_eq!(n, tins.iter().map(|t| t.1.triangle_count()).sum::<usize>() + y.alignments.iter().map(|a| a.elements.len()).sum::<usize>());
     let back = y.routes();
     // aynı güzergâhın iki kırmızı çizgisi iki güzergâh olarak yazılır
-    assert_eq!(back.len(), 3);
+    assert_eq!(back.len(), 6);
     for ((r, a, p), b) in good.iter().zip(&back) {
-        assert_eq!((&r.name, &b.obstacle, &b.remarks[..]), (&b.name, &None, &[][..]));
+        assert_eq!((&r.name, r.start, &b.obstacle, &b.remarks[..]), (&b.name, b.start, &None, &[][..]));
         let (a2, p2) = (axis(b), grade(b));
         assert!((a.length - a2.length).abs() < 1e-6);
         for k in 0..=500 {

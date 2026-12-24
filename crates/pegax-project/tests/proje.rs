@@ -43,7 +43,8 @@ fn full(layer: u32) -> serde_json::Value {
         "edits": [{ "source": source, "tool": "setZ", "x": x, "y": 1e-7, "z": z }],
         "section": { "path": [[x, z], [x + 1.0, 4204429.105]], "station": 5e-324, "half": 12.5 },
         "road": {
-            "pis": [{ "x": x, "y": 2.0, "r": null, "ls": null, "ls2": 35.5 }, { "x": 3.0, "y": 4.0, "r": 100.0 / 7.0, "ls": 0.0, "ls2": null }],
+            "start": 12345.678,
+            "pis": [{ "x": x, "y": 2.0, "r": null, "ls": null, "ls2": 35.5, "r2": 80.0 / 3.0, "lm": 12.5, "la": 30.1 }, { "x": 3.0, "y": 4.0, "r": 100.0 / 7.0, "ls": 0.0, "ls2": null, "r2": null, "lm": null, "la": null }],
             "pvis": [{ "s": 0.0, "z": z, "l": null }], "class": "1", "topo": "mountain", "speed": 70.0, "emax": 6.0, "median": 0.0,
             "lanes": 3.5, "shoulder": 1.1, "crossfall": 2.5, "pavement": 0.3, "superelevation": false, "widening": false,
             "ditchDepth": 0.4, "ditchWidth": 0.6, "ditchSlope": 2.0, "cutSlope": 0.75, "fillSlope": 1.75, "interval": 10.0,

@@ -283,7 +283,14 @@ pub fn check(d: &Design) -> Vec<Issue> {
         end = s;
         if let Some(c) = curve(s) {
             let (delta, dir) = (std_::degrees(c.delta), c.dir as i32);
-            h.push((c.ts, c.st, Horizontal::Curve { r: c.r, ls1: c.ls, ls2: c.ls2, delta, dir }));
+            if c.compound() {
+                // iki daire, kurbun bütün boyuyla: kurp boyu ve sapma kuralları parçaya değil kurba bakar; ara klotoid kurpla
+                // aliyman arasında olmadığından klotoid kurallarına girmez
+                h.push((c.ts, c.st, Horizontal::Curve { r: c.r, ls1: c.ls, ls2: 0.0, delta, dir }));
+                h.push((c.ts, c.st, Horizontal::Curve { r: c.r2, ls1: 0.0, ls2: c.ls2, delta, dir }));
+            } else {
+                h.push((c.ts, c.st, Horizontal::Curve { r: c.r, ls1: c.ls, ls2: c.ls2, delta, dir }));
+            }
             end = c.st;
         } else if s > 0.0 && s < a.length {
             let (q, r) = (a.at(s - 1e-6).u, a.at(s + 1e-6).u);
@@ -294,6 +301,10 @@ pub fn check(d: &Design) -> Vec<Issue> {
         }
     }
     let mut out = horizontal(&c, &h);
+    // iki dairenin birbirine uzaklığı yoktur; ortak bulguları bir kez yazılır
+    out.retain(|i| i.s0 <= i.s1);
+    let mut seen: Vec<Issue> = vec![];
+    out.retain(|i| !seen.contains(i) && (seen.push(i.clone()), true).1);
     // yolun dışında kalan eğimler sayılmaz
     let mut v: Vec<Span<Vertical>> = vec![];
     let mut end = 0.0;
@@ -328,12 +339,28 @@ mod tests {
 
     fn rules(pis: &[(f64, f64, Option<f64>, Option<f64>)], pvis: &[(f64, f64, Option<f64>)]) -> Vec<Rule> {
         let r = Road {
-            pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None }).collect(),
+            pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None, ..Default::default() }).collect(),
             pvis: pvis.iter().map(|p| Pvi { s: p.0, z: p.1, l: p.2 }).collect(),
             speed: Some(70.0),
             ..Default::default()
         };
         check(&Design::new(&r, |_| vec![]).unwrap()).into_iter().map(|i| i.rule).collect()
+    }
+
+    /// İki daireli kurpta her daireye kendi yarıçapıyla bakılır; ortak bulgu bir kez çıkar, daireler arası aliyman aranmaz.
+    #[test]
+    fn both_circles_of_a_curve_are_checked() {
+        let find = |r: f64, r2: f64| {
+            let mut pis: Vec<Pi> = [(0.0, 0.0), (500.0, 0.0), (900.0, 300.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
+            pis[1] = Pi { r: Some(r), r2: Some(r2), ls: Some(0.0), lm: Some(20.0), ..pis[1] };
+            let pvis = vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 900.0, z: 110.0, l: None }];
+            let v = check(&Design::new(&Road { pis, pvis, speed: Some(70.0), ..Default::default() }, |_| vec![]).unwrap());
+            assert!(v.iter().all(|i| i.s0 <= i.s1), "{v:?}");
+            assert!(v.iter().enumerate().all(|(k, i)| !v[..k].contains(i)), "{v:?}");
+            v.iter().filter(|i| i.rule == Rule::RadiusSmall).map(|i| i.values[0]).collect::<Vec<_>>()
+        };
+        assert_eq!((find(400.0, 100.0), find(100.0, 400.0), find(400.0, 300.0)), (vec![100.0], vec![100.0], vec![]));
+        assert_eq!(find(100.0, 90.0).len(), 2);
     }
 
     #[test]

@@ -126,3 +126,44 @@ fn saved_road_reads_back() {
     }
     std::fs::remove_dir_all(dir).unwrap();
 }
+
+/// Başlangıç km'si raporun, tablonun ve kaydın her yerinde görünür; yol ve kesitler yerinde kalır.
+#[test]
+fn everything_counts_from_the_start_station() {
+    let (t, mut s) = open();
+    s["road"]["interval"] = 10.0.into();
+    s["road"]["station"] = 15.0.into();
+    let a = t.update(&parse(&s)).road.unwrap();
+    let old = arrays(&t.road());
+    s["road"]["start"] = 2990.0.into();
+    s["road"]["station"] = 3005.0.into();
+    s["road"]["pvis"] = a.pvis.iter().map(|p| serde_json::json!({ "s": p.s + 2990.0, "z": p.z })).collect();
+    let b = t.update(&parse(&s)).road.unwrap();
+    let new = arrays(&t.road());
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6, "{a} ≠ {b}");
+    near(b.cut, a.cut);
+    near(b.fill, a.fill);
+    assert_eq!((b.sections, b.cross.unwrap().s), (a.sections, 3005.0));
+    near(b.cross.unwrap().fill, a.cross.unwrap().fill);
+    for (p, q) in a.pvis.iter().zip(&b.pvis) {
+        near(p.s + 2990.0, q.s);
+    }
+    assert_eq!(a.issues.len(), b.issues.len());
+    for (p, q) in a.issues.iter().zip(&b.issues) {
+        near(p.s0 + 2990.0, q.s0);
+        near(p.s1 + 2990.0, q.s1);
+    }
+    old[5].iter().zip(&new[5]).for_each(|(p, q)| near(p + 2990.0, *q));
+    for (p, q) in old[8].chunks(ROW).zip(new[8].chunks(ROW)) {
+        near(p[0] + 2990.0, q[0]);
+        near(p[2], q[2]);
+    }
+    // ilk km yazısı yolun başı değil, 10 m ilerideki 3+000'dır
+    let drawn = |t: &Terrain| pegax_model::tessellate(&t.road_document().unwrap(), Default::default()).texts;
+    let label = drawn(&t);
+    assert_eq!(label[0].text, "3+000");
+    let (x, y) = (new[0][0], new[0][1]);
+    let n = new[0].len();
+    let l = (new[0][n - 2] - x).hypot(new[0][n - 1] - y);
+    near(((label[0].x - x) * (new[0][n - 2] - x) + (label[0].y - y) * (new[0][n - 1] - y)) / l, 10.0);
+}

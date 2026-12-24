@@ -32,6 +32,8 @@ pub(crate) fn ground(a: &Alignment, t: &Tin) -> Vec<[f64; 2]> {
 /// Yol boyunca hesaplananlar.
 #[derive(Debug, PartialEq)]
 pub struct Works {
+    /// yolun başındaki istasyon; ötekiler baştan ölçülür, [`encode`] ekler
+    pub start: f64,
     pub table: Table,
     pub issues: Vec<Issue>,
     /// boy kesit: istasyon, zemin (yüzey dışında NaN), kırmızı çizgi
@@ -84,10 +86,11 @@ impl Works {
             };
             table.rows.iter().map(at).collect::<Vec<_>>()
         };
-        Works { toes: [toe(0), toe(1)], table, issues: check::check(d), profile, lines }
+        Works { start: d.start, toes: [toe(0), toe(1)], table, issues: check::check(d), profile, lines }
     }
 }
 
+/// İstasyonlar km'ye göredir (`Road::start` eklenmiş).
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct RoadReport {
@@ -123,20 +126,21 @@ impl RoadReport {
     pub(crate) fn new(r: &Road, d: &Result<Design, Vec<Problem>>, w: Option<&Works>, c: Option<&CrossSection>) -> RoadReport {
         let table = w.map(|w| &w.table);
         let d_ok = d.as_ref().ok();
+        let start = d_ok.map_or(0.0, |d| d.start);
         RoadReport {
             used: Used::new(r),
             problems: d.as_ref().err().cloned().unwrap_or_default(),
             length: d_ok.map_or(0.0, |d| d.alignment.length),
-            curves: d_ok.map_or(vec![], |d| d.alignment.curves.clone()),
-            pvis: d_ok.map_or(vec![], |d| d.profile.pvis.clone()),
-            issues: w.map_or(vec![], |w| w.issues.clone()),
+            curves: d_ok.map_or(vec![], |d| d.alignment.curves.iter().map(|c| c.shifted(start)).collect()),
+            pvis: d_ok.map_or(vec![], |d| d.profile.pvis.iter().map(|p| Pvi { s: p.s + start, ..*p }).collect()),
+            issues: w.map_or(vec![], |w| w.issues.iter().map(|i| Issue { s0: i.s0 + start, s1: i.s1 + start, ..i.clone() }).collect()),
             cut: table.map_or(0.0, |t| t.cut),
             fill: table.map_or(0.0, |t| t.fill),
             balance: table.and_then(|t| t.rows.last()).map_or(0.0, |r| r.mass),
             sections: table.map_or(0, |t| t.rows.len()),
             open: table.map_or(0, |t| t.open),
             missing: table.map_or(0, |t| t.missing),
-            cross: c.map(|c| Cross { s: c.s, cut: c.area.cut, fill: c.area.fill, ends: c.ends }),
+            cross: c.map(|c| Cross { s: c.s + start, cut: c.area.cut, fill: c.area.fill, ends: c.ends }),
         }
     }
 }
@@ -154,10 +158,12 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     for l in 0..5 {
         add(w.map_or(vec![], |w| plan(w.lines.iter().chain(&w.toes).nth(l).expect("beş çizgi"))));
     }
+    let start = w.map_or(0.0, |w| w.start);
     for k in 0..3 {
-        add(w.map_or(vec![], |w| w.profile.iter().map(|p| p[k]).collect()));
+        let base = if k == 0 { start } else { 0.0 };
+        add(w.map_or(vec![], |w| w.profile.iter().map(|p| p[k] + base).collect()));
     }
-    add(w.map_or(vec![], |w| w.table.rows.iter().flat_map(row).collect()));
+    add(w.map_or(vec![], |w| w.table.rows.iter().flat_map(|r| row(r, start)).collect()));
     add(c.map_or(vec![], |c| c.ground.concat()));
     add(c.map_or(vec![], |c| c.design.concat()));
     out
@@ -165,8 +171,8 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
 
 /// Satırdaki sayılar: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle.
 pub const ROW: usize = 8;
-fn row(r: &earthwork::Row) -> [f64; ROW] {
-    [r.s, r.ground, r.z, r.cut, r.fill, r.cut_volume, r.fill_volume, r.mass]
+fn row(r: &earthwork::Row, start: f64) -> [f64; ROW] {
+    [r.s + start, r.ground, r.z, r.cut, r.fill, r.cut_volume, r.fill_volume, r.mass]
 }
 
 #[cfg(test)]
@@ -184,7 +190,7 @@ mod tests {
             b.add([[x0, y0, 5.0], [x1, y1, 5.0], [x0, y1, 5.0]], 0).unwrap();
         }
         let t = Tin::new(b.build().unwrap());
-        let pi = |x, y, r| Pi { x, y, r, ls: Some(0.0), ls2: None };
+        let pi = |x, y, r| Pi { x, y, r, ls: Some(0.0), ls2: None, ..Default::default() };
         let a = Alignment::new(&[pi(0.0, 0.0, None), pi(150.0, 0.0, Some(80.0)), pi(150.0, 150.0, None)], || 0.0, |_| 0.0).unwrap();
         let g = ground(&a, &t);
         assert!(g.windows(2).all(|w| w[1][0] >= w[0][0]));

@@ -134,6 +134,16 @@ def alignments():
     c = Axis((E0 + 100, N0 + 400), 0.0)
     c.line(50).spiral(30, INF, 200, 1).arc(200, 10).spiral(30, 200, 90, 1).arc(90, 20).spiral(40, 90, INF, 1).line(20)
     out.append(c.xml("Yumurta"))
+    # üç daireli kavşak kolu: toplam dönüş 300°'den çok; km 12+345,678'de başlar
+    f = Axis((E0 + 420, N0 + 260), math.radians(20), 12345.678)
+    f.line(40).spiral(30, INF, 70, 1).arc(70, 130).spiral(25, 70, 40, 1).arc(40, 100).spiral(20, 40, 90, 1).arc(90, 40).spiral(40, 90, INF, 1).line(30)
+    out.append(f.xml("Kavşak kolu", profile("Kol", "<PVI>12345.678 815</PVI>", '<ParaCurve length="80">12500 819</ParaCurve>', f"<PVI>{f.s} 817</PVI>")))
+    # yaysız birleşen klotoidler; sağa yumurta, bir ucunda klotoid yok
+    g = Axis((E0 + 420, N0 + 100), 0.0)
+    g.line(40).spiral(50, INF, 100, 1).spiral(35, 100, INF, 1).line(30).arc(60, -35).spiral(20, 60, 140, -1).arc(140, -15).line(25)
+    out.append(g.xml("Yaysız"))
+    h = Axis((E0 + 420, N0 + 60), 0.0)
+    out.append(h.line(40).spiral(50, INF, 100, 1).line(30).xml("Yarım klotoid"))
     d = Axis((E0 + 100, N0 + 450), 0.0)
     d.line(50).spiral(30, INF, 200, 1, "bloss").arc(200, 10).line(20)
     out.append(d.xml("Bloss", '<StaEquation staAhead="500" staBack="40" staInternal="40"/>'))

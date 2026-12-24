@@ -250,14 +250,15 @@ pub struct Table {
 
 const MAX_ROWS: f64 = 20_000.0;
 
-/// Aralığın katları ve ana noktalar.
+/// Aralığın katları (km'ye göre: başlangıç 12+345 ise 20 m'de ilk kesit 12+360) ve ana noktalar; yolun başından ölçülür.
 pub fn stations(d: &Design) -> Vec<f64> {
     let l = d.alignment.length;
     let step = d.used.interval.max(l / MAX_ROWS);
     let mut v = d.alignment.main_points();
     let vertical = (1..d.profile.pvis.len() - 1).flat_map(|i| d.profile.curve_ends(i)).filter(|s| *s > 0.0 && *s < l);
     v.extend(vertical);
-    v.extend((0..=(l / step) as usize).map(|i| i as f64 * step));
+    let first = (d.start / step).ceil();
+    v.extend((0..=(l / step) as usize).map(|i| (first + i as f64) * step - d.start).filter(|s| *s <= l));
     v.sort_by(f64::total_cmp);
     // çok yakın iki kesitten ilki kalır; son nokta korunur
     v.dedup_by(|b, a| *b - *a < 0.01);

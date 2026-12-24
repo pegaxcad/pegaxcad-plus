@@ -1,11 +1,15 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings, type Route, type RouteNote } from "./api";
 
 type Pvi = { s: string; z: string; l: string };
 /** Yol ayarlarının yazılı hali. */
 export interface RoadForm {
-  pis: { x: number; y: number; r: string; ls: string; ls2: string }[];
+  pis: { x: number; y: number; r: string; ls: string; ls2: string; r2: string; lm: string; la: string }[];
+  /** yolun başındaki istasyon; boşsa 0. `pvis` ve `station` buna göredir */
+  start: string;
+  /** istasyonların şimdi göre yazılı olduğu başlangıç; `start` geçersizken son geçerlisi */
+  base: number;
   /** boşsa kırmızı çizgi zeminin iki ucunu birleştirir */
   pvis: Pvi[];
   class: string;
@@ -16,14 +20,18 @@ export interface RoadForm {
   widening: boolean;
   curveCorrection: boolean;
 }
+/** Tek daireli some noktası; yarıçap ve klotoid önerilir. */
+export const plainPi = (x: number, y: number) => ({ x, y, r: "", ls: "", ls2: "", r2: "", lm: "", la: "" });
 export const EMPTY_ROAD: RoadForm = {
-  pis: [], pvis: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
+  pis: [], start: "", base: 0, pvis: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
   station: "", superelevation: true, widening: true, curveCorrection: false,
 };
 
 /** Sıfır anlamlı olanlar; ötekiler artı olmalı. */
 const ZERO: RoadNumber[] = ["median", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope"];
 const okNumber = (k: RoadNumber, v: number | null) => v === null || (ZERO.includes(k) ? v >= 0 : v > 0);
+const CURVE = ["r", "ls", "ls2", "r2", "lm", "la"] as const;
+type CurveField = (typeof CURVE)[number];
 const okLength = (v: number | null) => v === null || v >= 0;
 const okValue = (v: number | null) => v !== null && Number.isFinite(v);
 
@@ -31,20 +39,23 @@ const okValue = (v: number | null) => v !== null && Number.isFinite(v);
 export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   if (!f.pis.length) return null;
   const numbers = ROAD_NUMBERS.map((k) => [k, parseNumber(f.numbers[k])] as const);
-  const pis = f.pis.map((p) => ({ x: p.x, y: p.y, r: parseNumber(p.r), ls: parseNumber(p.ls), ls2: parseNumber(p.ls2) }));
+  const pis = f.pis.map((p) => ({ x: p.x, y: p.y, ...CURVE.reduce((o, k) => ({ ...o, [k]: parseNumber(p[k]) }), {} as Record<CurveField, number | null>) }));
+  const start = parseNumber(f.start) ?? 0;
   const pvis = f.pvis.map((p) => ({ s: parseNumber(p.s), z: parseNumber(p.z), l: parseNumber(p.l) }));
   const station = parseNumber(f.station);
-  if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => okLength(p.r) && okLength(p.ls) && okLength(p.ls2))) return undefined;
+  if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => CURVE.every((k) => okLength(p[k]))) || !okValue(start)) return undefined;
   if (!pvis.every((p) => okValue(p.s) && okValue(p.z) && okLength(p.l)) || (station !== null && !okValue(station))) return undefined;
   return {
     ...(Object.fromEntries(numbers) as Record<RoadNumber, number | null>),
-    pis, pvis: pvis as RoadSettings["pvis"], class: f.class, topo: f.topo, station,
+    pis, start, pvis: pvis as RoadSettings["pvis"], class: f.class, topo: f.topo, station,
     superelevation: f.superelevation, widening: f.widening, curveCorrection: f.curveCorrection,
   };
 }
 
-const lines = (r: Pick<RoadSettings, "pis" | "pvis">): Pick<RoadForm, "pis" | "pvis"> => ({
-  pis: r.pis.map((p) => ({ x: p.x, y: p.y, r: formatExact(p.r), ls: formatExact(p.ls), ls2: formatExact(p.ls2) })),
+const lines = (r: Pick<RoadSettings, "pis" | "pvis" | "start">): Pick<RoadForm, "pis" | "pvis" | "start" | "base"> => ({
+  pis: r.pis.map((p) => ({ x: p.x, y: p.y, ...CURVE.reduce((o, k) => ({ ...o, [k]: formatExact(p[k]) }), {} as Record<CurveField, string>) })),
+  start: r.start ? formatExact(r.start) : "",
+  base: r.start,
   pvis: r.pvis.map((p) => ({ s: formatExact(p.s), z: formatExact(p.z), l: formatExact(p.l) })),
 });
 /** `roadSettings`'in tersi. */
@@ -57,9 +68,22 @@ export function roadForm(r: RoadSettings | null): RoadForm {
   };
 }
 
-/** 1+234,56 */
+/** Başlangıç km'si değişince kırmızı çizgi ve gösterilen kesit yolda yerinde kalır: istasyonları da kayar. */
+function moveStart(f: RoadForm, start: string): Partial<RoadForm> {
+  const to = parseNumber(start) ?? 0;
+  if (!Number.isFinite(to)) return { start };
+  const move = (s: string) => {
+    const v = parseNumber(s);
+    // toplamanın son basamakları birikmesin
+    return v === null || !Number.isFinite(v) ? s : formatExact(Math.round((v - f.base + to) * 1e6) / 1e6);
+  };
+  return { start, base: to, pvis: f.pvis.map((p) => ({ ...p, s: move(p.s) })), station: move(f.station) };
+}
+
+/** 1+234,56; başlangıçtan önce −0+020,00 */
 export function km(s: number): string {
-  const m = Math.round(s * 100) / 100;
+  if (s <= -0.005) return `−${km(-s)}`;
+  const m = Math.round(Math.abs(s) * 100) / 100;
   const k = Math.floor(m / 1000);
   return `${k}+${formatPlain(m - k * 1000, 2).padStart(6, "0")}`;
 }
@@ -85,7 +109,7 @@ const short = (v: number | null) => (v === null ? "–" : formatNumber(v, Math.a
 /** Bir problemin yerleri: some noktaları S1…, kırmızı çizgi noktaları 1…; `at` 0'dan sayılır. */
 function problemText(p: RoadReport["problems"][number]): string {
   const at = p.at ?? 0;
-  return t(`roadP_${p.kind}` as MessageKey, String(at + 1), String(at + 2), formatNumber(p.missing ?? 0, 1));
+  return t(`roadP_${p.kind}` as MessageKey, String(at + 1), String(at + 2), formatNumber(p.missing ?? p.max ?? 0, p.max === undefined ? 1 : 2));
 }
 
 /** Dosyadaki güzergâhın alınamama nedeni ya da notu. */
@@ -133,6 +157,8 @@ interface Props {
 
 export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, table }: Props) {
   const used = report?.used;
+  /** ikinci yarıçap alanları açılmış, henüz doldurulmamış some noktası */
+  const [opened, setSecond] = useState<number | null>(null);
   const input = (value: string, label: string, ok: boolean, placeholder: string, change: (v: string) => void) => (
     <input value={value} aria-label={label} title={label} inputMode="decimal" placeholder={placeholder} aria-invalid={!ok} onChange={(e) => change(e.target.value)} />
   );
@@ -208,6 +234,10 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         </select>
       </label>
       <div className="pair">{number("speed", "roadSpeed")}{number("emax", "roadEmax")}</div>
+      <label className="field" title={t("roadStartTitle")}>
+        {t("roadStart")}
+        {input(form.start, t("roadStart"), okValue(parseNumber(form.start) ?? 0), "0", (start) => set(moveStart(form, start)))}
+      </label>
       {report?.problems.map((p, i) => <p key={i} className="warn" role="alert">{problemText(p)}</p>)}
 
       {form.pis.length > 2 && (
@@ -216,6 +246,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
           {form.pis.slice(1, -1).map((p, i) => {
             const c = report?.curves.find((c) => c.at === i + 1);
             const name = c ? t("roadPi", String(i + 2), formatNumber((c.delta * 180) / Math.PI, 2), c.t === c.t2 ? formatNumber(c.t, 2) : `${formatNumber(c.t, 2)} / ${formatNumber(c.t2, 2)}`) : t("roadPiPlain", String(i + 2));
+            const second = opened === i + 1 || !!(p.r2 || p.lm || p.la);
             const label = (k: MessageKey) => `S${i + 2} ${t(k)}`;
             return (
               <div className="points" key={i}>
@@ -224,6 +255,15 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
                 {input(p.ls, label("roadSpiral"), okLength(parseNumber(p.ls)), c ? `L ${formatNumber(c.ls, 0)}` : t("roadSpiral"), (ls) => setPi(i + 1, { ls }))}
                 {input(p.ls2, label("roadSpiralOut"), okLength(parseNumber(p.ls2)), c ? `L ${formatNumber(c.ls2, 0)}` : t("roadSpiralOut"), (ls2) => setPi(i + 1, { ls2 }))}
                 <button aria-label={`S${i + 2} ${t("roadRemove")}`} title={t("roadRemove")} onClick={() => set({ pis: form.pis.filter((_, k) => k !== i + 1) })}>×</button>
+                {second && (
+                  <>
+                    {input(p.r2, label("roadRadius2"), okLength(parseNumber(p.r2)), t("roadRadius2"), (r2) => setPi(i + 1, { r2 }))}
+                    {input(p.lm, label("roadSpiralMid"), okLength(parseNumber(p.lm)), c ? `L ${formatNumber(c.lm, 0)}` : t("roadSpiralMid"), (lm) => setPi(i + 1, { lm }))}
+                    {input(p.la, label("roadArc"), okLength(parseNumber(p.la)), c ? formatNumber(c.m1 - c.sc, 2) : t("roadArc"), (la) => setPi(i + 1, { la }))}
+                  </>
+                )}
+                <button className="second" aria-label={label(second ? "roadSecondRemove" : "roadSecond")} title={t("roadSecondTitle")}
+                  onClick={() => (second ? (setSecond(null), setPi(i + 1, { r2: "", lm: "", la: "" })) : setSecond(i + 1))}>{t(second ? "roadSecondRemove" : "roadSecond")}</button>
               </div>
             );
           })}

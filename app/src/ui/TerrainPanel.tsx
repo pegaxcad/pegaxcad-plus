@@ -7,7 +7,7 @@ import {
   terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Source, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, km, movePvi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, withRoute, type RoadForm } from "./RoadPanel";
+import { EMPTY_ROAD, km, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, withRoute, type RoadForm } from "./RoadPanel";
 import { SectionChart } from "./SectionChart";
 
 type Point = { x: number; y: number };
@@ -213,8 +213,9 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
         for (const points of c.road.toes) s.shapes.push({ points, color: TOE });
         for (const points of c.road.edges) s.shapes.push({ points, color: EDGE });
         s.shapes.push({ points: c.road.axis, color: AXIS });
+        const start = c.form.road.base;
         const p = c.tab === "road" && c.road.cross && parseNumber(c.form.road.station);
-        const q = p === null || p === false ? null : along(c.road.axis, Math.max(0, p));
+        const q = p === null || p === false ? null : along(c.road.axis, Math.max(0, p - start));
         const d = c.road.cross?.referenceD;
         if (q && d?.length) s.shapes.push({ points: [aside(q, d[0]), aside(q, d[d.length - 1])], color: LINE });
       }
@@ -322,8 +323,8 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       const station = formatPlain(length / 2, 2);
       if (c.tool === "section") setForm((f) => ({ ...f, section, station }));
       else {
-        const pis = section.map(([x, y]) => ({ x, y, r: "", ls: "", ls2: "" }));
-        setForm((f) => ({ ...f, road: { ...f.road, pis, pvis: [], station } }));
+        const pis = section.map(([x, y]) => plainPi(x, y));
+        setForm((f) => ({ ...f, road: { ...f.road, pis, start: "", base: 0, pvis: [], station } }));
       }
     }
     choose(null);
@@ -541,6 +542,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
   const v = report?.volume;
   const edits = form.edits.filter((e) => sameSource(e.source, parseSource(form.ground))).length;
   const station = parseNumber(form.station);
+  const roadStart = form.road.base;
   const hint = TOOLS.find(([k]) => k === tool)?.[2];
   const setRoadForm = (change: Partial<RoadForm>) => setForm((f) => ({ ...f, road: { ...f.road, ...change } }));
   const pvis = useMemo(
@@ -656,11 +658,11 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
               const s = inner ? formatPlain(Math.min(near(i + 1) - 1, Math.max(near(i - 1) + 1, d)), 1) : list[i].s;
               setRoadForm({ pvis: movePvi(form.road, report.road, i, { s, z: formatPlain(z, 2) }) });
             }}
-            onHover={(d) => hoverAt(d === null ? null : along(road.axis, d)?.at ?? null)} />
+            onHover={(d) => hoverAt(d === null ? null : along(road.axis, d - roadStart)?.at ?? null)} />
           {road.cross && (
             <SectionChart title={t("roadCross", km(report.road.cross?.s ?? 0))} section={road.cross} labels={[t("terrainGround"), t("roadDesign")]}
               onHover={(d) => {
-                const p = d !== null && report.road?.cross ? along(road.axis, report.road.cross.s) : null;
+                const p = d !== null && report.road?.cross ? along(road.axis, report.road.cross.s - roadStart) : null;
                 hoverAt(p && aside(p, d!));
               }} />
           )}

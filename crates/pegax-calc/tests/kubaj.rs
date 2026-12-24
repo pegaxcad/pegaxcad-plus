@@ -193,6 +193,15 @@ fn ground_line_is_exact() {
 }
 
 #[test]
+fn sections_fall_on_round_stations() {
+    let t = terrain([400.0, 40.0], 20.0, |_, _| 5.0);
+    let mut r = road(&[[0.0, 0.0], [200.0, 0.0]], &[(12_345.5, 1.0), (12_545.5, 1.0)]);
+    r.start = 12_345.5;
+    let v = stations(&design(&r, &t));
+    assert_eq!((&v[..3], v[v.len() - 1], v.len()), (&[0.0, 14.5, 34.5][..], 200.0, 12));
+}
+
+#[test]
 fn stations_include_the_main_points() {
     let t = terrain([400.0, 200.0], 10.0, |_, _| 50.0);
     let mut r = road(&[[0.0, 0.0], [150.0, 0.0], [220.0, 60.0]], &[(0.0, 50.0), (100.0, 53.0), (240.0, 50.0)]);

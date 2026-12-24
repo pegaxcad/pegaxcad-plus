@@ -9,6 +9,8 @@ use std::io::{Result, Write};
 
 pub struct Route<'a> {
     pub name: &'a str,
+    /// başlangıç istasyonu; `axis` ve `profile` yolun başından ölçülür
+    pub start: f64,
     pub axis: &'a Alignment,
     pub profile: &'a Profile,
 }
@@ -160,7 +162,7 @@ const SHORT: f64 = 1e-3;
 fn route(s: &mut String, r: &Route) -> usize {
     let mut count = 0;
     let (a, name) = (r.axis, escape(r.name));
-    let _ = writeln!(s, "    <Alignment name=\"{name}\" length=\"{}\" staStart=\"0\">\n      <CoordGeom>", a.length);
+    let _ = writeln!(s, "    <Alignment name=\"{name}\" length=\"{}\" staStart=\"{}\">\n      <CoordGeom>", a.length, r.start);
     // aliymanın başı: yeri ve istasyonu
     let (mut from, mut sta) = (a.at(0.0).p, 0.0);
     for i in 1..a.pis.len() {
@@ -171,13 +173,19 @@ fn route(s: &mut String, r: &Route) -> usize {
         };
         if at - sta > SHORT {
             count += 1;
-            let _ =
-                writeln!(s, "        <Line staStart=\"{sta}\" length=\"{}\">{}{}</Line>", at - sta, point("Start", from), point("End", to));
+            let _ = writeln!(
+                s,
+                "        <Line staStart=\"{}\" length=\"{}\">{}{}</Line>",
+                r.start + sta,
+                at - sta,
+                point("Start", from),
+                point("End", to)
+            );
         }
         (from, sta) = (to, at);
         if let Some(c) = curve {
-            bend(s, a, c);
-            count += [c.ls, c.cs - c.sc, c.ls2].iter().filter(|l| **l > 1e-6).count();
+            bend(s, a, c, r.start);
+            count += [c.ls, c.m1 - c.sc, c.lm, c.cs - c.m2, c.ls2].iter().filter(|l| **l > 1e-6).count();
             (from, sta) = (a.at(c.st).p, c.st);
         }
     }
@@ -185,8 +193,8 @@ fn route(s: &mut String, r: &Route) -> usize {
     let _ = writeln!(s, "      <Profile name=\"{name}\">\n        <ProfAlign name=\"{name}\">");
     for v in &r.profile.pvis {
         let _ = match v.l.filter(|l| *l > 0.0) {
-            Some(l) => writeln!(s, "          <ParaCurve length=\"{l}\">{} {}</ParaCurve>", v.s, v.z),
-            None => writeln!(s, "          <PVI>{} {}</PVI>", v.s, v.z),
+            Some(l) => writeln!(s, "          <ParaCurve length=\"{l}\">{} {}</ParaCurve>", r.start + v.s, v.z),
+            None => writeln!(s, "          <PVI>{} {}</PVI>", r.start + v.s, v.z),
         };
     }
     s.push_str("        </ProfAlign>\n      </Profile>\n    </Alignment>\n");
@@ -198,52 +206,75 @@ fn point(tag: &str, p: [f64; 2]) -> String {
     format!("<{tag}>{} {}</{tag}>", p[1], p[0])
 }
 
-fn bend(s: &mut String, a: &Alignment, c: &Curve) {
+fn bend(s: &mut String, a: &Alignment, c: &Curve, start: f64) {
     let rot = if c.dir > 0.0 { "ccw" } else { "cw" };
     let along = |q: &Station, d: f64| [q.p[0] + q.u[0] * d, q.p[1] + q.u[1] * d];
     // eğri üzerindeki uçlar: bitişik elemanın doğrultusu karışmasın
-    let [ts, sc, cs, st] = [c.ts, c.sc, c.cs, c.st].map(|s| a.on(c, s));
-    let spiral = |s: &mut String, l: f64, entry: bool| {
+    let [ts, sc, m1, m2, cs, st] = [c.ts, c.sc, c.m1, c.m2, c.cs, c.st].map(|s| a.on(c, s));
+    let spiral = |s: &mut String, r: f64, l: f64, entry: bool| {
         if l <= 0.0 {
             return;
         }
-        let ([x, y], th) = (clothoid(l, c.r * l), l / (2.0 * c.r));
+        let ([x, y], th) = (clothoid(l, r * l), l / (2.0 * r));
         let (long, short) = (x - y / tan(th), y / sin(th));
-        let (from, to, pi, sta, r) = if entry {
-            (ts.p, sc.p, along(&ts, long), c.ts, ["INF".into(), c.r.to_string()])
+        let (from, to, pi, sta, ends) = if entry {
+            (ts.p, sc.p, along(&ts, long), c.ts, ["INF".into(), r.to_string()])
         } else {
-            (cs.p, st.p, along(&st, -long), c.cs, [c.r.to_string(), "INF".into()])
+            (cs.p, st.p, along(&st, -long), c.cs, [r.to_string(), "INF".into()])
         };
         let _ = writeln!(
             s,
             "        <Spiral length=\"{l}\" radiusStart=\"{}\" radiusEnd=\"{}\" rot=\"{rot}\" spiType=\"clothoid\" constant=\"{}\" theta=\"{}\" \
-             totalX=\"{x}\" totalY=\"{y}\" tanLong=\"{long}\" tanShort=\"{short}\" staStart=\"{sta}\">{}{}{}</Spiral>",
-            r[0],
-            r[1],
-            (c.r * l).sqrt(),
+             totalX=\"{x}\" totalY=\"{y}\" tanLong=\"{long}\" tanShort=\"{short}\" staStart=\"{}\">{}{}{}</Spiral>",
+            ends[0],
+            ends[1],
+            (r * l).sqrt(),
             th.to_degrees(),
+            start + sta,
             point("Start", from),
             point("PI", pi),
             point("End", to)
         );
     };
-    spiral(s, c.ls, true);
-    let l = c.cs - c.sc;
-    if l > 1e-6 {
-        let center = [sc.p[0] - sc.u[1] * c.dir * c.r, sc.p[1] + sc.u[0] * c.dir * c.r];
+    let arc = |s: &mut String, r: f64, l: f64, sta: f64, from: &Station, to: &Station| {
+        if l <= 1e-6 {
+            return;
+        }
+        let center = [from.p[0] - from.u[1] * c.dir * r, from.p[1] + from.u[0] * c.dir * r];
         let _ = writeln!(
             s,
-            "        <Curve rot=\"{rot}\" crvType=\"arc\" radius=\"{}\" length=\"{l}\" delta=\"{}\" staStart=\"{}\">{}{}{}{}</Curve>",
-            c.r,
-            (l / c.r).to_degrees(),
-            c.sc,
-            point("Start", sc.p),
+            "        <Curve rot=\"{rot}\" crvType=\"arc\" radius=\"{r}\" length=\"{l}\" delta=\"{}\" staStart=\"{}\">{}{}{}{}</Curve>",
+            (l / r).to_degrees(),
+            start + sta,
+            point("Start", from.p),
             point("Center", center),
-            point("End", cs.p),
-            point("PI", along(&sc, c.r * tan(l / (2.0 * c.r))))
+            point("End", to.p),
+            point("PI", along(from, r * tan(l / (2.0 * r))))
+        );
+    };
+    spiral(s, c.r, c.ls, true);
+    arc(s, c.r, c.m1 - c.sc, c.sc, &sc, &m1);
+    if c.lm > 0.0 {
+        // teğetlerin kesişimi
+        let (d, u, v) = ([m2.p[0] - m1.p[0], m2.p[1] - m1.p[1]], m1.u, m2.u);
+        let k = (d[0] * v[1] - d[1] * v[0]) / (u[0] * v[1] - u[1] * v[0]);
+        let _ = writeln!(
+            s,
+            "        <Spiral length=\"{}\" radiusStart=\"{}\" radiusEnd=\"{}\" rot=\"{rot}\" spiType=\"clothoid\" constant=\"{}\" \
+             staStart=\"{}\">{}{}{}</Spiral>",
+            c.lm,
+            c.r,
+            c.r2,
+            // A² = L / |1/R₂ − 1/R₁|
+            (c.lm * c.r * c.r2 / (c.r - c.r2).abs().max(1e-9)).sqrt(),
+            start + c.m1,
+            point("Start", m1.p),
+            point("PI", along(&m1, k)),
+            point("End", m2.p)
         );
     }
-    spiral(s, c.ls2, false);
+    arc(s, c.r2, c.cs - c.m2, c.m2, &m2, &cs);
+    spiral(s, c.r2, c.ls2, false);
 }
 
 #[cfg(test)]
