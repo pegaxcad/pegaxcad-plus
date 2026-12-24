@@ -357,16 +357,25 @@ export async function modules({ page, file, projectFile, shot }) {
     await panel.getByLabel("Nüfus").fill("4000");
     await panel.getByText(/^Şebekede depo yok/).waitFor();
     await page.getByRole("button", { name: "Tümünü göster" }).click();
-    const at = async (x, y) => {
+    // çizimdeki yer, imlecin iki yerde okunan koordinatından bulunur: tuvalin boyu yazı tipine göre değişir
+    const at = async (e, n) => {
       const b = await page.locator(".stage").boundingBox();
-      await page.mouse.click(b.x + b.width * x, b.y + b.height * y);
+      const read = async (x, y) => {
+        await page.mouse.move(b.x + x, b.y + y);
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        return (await page.locator("footer output").allInnerTexts()).slice(0, 2).map(Number);
+      };
+      const [w, h] = [b.width * 0.8, b.height * 0.8];
+      const [p, q] = [await read(b.width - w, b.height - h), await read(w, h)];
+      const along = (v, i, a, c) => a + ((v - p[i]) / (q[i] - p[i])) * (c - a);
+      await page.mouse.click(b.x + along(466000 + e, 0, b.width - w, w), b.y + along(4205000 + n, 1, b.height - h, h));
     };
     await shot("altyapi-depo");
-    await at(0.0613, 0.458);
+    await at(-50, 0);
     await panel.getByLabel("Depo su kotu").fill("130");
     // 4000·125·2,25/86400 = 13,02 L/s, depoya düşen payı eksik
     await panel.getByText(/^10 boru, 840,00 m; çekilen 12,63 L\/s/).waitFor();
-    await at(0.8757, 0.1047);
+    await at(210, 130);
     await panel.getByLabel("Boru yerine pompa").check();
     await row(/ pompa /).waitFor();
     await panel.getByLabel("Basma yüksekliği (m)").fill("15");
