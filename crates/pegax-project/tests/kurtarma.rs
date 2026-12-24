@@ -74,7 +74,9 @@ fn a_crashed_window_is_recovered_and_a_living_one_is_left_alone() {
 #[test]
 fn a_copy_stays_until_it_is_saved_or_refused() {
     let dir = folder("kalir");
-    let o = origin(Path::new("/yok/a.ncz"));
+    // Windows'ta sürücü harfi alır
+    let gone = std::path::absolute("/yok/a.ncz").unwrap();
+    let o = origin(&gone);
     for z in [1.0, 2.0] {
         Recovery::new(dir.0.clone()).write(&o, None, state(z)).unwrap();
         std::thread::sleep(Duration::from_millis(3));
@@ -83,7 +85,7 @@ fn a_copy_stays_until_it_is_saved_or_refused() {
     let found = r.list();
     assert!(found.len() == 2 && found[0].saved > found[1].saved);
     let opened = r.open(&found[0].id).unwrap();
-    assert_eq!((opened.drawing, opened.wanted.as_str()), (None, "/yok/a.ncz"));
+    assert_eq!((opened.drawing, Path::new(&opened.wanted)), (None, &*gone));
     r.release();
     assert_eq!(Recovery::new(dir.0.clone()).list(), found);
     r.discard(&found[0].id).unwrap();

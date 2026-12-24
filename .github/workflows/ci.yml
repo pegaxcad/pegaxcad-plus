@@ -83,7 +83,7 @@ jobs:
       - run: npm ci
         working-directory: app
       # dosya kilidi, yeniden adlandırma ve yollar Windows'ta başka çalışır
-      - run: cargo test -p pegax-project --locked
+      - run: cargo test -p pegax-project --locked --no-fail-fast
       - run: npx tauri build --bundles msi
         working-directory: app
       - uses: actions/upload-artifact@v4

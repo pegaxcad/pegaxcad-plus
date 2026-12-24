@@ -26,9 +26,13 @@ fn load(path: &Path) -> (Terrain, Origin) {
 fn sample() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/Ucgen_Model.NCZ")
 }
+/// Olmayan bir çizim; Windows'ta sürücü harfi alır.
+fn gone() -> PathBuf {
+    std::path::absolute("/veri/a.ncz").unwrap()
+}
 fn origin(names: &[&str]) -> Origin {
     let layers = names.iter().map(|n| (n.to_string(), true)).collect();
-    Origin { path: "/veri/a.ncz".into(), stamp: Stamp::of(b"a"), layers }
+    Origin { path: gone(), stamp: Stamp::of(b"a"), layers }
 }
 fn state(settings: serde_json::Value, visible: Vec<bool>) -> State {
     State { crs: 5254, visible, terrain_open: true, terrain: Some(serde_json::from_value(settings).unwrap()) }
@@ -70,7 +74,7 @@ fn every_setting_survives() {
     assert_eq!(serde_json::to_value(&s).unwrap(), full(1));
     let file = save(&dir.0.join("a.pegax"), &o, state(full(1), vec![false, true])).unwrap();
     let p = open(&file).unwrap();
-    assert_eq!((p.drawing, p.wanted.as_str(), p.project.crs, p.project.terrain_open), (None, "/veri/a.ncz", 5254, true));
+    assert_eq!((p.drawing, PathBuf::from(p.wanted), p.project.crs, p.project.terrain_open), (None, gone(), 5254, true));
     let r = p.project.restore(&o);
     assert_eq!(r, Restored { visible: vec![false, true], terrain: Some(s), missing: vec![], changed: false });
 }
