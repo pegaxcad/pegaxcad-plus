@@ -24,10 +24,10 @@ button:disabled { opacity: 0.45; cursor: default; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #1b1408; font-weight: 600; padding: 6px 22px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 
-header { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 header strong { margin-right: 10px; }
-header > button { flex: none; white-space: nowrap; }
-.file { margin-left: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+header > button { flex: none; white-space: nowrap; padding-inline: 8px; }
+.file { flex: 1 1 110px; min-width: 0; margin-left: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main { display: flex; min-height: 0; }
 aside { width: 250px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line); }
@@ -92,6 +92,8 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .edit .pair .field { padding: 0; }
 
 .survey { width: 400px; }
+.survey [role="group"] > p { margin: 8px 12px 0; }
+.survey [role="group"] > .check { margin: 0; padding: 2px 12px; }
 .terrain .grid tr.pick { cursor: pointer; }
 .terrain .grid tr.pick:hover { background: var(--line); }
 .terrain .choices { max-height: 160px; overflow-y: auto; }
@@ -113,7 +115,7 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .dock[hidden] { display: none; }
 .section { flex: 1; min-width: 0; border-top: 1px solid var(--line); padding: 6px 12px 8px; --ground: #c98500; --design: #3987e5; --third: #d55181; }
 .section + .section { border-left: 1px solid var(--line); flex: 0.6; }
-.section header { padding: 0; border: 0; gap: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.section header { flex-wrap: nowrap; padding: 0; border: 0; gap: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
 .section header strong { margin: 0; color: var(--text); }
 .section header button { flex: none; margin-left: auto; padding: 1px 8px; }
 .section header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }

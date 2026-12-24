@@ -2,7 +2,7 @@
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
 use crate::output::{Job, PlotError};
-use crate::{cadastre, survey, utility, Work};
+use crate::{cadastre, junction, survey, utility, Work};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -19,6 +19,8 @@ pub enum Task {
     Cadastre { job: Box<cadastre::Job> },
     /// atıksu, yağmur suyu ve içme suyu şebekesi
     Utility { job: Box<utility::Job> },
+    /// kavşak
+    Junction { job: Box<junction::Job> },
     /// rapor ya da çizelge; yalnız TXT ve CSV
     Write { path: PathBuf, text: String },
 }
@@ -58,6 +60,7 @@ impl Work {
             Task::Survey { job } => self.survey(*job),
             Task::Cadastre { job } => self.cadastre(*job),
             Task::Utility { job } => self.utility(*job),
+            Task::Junction { job } => self.junction(*job),
             Task::Write { path, text } => {
                 let good = path.extension().is_some_and(|e| ["txt", "csv"].iter().any(|k| e.eq_ignore_ascii_case(k)));
                 if !good {

@@ -4,6 +4,7 @@
 //! sırası kayar, adı kalır.
 
 mod cadastre;
+mod junction;
 mod output;
 pub mod recovery;
 mod survey;
@@ -12,6 +13,7 @@ mod utility;
 mod work;
 
 pub use cadastre::Settings as CadastreSettings;
+pub use junction::Settings as JunctionSettings;
 pub use output::{Job, Output, View};
 pub use pegax_edit::Changes;
 pub use task::{Task, TaskError};
@@ -125,6 +127,9 @@ pub struct Modules {
     /// altyapı
     #[serde(skip_serializing_if = "Option::is_none")]
     pub utility: Option<UtilitySettings>,
+    /// kavşak
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub junction: Option<JunctionSettings>,
 }
 
 /// Dosyanın içeriği.

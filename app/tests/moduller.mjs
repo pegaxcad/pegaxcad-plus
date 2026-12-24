@@ -379,4 +379,51 @@ export async function modules({ page, file, projectFile, shot }) {
     await button("Altyapı");
     await panel.waitFor({ state: "hidden" });
   }
+
+  // kavşak
+  {
+    await button("Yeni");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    await add("kavsak/yollar.dxf");
+    await answer({ kayitYolu: "C:\\x\\kavsak.pegax", sonraki: "C:\\x\\kavsak.pegax" });
+    await button("Projeyi kaydet");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    await button("Aç");
+    await title("kavsak.pegax");
+    const panel = page.getByRole("complementary", { name: "Kavşak" });
+    const row = (re) => panel.getByRole("row", { name: re });
+    await button("Kavşak");
+    await panel.locator("label", { hasText: /^Yol eksenleri/ }).locator("select").selectOption("YOL");
+    // elle: 7·60 + 7·26,5 + 2·100(1 − π/4); 7·120 − 49 + 4·100(1 − π/4)
+    await row(/^K1 Eş düzey 3 648,42/).waitFor();
+    await row(/^K2 Eş düzey 4 876,84/).waitFor();
+    await row(/^K3 /).click();
+    await panel.getByText(/^1\. kol kısa: köşe yayı için/).waitFor();
+    await panel.getByLabel("Tür").selectOption("none");
+    await row(/^K3 Düzenleme/).waitFor();
+    await row(/^K1 /).click();
+    await panel.getByText(/104,2 m görülmeli/).waitFor({ state: "attached" });
+    await shot("kavsak-uc");
+    await row(/^K2 /).click();
+    await panel.getByLabel("Tür").selectOption("round");
+    await panel.getByText(/^Dönen otomobilin hızı yaklaşık 22 km\/sa/).waitFor();
+    await panel.getByRole("group", { name: /^2\. kol/ }).getByLabel("Sol kenar (m)").fill("5");
+    await panel.getByLabel("Bu kavşağın dış yarıçapı (m)").fill("20");
+    await row(/^K2 Dönel kavşak 4 .* 602,93/).waitFor(); // π·13² + 4·3·12/2
+    await shot("kavsak-donel");
+    await answer({ kayitYolu: "C:\\x\\kavsak.csv" });
+    await panel.getByRole("button", { name: "Çizelge yaz…" }).click();
+    await page.locator(".message").getByText(/kavsak.csv kaydedildi/).waitFor();
+    assert.match(readFileSync(projectFile("kavsak.csv"), "utf8"), /K1;Eş düzey;466100,000;4205000,000;648,42;0,00/);
+    await panel.getByRole("button", { name: "Çizime ekle" }).click();
+    await page.locator(".message").getByText(/KAVSAK_… katmanlarına eklendi/).waitFor();
+    await button("Projeyi kaydet");
+    await page.waitForFunction(() => !document.querySelector(".dirty"));
+    // ayarlar projeden geri gelir
+    await button("Aç");
+    await panel.getByText(/^Kavşağa tıklayınca türü/).waitFor(); // panel baştan kuruldu, seçim yok
+    await row(/^K2 Dönel kavşak 4 .* 602,93/).waitFor();
+    await button("Kavşak");
+    await panel.waitFor({ state: "hidden" });
+  }
 }

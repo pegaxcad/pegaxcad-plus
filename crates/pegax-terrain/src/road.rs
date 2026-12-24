@@ -3,8 +3,9 @@
 use pegax_calc::alignment::{Alignment, Curve, Problem};
 use pegax_calc::check::{self, Issue};
 use pegax_calc::earthwork::{self, CrossSection, End, Table};
+use pegax_calc::pavement::{self, Pavement};
 use pegax_calc::profile::Pvi;
-use pegax_calc::road::{Design, Road, Used};
+use pegax_calc::road::{taper, Design, Road, Used};
 use pegax_calc::sight::{self, Sight};
 use pegax_tin::{analysis, Tin};
 use serde::Serialize;
@@ -47,6 +48,7 @@ pub struct Works {
     /// palyelerin iç ve dış kenarları (x, y, kot)
     pub benches: Vec<Vec<[f64; 3]>>,
     pub sight: Sight,
+    pub pavement: Pavement,
 }
 
 /// Aynı yandaki, aynı sıradaki palyenin kenarları art arda kesitlerde birleştirilir. Palyenin olmadığı ya da şevin kazıdan dolguya
@@ -123,7 +125,17 @@ impl Works {
         let mut issues = check::check(d);
         issues.extend(sight::issues(&sight, a.length));
         check::sort(&mut issues);
-        Works { start: d.start, toes: [toe(0), toe(1)], benches: bench_lines(a, &table), table, issues, profile, lines, sight }
+        Works {
+            start: d.start,
+            toes: [toe(0), toe(1)],
+            benches: bench_lines(a, &table),
+            table,
+            issues,
+            profile,
+            lines,
+            sight,
+            pavement: pavement::pavement(d),
+        }
     }
 }
 
@@ -154,6 +166,9 @@ pub struct RoadReport {
     /// geçiş görüşü olan yerlerin yüzdesi; bölünmüş yolda yok
     pub passing: Option<f64>,
     pub cross: Option<Cross>,
+    pub pavement: Pavement,
+    /// `Road::lane_changes` sırasıyla, boş kamanın yerine kullanılan boy
+    pub tapers: Vec<f64>,
 }
 
 /// Seçili en kesit.
@@ -188,6 +203,8 @@ impl RoadReport {
             missing: table.map_or(0, |t| t.missing),
             passing: w.map(|w| w.sight.passing).filter(|p| !p.is_nan()),
             cross: c.map(|c| Cross { s: c.s + start, cut: c.area.cut, fill: c.area.fill, strip: c.area.strip, ends: c.ends }),
+            pavement: w.map_or_else(Pavement::default, |w| w.pavement.clone()),
+            tapers: r.lane_changes.iter().map(|c| taper(Used::new(r).speed, c.width[0].abs().max(c.width[1].abs()))).collect(),
         }
     }
 }

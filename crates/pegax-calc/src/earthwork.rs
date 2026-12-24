@@ -377,6 +377,7 @@ pub fn stations(d: &Design) -> Vec<f64> {
     v.extend(vertical);
     v.extend(station::multiples(&d.regions(), step).map(|m| m.1));
     v.extend(d.equations.iter().map(|e| e.at));
+    v.extend(d.taper_ends().filter(|s| *s > 0.0 && *s < l));
     v.sort_by(f64::total_cmp);
     // çok yakın iki kesitten ilki kalır; son nokta korunur
     v.dedup_by(|b, a| *b - *a < 0.01);

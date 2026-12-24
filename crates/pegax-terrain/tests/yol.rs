@@ -223,6 +223,29 @@ fn topsoil_is_reported() {
     assert!(rows[8] > 0.0 && rows[9] == 0.0);
 }
 
+/// Üstyapı ve cep: istasyonlar yolun başlangıcına göredir; tabakaların kalınlığı toprak işini indirir.
+#[test]
+fn pavement_and_lane_change_are_reported() {
+    let (t, mut s) = open();
+    let plain = t.update(&parse(&s)).road.unwrap();
+    assert!(plain.pavement.layers.is_empty() && plain.tapers.is_empty());
+    s["road"]["layers"] = serde_json::json!([{ "name": "Aşınma", "thickness": 0.05, "density": 2.4 }, { "name": "Temel", "thickness": 0.25, "shoulder": true }]);
+    s["road"]["widening"] = false.into();
+    let a = t.update(&parse(&s)).road.unwrap();
+    assert!((a.used.pavement - 0.3).abs() < 1e-12 && a.cut > plain.cut && a.fill < plain.fill);
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{a} ≠ {b}");
+    near(a.pavement.layers[0].area, 2.0 * a.used.lanes * a.length);
+    near(a.pavement.layers[1].volume, 0.25 * 2.0 * (a.used.lanes + a.used.shoulder) * a.length);
+    near(a.pavement.rest, 0.05 * 2.0 * a.used.shoulder * a.length);
+    assert_eq!(a.pavement.layers[1].mass, None);
+    let m = a.length / 2.0;
+    s["road"]["start"] = 5000.0.into();
+    s["road"]["laneChanges"] = serde_json::json!([{ "width": [0.0, 3.0], "s0": 5000.0 + m, "s1": 5000.0 + m + 1.0, "taper": [2.0, 1.0] }]);
+    let b = t.update(&parse(&s)).road.unwrap();
+    near(b.pavement.layers[0].area, a.pavement.layers[0].area + 3.0 * 2.5);
+    assert_eq!(b.tapers.len(), 1);
+}
+
 /// Palye kenarları planda, DWG'de ve NCZ'de aynı yerde ve kotundadır; palyesiz yolda katman açılmaz.
 #[test]
 fn benches_are_drawn_and_saved() {

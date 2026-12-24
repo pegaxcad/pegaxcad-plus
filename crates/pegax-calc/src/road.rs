@@ -6,6 +6,46 @@ use crate::standard::{self, at, RoadClass, Super, Topo};
 use crate::station::{self, Equation, Region};
 use serde::{Deserialize, Serialize};
 
+/// Üstyapı tabakası, üstten alta sıralı.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Layer {
+    pub name: String,
+    /// m
+    pub thickness: f64,
+    /// bankete de serilir; değilse şeritlerin kenarında biter
+    pub shoulder: bool,
+    /// üst kenarının şerit ya da platform kenarından taşması, m
+    pub extra: f64,
+    /// sıkışmış birim hacim ağırlığı, t/m³
+    pub density: Option<f64>,
+}
+
+/// Genişletme: ek şerit, durak cebi, tırmanma şeridi. Kurp genişletmesine eklenir.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct LaneChange {
+    /// sol ve sağ yana eklenen genişlik, m; eksi: daralma
+    pub width: [f64; 2],
+    /// bütün genişliğin başı ve sonu; istasyonlar `Road::start`'a göre
+    pub s0: f64,
+    pub s1: f64,
+    /// giriş ve çıkış kaması, m; boşsa hızdan ([`taper`])
+    pub taper: [Option<f64>; 2],
+}
+
+/// Kaydırılan genişliğe ve hıza (km/sa) göre kama boyu, m: 70 km/sa ve üstünde V·w/1,6, altında V²·w/155 (MUTCD, metrik).
+pub fn taper(v: f64, width: f64) -> f64 {
+    let w = width.abs();
+    if v >= 70.0 {
+        v * w / 1.6
+    } else {
+        v * v * w / 155.0
+    }
+}
+/// En kısa kama: platform sıçramasın.
+const MIN_TAPER: f64 = 1.0;
+
 /// Yolun ayarları. Genişlikler eksenin bir yanı için, m; eğimler %; şevler yatay / düşey.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
@@ -30,6 +70,12 @@ pub struct Road {
     pub crossfall: Option<f64>,
     /// üstyapı kalınlığı: toprak işi platformda kırmızı çizginin bu kadar altındadır
     pub pavement: Option<f64>,
+    /// üstyapı tabakaları; `pavement` verilmemişse kalınlıkları toplanır
+    pub layers: Vec<Layer>,
+    /// tabaka kenarlarının şevi (yatay / düşey)
+    pub layer_slope: Option<f64>,
+    /// ek şerit ve cepler
+    pub lane_changes: Vec<LaneChange>,
     /// kurpta dever ve genişletme
     pub superelevation: bool,
     pub widening: bool,
@@ -74,6 +120,9 @@ impl Default for Road {
             shoulder: None,
             crossfall: None,
             pavement: None,
+            layers: vec![],
+            layer_slope: None,
+            lane_changes: vec![],
             superelevation: true,
             widening: true,
             ditch_depth: None,
@@ -107,6 +156,7 @@ pub struct Used {
     pub shoulder: f64,
     pub crossfall: f64,
     pub pavement: f64,
+    pub layer_slope: f64,
     pub ditch_depth: f64,
     pub ditch_width: f64,
     pub ditch_slope: f64,
@@ -120,6 +170,13 @@ pub struct Used {
     pub topsoil: f64,
     pub interval: f64,
     pub compaction: f64,
+}
+
+impl Layer {
+    /// m; anlamsızsa 0
+    pub fn depth(&self) -> f64 {
+        Some(self.thickness).filter(|t| t.is_finite() && *t > 0.0).unwrap_or(0.0)
+    }
 }
 
 /// Dikeye yakın şev sınırı (şartnamedeki `Slope.safeM`).
@@ -150,7 +207,8 @@ impl Used {
             lanes: pos(r.lanes, lanes),
             shoulder: or(r.shoulder, c.shoulder[t]),
             crossfall: or(r.crossfall, 2.0),
-            pavement: or(r.pavement, 0.0),
+            pavement: or(r.pavement, r.layers.iter().map(Layer::depth).sum()),
+            layer_slope: or(r.layer_slope, 0.0),
             ditch_depth: or(r.ditch_depth, 0.5),
             ditch_width: or(r.ditch_width, 0.5),
             ditch_slope: or(r.ditch_slope, 1.5).max(STEEPEST),
@@ -214,6 +272,9 @@ pub struct Design {
     pub alignment: Alignment,
     pub profile: Profile,
     pub(crate) curve_correction: bool,
+    pub(crate) layers: Vec<Layer>,
+    /// istasyonları yolun başından; kamaları belli
+    pub(crate) lane_changes: Vec<LaneChange>,
     bends: Vec<Bend>,
     /// (istasyon, sol eğim, sağ eğim); arada doğrusal
     crossfall: Vec<[f64; 3]>,
@@ -267,12 +328,18 @@ impl Design {
             alignment,
             profile,
             curve_correction: r.curve_correction,
+            layers: r.layers.clone(),
+            lane_changes: r.lane_changes.iter().filter_map(|c| lane_change(c, start, v)).collect(),
             bends: vec![],
             crossfall: vec![],
         };
         d.bends = d.alignment.curves.iter().flat_map(|c| bends(c, &used, class, r)).collect();
         d.crossfall = crossfall(&d.bends, used.crossfall / 100.0);
         Ok(d)
+    }
+
+    pub fn layers(&self) -> &[Layer] {
+        &self.layers
     }
 
     /// İstasyonların kesintisiz arttığı bölümler, yolun başından.
@@ -301,7 +368,33 @@ impl Design {
             let side = &mut out[(b.dir < 0.0) as usize];
             side.widening = side.widening.max(w);
         }
+        for c in &self.lane_changes {
+            let [t0, t1] = c.taper.map(|t| t.unwrap_or(MIN_TAPER));
+            let part = (1.0 - (c.s0 - s) / t0).min(1.0 - (s - c.s1) / t1).clamp(0.0, 1.0);
+            for (side, w) in out.iter_mut().zip(c.width) {
+                side.widening += w * part;
+            }
+        }
+        for side in &mut out {
+            side.widening = side.widening.max(-self.used.lanes);
+        }
         out
+    }
+
+    /// Genişliğin eğiminin değiştiği yerler (kurp genişletmesi ve kamalar), yolun içinde; sırasız.
+    pub(crate) fn width_breaks(&self) -> Vec<f64> {
+        let bends = self.bends.iter().filter(|b| b.widening > 0.0);
+        let mut v: Vec<f64> = bends.flat_map(|b| [b.full[0] - b.runoff[0], b.full[0], b.full[1], b.full[1] + b.runoff[1]]).collect();
+        v.extend(self.taper_ends());
+        v.retain(|s| *s > 0.0 && *s < self.alignment.length);
+        v
+    }
+    /// Ek şeritlerin kamalarının uçları.
+    pub(crate) fn taper_ends(&self) -> impl Iterator<Item = f64> + '_ {
+        self.lane_changes.iter().flat_map(|c| {
+            let [t0, t1] = c.taper.map(|t| t.unwrap_or(MIN_TAPER));
+            [c.s0 - t0, c.s0, c.s1, c.s1 + t1]
+        })
     }
 
     /// Deverli daireler; çatı eğiminde kalan kurp yoktur.
@@ -347,6 +440,13 @@ impl Design {
     pub fn half_width(&self, side: &Side) -> f64 {
         self.used.median + self.used.lanes + side.widening + self.used.shoulder
     }
+}
+
+fn lane_change(c: &LaneChange, start: f64, v: f64) -> Option<LaneChange> {
+    let widest = c.width[0].abs().max(c.width[1].abs());
+    let good = [c.s0, c.s1, widest].iter().all(|v| v.is_finite()) && c.s1 >= c.s0 && widest > 0.0;
+    let length = |t: Option<f64>| Some(t.filter(|t| t.is_finite() && *t >= 0.0).unwrap_or(taper(v, widest)).max(MIN_TAPER));
+    good.then(|| LaneChange { s0: c.s0 - start, s1: c.s1 - start, taper: c.taper.map(length), ..*c })
 }
 
 /// Kurbun daireleri; iki dairelide dever ve genişletme ara klotoid boyunca birinden ötekine geçer.
@@ -598,6 +698,36 @@ mod tests {
                 last = now;
             }
         }
+    }
+
+    /// Cep: kamada doğrusal açılır, kurp genişletmesine eklenir; daralma şeritten çok olamaz.
+    #[test]
+    fn lane_changes() {
+        // 60 km/sa: 60²·3,5/155 = 81,29 m; 80 km/sa: 80·3,5/1,6 = 175 m
+        assert!((taper(60.0, 3.5) - 81.290_322_580_645_16).abs() < 1e-9 && taper(80.0, -3.5) == 175.0);
+        let bus = LaneChange { width: [0.0, 3.0], s0: 1200.0, s1: 1250.0, taper: [Some(20.0), None] };
+        let pis = [(0.0, 0.0, None, None), (1000.0, 0.0, None, None)];
+        let d = design(&pis, |r| (r.start, r.speed, r.lane_changes) = (1000.0, Some(60.0), vec![bus]));
+        let out = taper(60.0, 3.0);
+        for (s, w) in [(180.0, 0.0), (190.0, 1.5), (200.0, 3.0), (225.0, 3.0), (250.0, 3.0), (250.0 + out / 4.0, 2.25), (250.0 + out, 0.0)]
+        {
+            let [l, r] = d.sides(s);
+            assert!((r.widening - w).abs() < 1e-9 && l.widening == 0.0, "{s}");
+        }
+        let narrow = LaneChange { width: [-100.0, -1.0], s0: 100.0, s1: 200.0, taper: [Some(0.0); 2] };
+        let d = design(&pis, |r| r.lane_changes = vec![narrow]);
+        assert_eq!(d.sides(150.0).map(|q| d.half_width(&q)), [1.5, 4.0]);
+        let curve = [(0.0, 0.0, None, None), (500.0, 0.0, Some(200.0), Some(60.0)), (900.0, 400.0, None, None)];
+        let plain = design(&curve, |r| r.speed = Some(60.0));
+        let wide = design(&curve, |r| {
+            (r.speed, r.lane_changes) = (Some(60.0), vec![LaneChange { width: [2.0, 0.0], s0: 0.0, s1: 900.0, ..narrow }])
+        });
+        let mid = (plain.alignment.curves[0].sc + plain.alignment.curves[0].cs) / 2.0;
+        assert!(plain.sides(mid)[0].widening > 0.0 && (wide.sides(mid)[0].widening - plain.sides(mid)[0].widening - 2.0).abs() < 1e-12);
+        // ters verilmiş, boş ya da anlamsız olan yok sayılır
+        let bad =
+            [(5.0, 1.0, 3.0), (1.0, 5.0, 0.0), (f64::NAN, 5.0, 3.0)].map(|(s0, s1, w)| LaneChange { width: [w, 0.0], s0, s1, ..narrow });
+        assert!(design(&pis, |r| r.lane_changes = bad.to_vec()).lane_changes.is_empty());
     }
 
     /// Başlangıç km'si yalnız etikettir: aynı yerdeki aynı yol.

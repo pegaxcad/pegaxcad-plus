@@ -554,6 +554,40 @@ try {
         assert.deepEqual(await bench(), { sent: 0, drawn: 0 });
         await panel.getByText("Tip kesit", { exact: true }).click();
       }
+      // üstyapı tabakaları ve cep: metraj, tabakaların toplam kalınlığı, kama boyu
+      {
+        const [old, was] = [await roadOf(), await sent()];
+        await panel.getByText("Üstyapı tabakaları", { exact: true }).click();
+        for (let i = 0; i < 2; i++) await panel.getByRole("button", { name: "Tabaka ekle" }).click();
+        await panel.getByLabel("2. Bankete de serilir").check();
+        await panel.getByLabel("2. Yanlarda taşma (m)").fill("0,1");
+        await ready();
+        const [top, below] = (await roadOf()).pavement.layers;
+        const width = 2 * (old.used.lanes + old.used.shoulder);
+        assert.ok(Math.abs((await roadOf()).used.pavement - (was.pavement ?? 0.11)) < 1e-9);
+        assert.ok(below.area > top.area && below.area >= road.length * width * 0.99, "tabaka alanı");
+        assert.ok(Math.abs(top.volume - top.area * 0.05) < 1e-6 && Math.abs(top.mass - top.volume * 2.4) < 1e-6);
+        await panel.getByText("Ek şerit ve cepler", { exact: true }).click();
+        await panel.getByRole("button", { name: "Genişletme ekle" }).click();
+        await panel.getByLabel("1. Sağa (m)").fill("3");
+        await panel.getByLabel("1. Giriş kaması (m)").fill("2");
+        await panel.getByLabel("1. Çıkış kaması (m)").fill("2");
+        await ready();
+        const wide = await roadOf();
+        assert.ok(wide.pavement.layers[0].area > top.area + 3, "cep alanı");
+        const v = old.used.speed;
+        assert.ok(Math.abs(wide.tapers[0] - (v >= 70 ? (v * 3) / 1.6 : (v * v * 3) / 155)) < 1e-9);
+        assert.deepEqual((await sent()).laneChanges[0].width, [0, 3]);
+        await panel.getByLabel("1. Sağa (m)").scrollIntoViewIfNeeded();
+        await shot("ustyapi");
+        await panel.getByRole("button", { name: "1. Genişletmeyi sil" }).click();
+        await panel.getByText("Ek şerit ve cepler", { exact: true }).click();
+        for (let i = 0; i < 2; i++) await panel.getByRole("button", { name: "1. Tabakayı sil" }).click();
+        await panel.getByText("Üstyapı tabakaları", { exact: true }).click();
+        await ready();
+        assert.deepEqual(await roadOf(), old);
+        assert.deepEqual(await sent(), was);
+      }
       // başlangıç km'si: yol yerinde kalır, istasyonlar kayar; geçersiz ara yazım bir şey bozmaz
       {
         const [old, at, was] = [await roadOf(), await where(), (await sent()).pvis];

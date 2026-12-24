@@ -25,7 +25,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings };
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 export const recoveryList = () => invoke<Found[]>("recovery_list");
@@ -113,10 +113,12 @@ export interface TerrainSettings {
 import type { Equation } from "./stations";
 
 export const ROAD_NUMBERS = [
-  "speed", "emax", "median", "lanes", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope",
+  "speed", "emax", "median", "lanes", "shoulder", "crossfall", "pavement", "layerSlope", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope",
   "cutBenchHeight", "cutBenchWidth", "fillBenchHeight", "fillBenchWidth", "benchSlope", "topsoil", "interval", "compaction",
 ] as const;
 export type RoadNumber = (typeof ROAD_NUMBERS)[number];
+/** `pegax_calc::road::Layer`; m, t/m³ */
+export interface RoadLayer { name: string; thickness: number; shoulder: boolean; extra: number; density: number | null }
 /** `pegax_calc::road::Road` */
 export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   pis: {
@@ -135,6 +137,10 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   /** istasyon eşitlikleri; `at` kesintisiz istasyon */
   equations: Equation[];
   pvis: { s: number; z: number; l: number | null }[];
+  /** üstyapı tabakaları, üstten alta */
+  layers: RoadLayer[];
+  /** ek şerit ve cepler; genişlik [sol, sağ], istasyonlar `start`'a göre */
+  laneChanges: { width: P2; s0: number; s1: number; taper: [number | null, number | null] }[];
   class: string;
   topo: string;
   superelevation: boolean;
@@ -164,6 +170,10 @@ export interface RoadReport {
   /** geçiş görüşü olan yerlerin yüzdesi; bölünmüş yolda null */
   passing: number | null;
   cross: { s: number; cut: number; fill: number; strip: number; ends: ("cut" | "fill" | "open")[] } | null;
+  /** üstyapı metrajı, `layers` sırasıyla; `rest` tabakaların yanında kalan dolgu */
+  pavement: { layers: { area: number; volume: number; mass: number | null }[]; rest: number };
+  /** `laneChanges` sırasıyla, yazılmamış kamanın boyu */
+  tapers: number[];
 }
 /** `pegax_terrain::Tool` */
 export type EditTool = "flip" | "removeVertex" | "setZ" | "removeTriangle";
@@ -416,6 +426,24 @@ type UtilityJob = { net: UtilityNet; settings: UtilitySettings } & (
 );
 /** `pegax_project::utility::Job` */
 export const utility = <T>(job: UtilityJob) => task<T>("utility", { job });
+/** `pegax_project::JunctionSettings`; `dir` doğudan saat yönünün tersine derece, sol ve sağ kavşaktan dışarı bakana göre */
+export type JunctionKind = "plain" | "round" | "none";
+export interface JunctionArmEdit { dir: number; left: number | null; right: number | null; radius: number | null; yields: boolean | null }
+export interface JunctionEdit { at: P2; kind: JunctionKind; arms: JunctionArmEdit[]; outer: number | null }
+export interface JunctionSettings {
+  layer: string; half: number; radius: number; reach: number; outer: number; ring: number; apron: number; entry: number; exit: number; splitter: P2; leftHand: boolean;
+  speed: number; gap: number; junctions: JunctionEdit[];
+}
+export interface Junction {
+  name: string; at: P2; kind: JunctionKind; sight: P2[][];
+  arms: { dir: number; left: number; right: number; radius: number; yields: boolean; length: number }[];
+  /** çözülemeyen ya da düzenlenmeyen kavşakta yoktur */
+  area?: number; islandArea?: number; kerbs?: P2[][]; islands?: P2[][]; layers?: { name: string; volume: number; mass: number | null }[]; speed?: number;
+  problem?: { kind: "short" | "overlap" | "size" | "invalid"; arm?: number; need?: number; have?: number };
+}
+export interface JunctionResult { junctions: Junction[]; sight: number }
+/** `pegax_project::junction::Job` */
+export const junction = (job: { do: "solve"; settings: JunctionSettings; draw: string | null }) => task<JunctionResult>("junction", { job });
 /** Nokta listesi ya da alet dosyası. */
 export const pickSurvey = () => open({ title: t("surveyOpenTitle"), multiple: false, filters: [{ name: t("surveyFiles"), extensions: ["txt", "csv", "ncn", "xyz", "gsi", "sdr", "raw", "dat", "asc", "pnt"] }, { name: t("allFiles"), extensions: ["*"] }] });
 
@@ -435,7 +463,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

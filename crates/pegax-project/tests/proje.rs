@@ -1,5 +1,7 @@
 //! Proje dosyası: gidiş–dönüş, taşınan klasör, değişen çizim, bozuk dosya.
 
+#![recursion_limit = "256"]
+
 use pegax_project::*;
 use pegax_terrain::{Settings, Source, Terrain};
 use serde_json::json;
@@ -69,7 +71,15 @@ fn modules() -> Modules {
         "pressure": [25.5, 55.5], "speed": 1.5, "cover": 1.1, "side": 0.4, "bed": 0.2, "nodes": g["nodes"], "pipes": g["pipes"]
     });
     let utility = json!({ "sewer": g, "storm": gravity(2.0), "water": water });
-    let all = json!({ "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility });
+    let junction = json!({
+        "layer": "YOL", "half": 3.25, "radius": 12.5, "reach": 22.2, "outer": 1.0 / 0.055, "ring": 6.5, "apron": 1.5, "entry": 21.5, "exit": 26.5,
+        "splitter": [2.5, 13.3], "leftHand": true, "speed": 70.5, "gap": 6.5,
+        "junctions": [{
+            "at": [465436.8261234567, 1e-7], "kind": "round", "outer": 1.0 / 0.07,
+            "arms": [{ "dir": 1.0 / 3.0, "left": 4.1, "right": null, "radius": 7.7, "yields": true }]
+        }]
+    });
+    let all = json!({ "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
     assert_eq!(serde_json::to_value(&m).unwrap(), all);
@@ -88,7 +98,9 @@ fn full(layer: u32) -> serde_json::Value {
             "start": 12345.678, "equations": [{ "at": 12400.1, "ahead": 1.0 / 3.0, "decreasing": true }],
             "pis": [{ "x": x, "y": 2.0, "r": null, "ls": null, "ls2": 35.5, "r2": 80.0 / 3.0, "lm": 12.5, "la": 30.1, "e": 6.25, "e2": 1.0 / 3.0 }, { "x": 3.0, "y": 4.0, "r": 100.0 / 7.0, "ls": 0.0, "ls2": null, "r2": null, "lm": null, "la": null, "e": null, "e2": null }],
             "pvis": [{ "s": 0.0, "z": z, "l": null }], "class": "1", "topo": "mountain", "speed": 70.0, "emax": 6.0, "median": 0.0,
-            "lanes": 3.5, "shoulder": 1.1, "crossfall": 2.5, "pavement": 0.3, "superelevation": false, "widening": false,
+            "lanes": 3.5, "shoulder": 1.1, "crossfall": 2.5, "pavement": 0.3, "layerSlope": 1.0 / 3.0,
+            "layers": [{ "name": "Aşınma", "thickness": 0.05, "shoulder": true, "extra": 1.0 / 7.0, "density": 2.41 }],
+            "laneChanges": [{ "width": [3.3, -0.1], "s0": 12400.0, "s1": 12450.5, "taper": [1.0 / 0.3, null] }], "superelevation": false, "widening": false,
             "ditchDepth": 0.4, "ditchWidth": 0.6, "ditchSlope": 2.0, "cutSlope": 0.75, "fillSlope": 1.75, "cutBenchHeight": 5.1,
             "cutBenchWidth": 3.3, "fillBenchHeight": 6.7, "fillBenchWidth": 4.1, "benchSlope": -2.3, "topsoil": 0.35, "interval": 10.0,
             "compaction": 1.15, "curveCorrection": true, "station": 12.34

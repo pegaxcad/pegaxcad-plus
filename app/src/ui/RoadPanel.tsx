@@ -4,6 +4,7 @@ import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSet
 import { Stations } from "./stations";
 
 type Pvi = { s: string; z: string; l: string };
+type LaneChange = { left: string; right: string; s0: string; s1: string; in: string; out: string };
 /** Yol ayarlarının yazılı hali. */
 export interface RoadForm {
   pis: { x: number; y: number; r: string; ls: string; ls2: string; r2: string; lm: string; la: string; e: string; e2: string }[];
@@ -15,6 +16,10 @@ export interface RoadForm {
   equations: { at: string; ahead: string; decreasing: boolean }[];
   /** boşsa kırmızı çizgi zeminin iki ucunu birleştirir */
   pvis: Pvi[];
+  /** üstyapı tabakaları, üstten alta */
+  layers: { name: string; thickness: string; shoulder: boolean; extra: string; density: string }[];
+  /** ek şerit ve cepler; istasyonlar kesintisiz */
+  laneChanges: LaneChange[];
   class: string;
   topo: string;
   numbers: Record<RoadNumber, string>;
@@ -26,12 +31,12 @@ export interface RoadForm {
 /** Tek daireli some noktası; yarıçap ve klotoid önerilir. */
 export const plainPi = (x: number, y: number) => ({ x, y, r: "", ls: "", ls2: "", r2: "", lm: "", la: "", e: "", e2: "" });
 export const EMPTY_ROAD: RoadForm = {
-  pis: [], start: "", base: 0, equations: [], pvis: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
+  pis: [], start: "", base: 0, equations: [], pvis: [], layers: [], laneChanges: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
   station: "", superelevation: true, widening: true, curveCorrection: false,
 };
 
 /** Sıfır anlamlı olanlar; ötekiler artı olmalı. */
-const ZERO: RoadNumber[] = ["median", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope", "topsoil"];
+const ZERO: RoadNumber[] = ["median", "shoulder", "crossfall", "pavement", "layerSlope", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope", "topsoil"];
 /** Palye yüksekliği 0 olabilir; çekirdek 0,5 m'den küçük basamak yapmaz. */
 const BENCH: RoadNumber[] = ["cutBenchHeight", "cutBenchWidth", "fillBenchHeight", "fillBenchWidth"];
 const okNumber = (k: RoadNumber, v: number | null) =>
@@ -41,6 +46,8 @@ type CurveField = (typeof CURVE)[number];
 const okLength = (v: number | null) => v === null || v >= 0;
 /** dever, % */
 const okBank = (v: number | null) => v === null || (v >= 0 && v <= 15);
+const okThickness = (v: number | null) => v !== null && v > 0;
+const okDensity = (v: number | null) => v === null || v > 0;
 const okValue = (v: number | null) => v !== null && Number.isFinite(v);
 
 /** Alanlardan biri geçersizse undefined; yol yoksa null. */
@@ -52,12 +59,18 @@ export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   const pvis = f.pvis.map((p) => ({ s: parseNumber(p.s), z: parseNumber(p.z), l: parseNumber(p.l) }));
   const station = parseNumber(f.station);
   const equations = f.equations.map((e) => ({ at: parseNumber(e.at), ahead: parseNumber(e.ahead), decreasing: e.decreasing }));
+  const layers = f.layers.map((l) => ({ name: l.name, thickness: parseNumber(l.thickness), shoulder: l.shoulder, extra: parseNumber(l.extra) ?? 0, density: parseNumber(l.density) }));
+  const laneChanges = f.laneChanges.map((c) => ({
+    width: [parseNumber(c.left) ?? 0, parseNumber(c.right) ?? 0] as const, s0: parseNumber(c.s0), s1: parseNumber(c.s1), taper: [parseNumber(c.in), parseNumber(c.out)] as const,
+  }));
+  if (!layers.every((l) => okThickness(l.thickness) && okValue(l.extra) && okDensity(l.density))) return undefined;
+  if (!laneChanges.every((c) => c.width.every(okValue) && okValue(c.s0) && okValue(c.s1) && c.s1! >= c.s0! && c.taper.every(okLength))) return undefined;
   if (!equations.every((e) => okValue(e.at) && okValue(e.ahead))) return undefined;
   if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => CURVE.every((k) => okLength(p[k])) && okBank(p.e) && okBank(p.e2)) || !okValue(start)) return undefined;
   if (!pvis.every((p) => okValue(p.s) && okValue(p.z) && okLength(p.l)) || (station !== null && !okValue(station))) return undefined;
   return {
     ...(Object.fromEntries(numbers) as Record<RoadNumber, number | null>),
-    pis, start, equations: equations as RoadSettings["equations"], pvis: pvis as RoadSettings["pvis"], class: f.class, topo: f.topo, station,
+    pis, start, equations: equations as RoadSettings["equations"], pvis: pvis as RoadSettings["pvis"], layers: layers as RoadSettings["layers"], laneChanges: laneChanges as unknown as RoadSettings["laneChanges"], class: f.class, topo: f.topo, station,
     superelevation: f.superelevation, widening: f.widening, curveCorrection: f.curveCorrection,
   };
 }
@@ -74,6 +87,10 @@ export function roadForm(r: RoadSettings | null): RoadForm {
   if (!r) return EMPTY_ROAD;
   return {
     ...lines(r),
+    layers: r.layers.map((l) => ({ name: l.name, thickness: formatExact(l.thickness), shoulder: l.shoulder, extra: l.extra ? formatExact(l.extra) : "", density: formatExact(l.density) })),
+    laneChanges: r.laneChanges.map((c) => ({
+      left: c.width[0] ? formatExact(c.width[0]) : "", right: c.width[1] ? formatExact(c.width[1]) : "", s0: formatExact(c.s0), s1: formatExact(c.s1), in: formatExact(c.taper[0]), out: formatExact(c.taper[1]),
+    })),
     class: r.class, topo: r.topo, numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, formatExact(r[k])])) as Record<RoadNumber, string>,
     station: formatExact(r.station), superelevation: r.superelevation, widening: r.widening, curveCorrection: r.curveCorrection,
   };
@@ -88,7 +105,8 @@ function moveStart(f: RoadForm, start: string): Partial<RoadForm> {
     // toplamanın son basamakları birikmesin
     return v === null || !Number.isFinite(v) ? s : formatExact(Math.round((v - f.base + to) * 1e6) / 1e6);
   };
-  return { start, base: to, equations: f.equations.map((e) => ({ ...e, at: move(e.at) })), pvis: f.pvis.map((p) => ({ ...p, s: move(p.s) })), station: move(f.station) };
+  return { start, base: to, equations: f.equations.map((e) => ({ ...e, at: move(e.at) })), pvis: f.pvis.map((p) => ({ ...p, s: move(p.s) })), station: move(f.station),
+    laneChanges: f.laneChanges.map((c) => ({ ...c, s0: move(c.s0), s1: move(c.s1) })) };
 }
 
 /** 1+234,56; başlangıçtan önce −0+020,00 */
@@ -127,6 +145,10 @@ const BENCHES: [RoadNumber, MessageKey, MessageKey?][] = [
   ["cutBenchHeight", "roadCutBench", "roadCutBenchTitle"], ["cutBenchWidth", "roadCutBenchWidth"], ["fillBenchHeight", "roadFillBench", "roadFillBenchTitle"],
   ["fillBenchWidth", "roadFillBenchWidth"], ["benchSlope", "roadBenchSlope", "roadBenchSlopeTitle"],
 ];
+/** Eklenen tabakanın ilk değerleri: ad, kalınlık, birim ağırlık, bankete de serilir mi. */
+const LAYERS: [MessageKey, number, number, boolean][] = [
+  ["roadLayerWearing", 0.05, 2.4, false], ["roadLayerBinder", 0.06, 2.4, false], ["roadLayerBase", 0.1, 2.35, false], ["roadLayerGranular", 0.2, 2.2, true], ["roadLayerSubbase", 0.2, 2.1, true],
+];
 const CLASSES = ["B", "1", "2", "3", "4", "CB", "CI", "KB", "KI"];
 const TOPO: [string, MessageKey][] = [["flat", "roadFlat"], ["rolling", "roadRolling"], ["mountain", "roadMountain"]];
 const SEVERITY: Record<string, MessageKey> = { error: "roadError", warning: "roadWarning", info: "roadInfo" };
@@ -142,7 +164,7 @@ function problemText(p: RoadReport["problems"][number]): string {
 export const routeNote = (n: RouteNote) => t(`route_${n.kind}` as MessageKey, km(n.s ?? 0), formatNumber(n.distance ?? 0, 3), n.name ?? "", String(n.count ?? 0));
 
 /** Güzergâhı yola koyar; genişlik, hız gibi ayarlar kalır. */
-export const withRoute = (f: RoadForm, r: Route): RoadForm => ({ ...f, ...lines(r), station: "" });
+export const withRoute = (f: RoadForm, r: Route): RoadForm => ({ ...f, ...lines(r), laneChanges: [], station: "" });
 
 /** İstasyonun atladığı uzunluk: "+12,30" */
 const jump = (ahead: number | null, back: number) =>
@@ -253,6 +275,19 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
     const next = dir > 0 ? rows.find((r) => r[0] > station + 0.006) : rows.findLast((r) => r[0] < station - 0.006);
     if (next) set({ station: formatPlain(next[0], 2) });
   };
+  const setLayer = (i: number, change: Partial<RoadForm["layers"][number]>) => set({ layers: form.layers.map((l, k) => (k === i ? { ...l, ...change } : l)) });
+  const addLayer = () => {
+    const [name, thickness, density, shoulder] = LAYERS[Math.min(form.layers.length, LAYERS.length - 1)];
+    set({ layers: [...form.layers, { name: t(name), thickness: formatExact(thickness), shoulder, extra: "", density: formatExact(density) }] });
+  };
+  const setLane = (i: number, change: Partial<LaneChange>) => set({ laneChanges: form.laneChanges.map((c, k) => (k === i ? { ...c, ...change } : c)) });
+  const addLane = () => {
+    if (!report) return;
+    // gösterilen kesitte, yoksa yolun ortasında 50 m
+    const shown = parseNumber(form.station);
+    const s0 = shown !== null && shown >= form.base && shown < form.base + report.length ? shown : Math.round((form.base + report.length / 2) * 100) / 100;
+    set({ laneChanges: [...form.laneChanges, { left: "", right: formatExact(3.5), s0: formatExact(s0), s1: formatExact(Math.min(Math.round((s0 + 50) * 100) / 100, form.base + report.length)), in: "", out: "" }] });
+  };
   const copy = () => {
     let [cut, fill] = [0, 0];
     const head = [t("roadStation"), t("terrainGround"), t("roadRed"), t("terrainCutArea"), t("terrainFillArea"), t("terrainCut"), t("terrainFill"), t("roadCumCut"), t("roadCumFill"), t("roadMassLabel"), t("roadStripArea"), t("roadStrip")];
@@ -261,6 +296,8 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
       fill += fv;
       return [kmAt(st, s), ...[g, z, ca, fa, cv, fv, cut, fill, mass, sa, sv].map((v) => (v === v ? formatPlain(v, 3) : ""))];
     });
+    const layers = report?.pavement.layers.map((l, i) => [form.layers[i]?.name ?? "", formatPlain(l.area, 2), formatPlain(l.volume, 3), l.mass === null ? "" : formatPlain(l.mass, 3)]) ?? [];
+    if (layers.length) rows.push([], [t("roadLayer"), "m²", "m³", "t"], ...layers, [t("roadLayersRest"), "", formatPlain(report!.pavement.rest, 3), ""]);
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
   const m3 = (v: number) => `${formatNumber(v, 1)} m³`;
@@ -391,6 +428,58 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         {check("superelevation", "roadSuper")}
         {check("widening", "roadWiden")}
       </details>
+
+      <details open={form.layers.length > 0 || undefined}>
+        <summary>{t("roadLayers")}</summary>
+        {form.layers.map((l, i) => {
+          const label = (k: MessageKey) => `${i + 1}. ${t(k)}`;
+          const amount = report?.pavement.layers[i];
+          return (
+            <div className="points" key={i}>
+              <span className="name"><input value={l.name} aria-label={label("roadLayer")} title={label("roadLayer")} onChange={(e) => setLayer(i, { name: e.target.value })} /></span>
+              {input(l.thickness, label("roadLayerThickness"), okThickness(parseNumber(l.thickness)), t("roadLayerThickness"), (thickness) => setLayer(i, { thickness }))}
+              {input(l.extra, label("roadLayerExtra"), okValue(parseNumber(l.extra) ?? 0), t("roadLayerExtra"), (extra) => setLayer(i, { extra }))}
+              {input(l.density, label("roadLayerDensity"), okDensity(parseNumber(l.density)), t("roadLayerDensity"), (density) => setLayer(i, { density }))}
+              <button aria-label={label("roadLayerRemove")} title={t("roadLayerRemove")} onClick={() => set({ layers: form.layers.filter((_, k) => k !== i) })}>×</button>
+              <label className="check name">
+                <input type="checkbox" checked={l.shoulder} aria-label={label("roadLayerShoulder")} onChange={(e) => setLayer(i, { shoulder: e.target.checked })} />
+                {t("roadLayerShoulder")}
+              </label>
+              {amount && <small className="name">{formatNumber(amount.area, 1)} m² · {m3(amount.volume)}{amount.mass !== null && ` · ${formatNumber(amount.mass, 1)} t`}</small>}
+            </div>
+          );
+        })}
+        {form.layers.length > 0 && <p className="hint">{t("roadLayersHint")}</p>}
+        {form.layers.length > 0 && <div className="pair">{number("layerSlope", "roadLayerSlope", "roadLayerSlopeTitle")}</div>}
+        {report && report.pavement.rest > 0.05 && <p className="hint">{t("roadLayersRest")}: {m3(report.pavement.rest)}</p>}
+        <div className="tools"><button onClick={addLayer}>{t("roadLayerAdd")}</button></div>
+      </details>
+      {form.pis.length > 0 && (
+        <details open={form.laneChanges.length > 0 || undefined}>
+          <summary>{t("roadLanesExtra")}</summary>
+          {form.laneChanges.map((c, i) => {
+            const label = (k: MessageKey) => `${i + 1}. ${t(k)}`;
+            const auto = report?.tapers[i];
+            const width = (k: "left" | "right", name: MessageKey) => input(c[k], label(name), okValue(parseNumber(c[k]) ?? 0), "0", (v) => setLane(i, { [k]: v }));
+            const taper = (k: "in" | "out", name: MessageKey) => input(c[k], label(name), okLength(parseNumber(c[k])), auto === undefined ? t(name) : formatNumber(auto, 1), (v) => setLane(i, { [k]: v }));
+            return (
+              <div className="points" key={i}>
+                <span>{t("roadLaneFrom")}{stationInput(c.s0, label("roadLaneFrom"), false, (s0) => setLane(i, { s0 }))}</span>
+                <span>{t("roadLaneTo")}{stationInput(c.s1, label("roadLaneTo"), false, (s1) => setLane(i, { s1 }))}</span>
+                <span />
+                <button aria-label={label("roadLaneRemove")} title={t("roadLaneRemove")} onClick={() => set({ laneChanges: form.laneChanges.filter((_, k) => k !== i) })}>×</button>
+                <span>{t("roadLaneLeft")}{width("left", "roadLaneLeft")}</span>
+                <span>{t("roadLaneRight")}{width("right", "roadLaneRight")}</span>
+                <span /><span />
+                <span>{t("roadTaperIn")}{taper("in", "roadTaperIn")}</span>
+                <span>{t("roadTaperOut")}{taper("out", "roadTaperOut")}</span>
+              </div>
+            );
+          })}
+          <p className="hint">{t("roadLanesHint")}</p>
+          <div className="tools"><button disabled={!report?.length} onClick={addLane}>{t("roadLaneAdd")}</button></div>
+        </details>
+      )}
 
       {road && report && (
         <>

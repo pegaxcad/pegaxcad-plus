@@ -13,6 +13,7 @@ import { CrsPicker } from "./CrsPicker";
 import { EditPanel, type EditHandle } from "./EditPanel";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
 import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
+import { JunctionPanel, type JunctionHandle } from "./JunctionPanel";
 import { PlotPanel, type PlotHandle } from "./PlotPanel";
 import { SurveyPanel } from "./SurveyPanel";
 import { Recovery } from "./Recovery";
@@ -36,11 +37,12 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction">("");
   const editing = tool === "edit";
   const plotPanel = useRef<PlotHandle>(null);
   const cadastrePanel = useRef<CadastreHandle>(null);
   const utilityPanel = useRef<UtilityHandle>(null);
+  const junctionPanel = useRef<JunctionHandle>(null);
   const [profileDock, setProfileDock] = useState<HTMLDivElement | null>(null);
   const [modules, setModules] = useState<Modules>({});
   const editPanel = useRef<EditHandle>(null);
@@ -316,6 +318,7 @@ export function App() {
         <button onClick={() => setTool(tool === "survey" ? "" : "survey")} title={t("surveyTitle")} aria-pressed={tool === "survey"} disabled={!drawing}>{t("survey")}</button>
         <button onClick={() => setTool(tool === "cadastre" ? "" : "cadastre")} title={t("cadastreTitle")} aria-pressed={tool === "cadastre"} disabled={!drawing}>{t("cadastre")}</button>
         <button onClick={() => setTool(tool === "utility" ? "" : "utility")} title={t("utilityTitle")} aria-pressed={tool === "utility"} disabled={!drawing}>{t("utility")}</button>
+        <button onClick={() => setTool(tool === "junction" ? "" : "junction")} title={t("junctionTitle")} aria-pressed={tool === "junction"} disabled={!drawing}>{t("junction")}</button>
         <span className="file">
           {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
           {working || (!drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path))}
@@ -326,7 +329,7 @@ export function App() {
         <div className="center">
         <div className="stage">
           <Canvas ref={canvas} drawing={drawing} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer}
-            onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : tool === "plot" ? plotPanel.current?.click(p) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
+            onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : tool === "plot" ? plotPanel.current?.click(p) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
             onFinish={() => (editing ? editPanel.current?.finish() : !tool && terrainPanel.current?.finish())} />
           {!drawing && !working && (
             <div className="empty">
@@ -362,6 +365,8 @@ export function App() {
           onChange={(cadastre) => setModules((m) => ({ ...m, cadastre }))} onDrawn={refresh} onMessage={setMessage} />}
         {drawing && <UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} canvas={canvas} dock={profileDock} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.utility}
           onChange={(utility) => setModules((m) => ({ ...m, utility }))} onDrawn={refresh} onMessage={setMessage} />}
+        {drawing && <JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.junction}
+          onChange={(junction) => setModules((m) => ({ ...m, junction }))} onDrawn={refresh} onMessage={setMessage} />}
       </main>
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>

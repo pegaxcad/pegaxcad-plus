@@ -336,7 +336,7 @@ export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas
       if (c.tool === "section") setForm((f) => ({ ...f, section, station }));
       else {
         const pis = section.map(([x, y]) => plainPi(x, y));
-        setForm((f) => ({ ...f, road: { ...f.road, pis, start: "", base: 0, equations: [], pvis: [], station } }));
+        setForm((f) => ({ ...f, road: { ...f.road, pis, start: "", base: 0, equations: [], pvis: [], laneChanges: [], station } }));
       }
     }
     choose(null);
