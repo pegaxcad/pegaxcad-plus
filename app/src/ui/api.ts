@@ -19,6 +19,13 @@ export const pickSavePath = (path: string) => {
   return save({ defaultPath: base + (netcad ? "-plus.ncz" : "-2000.dwg"), filters: netcad ? [ncz, dwg] : [dwg, ncz] });
 };
 
+export type Crs = [epsg: number, name: string, country: string];
+export const crsList = () => invoke<Crs[]>("crs_list");
+
+/** İmlecin WGS84 yeri; `undulation` geoit yüksekliği (m). */
+export type Place = { lat: number; lon: number; inside: boolean; undulation: number | null; model: string };
+export const locate = (epsg: number, east: number, north: number) => invoke<Place | null>("locate", { epsg, east, north });
+
 export const saveDrawing = (path: string) => invoke<{ written: number; dropped: number; outlined: number }>("save_drawing", { path });
 
 const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "too_many_layers"];

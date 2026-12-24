@@ -1,1 +1,193 @@
-//! Koordinat sistemleri — Aşama 6. Şartname: `kaynak/kotlin/CrsLib.kt`, `Projection.kt`; veri: `kaynak/data/crslib.bin`.
+//! Koordinat sistemleri. Şartname: `kaynak/kotlin/CrsLib.kt`, `Projection.kt`.
+//!
+//! İki kaynak vardır: yerleşik sistemler (TUREF 3° TM, WGS84 UTM; [`tm::Tm`]) ve EPSG veri tabanından üretilmiş metre
+//! birimli ~4000 sistemlik kütüphane (`kaynak/data/crslib.bin`; [`library`], [`proj`]). Coğrafi koordinat WGS84 enlem ve
+//! boylamdır (derece), ızgara koordinatı sağa (doğu) ve yukarı (kuzey) değerdir (m).
+
+pub mod library;
+pub mod proj;
+pub mod tm;
+
+pub use library::{library, Def};
+
+use std::collections::{HashMap, HashSet};
+use std::sync::OnceLock;
+use tm::Tm;
+
+/// Yerleşik ya da kütüphaneden bir koordinat sistemi.
+#[derive(Clone, Debug)]
+pub struct Crs {
+    pub epsg: i32,
+    pub name: String,
+    kind: Kind,
+}
+
+#[derive(Clone, Copy, Debug)]
+enum Kind {
+    Builtin(Tm),
+    Library(&'static Def),
+}
+
+/// ITRF96 TM27…TM45, sonra WGS84 UTM 1N…60N, 1S…60S. Sıra Kotlin'deki `Crs.list` ile aynıdır.
+pub fn builtin() -> Vec<Crs> {
+    let tm = |name: String, epsg: i32, cm: f64, k0: f64, fn_: f64| Crs { epsg, name, kind: Kind::Builtin(Tm::new(cm, k0, fn_)) };
+    let turef = (0..7).map(|k| tm(format!("ITRF96 TM{}", 27 + 3 * k), 5253 + k, (27 + 3 * k) as f64, 1.0, 0.0));
+    let utm = |south: bool| {
+        (1..=60).map(move |z| {
+            let (hemisphere, base, north) = if south { ("S", 32700, 10_000_000.0) } else { ("N", 32600, 0.0) };
+            tm(format!("WGS84 UTM {z}{hemisphere}"), base + z, (-183 + 6 * z) as f64, 0.9996, north)
+        })
+    };
+    turef.chain(utm(false)).chain(utm(true)).collect()
+}
+
+/// Bütün sistemler: yerleşikler önce, ardından kütüphanenin geri kalanı (EPSG sırasıyla).
+pub fn systems() -> &'static [Crs] {
+    static ALL: OnceLock<Vec<Crs>> = OnceLock::new();
+    ALL.get_or_init(|| {
+        let mut out = builtin();
+        let have: HashSet<i32> = out.iter().map(|c| c.epsg).collect();
+        let of = |d: &'static Def| Crs { epsg: d.epsg, name: d.name.clone(), kind: Kind::Library(d) };
+        out.extend(library().iter().filter(|d| !have.contains(&d.epsg)).map(of));
+        out
+    })
+}
+
+pub fn by_epsg(epsg: i32) -> Option<&'static Crs> {
+    static INDEX: OnceLock<HashMap<i32, usize>> = OnceLock::new();
+    let all = systems();
+    INDEX.get_or_init(|| all.iter().enumerate().map(|(k, c)| (c.epsg, k)).collect()).get(&epsg).map(|k| &all[*k])
+}
+
+impl Crs {
+    /// EPSG kaydı (alan, datum). WGS84 UTM dilimleri kütüphanede yoktur.
+    pub fn def(&self) -> Option<&'static Def> {
+        match self.kind {
+            Kind::Library(d) => Some(d),
+            Kind::Builtin(_) => library::by_epsg(self.epsg),
+        }
+    }
+    /// Konum, sistemin geçerlilik alanında mı (0,05° payla)? UTM'de alan 6° dilimdir (84° K – 80° G).
+    pub fn contains(&self, lat: f64, lon: f64) -> bool {
+        match (self.def(), &self.kind) {
+            (Some(d), _) => d.contains(lat, lon),
+            (None, Kind::Builtin(t)) => t.zone_contains(lat, lon),
+            (None, Kind::Library(_)) => false,
+        }
+    }
+    /// (enlem, boylam) → [doğu, kuzey]
+    pub fn forward(&self, lat: f64, lon: f64) -> [f64; 2] {
+        match &self.kind {
+            Kind::Builtin(t) => t.forward(lat, lon),
+            Kind::Library(d) => d.forward(lat, lon),
+        }
+    }
+    /// (doğu, kuzey) → [enlem, boylam]
+    pub fn inverse(&self, e: f64, n: f64) -> [f64; 2] {
+        match &self.kind {
+            Kind::Builtin(t) => t.inverse(e, n),
+            Kind::Library(d) => d.inverse(e, n),
+        }
+    }
+    /// Bu sistemdeki noktayı `to` sistemine çevirir (WGS84 üzerinden).
+    pub fn transform(&self, to: &Crs, e: f64, n: f64) -> [f64; 2] {
+        let g = self.inverse(e, n);
+        to.forward(g[0], g[1])
+    }
+}
+
+/// Konumun UTM sistemi (EPSG).
+pub fn utm_epsg(lat: f64, lon: f64) -> i32 {
+    let zone = (((lon + 180.0) / 6.0) as i32 + 1).clamp(1, 60);
+    zone + if lat < 0.0 { 32700 } else { 32600 }
+}
+
+/// Boylama en yakın 3° dilimin orta meridyeni.
+pub fn suggested_meridian(lon: f64) -> i32 {
+    ((lon / 3.0 + 0.5).floor() * 3.0) as i32
+}
+
+/// Açıklık açısı (semt): kuzeyden saat yönünde, grad, 0–400.
+pub fn azimuth_grad(e1: f64, n1: f64, e2: f64, n2: f64) -> f64 {
+    let g = pegax_geom::math::atan2(e2 - e1, n2 - n1) * 200.0 / std::f64::consts::PI;
+    if g < 0.0 {
+        g + 400.0
+    } else {
+        g
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn systems_are_unique_and_complete() {
+        assert_eq!((library().len(), builtin().len()), (4047, 127));
+        let epsg: HashSet<i32> = systems().iter().map(|c| c.epsg).collect();
+        assert_eq!(epsg.len(), systems().len());
+        assert!(library().iter().all(|d| epsg.contains(&d.epsg)));
+        assert_eq!((&by_epsg(5254).unwrap().name[..], &by_epsg(2320).unwrap().name[..]), ("ITRF96 TM30", "ED50 / TM30"));
+        assert!(by_epsg(1).is_none());
+        // WGS84 UTM yalnız yerleşiktir; TUREF ikisinde de vardır
+        assert!(builtin().iter().all(|c| c.def().is_some() == (c.epsg < 6000)));
+    }
+
+    #[test]
+    fn area_of_use() {
+        let inside = |epsg, lat, lon| by_epsg(epsg).unwrap().contains(lat, lon);
+        assert!(inside(5254, 40.0, 30.0) && !inside(5254, 40.0, 33.0));
+        assert!(inside(32635, 40.0, 24.0) && !inside(32635, 40.0, 23.9) && !inside(32635, -1.0, 27.0) && !inside(32635, 85.0, 27.0));
+        assert!(inside(32735, -40.0, 27.0) && !inside(32735, 1.0, 27.0) && !inside(32735, f64::NAN, 27.0));
+    }
+
+    /// Yerleşik (n³, GRS80) ile kütüphane (n⁶) dilim içinde aynı sonucu verir (0,1 mm).
+    #[test]
+    fn builtin_and_library_agree() {
+        for c in &builtin()[..7] {
+            let d = c.def().unwrap();
+            let [south, north, west, east] = d.bounds;
+            for k in 0..=10 {
+                let (lat, lon) = (south + (north - south) * k as f64 / 10.0, west + (east - west) * ((k * 7) % 11) as f64 / 10.0);
+                let (p, q) = (c.forward(lat, lon), d.forward(lat, lon));
+                let off = (p[0] - q[0]).hypot(p[1] - q[1]);
+                assert!(off < 1e-4, "{}: {off}", c.name);
+            }
+        }
+    }
+
+    /// ED50 → TUREF: Türkiye'de yaklaşık 100 m batıya, 180 m güneye; geri dönüş 1 mm içinde.
+    #[test]
+    fn datum_transformation() {
+        let (ed50, turef) = (by_epsg(2320).unwrap(), by_epsg(5254).unwrap());
+        let p = ed50.transform(turef, 500_000.0, 4_400_000.0);
+        let (de, dn) = (p[0] - 500_000.0, p[1] - 4_400_000.0);
+        assert!((-60.0..-20.0).contains(&de) && (-200.0..-170.0).contains(&dn), "{de} {dn}");
+        let q = turef.transform(ed50, p[0], p[1]);
+        assert!((q[0] - 500_000.0).hypot(q[1] - 4_400_000.0) < 1e-3, "{q:?}");
+    }
+
+    #[test]
+    fn zones_and_azimuth() {
+        assert_eq!((utm_epsg(41.0, 29.0), utm_epsg(-33.9, 151.2), utm_epsg(0.0, 180.0)), (32635, 32756, 32660));
+        assert_eq!((suggested_meridian(28.4), suggested_meridian(28.5), suggested_meridian(-1.6)), (27, 30, -3));
+        assert_eq!(
+            [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)].map(|(e, n)| azimuth_grad(0.0, 0.0, e, n)),
+            [0.0, 100.0, 200.0, 300.0]
+        );
+    }
+
+    #[test]
+    fn damaged_library() {
+        assert!(library::parse(b"CRS2").is_none() && library::parse(b"CRS1").is_none() && library::parse(b"CRS1\x78\x9c\x01").is_none());
+    }
+
+    #[test]
+    fn hopeless_input_does_not_hang() {
+        for c in systems() {
+            for v in [f64::NAN, f64::INFINITY, -1e300, 1e12] {
+                let _ = (c.forward(v, v), c.inverse(v, v), c.forward(90.0, 0.0), c.forward(-90.0, 180.0));
+            }
+        }
+    }
+}

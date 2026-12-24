@@ -11,3 +11,5 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+miniz_oxide.workspace = true
+pegax-geom.workspace = true

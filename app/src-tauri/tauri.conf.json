@@ -17,7 +17,7 @@
     "active": true,
     "targets": ["msi"],
     "icon": ["icons/32x32.png", "icons/128x128.png", "icons/icon.ico", "icons/icon.png"],
-    "resources": { "../../third_party/ACadSharp-LICENSE.txt": "licenses/ACadSharp-LICENSE.txt" },
+    "resources": { "../../third_party/ACadSharp-LICENSE.txt": "licenses/ACadSharp-LICENSE.txt", "../../third_party/GEOIT-ATIF.txt": "licenses/GEOIT-ATIF.txt" },
     "windows": { "wix": { "language": "tr-TR" } }
   }
 }

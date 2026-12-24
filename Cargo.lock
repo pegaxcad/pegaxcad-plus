@@ -2065,13 +2065,19 @@ version = "0.1.0"
 [[package]]
 name = "pegax-crs"
 version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "pegax-geom",
+]
 
 [[package]]
 name = "pegax-diff"
 version = "0.1.0"
 dependencies = [
+ "pegax-crs",
  "pegax-dwg",
  "pegax-dxf",
+ "pegax-geoid",
  "pegax-io",
  "pegax-model",
  "pegax-ncz",
@@ -2101,6 +2107,9 @@ dependencies = [
 [[package]]
 name = "pegax-geoid"
 version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+]
 
 [[package]]
 name = "pegax-geom"
@@ -2153,8 +2162,10 @@ version = "0.1.0"
 name = "pegaxcad"
 version = "0.1.0"
 dependencies = [
+ "pegax-crs",
  "pegax-dwg",
  "pegax-dxf",
+ "pegax-geoid",
  "pegax-io",
  "pegax-model",
  "pegax-ncz",

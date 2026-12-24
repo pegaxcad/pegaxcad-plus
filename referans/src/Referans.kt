@@ -22,6 +22,7 @@ fun main(args: Array<String>) {
         val x = (rnd.nextDouble() - 0.5) * 20
         check(Math.sin(x) == StrictMath.sin(x) && Math.cos(x) == StrictMath.cos(x)) { "JVM -XX:-UseLibmIntrinsic ile çalıştırılmalı" }
     }
+    if (args.firstOrNull() == "--koordinat") return koordinat(args.drop(1))
     require(args.size >= 2) { "kullanım: <çıktı klasörü> <dosya>…" }
     val out = File(args[0]).apply { mkdirs() }
     for (p in args.drop(1)) {

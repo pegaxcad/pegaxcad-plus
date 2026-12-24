@@ -22,6 +22,17 @@ const tr = {
   segments: "{0} çizgi parçası",
   east: "E",
   north: "N",
+  crs: "Koordinat sistemi",
+  crsTitle: "Çizimin koordinat sistemini seç. Koordinatları değiştirmez; enlem, boylam ve geoit buna göre hesaplanır.",
+  crsSearch: "Ad, EPSG kodu ya da ülke ara",
+  crsNone: "Eşleşen sistem yok.",
+  crsMore: "{0} sistem daha var; aramayı daraltın.",
+  latitude: "Enlem",
+  longitude: "Boylam",
+  geoid: "Geoit N",
+  geoidTitle: "Geoit yüksekliği (H = h − N). Türkiye'de TG-20 (Harita Genel Müdürlüğü; Yıldız H. ve diğ. 2020, DOI 10.5880/isg.2020.011, CC BY 4.0), dışında EGM2008 (NGA).",
+  outside: "alan dışı",
+  outsideTitle: "Konum, seçili koordinat sisteminin geçerlilik alanı dışında. Sistem yanlış seçilmiş olabilir.",
   drawingFiles: "Çizimler (DXF, DWG, NCZ)",
   emptyTitle: "Açık çizim yok",
   emptyHint: "Başlamak için bir DXF, DWG ya da NCZ dosyası açın.",
@@ -68,6 +79,17 @@ const en: Messages = {
   segments: "{0} line segments",
   east: "E",
   north: "N",
+  crs: "Coordinate system",
+  crsTitle: "Choose the drawing's coordinate system. Coordinates are not changed; latitude, longitude and geoid follow it.",
+  crsSearch: "Search name, EPSG code or country",
+  crsNone: "No matching system.",
+  crsMore: "{0} more; narrow the search.",
+  latitude: "Lat",
+  longitude: "Lon",
+  geoid: "Geoid N",
+  geoidTitle: "Geoid height (H = h − N). TG-20 in Türkiye (General Directorate of Mapping; Yıldız H. et al. 2020, DOI 10.5880/isg.2020.011, CC BY 4.0), EGM2008 (NGA) elsewhere.",
+  outside: "outside area",
+  outsideTitle: "The position is outside the area of use of the selected system. The wrong system may be selected.",
   drawingFiles: "Drawings (DXF, DWG, NCZ)",
   emptyTitle: "No drawing open",
   emptyHint: "Open a DXF, DWG or NCZ file to start.",
@@ -104,3 +126,8 @@ export const formatCount = (n: number) => integer.format(n);
 
 /** Harita koordinatı: milimetre, basamak ayırıcısız (kopyalanıp başka programa yapıştırılabilir). */
 export const formatCoord = (v: number) => v.toFixed(3);
+
+/** Enlem / boylam: 8 basamak ≈ 1 mm. */
+export const formatDegrees = (v: number) => `${v.toFixed(8)}°`;
+/** Türkçe büyük/küçük harf ve aksan ayrımı olmadan arama ("istanbul", "TÜRKİYE", "turkiye"). */
+export const searchKey = (s: string) => s.toLocaleLowerCase("tr").replace(/ı/g, "i").normalize("NFD").replace(/[\u0300-\u036f]/g, "");

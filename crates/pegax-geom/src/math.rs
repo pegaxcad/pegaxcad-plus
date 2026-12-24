@@ -4,7 +4,97 @@
 //! Aynı çizim Windows, Linux ve Android'de bit düzeyinde aynı sonucu versin diye fdlibm türevi saf Rust `libm`
 //! kullanılır. Kotlin hakemi de fdlibm ile çalıştırılır (`referans/calistir.sh`).
 
-pub use libm::{atan, atan2};
+pub use libm::{asin, atan, atan2, exp, pow, tan};
+
+/// Doğal logaritma, fdlibm `e_log.c`. `libm::log` indirgemesi farklıdır, değerlerin ~%2'sinde son biti ayrılır.
+///
+/// Copyright (C) 1993 by Sun Microsystems, Inc. All rights reserved. Developed at SunSoft, a Sun Microsystems, Inc.
+/// business. Permission to use, copy, modify, and distribute this software is freely granted, provided that this
+/// notice is preserved.
+#[allow(clippy::excessive_precision)]
+pub fn ln(x: f64) -> f64 {
+    const LN2_HI: f64 = 6.93147180369123816490e-01;
+    const LN2_LO: f64 = 1.90821492927058770002e-10;
+    const L: [f64; 7] = [
+        6.666666666666735130e-01,
+        3.999999999940941908e-01,
+        2.857142874366239149e-01,
+        2.222219843214978396e-01,
+        1.818357216161805012e-01,
+        1.531383769920937332e-01,
+        1.479819860511658591e-01,
+    ];
+    if !x.is_normal() || x < 0.0 {
+        return libm::log(x);
+    }
+    let hx = hi(x) & 0x000f_ffff;
+    let i = (hx + 0x95f64) & 0x10_0000;
+    let k = ((hi(x) >> 20) - 1023 + (i >> 20)) as f64;
+    let f = with_hi(x, hx | (i ^ 0x3ff0_0000)) - 1.0;
+    if 0x000f_ffff & (2 + hx) < 3 {
+        // |f| < 2^-20
+        if f == 0.0 {
+            return k * LN2_HI + k * LN2_LO;
+        }
+        let r = f * f * (0.5 - 0.33333333333333333 * f);
+        return if k == 0.0 { f - r } else { k * LN2_HI - ((r - k * LN2_LO) - f) };
+    }
+    let s = f / (2.0 + f);
+    let z = s * s;
+    let w = z * z;
+    let r = z * (L[0] + w * (L[2] + w * (L[4] + w * L[6]))) + w * (L[1] + w * (L[3] + w * L[5]));
+    if (hx - 0x6147a) | (0x6b851 - hx) > 0 {
+        let half = 0.5 * f * f;
+        if k == 0.0 {
+            f - (half - s * (half + r))
+        } else {
+            k * LN2_HI - ((half - (s * (half + r) + k * LN2_LO)) - f)
+        }
+    } else if k == 0.0 {
+        f - s * (f - r)
+    } else {
+        k * LN2_HI - ((s * (f - r) - k * LN2_LO) - f)
+    }
+}
+
+/// Hiperbolik sinüs, fdlibm `e_sinh.c` biçimiyle (|x| < 22).
+pub fn sinh(x: f64) -> f64 {
+    let a = x.abs();
+    if !(3.725290298461914e-9..22.0).contains(&a) {
+        return if a < 1.0 { x } else { libm::sinh(x) };
+    }
+    let h = 0.5f64.copysign(x);
+    let t = libm::expm1(a);
+    if a < 1.0 {
+        h * (2.0 * t - t * t / (t + 1.0))
+    } else {
+        h * (t + t / (t + 1.0))
+    }
+}
+
+/// Hiperbolik kosinüs, fdlibm `e_cosh.c` biçimiyle (|x| < 22).
+pub fn cosh(x: f64) -> f64 {
+    let a = x.abs();
+    if a < 0.5 * std::f64::consts::LN_2 {
+        let t = libm::expm1(a);
+        let w = 1.0 + t;
+        return if a < 2.7755575615628914e-17 { w } else { 1.0 + (t * t) / (w + w) };
+    }
+    if a < 22.0 {
+        let t = exp(a);
+        return 0.5 * t + 0.5 / t;
+    }
+    libm::cosh(x)
+}
+
+/// Kotlin `kotlin.math.atanh`.
+pub fn atanh(x: f64) -> f64 {
+    let (b2, bn) = (f64::EPSILON.sqrt(), f64::EPSILON.sqrt().sqrt());
+    if x.abs() < bn {
+        return if x.abs() > b2 { x + (x * x * x) / 3.0 } else { x };
+    }
+    ln((1.0 + x) / (1.0 - x)) / 2.0
+}
 
 /// Java `Math.toRadians` (JDK 9+) ile aynı çarpan.
 #[inline]
@@ -274,6 +364,27 @@ mod tests {
             assert!((sin(x) - libm::sin(x)).abs() < 2.3e-16 && (cos(x) - libm::cos(x)).abs() < 2.3e-16, "{x}");
         }
         assert_eq!(sin(1e9), libm::sin(1e9));
+    }
+
+    #[test]
+    fn logarithm_and_hyperbolics() {
+        // beklenen bitler Java `StrictMath`; `libm::log` ilkinde son bitte ayrılır
+        assert_eq!(ln(0.667406724451111), -0.40435563712210815);
+        assert_eq!((ln(1.0), ln(2.0), ln(f64::INFINITY)), (0.0, std::f64::consts::LN_2, f64::INFINITY));
+        // 1'e çok yakın kol
+        assert_eq!(ln(1.0000009), 8.999995950816341e-07);
+        assert_eq!(ln(0.9999996), -4.000000800115236e-07);
+        assert_eq!(ln(1.0000003), 2.9999995495312454e-07);
+        assert!(ln(-1.0).is_nan() && ln(0.0) == f64::NEG_INFINITY);
+        for i in 1..2000 {
+            let x = i as f64 * 0.01 - 10.0;
+            assert!((ln(x.exp()) - x).abs() < 1e-14 * (1.0 + x.abs()), "{x}");
+            assert!((cosh(x) * cosh(x) - sinh(x) * sinh(x) - 1.0).abs() < 1e-14 * cosh(x) * cosh(x), "{x}");
+        }
+        for x in [0.0, 1e-9, 1e-5, 0.3, -0.7, 0.99] {
+            assert!((atanh(x) - f64::atanh(x)).abs() < 1e-15, "{x}");
+            assert!((sinh(x) - f64::sinh(x)).abs() < 1e-15 && (cosh(x) - f64::cosh(x)).abs() < 3e-16, "{x}");
+        }
     }
 
     #[test]

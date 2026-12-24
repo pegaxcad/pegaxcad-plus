@@ -15,6 +15,8 @@ name = "pegax-diff"
 path = "src/main.rs"
 
 [dependencies]
+pegax-crs.workspace = true
+pegax-geoid.workspace = true
 pegax-model.workspace = true
 pegax-dwg.workspace = true
 pegax-ncz.workspace = true

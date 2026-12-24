@@ -13,5 +13,8 @@ referans/calistir.sh --derle
 # Rust'ın yazdığı NCZ'leri de hakem okur
 cargo run --release --quiet -p pegax-diff -- --ncz "$cikti" "$@"
 set -- "$@" "$cikti"/*.rust.ncz
+veri=kaynak/data
+referans/calistir.sh --koordinat "$cikti/koordinat.txt" $veri/crslib.bin $veri/tg20.bin $veri/egm08.bin
+cargo run --release --quiet -p pegax-diff -- --koordinat "$cikti/koordinat.txt"
 printf '%s\0' "$@" | xargs -0 -P 3 -n 1 referans/calistir.sh "$cikti"
 cargo run --release --quiet -p pegax-diff -- "$cikti" testdata

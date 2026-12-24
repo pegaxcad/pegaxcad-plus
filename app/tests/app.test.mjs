@@ -46,6 +46,17 @@ try {
             if (args.path.includes("dolu")) throw { code: "save_io", detail: "disk dolu" };
             return { written: 1234, dropped: args.path.includes("eksik") ? 5 : 0, outlined: args.path.endsWith(".ncz") ? 7 : 0 };
           }
+          if (cmd === "crs_list")
+            return [[5254, "ITRF96 TM30", "Türkiye"], [32635, "WGS84 UTM 35N", ""], [2320, "ED50 / TM30", "Türkiye"], ...Array.from({ length: 150 }, (_, i) => [9000 + i, `Deneme ${i}`, "Utopya"])];
+          if (cmd === "locate") {
+            window.istek = (window.istek ?? 0) + 1;
+            window.suren = (window.suren ?? 0) + 1;
+            window.enCok = Math.max(window.enCok ?? 0, window.suren);
+            await new Promise((r) => setTimeout(r, 30));
+            window.suren--;
+            window.son = args;
+            return args.epsg === 2320 ? null : { lat: 39.5, lon: 30.25, inside: args.epsg === 5254, undulation: 37.456, model: "TG-20" };
+          }
           if (cmd !== "open_drawing") throw new Error(cmd);
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
           return (await fetch("/__cizim")).arrayBuffer();
@@ -72,7 +83,7 @@ try {
       return n;
     }, png);
   };
-  const cursor = async () => (await page.locator("footer output").allInnerTexts()).map(Number);
+  const cursor = async () => (await page.locator("footer output").allInnerTexts()).slice(0, 2).map(Number);
 
   await page.getByRole("heading", { name: "Açık çizim yok" }).waitFor();
   await shot("bos");
@@ -103,6 +114,45 @@ try {
   await page.mouse.up({ button: "middle" });
   const c = await cursor();
   assert.ok(Math.hypot(a[0] - c[0], a[1] - c[1]) < 0.002, `kaydırma tutmadı: ${a} → ${c}`);
+
+  // koordinat sistemi: imlecin enlemi, boylamı, geoidi; aynı anda tek istek, sonuç imlecin son yerine ait
+  const place = async (want) => {
+    await page.waitForFunction((w) => [...document.querySelectorAll("footer output")].slice(2).map((o) => o.value).join(" ") === w, want);
+  };
+  await page.mouse.move(500, 300, { steps: 20 });
+  await page.mouse.move(700, 450, { steps: 20 });
+  await place("39.50000000° 30.25000000° 37.46 m (TG-20)");
+  await page.waitForFunction(() => window.suren === 0);
+  const [e, n] = await cursor();
+  const last = await page.evaluate(() => ({ ...window.son, enCok: window.enCok, istek: window.istek }));
+  assert.ok(Math.abs(last.east - e) < 0.001 && Math.abs(last.north - n) < 0.001, `bayat konum: ${JSON.stringify(last)} ≠ ${e} ${n}`);
+  assert.deepEqual([last.epsg, last.enCok], [5254, 1]);
+  assert.ok(await footer.getByText("alan dışı").isHidden());
+  const pick = footer.getByRole("button", { name: /Koordinat sistemi/ });
+  await pick.click();
+  await footer.getByText("53 sistem daha var").waitFor();
+  await page.keyboard.type("TURKIYE ed50");
+  assert.equal(await footer.getByRole("option").count(), 1);
+  await shot("sistem");
+  await page.keyboard.press("Enter");
+  assert.equal(await pick.innerText(), "ED50 / TM30");
+  await page.mouse.move(701, 450);
+  await place("– – –"); // dünya dışına düşen konum
+  await footer.getByText("alan dışı").waitFor();
+  await pick.click();
+  await page.keyboard.type("yok böyle");
+  await footer.getByText("Eşleşen sistem yok.").waitFor();
+  await page.keyboard.press("Escape");
+  assert.equal(await footer.getByRole("option").count(), 0);
+  await pick.click();
+  await page.keyboard.press("ArrowDown");
+  await page.keyboard.press("Enter");
+  assert.equal(await pick.innerText(), "WGS84 UTM 35N");
+  await page.mouse.move(700, 450);
+  await place("39.50000000° 30.25000000° 37.46 m (TG-20)");
+  assert.ok(await footer.getByText("alan dışı").isVisible());
+  assert.equal(await page.evaluate(() => localStorage.getItem("koordinatSistemi")), "32635");
+  await pick.blur();
 
   // tümünü göster: başlangıç görünümüne döner
   await page.keyboard.press("Home");
@@ -155,7 +205,7 @@ try {
 
   assert.deepEqual(problems, []);
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, hata iletisi, kaydetme`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, koordinat sistemi, hata iletisi, kaydetme`);
 } finally {
   await browser.close();
   await server.close();

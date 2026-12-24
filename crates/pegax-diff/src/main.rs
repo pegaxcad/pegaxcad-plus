@@ -10,6 +10,7 @@
 
 mod canonical;
 mod compare;
+mod koordinat;
 mod records;
 mod save;
 
@@ -27,6 +28,18 @@ fn main() -> ExitCode {
     if let [flag, refs, files @ ..] = args.as_slice() {
         if flag.as_os_str() == "--ncz" {
             return write_ncz(refs, files);
+        }
+    }
+    if let [flag, file] = args.as_slice() {
+        if flag.as_os_str() == "--koordinat" {
+            return match koordinat::compare(file) {
+                Ok(true) => ExitCode::SUCCESS,
+                Ok(false) => ExitCode::FAILURE,
+                Err(e) => {
+                    println!("✗ koordinat: {e}");
+                    ExitCode::FAILURE
+                }
+            };
         }
     }
     let [refs, data] = args.as_slice() else {

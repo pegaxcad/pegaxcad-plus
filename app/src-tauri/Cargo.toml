@@ -14,8 +14,10 @@ workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+pegax-crs.workspace = true
 pegax-dwg.workspace = true
 pegax-dxf.workspace = true
+pegax-geoid.workspace = true
 pegax-io.workspace = true
 pegax-model.workspace = true
 pegax-ncz.workspace = true

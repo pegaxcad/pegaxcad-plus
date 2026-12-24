@@ -1,9 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Drawing } from "../drawing/wire";
-import { formatCoord, formatCount, t } from "../i18n";
+import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
-import { errorText, fileName, openDrawing, pickFile, pickSavePath, saveDrawing } from "./api";
+import { crsList, errorText, fileName, locate, openDrawing, pickFile, pickSavePath, saveDrawing, type Crs } from "./api";
 import { Canvas, type CanvasHandle } from "./Canvas";
+import { CrsPicker } from "./CrsPicker";
+
+/** TUREF / TM30 */
+const DEFAULT_CRS = 5254;
 
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -16,6 +20,13 @@ export function App() {
   const canvas = useRef<CanvasHandle>(null);
   const east = useRef<HTMLOutputElement>(null);
   const north = useRef<HTMLOutputElement>(null);
+  const lat = useRef<HTMLOutputElement>(null);
+  const lon = useRef<HTMLOutputElement>(null);
+  const geoid = useRef<HTMLOutputElement>(null);
+  const outside = useRef<HTMLSpanElement>(null);
+  const [systems, setSystems] = useState<Crs[]>([]);
+  const [epsg, setEpsg] = useState(() => Number(localStorage.getItem("koordinatSistemi")) || DEFAULT_CRS);
+  const cursor = useRef({ at: null as { x: number; y: number } | null, epsg, running: false });
   const busy = useRef(false);
 
   const openFile = useCallback(async () => {
@@ -80,7 +91,39 @@ export function App() {
   const showCursor = useCallback((p: { x: number; y: number } | null) => {
     east.current!.value = p ? formatCoord(p.x) : "–";
     north.current!.value = p ? formatCoord(p.y) : "–";
+    cursor.current.at = p;
+    void updatePlace();
   }, []);
+
+  /** İmlecin enlemi, boylamı, geoidi. Aynı anda tek istek; bu sırada imleç oynadıysa son yer için yinelenir. */
+  const updatePlace = useCallback(async () => {
+    const c = cursor.current;
+    if (c.running) return;
+    c.running = true;
+    try {
+      for (;;) {
+        const { at, epsg } = c;
+        const p = at && (await locate(epsg, at.x, at.y).catch(() => null));
+        if (c.at !== at || c.epsg !== epsg) continue;
+        lat.current!.value = p ? formatDegrees(p.lat) : "–";
+        lon.current!.value = p ? formatDegrees(p.lon) : "–";
+        geoid.current!.value = p && p.undulation !== null ? `${p.undulation.toFixed(2)} m (${p.model})` : "–";
+        outside.current!.hidden = !at || !!p?.inside;
+        return;
+      }
+    } finally {
+      c.running = false;
+    }
+  }, []);
+
+  useEffect(() => void crsList().then(setSystems, (e) => setMessage({ kind: "error", title: t("crs"), text: errorText(e) })), []);
+
+  const changeCrs = (epsg: number) => {
+    setEpsg(epsg);
+    localStorage.setItem("koordinatSistemi", String(epsg));
+    cursor.current.epsg = epsg;
+    void updatePlace();
+  };
 
   const objects = useMemo(() => drawing?.layers.reduce((n, l) => n + l.count, 0) ?? 0, [drawing]);
 
@@ -116,6 +159,11 @@ export function App() {
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>
         <span className="coord">{t("north")} <output ref={north}>–</output></span>
+        <CrsPicker list={systems} epsg={epsg} onChange={changeCrs} />
+        <span className="outside" ref={outside} title={t("outsideTitle")} hidden>{t("outside")}</span>
+        <span className="coord">{t("latitude")} <output ref={lat}>–</output></span>
+        <span className="coord">{t("longitude")} <output ref={lon}>–</output></span>
+        <span className="coord" title={t("geoidTitle")}>{t("geoid")} <output ref={geoid}>–</output></span>
         <span className="right">
           {drawing && <span>{t("objects", formatCount(objects))}</span>}
           {drawing && <span>{t("segments", formatCount(drawing.segments.length / 4))}</span>}

@@ -82,11 +82,55 @@ async fn save_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Sa
     .await
 }
 
+/// Koordinat sistemi listesi: (EPSG, ad, ülke).
+#[tauri::command]
+async fn crs_list() -> Result<Vec<(i32, &'static str, &'static str)>, CommandError> {
+    blocking(|| Ok(pegax_crs::systems().iter().map(|c| (c.epsg, &c.name[..], c.def().map_or("", |d| d.country()))).collect())).await
+}
+
+/// İmlecin yeri: WGS84 enlem / boylam, geoit yüksekliği, sistemin geçerlilik alanında mı.
+#[derive(Serialize)]
+struct Place {
+    lat: f64,
+    lon: f64,
+    inside: bool,
+    undulation: Option<f64>,
+    model: &'static str,
+}
+
+/// Izgara koordinatının yeri; dünya üzerinde değilse `None`.
+#[tauri::command]
+async fn locate(epsg: i32, east: f64, north: f64) -> Result<Option<Place>, CommandError> {
+    blocking(move || {
+        let Some(crs) = pegax_crs::by_epsg(epsg) else { return Ok(None) };
+        let [lat, lon] = crs.inverse(east, north);
+        if !(lat.abs() <= 90.0 && lon.abs() <= 360.0) {
+            return Ok(None);
+        }
+        let lon = if lon > 180.0 {
+            lon - 360.0
+        } else if lon < -180.0 {
+            lon + 360.0
+        } else {
+            lon
+        };
+        let geoid = pegax_geoid::undulation(lat, lon);
+        Ok(Some(Place {
+            lat,
+            lon,
+            inside: crs.contains(lat, lon),
+            undulation: geoid.map(|g| g.0),
+            model: geoid.map_or("", |g| g.1.name()),
+        }))
+    })
+    .await
+}
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Open::default())
-        .invoke_handler(tauri::generate_handler![open_drawing, save_drawing])
+        .invoke_handler(tauri::generate_handler![open_drawing, save_drawing, crs_list, locate])
         .run(tauri::generate_context!())
         .expect("uygulama başlatılamadı");
 }
