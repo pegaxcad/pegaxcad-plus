@@ -47,7 +47,10 @@ Otomatik kayıt (`pegax_project::recovery`, arayüzde `ui/autosave.ts`): kaydedi
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
 ### LandXML
-Hakem (`referans/src/LandXmlHakem.kt` ↔ `pegax-diff --landxml`, `diff-test.sh` koşar): okunan yüzey ve noktalar bit bit, yazılan yüzey üst bilgi dışında satır satır aynı olmalıdır. Güzergâh hakemde yoktur; denetimi `crates/pegax-landxml/tests/landxml.rs`'dedir (`referans/sentetik_landxml.py` güzergâhı eğriliğin sayısal integraliyle kurar). Güzergâh, kurulan yol dosyadaki elemanlardan geçiyorsa alınır; geçmiyorsa nedeni `Obstacle` ile söylenir, sessizce yaklaştırılmaz. Her LandXML yüzeyi ayrı zemindir (`Document::separate_surfaces`). Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
+Hakem (`referans/src/LandXmlHakem.kt` ↔ `pegax-diff --landxml`, `diff-test.sh` koşar): okunan yüzey ve noktalar bit bit, yazılan yüzey üst bilgi dışında satır satır aynı olmalıdır. Güzergâh hakemde yoktur; denetimi `crates/pegax-landxml/tests/landxml.rs`'dedir (`referans/sentetik_landxml.py` güzergâhı eğriliğin sayısal integraliyle kurar). Güzergâh, kurulan yol dosyadaki elemanlardan geçiyorsa alınır; geçmiyorsa nedeni `Obstacle` ile söylenir, sessizce yaklaştırılmaz. Her LandXML yüzeyi ayrı zemindir (`Document::separate_surfaces`).
+
+En kesit, dever ve boru ağı da hakemde yoktur; denetimleri `crates/pegax-landxml/tests/kesit_boru.rs`'dedir (örnekteki kesitler, Python'un eğrilikten integralle bulduğu yerdeki arazi kotunu taşır). Kesit kotu deniz seviyesinden ya da kırmızı çizgiden yazılmış olabilir; Civil 3D aynı güzergâhta zemini birincisiyle, tasarımı ikincisiyle yazar, bu yüzden iki tür için ayrı ayrı ayırt edilir. "Eğim uzaklık" yazılan ve eksene çarpık kesit okunmaz, not düşülür. Dosyadaki tam dever `Pi::e`/`Pi::e2` olur (elle dever); geçiş boyları alınmaz, tasarım hızından bulunur. Birimi yazılmamış boru çapı çevrilmez.
+Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 
 ## Lisans
 - DWG okuyucu ve yazıcı **ACadSharp (MIT)** uyarlamasıdır: `third_party/ACadSharp-LICENSE.txt` ve atıf korunur, kurulum paketine girer.
@@ -63,12 +66,12 @@ Hakem (`referans/src/LandXmlHakem.kt` ↔ `pegax-diff --landxml`, `diff-test.sh`
 | `crates/pegax-graph` | bağımlılık grafı |
 | `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
 | `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: okuma ve `write/` yazma). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
-| `crates/pegax-landxml` | LandXML 1.0–2.0 okuma, 1.2 yazma: yüzey, nokta, güzergâh (`route`: elemanlardan some noktalarına), parsel |
+| `crates/pegax-landxml` | LandXML 1.0–2.0 okuma, 1.2 yazma: yüzey, nokta, güzergâh (`route`: elemanlardan some noktalarına), en kesit, dever, parsel; boru ağı (yalnız okuma) |
 | `crates/pegax-tin` | üçgen model: arama, kesit, hacim, eşyükselti, eğim, akış (`analysis`), Delaunay ve kırıklık hattı (`delaunay`), kalite ve düzeltme (`surface`) |
 | `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; düzeltme (`edit`, yerle saklanır), boy ve en kesit (`section`), yüzeyi ve yolu kaydetme (`save`), yolun sonuçları (`road`); arayüzün JSON türleri burada |
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
-| `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), geometri kuralları (`check`) |
+| `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), geometri kuralları ve yatay–düşey uyum (`check`), görüş mesafesi (`sight`) |
 | `crates/pegax-project` | proje dosyası (`.pegax`, JSON): çizimin yeri ve özeti, katmanlar, sistem, arazi ve yol ayarları; kurtarma kopyası (`recovery`) |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
@@ -89,4 +92,4 @@ Hakem (`referans/src/LandXmlHakem.kt` ↔ `pegax-diff --landxml`, `diff-test.sh`
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**)

@@ -70,6 +70,8 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .terrain .points { display: grid; grid-template-columns: 1fr 1fr 1fr 24px; gap: 4px; padding: 4px 12px; color: var(--muted); align-items: center; }
 .terrain .points button { padding: 2px 0; }
 .terrain .points .second { grid-column: 1 / -1; justify-self: start; border: 0; background: none; color: var(--muted); font-size: 11px; text-decoration: underline; }
+.terrain .points .e { grid-column: 1; }
+.terrain .points .second.beside { grid-column: 2 / -1; }
 .terrain .points .name { grid-column: 1 / -1; margin-top: 4px; }
 .terrain .issues { flex: none; overflow: visible; list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 4px; }
 .terrain .issues button { width: 100%; text-align: left; padding: 4px 8px; white-space: normal; }

@@ -24,6 +24,10 @@ pub struct Pi {
     pub lm: Option<f64>,
     /// birinci dairenin yay boyu; yoksa klotoidlerden kalan dönüş iki daireye eşit bölünür
     pub la: Option<f64>,
+    /// dever, %; yoksa tasarım hızından. 0: normal çatı
+    pub e: Option<f64>,
+    /// ikinci dairenin deveri
+    pub e2: Option<f64>,
 }
 
 /// Güzergâhı kurulamaz kılan durum; `at` some noktasının (0'dan) sırası.

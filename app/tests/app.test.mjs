@@ -180,7 +180,7 @@ try {
   // okurken çıkan notlar
   if (file === "sentetik.xml") {
     const text = await page.getByRole("status").getByText(/Okunmayan bölümler/).innerText();
-    assert.match(text, /1 üçgenin noktası.*1 nesnenin koordinatı yok.*PipeNetworks, Survey/);
+    assert.match(text, /1 üçgenin noktası.*2 nesnenin yeri bulunamadı.*CrossSect angleSkew, CrossSectPnt Slope Distance, Survey/);
     await page.getByRole("button", { name: "Kapat", exact: true }).click();
   }
   const full = await ink();
@@ -750,6 +750,7 @@ try {
       await routes.waitFor({ state: "detached" });
       assert.equal(await panel.getByLabel("S2 Klotoid (m)").inputValue(), "40");
       assert.equal(await panel.getByLabel("S2 Çıkış (m)").inputValue(), "25");
+      assert.deepEqual(await Promise.all([2, 3, 4, 6].map((i) => panel.getByLabel(`S${i} Dever (%)`).inputValue())), ["5,5", "4,25", "", "7"]);
       await page.waitForFunction(() => window.ayarlar.at(-1).road?.pis.length === 7);
       await ready();
       assert.deepEqual((await sent()).pis[1].ls2, 25);
@@ -800,11 +801,25 @@ try {
         const before = await sent();
         await panel.getByRole("button", { name: "Yolu sil" }).click();
         await page.waitForFunction(() => window.ayarlar.at(-1).road === null);
-        // tek ve sorunsuz güzergâh sorulmadan alınır
+        // deveri dosyadan gelen tek güzergâh, notuyla birlikte sorulur
         await importRoute(join(dirname(bin), "geri.xml"));
+        await routes.getByText(/^Kurpların deveri dosyadan alınır/).waitFor();
+        await routes.getByRole("button", { name: /geri/ }).click();
         await page.waitForFunction(() => window.ayarlar.at(-1).road?.pis.length === 7);
         const after = await sent();
         before.pis.forEach((p, i) => assert.ok(Math.hypot(p.x - after.pis[i].x, p.y - after.pis[i].y) < 1e-6));
+        assert.deepEqual([1, 2, 5].map((i) => after.pis[i].e), [5.5, 4.25, 7]);
+        // elle dever: denetime ve en kesite yansır, geçersizi işaretlenir
+        await panel.getByLabel("S2 Dever (%)").fill("14");
+        await ready();
+        await panel.getByText(/^Uyarı Dever azamiden çok: %14,0, en çok %8,0/).first().waitFor();
+        assert.equal((await sent()).pis[1].e, 14);
+        await panel.getByLabel("S2 Dever (%)").scrollIntoViewIfNeeded();
+        await shot("dever");
+        await panel.getByLabel("S2 Dever (%)").fill("16");
+        assert.equal(await panel.getByLabel("S2 Dever (%)").getAttribute("aria-invalid"), "true");
+        await panel.getByLabel("S2 Dever (%)").fill("");
+        await ready();
       }
       // güzergâhı olmayan ve LandXML olmayan dosya
       await importRoute(join(root, "README.md"));

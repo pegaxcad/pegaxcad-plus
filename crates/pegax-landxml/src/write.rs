@@ -1,7 +1,9 @@
 //! LandXML 1.2 yazma: üçgen yüzey (şartname `LandXml.write`; satır satır aynı) ve güzergâh.
 
 use pegax_calc::alignment::{clothoid, Alignment, Curve, Station};
+use pegax_calc::earthwork::CrossSection;
 use pegax_calc::profile::Profile;
+use pegax_calc::road::Banking;
 use pegax_calc::station::{regions, Equation};
 use pegax_geom::math::{sin, tan};
 use pegax_tin::TinModel;
@@ -16,10 +18,13 @@ pub struct Route<'a> {
     pub equations: &'a [Equation],
     pub axis: &'a Alignment,
     pub profile: &'a Profile,
+    pub banking: &'a [Banking],
+    /// sırayla istenir ve hemen yazılır: uzun yolun kesitleri birlikte bellekte durmaz
+    pub sections: &'a mut dyn Iterator<Item = CrossSection>,
 }
 
 /// `date`, `time`: "2026-01-31", "13:05:00". Yazılan üçgen ve güzergâh elemanı sayısını verir.
-pub fn write(out: &mut impl Write, [date, time]: [&str; 2], surfaces: &[(&str, &TinModel)], routes: &[Route]) -> Result<usize> {
+pub fn write(out: &mut impl Write, [date, time]: [&str; 2], surfaces: &[(&str, &TinModel)], routes: &mut [Route]) -> Result<usize> {
     let version = env!("CARGO_PKG_VERSION");
     write!(
         out,
@@ -36,10 +41,11 @@ pub fn write(out: &mut impl Write, [date, time]: [&str; 2], surfaces: &[(&str, &
         out.write_all(b"  </Surfaces>\n")?;
     }
     if !routes.is_empty() {
-        let mut s = String::from("  <Alignments>\n");
-        routes.iter().for_each(|r| count += route(&mut s, r));
-        s.push_str("  </Alignments>\n");
-        out.write_all(s.as_bytes())?;
+        out.write_all(b"  <Alignments>\n")?;
+        for r in routes {
+            count += route(out, r)?;
+        }
+        out.write_all(b"  </Alignments>\n")?;
     }
     out.write_all(b"</LandXML>\n")?;
     Ok(count)
@@ -162,7 +168,8 @@ fn surface(out: &mut impl Write, name: &str, t: &TinModel) -> Result<()> {
 const SHORT: f64 = 1e-3;
 
 /// Yazılan eleman sayısını verir.
-fn route(s: &mut String, r: &Route) -> usize {
+fn route(out: &mut impl Write, r: &mut Route) -> Result<usize> {
+    let s = &mut String::new();
     let mut count = 0;
     let (a, name, start) = (r.axis, escape(r.name), r.start);
     let _ = writeln!(s, "    <Alignment name=\"{name}\" length=\"{}\" staStart=\"{}\">\n      <CoordGeom>", a.length, r.start);
@@ -193,9 +200,9 @@ fn route(s: &mut String, r: &Route) -> usize {
         }
     }
     s.push_str("      </CoordGeom>\n");
-    for r in regions(r.equations, 0.0, a.length, r.start).windows(2) {
-        let (at, back, ahead) = (start + r[1].from, r[0].shown(r[0].to), r[1].shown(r[1].from));
-        let increment = if r[1].dir < 0.0 { "decreasing" } else { "increasing" };
+    for q in regions(r.equations, 0.0, a.length, r.start).windows(2) {
+        let (at, back, ahead) = (start + q[1].from, q[0].shown(q[0].to), q[1].shown(q[1].from));
+        let increment = if q[1].dir < 0.0 { "decreasing" } else { "increasing" };
         let _ =
             writeln!(s, "      <StaEquation staAhead=\"{ahead}\" staBack=\"{back}\" staInternal=\"{at}\" staIncrement=\"{increment}\"/>");
     }
@@ -206,8 +213,67 @@ fn route(s: &mut String, r: &Route) -> usize {
             None => writeln!(s, "          <PVI>{} {}</PVI>", r.start + v.s, v.z),
         };
     }
-    s.push_str("        </ProfAlign>\n      </Profile>\n    </Alignment>\n");
-    count
+    s.push_str("        </ProfAlign>\n      </Profile>\n");
+    out.write_all(s.as_bytes())?;
+    let mut any = false;
+    for q in &mut *r.sections {
+        s.clear();
+        if !any {
+            s.push_str("      <CrossSects>\n");
+        }
+        any = true;
+        cross_section(s, start + q.s, &q);
+        out.write_all(s.as_bytes())?;
+    }
+    s.clear();
+    if any {
+        s.push_str("      </CrossSects>\n");
+    }
+    for b in r.banking {
+        s.push_str("      <Superelevation>\n");
+        banking(s, start, b);
+        s.push_str("      </Superelevation>\n");
+    }
+    s.push_str("    </Alignment>\n");
+    out.write_all(s.as_bytes())?;
+    Ok(count)
+}
+
+/// Zemin ve toprak işi yüzeyi: "uzaklık kot" (sağ artı; kot deniz seviyesinden, Civil 3D'deki gibi).
+fn cross_section(s: &mut String, sta: f64, q: &CrossSection) {
+    let _ = writeln!(s, "        <CrossSect sta=\"{sta}\" areaCut=\"{}\" areaFill=\"{}\">", q.area.cut, q.area.fill);
+    let known = q.ground.split(|p| p[1].is_nan()).filter(|l| l.len() > 1);
+    let mut lines = known.peekable();
+    if lines.peek().is_some() {
+        s.push_str("          <CrossSectSurf name=\"Zemin\" state=\"existing\">\n");
+        for l in lines {
+            let v: Vec<String> = l.iter().map(|p| format!("{} {}", p[0], p[1])).collect();
+            let _ = writeln!(s, "            <PntList2D>{}</PntList2D>", v.join(" "));
+        }
+        s.push_str("          </CrossSectSurf>\n");
+    }
+    s.push_str("          <DesignCrossSectSurf name=\"Tasarım\" state=\"proposed\">\n");
+    for p in &q.design {
+        let _ = writeln!(s, "            <CrossSectPnt>{} {}</CrossSectPnt>", p[0], p[1]);
+    }
+    s.push_str("          </DesignCrossSectSurf>\n        </CrossSect>\n");
+}
+
+fn banking(s: &mut String, start: f64, b: &Banking) {
+    let mut add = |tag: &str, v: f64| {
+        let _ = writeln!(s, "        <{tag}>{v}</{tag}>");
+    };
+    if let Some([crown, level]) = b.entry {
+        add("BeginRunoutSta", start + crown);
+        add("BeginRunoffSta", start + level);
+    }
+    add("FullSuperSta", start + b.full[0]);
+    add("FullSuperelev", b.e);
+    add("RunoffSta", start + b.full[1]);
+    if let Some([level, crown]) = b.exit {
+        add("StartofRunoutSta", start + level);
+        add("EndofRunoutSta", start + crown);
+    }
 }
 
 /// "kuzey doğu"

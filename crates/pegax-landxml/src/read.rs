@@ -1,7 +1,10 @@
 //! Okuma. Dosya bir kez baştan sona gezilir; nokta adıyla verilen yerler (`pntRef`) ve birim en sonda uygulanır, çünkü
 //! gösterdikleri nokta ve `Units` bölümü dosyada sonra gelebilir.
 
-use crate::{Alignment, Element, Error, LandXml, Point, Profile, Shape, ShapeKind, StationEquation, Surface, Vertex, P3};
+use crate::{
+    Alignment, Banking, Element, Error, LandXml, Network, Pipe, Point, Profile, Section, Shape, ShapeKind, Size, StationEquation,
+    Structure, Surface, Vertex, P3,
+};
 use quick_xml::errors::SyntaxError;
 use quick_xml::events::{BytesStart, Event};
 use quick_xml::{Reader, XmlVersion};
@@ -37,6 +40,20 @@ enum Tag {
     ProfAlign,
     Vertex,
     Equation,
+    CrossSect,
+    /// en kesitin yüzeyi; `true`: tasarım
+    CrossSurf(bool),
+    CrossPoint,
+    Banking,
+    /// tam deverin başı, oranı, sonu
+    FullStart,
+    FullRate,
+    FullEnd,
+    Network,
+    Struct,
+    Invert,
+    Pipe,
+    PipeSize,
     /// okunmayan, sayısı bildirilen bölüm
     Skipped,
     Other,
@@ -73,16 +90,30 @@ impl Tag {
             "ProfAlign" => ProfAlign,
             "PVI" | "ParaCurve" | "UnsymParaCurve" | "CircCurve" => Vertex,
             "StaEquation" => Equation,
-            "PipeNetworks" | "Roadways" | "Survey" | "GradeModel" | "Monuments" | "CrossSects" | "Superelevation" | "Cant" | "Contours" => {
-                Skipped
-            }
+            "CrossSect" => CrossSect,
+            "CrossSectSurf" => CrossSurf(false),
+            "DesignCrossSectSurf" => CrossSurf(true),
+            "CrossSectPnt" => CrossPoint,
+            "Superelevation" => Banking,
+            "FullSuperSta" => FullStart,
+            "FullSuperelev" => FullRate,
+            "RunoffSta" => FullEnd,
+            "PipeNetwork" => Network,
+            "Struct" => Struct,
+            "Invert" => Invert,
+            "Pipe" => Pipe,
+            "CircPipe" | "RectPipe" | "ElliPipe" | "EggPipe" => PipeSize,
+            "Roadways" | "Survey" | "GradeModel" | "Monuments" | "Cant" | "Contours" => Skipped,
             _ => Other,
         }
     }
     /// İçindeki yazı okunur.
     fn has_text(self) -> bool {
         use Tag::*;
-        matches!(self, P | F | List2 | List3 | CgPoint | Chain | Start | End | Center | Pi | Vertex)
+        matches!(
+            self,
+            P | F | List2 | List3 | CgPoint | Chain | Start | End | Center | Pi | Vertex | CrossPoint | FullStart | FullRate | FullEnd
+        )
     }
 }
 
@@ -244,6 +275,24 @@ struct State {
     raws: Vec<(Owner, Raw)>,
     centers: Vec<(usize, Place)>,
     vertex: Vertex,
+    /// en kesitin istasyonu; çarpık (eksene dik olmayan) kesitte yok
+    station: Option<f64>,
+    section: Section,
+    /// nokta "eğim uzaklık" yazılmış: yüzey alınmaz
+    by_slope: bool,
+    /// `Superelevation`'daki başlar, oranlar, sonlar
+    banking: [Vec<f64>; 3],
+    /// boru ağı içinde yazılan birimler; dosyanınkinden önce gelir
+    local: Vec<Option<Sizes>>,
+    sizes: Sizes,
+    /// ağ, sırası; yeri sonra bulunacak baca ya da ara nokta
+    places: Vec<(usize, usize, bool, Place)>,
+}
+
+/// Boru çapı, genişliği ve yüksekliği biriminin metre karşılığı.
+type Sizes = [Option<f64>; 3];
+fn sizes(e: &BytesStart) -> Sizes {
+    ["diameterUnit", "widthUnit", "heightUnit"].map(|n| attr(e, n).map(|u| metres(u.trim())))
 }
 
 impl State {
@@ -252,6 +301,10 @@ impl State {
             Owner::Alignment(i) => self.out.alignments.get_mut(*i),
             Owner::Shape(_) => None,
         }
+    }
+
+    fn skip(&mut self, what: &str) {
+        *self.out.skipped.entry(what.to_owned()).or_default() += 1;
     }
 
     fn start(&mut self, e: &BytesStart) {
@@ -265,8 +318,14 @@ impl State {
             self.text.clear();
         }
         match tag {
-            Tag::Skipped => *self.out.skipped.entry(e.local_name().as_ref().to_owned()).or_default() += 1,
+            Tag::Skipped => self.skip(e.local_name().as_ref()),
+            Tag::Units if self.stack.contains(&Tag::Network) => {
+                if let Some(l) = self.local.last_mut() {
+                    *l = Some(sizes(e));
+                }
+            }
             Tag::Units => {
+                self.sizes = sizes(e);
                 if let Some(u) = attr(e, "linearUnit") {
                     self.out.unit = (u.trim().to_owned(), metres(u.trim()));
                 }
@@ -336,6 +395,54 @@ impl State {
                     a.equations.push(q);
                 }
             }
+            Tag::CrossSect => {
+                self.station = number(e, "sta");
+                if number(e, "angleSkew").is_some_and(|a| a != 0.0) {
+                    self.station = None;
+                    self.skip("CrossSect angleSkew");
+                }
+            }
+            Tag::CrossSurf(design) => {
+                self.section =
+                    Section { s: self.station.unwrap_or(f64::NAN), name: own("name").unwrap_or_default(), design, lines: vec![] };
+                self.by_slope = false;
+            }
+            Tag::CrossPoint => self.by_slope |= attr(e, "dataFormat").is_some_and(|f| f.trim() == "Slope Distance"),
+            Tag::Banking => self.banking = Default::default(),
+            Tag::Network => {
+                self.local.push(None);
+                self.out.networks.push(Network { name: own("name").unwrap_or_default(), ..Default::default() });
+            }
+            Tag::Struct => {
+                if let Some(n) = self.out.networks.last_mut() {
+                    let (rim, sump) = (number(e, "elevRim").unwrap_or(f64::NAN), number(e, "elevSump"));
+                    // yeri ve kotu sonda birleşir
+                    let p = Some([f64::NAN, f64::NAN, rim]);
+                    n.structures.push(Structure { name: own("name").unwrap_or_default(), p, sump, inverts: vec![] });
+                }
+            }
+            Tag::Invert => {
+                let invert = (own("refPipe").unwrap_or_default(), number(e, "elev"));
+                if let ((pipe, Some(z)), Some(s)) = (invert, self.out.networks.last_mut().and_then(|n| n.structures.last_mut())) {
+                    s.inverts.push((pipe, z));
+                }
+            }
+            Tag::Pipe => {
+                let ends = ["refStart", "refEnd"].map(|n| own(n).unwrap_or_default());
+                if let Some(n) = self.out.networks.last_mut() {
+                    n.pipes.push(Pipe { name: own("name").unwrap_or_default(), ends, ..Default::default() });
+                }
+            }
+            Tag::PipeSize => {
+                let size = match (number(e, "diameter"), number(e, "span").or(number(e, "width")), number(e, "height")) {
+                    (Some(d), ..) => Size::Circle(d),
+                    (None, Some(w), Some(h)) => Size::Box(w, h),
+                    _ => Size::Unknown,
+                };
+                if let Some(p) = self.out.networks.last_mut().and_then(|n| n.pipes.last_mut()) {
+                    p.size = size;
+                }
+            }
             _ => {}
         }
         self.stack.push(tag);
@@ -373,7 +480,15 @@ impl State {
             }
             Tag::Start | Tag::End | Tag::Center | Tag::Pi => {
                 let place = Place { p: place(&self.text), name: self.place_name.take() };
+                let network = self.out.networks.len().checked_sub(1);
                 match (tag, parent, self.owners.last()) {
+                    (Tag::Center, Some(Tag::Struct | Tag::Pipe), _) => {
+                        if let Some((i, n)) = network.map(|i| (i, &self.out.networks[i])) {
+                            let pipe = parent == Some(Tag::Pipe);
+                            let at = if pipe { n.pipes.len() } else { n.structures.len() };
+                            self.places.push((i, at - 1, pipe, place));
+                        }
+                    }
                     (Tag::Center, Some(Tag::Parcel), Some(Owner::Shape(i))) => self.centers.push((*i, place)),
                     (Tag::Start, ..) => self.raw.start = place,
                     (Tag::End, ..) => self.raw.end = place,
@@ -388,6 +503,33 @@ impl State {
                 let raw = std::mem::take(&mut self.raw);
                 self.raws.extend(self.owners.last().map(|o| (*o, raw)));
             }
+            Tag::CrossPoint => {
+                let mut v = numbers(&self.text);
+                if let (Some(d), Some(z)) = (v.next(), v.next()) {
+                    if self.section.lines.is_empty() {
+                        self.section.lines.push(vec![]);
+                    }
+                    self.section.lines[0].push([d, z]);
+                }
+            }
+            Tag::CrossSurf(_) => self.cross_section(),
+            Tag::FullStart | Tag::FullRate | Tag::FullEnd => {
+                let k = [Tag::FullStart, Tag::FullRate, Tag::FullEnd].iter().position(|t| *t == tag).unwrap_or(0);
+                self.banking[k].extend(numbers(&self.text).next().filter(|v| v.is_finite()));
+            }
+            Tag::Banking => {
+                let [from, rate, to] = std::mem::take(&mut self.banking);
+                let ends = |i: usize| to.get(i).copied().filter(|_| to.len() == from.len());
+                // şemada yüzde; açıklamasında ondalık yazım da anılır (0,06). Bu kadar küçük yüzde dever olamaz
+                let percent = |e: f64| if e.abs() < 0.2 { (e.abs() * 1e8).round() / 1e6 } else { e.abs() };
+                let rows: Vec<Banking> =
+                    from.iter().zip(&rate).enumerate().map(|(i, (s, e))| Banking { from: *s, to: ends(i), e: percent(*e) }).collect();
+                if from.len() != rate.len() {
+                    self.skip("Superelevation");
+                } else if let Some(a) = self.alignment() {
+                    a.banking.extend(rows);
+                }
+            }
             Tag::Vertex => {
                 let v: Vec<f64> = numbers(&self.text).take(2).filter(|v| v.is_finite()).collect();
                 if let [s, z] = v[..] {
@@ -398,6 +540,22 @@ impl State {
                 }
             }
             _ => {}
+        }
+    }
+
+    fn cross_section(&mut self) {
+        let mut q = std::mem::take(&mut self.section);
+        q.lines.iter_mut().for_each(|l| l.retain(|p| p[0].is_finite() && p[1].is_finite()));
+        q.lines.retain(|l| !l.is_empty());
+        if self.by_slope {
+            // eğimin birimi ve yönü şemada tanımlı değil
+            self.skip("CrossSectPnt Slope Distance");
+        } else if let Some(a) = self.alignment().filter(|_| q.s.is_finite() && !q.lines.is_empty()) {
+            // her noktayı ayrı yüzey olarak yazan program var (Carlson): aynı adlılar tek çizgidir
+            match a.sections.last_mut().filter(|p| p.s == q.s && p.name == q.name && p.design == q.design) {
+                Some(p) if p.lines.len() == 1 && q.lines.iter().all(|l| l.len() == 1) => p.lines[0].extend(q.lines.iter().flatten()),
+                _ => a.sections.push(q),
+            }
         }
     }
 
@@ -423,6 +581,8 @@ impl State {
         let p =
             v.chunks_exact(n).map(|p| [p[1], p[0], p.get(2).copied().unwrap_or(f64::NAN)]).filter(|p| p[0].is_finite() && p[1].is_finite());
         match (parent, &mut self.surface) {
+            // "uzaklık kot"
+            (Some(Tag::CrossSurf(_)), _) => self.section.lines.push(p.map(|p| [p[1], p[0]]).collect()),
             (Some(Tag::Breakline | Tag::Boundary), _) => self.line.extend(p),
             (Some(Tag::DataPoints), Some(s)) => s.source.extend(p),
             (Some(Tag::Irregular), _) => self.raw.path = p.map(|p| Place { p: Some(p), name: None }).collect(),
@@ -458,6 +618,32 @@ impl State {
         for (i, c) in &self.centers {
             self.out.shapes[*i].center = find(c);
         }
+        for (n, i, pipe, place) in &self.places {
+            let (n, p) = (&mut self.out.networks[*n], find(place));
+            if *pipe {
+                n.pipes[*i].through = p;
+            } else {
+                let s = &mut n.structures[*i];
+                let rim = s.p.map_or(f64::NAN, |p| p[2]) * k;
+                s.p = p.map(|p| [p[0], p[1], if rim.is_nan() { p[2] } else { rim }]);
+            }
+        }
+        for (n, local) in self.out.networks.iter_mut().zip(&self.local) {
+            let size = local.unwrap_or(self.sizes);
+            for s in &mut n.structures {
+                // yeri hiç yazılmamış baca
+                s.p = s.p.filter(|p| p[0].is_finite());
+                s.sump = s.sump.map(|z| z * k);
+                s.inverts.iter_mut().for_each(|i| i.1 *= k);
+            }
+            for p in &mut n.pipes {
+                p.size = match p.size {
+                    Size::Circle(d) => size[0].map_or(Size::Raw(d), |u| Size::Circle(d * u)),
+                    Size::Box(w, h) => size[1].zip(size[2]).map_or(Size::Unknown, |(u, v)| Size::Box(w * u, h * v)),
+                    other => other,
+                };
+            }
+        }
         for s in &mut self.out.surfaces {
             if !s.faces.is_empty() {
                 s.source.clear();
@@ -471,6 +657,13 @@ impl State {
             self.out.points.iter_mut().for_each(|p| scale(&mut p.p));
             for a in &mut self.out.alignments {
                 a.start *= k;
+                for q in &mut a.sections {
+                    q.s *= k;
+                    q.lines.iter_mut().flatten().for_each(|p| *p = p.map(|v| v * k));
+                }
+                for b in &mut a.banking {
+                    (b.from, b.to) = (b.from * k, b.to.map(|t| t * k));
+                }
                 for e in &mut a.equations {
                     (e.at, e.back, e.ahead) = (e.at * k, e.back.map(|b| b * k), e.ahead * k);
                 }

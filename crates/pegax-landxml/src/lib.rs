@@ -1,4 +1,4 @@
-//! LandXML (Civil 3D, Plateia, Trimble… ortak biçimi): yüzey, nokta, güzergâh ve parsel okuma ([`read`]), çizime çevirme
+//! LandXML (Civil 3D, Plateia, Trimble… ortak biçimi): yüzey, nokta, güzergâh (en kesit ve deveriyle), parsel ve boru ağı okuma ([`read`]), çizime çevirme
 //! ([`LandXml::document`]), güzergâhı yol ayarına çevirme ([`LandXml::routes`]), yazma ([`write`]).
 //!
 //! Yüzey ve nokta okumasının, yüzey yazmasının şartnamesi `kaynak/kotlin/LandXml.kt`'dir. Dosyada nokta "kuzey doğu kot"
@@ -55,6 +55,7 @@ pub struct LandXml {
     pub points: Vec<Point>,
     pub alignments: Vec<Alignment>,
     pub shapes: Vec<Shape>,
+    pub networks: Vec<Network>,
     /// dosyadaki uzunluk birimi ve metre karşılığı
     pub unit: (String, f64),
     /// okunmayan bölümler ve sayıları
@@ -143,8 +144,69 @@ pub struct Alignment {
     pub elements: Vec<Element>,
     pub profiles: Vec<Profile>,
     pub equations: Vec<StationEquation>,
+    pub sections: Vec<Section>,
+    pub banking: Vec<Banking>,
 }
 
+/// En kesitteki bir yüzey.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Section {
+    /// eşitliksiz istasyon
+    pub s: f64,
+    pub name: String,
+    pub design: bool,
+    /// noktalar (eksenden uzaklık, sağ artı; kot), boşluklarda bölünmüş. Kot kimi programda kırmızı çizgiden ölçülür
+    /// ([`LandXml::document`] ayırt eder)
+    pub lines: Vec<Vec<[f64; 2]>>,
+}
+
+/// Bir kurbun tam deveri (%, işaretsiz): başladığı ve (yazılıysa) bittiği istasyon.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Banking {
+    pub from: f64,
+    pub to: Option<f64>,
+    pub e: f64,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Network {
+    pub name: String,
+    pub structures: Vec<Structure>,
+    pub pipes: Vec<Pipe>,
+}
+
+/// Baca, ızgara ya da bağlantı.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Structure {
+    pub name: String,
+    /// yeri; kotu kapak kotudur, yazılmamışsa NaN
+    pub p: Option<P3>,
+    pub sump: Option<f64>,
+    /// borunun adı ve bacadaki akar kotu
+    pub inverts: Vec<(String, f64)>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Pipe {
+    pub name: String,
+    /// iki ucundaki bacanın adı
+    pub ends: [String; 2],
+    pub size: Size,
+    /// yay borunun geçtiği ara nokta
+    pub through: Option<P3>,
+}
+
+/// Borunun iç ölçüsü, m.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum Size {
+    #[default]
+    Unknown,
+    /// çapın birimi yazılmamış; dosyadaki sayı
+    Raw(f64),
+    Circle(f64),
+    /// genişlik, yükseklik
+    Box(f64, f64),
+}
 /// İstasyon eşitliği; `at` eşitliksiz istasyondur (`staInternal`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StationEquation {

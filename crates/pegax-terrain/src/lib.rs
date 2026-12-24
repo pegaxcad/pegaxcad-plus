@@ -640,6 +640,7 @@ impl Terrain {
     }
     /// Yolun güzergâhını ve kırmızı çizgisini (`road`) ya da zemini LandXML olarak yazar; yazılan eleman sayısını verir.
     pub fn landxml(&self, road: bool, name: &str, out: &mut impl std::io::Write) -> std::io::Result<usize> {
+        use pegax_calc::earthwork::{cross_section, stations};
         use pegax_landxml::write::{now, write, Route};
         let [date, time] = now();
         let stamp = [&date[..], &time[..]];
@@ -649,15 +650,21 @@ impl Terrain {
             let design = get!(w.graph.get(w.n.design), Design).clone().ok_or_else(missing)?;
             drop(w);
             let d = design.as_ref().as_ref().map_err(|_| missing())?;
-            return write(
-                out,
-                stamp,
-                &[],
-                &[Route { name, start: d.start, equations: &d.equations, axis: &d.alignment, profile: &d.profile }],
-            );
+            let ground = lock(&self.ground).clone();
+            let mut sections = ground.iter().flat_map(|t| stations(d).into_iter().map(move |s| cross_section(d, t, s)));
+            let r = Route {
+                name,
+                start: d.start,
+                equations: &d.equations,
+                axis: &d.alignment,
+                profile: &d.profile,
+                banking: &d.banking(),
+                sections: &mut sections,
+            };
+            return write(out, stamp, &[], &mut [r]);
         }
         let tin = lock(&self.ground).clone().ok_or_else(missing)?;
-        write(out, stamp, &[(name, &tin.m)], &[])
+        write(out, stamp, &[(name, &tin.m)], &mut [])
     }
     pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
         let t = lock(&self.ground).clone()?;

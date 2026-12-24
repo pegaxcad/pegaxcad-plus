@@ -17,6 +17,8 @@ class Axis:
 
     def __init__(self, p, th, sta=0.0):
         self.p, self.th, self.s, self.start, self.out = p, th, sta, sta, []
+        # (baş istasyon, boy, baş nokta, doğrultu, baş ve son eğrilik)
+        self.parts = []
 
     def run(self, length, k0, k1):
         """Eğriliği k0'dan k1'e doğrusal değişen parça; Simpson."""
@@ -32,8 +34,27 @@ class Axis:
             sy += w * math.sin(t)
         q = (x + sx * h / 3, y + sy * h / 3)
         a, t0 = self.p, self.th
+        self.parts.append((self.s, length, a, t0, k0, k1))
         self.p, self.th, self.s = q, f(length), self.s + length
         return a, t0, q, self.th
+
+    def at(self, s, d):
+        """`s` istasyonunda eksenden `d` (sağa artı) uzaktaki nokta."""
+        s0, length, a, th, k0, k1 = next(p for p in self.parts if s <= p[0] + p[1])
+        q = Axis(a, th)
+        if s > s0:
+            q.run(s - s0, k0, k0 + (k1 - k0) * (s - s0) / length)
+        return q.p[0] + math.sin(q.th) * d, q.p[1] - math.cos(q.th) * d
+
+    def circles(self):
+        return [(p[0], p[0] + p[1]) for p in self.parts if p[4] == p[5] != 0]
+
+    def section(self, s, ds, red=0.0):
+        """Arazinin `ds` uzaklıklarındaki kotları."""
+        def z(d):
+            x, y = self.at(s, d)
+            return ground(x - E0, y - N0) - red
+        return " ".join(f"{d} {z(d)!r}" for d in ds)
 
     def line(self, length):
         a, _, b, _ = self.run(length, 0, 0)
@@ -127,17 +148,42 @@ def alignments():
     a.spiral(30, INF, 120, 1).arc(120, 15, radius=False).arc(80, 22).line(42.5).arc(90, -40).line(70)
     grade = ['<PVI>0 812.5</PVI>', '<ParaCurve length="60">140 816</ParaCurve>', '<UnsymParaCurve lengthIn="30" lengthOut="70">300 811</UnsymParaCurve>',
              f'<PVI>{a.s} 822</PVI>']
-    out = [a.xml("Ana yol", profile("Kırmızı çizgi", *grade), profile("Seçenek 2", "<PVI>0 812</PVI>", f"<PVI>{a.s} 820</PVI>"))]
+    # en kesit: arazi iki parça (arada boşluk), tasarım; eksenden çarpık kesit çizilmez
+    # tasarımın kotları kırmızı çizgiden, arazininkiler deniz seviyesinden (Civil 3D böyle yazar)
+    def red_a(s):
+        g1, g2 = 3.5 / 140, -5 / 160
+        if s > 270:
+            return 822  # yalnız yolun sonu
+        return 812.5 + g1 * s + ((g2 - g1) / 120 * (min(s, 170) - 110) ** 2 if s > 110 else 0) + (g2 - g1) * max(s - 170, 0)
+    cross = ["<CrossSects>"]
+    for s in (0.0, 80.0, 125.0, a.circles()[1][0] + 5, a.s):
+        cross.append(f'<CrossSect sta="{s}"><CrossSectSurf name="Arazi"><PntList2D>{a.section(s, (-20, -12.5, -4))}</PntList2D><PntList2D>{a.section(s, (3, 11, 25))}</PntList2D></CrossSectSurf>'
+                     f'<DesignCrossSectSurf name="Şerit" side="right"><CrossSectPnt code="A">{a.section(s, (0,), red_a(s))}</CrossSectPnt><CrossSectPnt>{a.section(s, (3.5,), red_a(s))}</CrossSectPnt></DesignCrossSectSurf></CrossSect>')
+    cross.append('<CrossSect sta="90" angleSkew="15"><CrossSectSurf name="Arazi"><PntList2D>-5 1 5 1</PntList2D></CrossSectSurf></CrossSect></CrossSects>')
+    # dever: ilk iki daire tek bölümde, beşincisi (90 m) ondalık yazılmış; son satır kurpsuz yerde
+    c1, c2, c3, c4, c5 = a.circles()
+    bank = (f"<Superelevation><BeginRunoutSta>50</BeginRunoutSta><FullSuperSta>{c1[0]}</FullSuperSta><FullSuperSta>{c2[0]}</FullSuperSta><FullSuperelev>5.5</FullSuperelev>"
+            f"<FullSuperelev>-4.25</FullSuperelev><RunoffSta>{c1[1]}</RunoffSta><RunoffSta>{c2[1]}</RunoffSta></Superelevation>"
+            f"<Superelevation><FullSuperSta>{c5[0] + 3}</FullSuperSta><FullSuperelev>0.07</FullSuperelev></Superelevation>"
+            "<Superelevation><FullSuperSta>20</FullSuperSta><FullSuperelev>3</FullSuperelev><RunoffSta>25</RunoffSta></Superelevation>")
+    out = [a.xml("Ana yol", "\n".join(cross), bank, profile("Kırmızı çizgi", *grade), profile("Seçenek 2", "<PVI>0 812</PVI>", f"<PVI>{a.s} 820</PVI>"))]
     b = Axis((E0 + 60, N0 + 300), math.radians(-5), 1000.0)
     b.line(150).arc(60, 205).line(80)
-    out.append(b.xml("Dönüş rampası", profile("Rampa", "<PVI>1000 815</PVI>", '<CircCurve length="40" radius="1000">1200 819</CircCurve>', f"<PVI>{b.s} 818</PVI>")))
+    # kotlar kırmızı çizgiden ölçülmüş; noktalar tek tek; "eğim uzaklık" yazılan yüzey okunmaz
+    red = lambda s: 815 + (s - 1000) * 0.02
+    cross = "".join(f'<CrossSect sta="{s}">' + "".join(f'<CrossSectSurf name="Zemin"><PntList2D>{b.section(s, (d,), red(s))}</PntList2D></CrossSectSurf>' for d in (-9, 0, 9))
+                    + "</CrossSect>" for s in (1020.0, 1170.0))
+    cross += '<CrossSect sta="1030"><DesignCrossSectSurf side="left"><CrossSectPnt dataFormat="Slope Distance">2 15</CrossSectPnt></DesignCrossSectSurf></CrossSect>'
+    out.append(b.xml("Dönüş rampası", f"<CrossSects>{cross}</CrossSects>", profile("Rampa", "<PVI>1000 815</PVI>", '<CircCurve length="40" radius="1000">1200 819</CircCurve>', f"<PVI>{b.s} 818</PVI>")))
     c = Axis((E0 + 100, N0 + 400), 0.0)
     c.line(50).spiral(30, INF, 200, 1).arc(200, 10).spiral(30, 200, 90, 1).arc(90, 20).spiral(40, 90, INF, 1).line(20)
     out.append(c.xml("Yumurta"))
     # üç daireli kavşak kolu: toplam dönüş 300°'den çok; km 12+345,678'de başlar
     f = Axis((E0 + 420, N0 + 260), math.radians(20), 12345.678)
     f.line(40).spiral(30, INF, 70, 1).arc(70, 130).spiral(25, 70, 40, 1).arc(40, 100).spiral(20, 40, 90, 1).arc(90, 40).spiral(40, 90, INF, 1).line(30)
-    out.append(f.xml("Kavşak kolu", profile("Kol", "<PVI>12345.678 815</PVI>", '<ParaCurve length="80">12500 819</ParaCurve>', f"<PVI>{f.s} 817</PVI>")))
+    f1, f2, f3 = f.circles()
+    banks = "".join(f"<Superelevation><FullSuperSta>{c[0]}</FullSuperSta><FullSuperelev>{e}</FullSuperelev><RunoffSta>{c[1]}</RunoffSta></Superelevation>" for c, e in ((f1, 6), (f2, 8), (f3, 4)))
+    out.append(f.xml("Kavşak kolu", banks, profile("Kol", "<PVI>12345.678 815</PVI>", '<ParaCurve length="80">12500 819</ParaCurve>', f"<PVI>{f.s} 817</PVI>")))
     # yaysız birleşen klotoidler; sağa yumurta, bir ucunda klotoid yok
     g = Axis((E0 + 420, N0 + 100), 0.0)
     g.line(40).spiral(50, INF, 100, 1).spiral(35, 100, INF, 1).line(30).arc(60, -35).spiral(20, 60, 140, -1).arc(140, -15).line(25)
@@ -166,13 +212,31 @@ def shapes():
             f'<PlanFeatures><PlanFeature name="şev üstü"><CoordGeom><Line><Start>{N0 + 10} {E0 + 400} 814</Start><End>{N0 + 10} {E0 + 440} 815</End></Line>'
             f'<Curve rot="ccw"><Start>{N0 + 10} {E0 + 440} 815</Start><Center>{N0 + 30} {E0 + 440} 816</Center><End>{N0 + 30} {E0 + 460} 817</End></Curve><Line><Start pntRef="YOK"/><End pntRef="N1"/></Line></CoordGeom>'
             '<Feature code="FeatureLine"><Property label="layer" value="SEV_USTU"/></Feature></PlanFeature></PlanFeatures>\n'
-            f'<Survey><CgPoints><CgPoint pntRef="N1">{N0 + 31} {E0 + 21} 812.5</CgPoint></CgPoints></Survey>\n'
-            '<PipeNetworks><PipeNetwork name="yağmur suyu"><Pipes/></PipeNetwork></PipeNetworks>')
+            f'<Survey><CgPoints><CgPoint pntRef="N1">{N0 + 31} {E0 + 21} 812.5</CgPoint></CgPoints></Survey>\n' + pipes())
+
+
+def pipes():
+    """Yağmur suyu: iki düz boru, kutu kesitli boru, ara noktalı yay boru, bacası olmayan boru; ikinci ağın kendi birimi var."""
+    x, y = E0 + 500, N0 + 300
+    struct = lambda n, p, rim, *inv: (f'<Struct name="{n}"{f" elevRim={chr(34)}{rim}{chr(34)}" if rim else ""} elevSump="808">{p}<CircStruct diameter="1000"/>'
+                                      + "".join(f'<Invert elev="{z}" flowDir="{d}" refPipe="{q}"/>' for q, z, d in inv) + "</Struct>")
+    center = lambda dx, dy: f"<Center>{y + dy} {x + dx}</Center>"
+    pipe = lambda n, a, b, shape, more="": f'<Pipe name="{n}" refStart="{a}" refEnd="{b}">{shape}{more}</Pipe>'
+    circle = lambda d: f'<CircPipe diameter="{d}" thickness="50"/>'
+    storm = (struct("B1", center(0, 0), 812.5, ("P1", 810, "out")) + struct("B2", center(40, 30), 812, ("P1", 809.75, "in"), ("P2", 809.7, "out"), ("P4", 809.7, "out"))
+             + struct("B3", center(40, 80), "", ("P2", 809.2, "in"), ("P3", 809.1, "out")) + struct("B4", '<Center pntRef="N2"/>', 811, ("P3", 808.5, "in"), ("P4", 808.6, "in")))
+    lines = (pipe("P1", "B1", "B2", circle(300)) + pipe("P2", "B2", "B3", '<RectPipe width="1200" height="800"/>')
+             + pipe("P3", "B3", "B1", circle(400), f"<Center>{y + 40 + 40 / math.sqrt(2)} {x + 40 / math.sqrt(2)}</Center>")
+             + pipe("P4", "B2", "YOK", circle(400)))
+    other = struct("Y1", center(0, 100), 812) + struct("Y2", center(-10, 100), 812)
+    return (f'<PipeNetworks><PipeNetwork name="yağmur suyu" pipeNetType="storm"><Structs>{storm}</Structs><Pipes>{lines}</Pipes></PipeNetwork>'
+            f'<PipeNetwork name="içme" pipeNetType="water"><Structs>{other}</Structs><Pipes><Units><Metric linearUnit="meter" diameterUnit="centimeter"/></Units>'
+            f'{pipe("1", "Y1", "Y2", circle(11))}</Pipes></PipeNetwork></PipeNetworks>')
 
 
 if __name__ == "__main__":
     text = ('<?xml version="1.0" encoding="UTF-8"?>\n<LandXML xmlns="http://www.landxml.org/schema/LandXML-1.2" version="1.2" date="2026-01-01" time="00:00:00">\n'
-            '<Units><Metric areaUnit="squareMeter" linearUnit="meter" volumeUnit="cubicMeter" temperatureUnit="celsius" pressureUnit="milliBars"/></Units>\n'
+            '<Units><Metric areaUnit="squareMeter" linearUnit="meter" volumeUnit="cubicMeter" temperatureUnit="celsius" pressureUnit="milliBars" diameterUnit="millimeter" widthUnit="millimeter" heightUnit="millimeter"/></Units>\n'
             f"<CgPoints>\n{points()}\n</CgPoints>\n<Alignments>\n{alignments()}</Alignments>\n{shapes()}\n<Surfaces>\n{surfaces()}\n</Surfaces>\n</LandXML>\n")
     with open(f"{sys.argv[1]}/sentetik.xml", "w", encoding="utf-8") as f:
         f.write(text)

@@ -48,7 +48,7 @@ fn written(c: &mut Check, source: &str, file: &Path) -> std::io::Result<()> {
     let doc = pegax_io::read_file(source.as_ref()).map_err(Error::other)?;
     let tin = pegax_model::tessellate(&doc, Default::default()).tin.ok_or_else(|| Error::other(format!("{source}: yüzey yok")))?;
     let mut out = vec![];
-    pegax_landxml::write::write(&mut out, ["2026-01-01", "00:00:00"], &[("Yüzey \"1\" <a&b>", &tin)], &[])?;
+    pegax_landxml::write::write(&mut out, ["2026-01-01", "00:00:00"], &[("Yüzey \"1\" <a&b>", &tin)], &mut [])?;
     let (want, got) = (std::fs::read_to_string(file)?, String::from_utf8(out).map_err(Error::other)?);
     let line = file.display().to_string();
     c.num(&line, "satır sayısı", &want.lines().count().to_string(), got.lines().count() as f64);

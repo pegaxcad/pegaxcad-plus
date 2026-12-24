@@ -25,6 +25,21 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             );
         }
         println!("  {} nokta, {} güzergâh, {} çizgi, {} nesne", x.points.len(), x.alignments.len(), x.shapes.len(), doc.entities.len());
+        for a in x.alignments.iter().filter(|a| a.sections.len() + a.banking.len() > 0) {
+            let of = |what: &str| doc.layers.iter().position(|l| l.name == format!("{}_KESIT{what}", a.name)).is_some();
+            println!(
+                "  {:?}: {} kesit yüzeyi {:?}, {} dever {:?}",
+                a.name,
+                a.sections.len(),
+                [of(""), of("_TASARIM")],
+                a.banking.len(),
+                a.banking
+            );
+        }
+        for n in &x.networks {
+            let sizes: std::collections::BTreeSet<String> = n.pipes.iter().map(|p| format!("{:?}", p.size)).collect();
+            println!("  boru ağı {:?}: {} baca, {} boru {sizes:?}", n.name, n.structures.len(), n.pipes.len());
+        }
         doc.notes.iter().for_each(|n| println!("  not {} {:?}", n.code, n.args));
         for r in x.routes() {
             let what = r.obstacle.map_or_else(|| format!("{} some, {} düşey some", r.pis.len(), r.pvis.len()), |o| format!("✗ {o:?}"));

@@ -6,7 +6,7 @@ import { Stations } from "./stations";
 type Pvi = { s: string; z: string; l: string };
 /** Yol ayarlarının yazılı hali. */
 export interface RoadForm {
-  pis: { x: number; y: number; r: string; ls: string; ls2: string; r2: string; lm: string; la: string }[];
+  pis: { x: number; y: number; r: string; ls: string; ls2: string; r2: string; lm: string; la: string; e: string; e2: string }[];
   /** yolun başındaki istasyon; boşsa 0. `pvis` ve `station` buna göredir */
   start: string;
   /** istasyonların şimdi göre yazılı olduğu başlangıç; `start` geçersizken son geçerlisi */
@@ -24,7 +24,7 @@ export interface RoadForm {
   curveCorrection: boolean;
 }
 /** Tek daireli some noktası; yarıçap ve klotoid önerilir. */
-export const plainPi = (x: number, y: number) => ({ x, y, r: "", ls: "", ls2: "", r2: "", lm: "", la: "" });
+export const plainPi = (x: number, y: number) => ({ x, y, r: "", ls: "", ls2: "", r2: "", lm: "", la: "", e: "", e2: "" });
 export const EMPTY_ROAD: RoadForm = {
   pis: [], start: "", base: 0, equations: [], pvis: [], class: "2", topo: "rolling", numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, ""])) as Record<RoadNumber, string>,
   station: "", superelevation: true, widening: true, curveCorrection: false,
@@ -36,9 +36,11 @@ const ZERO: RoadNumber[] = ["median", "shoulder", "crossfall", "pavement", "ditc
 const BENCH: RoadNumber[] = ["cutBenchHeight", "cutBenchWidth", "fillBenchHeight", "fillBenchWidth"];
 const okNumber = (k: RoadNumber, v: number | null) =>
   v === null || (k === "benchSlope" ? Math.abs(v) <= 50 : BENCH.includes(k) ? v >= 0.5 || (v === 0 && k.endsWith("Height")) : ZERO.includes(k) ? v >= 0 : v > 0);
-const CURVE = ["r", "ls", "ls2", "r2", "lm", "la"] as const;
+const CURVE = ["r", "ls", "ls2", "r2", "lm", "la", "e", "e2"] as const;
 type CurveField = (typeof CURVE)[number];
 const okLength = (v: number | null) => v === null || v >= 0;
+/** dever, % */
+const okBank = (v: number | null) => v === null || (v >= 0 && v <= 15);
 const okValue = (v: number | null) => v !== null && Number.isFinite(v);
 
 /** Alanlardan biri geçersizse undefined; yol yoksa null. */
@@ -51,7 +53,7 @@ export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
   const station = parseNumber(f.station);
   const equations = f.equations.map((e) => ({ at: parseNumber(e.at), ahead: parseNumber(e.ahead), decreasing: e.decreasing }));
   if (!equations.every((e) => okValue(e.at) && okValue(e.ahead))) return undefined;
-  if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => CURVE.every((k) => okLength(p[k]))) || !okValue(start)) return undefined;
+  if (!numbers.every(([k, v]) => okNumber(k, v)) || !pis.every((p) => CURVE.every((k) => okLength(p[k])) && okBank(p.e) && okBank(p.e2)) || !okValue(start)) return undefined;
   if (!pvis.every((p) => okValue(p.s) && okValue(p.z) && okLength(p.l)) || (station !== null && !okValue(station))) return undefined;
   return {
     ...(Object.fromEntries(numbers) as Record<RoadNumber, number | null>),
@@ -137,7 +139,7 @@ function problemText(p: RoadReport["problems"][number]): string {
 }
 
 /** Dosyadaki güzergâhın alınamama nedeni ya da notu. */
-export const routeNote = (n: RouteNote) => t(`route_${n.kind}` as MessageKey, km(n.s ?? 0), formatNumber(n.distance ?? 0, 3), n.name ?? "");
+export const routeNote = (n: RouteNote) => t(`route_${n.kind}` as MessageKey, km(n.s ?? 0), formatNumber(n.distance ?? 0, 3), n.name ?? "", String(n.count ?? 0));
 
 /** Güzergâhı yola koyar; genişlik, hız gibi ayarlar kalır. */
 export const withRoute = (f: RoadForm, r: Route): RoadForm => ({ ...f, ...lines(r), station: "" });
@@ -325,8 +327,14 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
           {form.pis.slice(1, -1).map((p, i) => {
             const c = report?.curves.find((c) => c.at === i + 1);
             const name = c ? t("roadPi", String(i + 2), formatNumber((c.delta * 180) / Math.PI, 2), c.t === c.t2 ? formatNumber(c.t, 2) : `${formatNumber(c.t, 2)} / ${formatNumber(c.t2, 2)}`) : t("roadPiPlain", String(i + 2));
-            const second = opened === i + 1 || !!(p.r2 || p.lm || p.la);
             const label = (k: MessageKey) => `S${i + 2} ${t(k)}`;
+            const second = opened === i + 1 || !!(p.r2 || p.lm || p.la || p.e2);
+            const rate = c && report?.rates[report.curves.indexOf(c)];
+            const bank = (k: "e" | "e2", name: MessageKey) => (
+              <span className={k} title={t("roadBankTitle")}>
+                {input(p[k], label(name), okBank(parseNumber(p[k])), rate ? `e ${formatNumber(rate[k === "e" ? 0 : 1], 1)}` : t(name), (v) => setPi(i + 1, { [k]: v }))}
+              </span>
+            );
             return (
               <div className="points" key={i}>
                 <span className="name">{name}</span>
@@ -341,8 +349,10 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
                     {input(p.la, label("roadArc"), okLength(parseNumber(p.la)), c ? formatNumber(c.m1 - c.sc, 2) : t("roadArc"), (la) => setPi(i + 1, { la }))}
                   </>
                 )}
-                <button className="second" aria-label={label(second ? "roadSecondRemove" : "roadSecond")} title={t("roadSecondTitle")}
-                  onClick={() => (second ? (setSecond(null), setPi(i + 1, { r2: "", lm: "", la: "" })) : setSecond(i + 1))}>{t(second ? "roadSecondRemove" : "roadSecond")}</button>
+                {bank("e", "roadBank")}
+                {second && bank("e2", "roadBank2")}
+                <button className={second ? "second" : "second beside"} aria-label={label(second ? "roadSecondRemove" : "roadSecond")} title={t("roadSecondTitle")}
+                  onClick={() => (second ? (setSecond(null), setPi(i + 1, { r2: "", lm: "", la: "", e2: "" })) : setSecond(i + 1))}>{t(second ? "roadSecondRemove" : "roadSecond")}</button>
               </div>
             );
           })}

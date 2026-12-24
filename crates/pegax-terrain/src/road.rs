@@ -136,6 +136,8 @@ pub struct RoadReport {
     pub problems: Vec<Problem>,
     pub length: f64,
     pub curves: Vec<Curve>,
+    /// `curves` sırasıyla iki dairenin deveri, % ([`Design::curve_rates`])
+    pub rates: Vec<[f64; 2]>,
     /// kullanılan düşey some noktaları, sıralı
     pub pvis: Vec<Pvi>,
     pub issues: Vec<Issue>,
@@ -174,6 +176,7 @@ impl RoadReport {
             problems: d.as_ref().err().cloned().unwrap_or_default(),
             length: d_ok.map_or(0.0, |d| d.alignment.length),
             curves: d_ok.map_or(vec![], |d| d.alignment.curves.iter().map(|c| c.shifted(start)).collect()),
+            rates: d_ok.map_or(vec![], Design::curve_rates),
             pvis: d_ok.map_or(vec![], |d| d.profile.pvis.iter().map(|p| Pvi { s: p.s + start, ..*p }).collect()),
             issues: w.map_or(vec![], |w| w.issues.iter().map(|i| Issue { s0: i.s0 + start, s1: i.s1 + start, ..i.clone() }).collect()),
             cut: table.map_or(0.0, |t| t.cut),

@@ -54,7 +54,7 @@ export interface Route {
   remarks: RouteNote[];
 }
 /** `pegax_landxml::Obstacle` ya da `Remark` */
-export type RouteNote = { kind: string; s?: number; distance?: number; name?: string };
+export type RouteNote = { kind: string; s?: number; distance?: number; name?: string; count?: number };
 export const landxmlRoutes = (path: string) => invoke<Route[]>("landxml_routes", { path });
 /** Çizim okunurken çıkan notlar (`pegax_model::document::Note`), çevrilmiş. */
 export const drawingNotes = async () =>
@@ -123,6 +123,8 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
     r2: number | null;
     /** iki daire arasındaki klotoid ve birinci dairenin yay boyu */
     lm: number | null; la: number | null;
+    /** dairelerin deveri, %; null: tasarım hızından */
+    e: number | null; e2: number | null;
   }[];
   /** yolun başındaki istasyon; `pvis` ve `station` buna göredir */
   start: number;
@@ -144,6 +146,8 @@ export interface RoadReport {
     at: number; r: number; r2: number; ls: number; lm: number; ls2: number; delta: number; dir: number; t: number; t2: number; external: number;
     ts: number; sc: number; m1: number; m2: number; cs: number; st: number;
   }[];
+  /** `curves` sırasıyla iki dairenin deveri, % */
+  rates: [number, number][];
   pvis: { s: number; z: number; l: number }[];
   issues: { s0: number; s1: number; severity: "info" | "warning" | "error"; rule: string; values: (number | null)[]; reference: string }[];
   cut: number;

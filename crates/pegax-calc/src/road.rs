@@ -186,6 +186,21 @@ struct Bend {
     widening: f64,
     /// kurbun ikinci dairesi sonraki `Bend`'dir: arada tam değerden tam değere doğrusal geçilir
     linked: bool,
+    /// dever elle verildiyse kendisi ve el kitabının istediği, %
+    given: Option<[f64; 2]>,
+}
+
+/// Bir dairenin deveri, istasyonlar yolun başından.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Banking {
+    /// dış yan çatı eğimindeyken ve yatayken; komşu kurbun geçişiyle birleşiyorsa yoktur
+    pub entry: Option<[f64; 2]>,
+    /// tam deverin başı ve sonu
+    pub full: [f64; 2],
+    /// dış yan yatayken ve çatı eğimindeyken
+    pub exit: Option<[f64; 2]>,
+    /// %
+    pub e: f64,
 }
 
 /// Tasarım. İçerideki bütün istasyonlar yolun başından ölçülür; `start` yalnız gösterirken eklenir.
@@ -289,6 +304,45 @@ impl Design {
         out
     }
 
+    /// Deverli daireler; çatı eğiminde kalan kurp yoktur.
+    pub fn banking(&self) -> Vec<Banking> {
+        let en = self.used.crossfall / 100.0;
+        let bends: Vec<&Bend> = self.bends.iter().filter(|b| b.state != Super::Crown).collect();
+        let joined = |i: usize| match (bends.get(i), bends.get(i + 1)) {
+            (Some(a), Some(b)) => b.full[0] - steps(b, 0, en)[0].0 < a.full[1] + steps(a, 1, en)[0].0,
+            _ => false,
+        };
+        let row = |(i, b): (usize, &&Bend)| {
+            let entry = [b.full[0] - steps(b, 0, en)[0].0, b.full[0] - b.runoff[0]];
+            let exit = [b.full[1] + b.runoff[1], b.full[1] + steps(b, 1, en)[0].0];
+            Banking {
+                entry: (i == 0 || !joined(i - 1)).then_some(entry),
+                full: b.full,
+                exit: (!joined(i)).then_some(exit),
+                e: b.given.map_or((b.e * 1e11).round() / 1e9, |g| g[0]),
+            }
+        };
+        bends.iter().enumerate().map(row).collect()
+    }
+
+    /// Her kurbun iki dairesindeki dever, %; çatı eğiminde kalanda 0. Tek dairede ikisi aynıdır.
+    pub fn curve_rates(&self) -> Vec<[f64; 2]> {
+        let rate = |b: &Bend| if b.state == Super::Crown { 0.0 } else { b.e * 100.0 };
+        let mut out: Vec<[f64; 2]> = vec![];
+        for (i, b) in self.bends.iter().enumerate() {
+            match out.last_mut().filter(|_| i > 0 && self.bends[i - 1].linked) {
+                Some(last) => last[1] = rate(b),
+                None => out.push([rate(b); 2]),
+            }
+        }
+        out
+    }
+
+    /// Elle verilen deverler: dairenin başı, sonu, deveri ve el kitabının istediği (%).
+    pub(crate) fn given_banking(&self) -> impl Iterator<Item = ([f64; 2], f64, f64)> + '_ {
+        self.bends.iter().filter_map(|b| b.given.map(|[e, need]| (b.full, e, need)))
+    }
+
     /// Platform kenarının eksenden uzaklığı.
     pub fn half_width(&self, side: &Side) -> f64 {
         self.used.median + self.used.lanes + side.widening + self.used.shoulder
@@ -297,11 +351,12 @@ impl Design {
 
 /// Kurbun daireleri; iki dairelide dever ve genişletme ara klotoid boyunca birinden ötekine geçer.
 fn bends(c: &Curve, u: &Used, class: &RoadClass, r: &Road) -> Vec<Bend> {
+    let given = &r.pis[c.at];
     if !c.compound() {
-        return vec![bend(c, u, class, r)];
+        return vec![bend(c, u, class, r, given.e)];
     }
-    let mut a = bend(&Curve { cs: c.m1, ls2: c.lm, ..*c }, u, class, r);
-    let mut b = bend(&Curve { r: c.r2, sc: c.m2, ls: c.lm, ..*c }, u, class, r);
+    let mut a = bend(&Curve { cs: c.m1, ls2: c.lm, ..*c }, u, class, r, given.e);
+    let mut b = bend(&Curve { r: c.r2, sc: c.m2, ls: c.lm, ..*c }, u, class, r, given.e2);
     a.linked = true;
     // dever farkı için gereken rakortman; ara klotoide sığmayan kısmı yatık (deveri az) dairededir
     let steep = if a.e >= b.e { &a } else { &b };
@@ -325,10 +380,20 @@ fn runoff(u: &Used, class: &RoadClass, e: f64) -> f64 {
     standard::lr(u.speed, e, if class.divided { 2.0 } else { 1.0 }, 3.5).max(1.0)
 }
 
-fn bend(c: &Curve, u: &Used, class: &RoadClass, r: &Road) -> Bend {
+/// Elle verilebilen en büyük dever, %.
+const MAX_BANK: f64 = 15.0;
+
+fn bend(c: &Curve, u: &Used, class: &RoadClass, r: &Road, given: Option<f64>) -> Bend {
     let lanes = if class.divided { 2.0 } else { 1.0 };
     let (e, state) =
         if r.superelevation { standard::superelevation(u.speed, c.r, u.emax, u.crossfall) } else { (u.crossfall, Super::Crown) };
+    let given = given.filter(|e| r.superelevation && e.is_finite() && *e >= 0.0).map(|e| e.min(MAX_BANK));
+    let known = given.map(|g| [g, e]);
+    let (e, state) = match given {
+        Some(0.0) => (u.crossfall, Super::Crown),
+        Some(e) => (e, Super::Full),
+        None => (e, state),
+    };
     // rakortman: klotoid boyunca (sığmazsa aliymandan başlar); klotoidsiz kurpta bir kısmı aliymanda (Tablo 3-15)
     let lr = runoff(u, class, e);
     let part = |ls: f64| if ls > 0.0 { (ls.max(lr), 0.0) } else { (lr, (1.0 - standard::lr_on_tangent(u.speed, lanes)) * lr) };
@@ -343,7 +408,15 @@ fn bend(c: &Curve, u: &Used, class: &RoadClass, r: &Road) -> Bend {
         full: [(c.sc + inside_in).min(mid), (c.cs - inside_out).max(mid)],
         widening: if widening.is_nan() { 0.0 } else { widening },
         linked: false,
+        given: known,
     }
+}
+
+/// Girişte (0) ya da çıkışta (1) tam deverden uzaklıklar ve dış yanın oradaki eğimi: çatı kalkmaya başlar, iki yan eşitlenir.
+fn steps(b: &Bend, end: usize, en: f64) -> [(f64, f64); 2] {
+    let runoff = b.runoff[end];
+    let per = if b.e > 0.0 { runoff / b.e } else { 0.0 };
+    [(runoff + per * en, -en), (per * (b.e - en).max(0.0), en.min(b.e))]
 }
 
 /// Kurplar arasında çatı eğimine dönülür; geçişleri çakışan iki kurp arasında tam deverden tam devere doğrusal dönülür.
@@ -358,12 +431,7 @@ fn crossfall(bends: &[Bend], en: f64) -> Vec<[f64; 3]> {
         }
     };
     let bends: Vec<&Bend> = bends.iter().filter(|b| b.state != Super::Crown).collect();
-    // girişte (0) ya da çıkışta (1) tam deverden `d` uzaklıktaki düğümler: çatı kalkar, iki yan eşitlenir, çatı eğimi
-    let steps = |b: &Bend, end: usize| {
-        let runoff = b.runoff[end];
-        let per = if b.e > 0.0 { runoff / b.e } else { 0.0 };
-        [(runoff + per * en, -en), (per * (b.e - en).max(0.0), en.min(b.e))]
-    };
+    let steps = |b: &Bend, end: usize| steps(b, end, en);
     let mut out: Vec<[f64; 3]> = vec![];
     for (i, b) in bends.iter().enumerate() {
         let start = b.full[0] - steps(b, 0)[0].0;
@@ -438,6 +506,40 @@ mod tests {
             }
             last = now;
         }
+    }
+
+    /// Elle verilen dever tam olarak uygulanır, 0 çatıyı bırakır; el kitabınınkinden az ya da azamiden çoksa bildirilir.
+    #[test]
+    fn given_superelevation() {
+        use crate::check::{check, Rule};
+        let of = |e: Option<f64>, on: bool| {
+            let pis = [(0.0, 0.0, None, None), (500.0, 0.0, Some(200.0), Some(60.0)), (900.0, 400.0, None, None)];
+            design(&pis, |r| (r.speed, r.pis[1].e, r.superelevation) = (Some(60.0), e, on))
+        };
+        let rules = |d: &Design| -> Vec<(Rule, Vec<f64>)> {
+            let ours = |r: &Rule| matches!(r, Rule::SuperelevationLow | Rule::SuperelevationHigh);
+            check(d).into_iter().filter(|i| ours(&i.rule)).map(|i| (i.rule, i.values)).collect()
+        };
+        let need = standard::superelevation(60.0, 200.0, 8.0, 2.0).0;
+        let mid = |d: &Design| d.sides((d.alignment.curves[0].sc + d.alignment.curves[0].cs) / 2.0).map(|s| s.slope);
+        let d = of(Some(3.5), true);
+        assert!((mid(&d)[0] + 0.035).abs() < 1e-12 && (mid(&d)[1] - 0.035).abs() < 1e-12);
+        assert_eq!(rules(&d), [(Rule::SuperelevationLow, vec![3.5, need])]);
+        // geçiş: dış yan `entry[0]`'da çatı eğiminde, `entry[1]`'de yatay, `full[0]`'da tam deverde
+        let b = d.banking()[0];
+        for (s, q) in
+            b.entry.unwrap().into_iter().zip([-0.02, 0.0]).chain([(b.full[0], 0.035)]).chain(b.exit.unwrap().into_iter().zip([0.0, -0.02]))
+        {
+            assert!((d.sides(s)[1].slope - q).abs() < 1e-12, "{s} {q}");
+        }
+        assert!((b.e - 3.5).abs() < 1e-12 && d.sides(b.entry.unwrap()[0] - 1.0)[1].slope == -0.02);
+        assert_eq!(rules(&of(Some(9.0), true)), [(Rule::SuperelevationHigh, vec![9.0, 8.0])]);
+        assert_eq!(mid(&of(Some(0.0), true)), [-0.02, -0.02]);
+        assert_eq!(rules(&of(Some(0.0), true)), [(Rule::SuperelevationLow, vec![0.0, need])]);
+        assert_eq!(mid(&of(Some(5.0), false)), [-0.02, -0.02]);
+        assert_eq!(rules(&of(None, true)), []);
+        assert_eq!(rules(&of(Some(need), true)), []);
+        assert_eq!(mid(&of(Some(need), true)), mid(&of(None, true)));
     }
 
     /// Art arda ters kurplar: araya çatı eğimi girmeden tam deverden tam devere düzlem olarak dönülür.

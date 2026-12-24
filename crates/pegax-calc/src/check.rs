@@ -67,6 +67,9 @@ pub enum Rule {
     /// görülen, gereken mesafe; artan ya da azalan istasyon yönünde gidişte ([`crate::sight`])
     SightAhead,
     SightBack,
+    /// elle verilen dever %, el kitabının istediği; dever %, azami
+    SuperelevationLow,
+    SuperelevationHigh,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -389,6 +392,15 @@ pub fn check(d: &Design) -> Vec<Issue> {
     let mut seen: Vec<Issue> = vec![];
     out.retain(|i| !seen.contains(i) && (seen.push(i.clone()), true).1);
     out.extend(vertical(&c, &v));
+    for ([s0, s1], e, need) in d.given_banking() {
+        let mut add =
+            |severity, rule, limit| out.push(Issue { s0, s1, severity, rule, values: vec![e, limit], reference: "Tablo 3-12–3-14" });
+        if e > u.emax + 0.01 {
+            add(Severity::Warning, Rule::SuperelevationHigh, u.emax);
+        } else if e < need - 0.05 && need > u.crossfall {
+            add(Severity::Warning, Rule::SuperelevationLow, need);
+        }
+    }
     sort(&mut out);
     out
 }

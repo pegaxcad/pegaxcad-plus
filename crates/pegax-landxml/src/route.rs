@@ -38,6 +38,12 @@ pub enum Remark {
     /// istasyon eşitliği tutarsız ya da istasyonlar yolun başından azalıyor: eşitliksiz alındı
     Equations,
     NoProfile,
+    /// kurpların deveri dosyadan alındı; geçiş boyları tasarım hızından bulunur
+    Superelevation,
+    /// dosyadaki deverlerden bu kadarının yerinde kurp yok; alınmadı
+    SuperelevationUnplaced {
+        count: usize,
+    },
     /// dairesel düşey kurplar aynı boyda parabol alındı
     Circular,
 }
@@ -134,7 +140,7 @@ fn line(a: P2, b: P2) -> Option<Part> {
 }
 
 /// Eleman boyu.
-fn length(e: &Element) -> f64 {
+pub(crate) fn length(e: &Element) -> f64 {
     match e {
         Element::Line([a, b]) => hypot(b[0] - a[0], b[1] - a[1]),
         Element::Curve { a, b, c, r, left } => {
@@ -431,7 +437,7 @@ fn deviation(a: &Alignment, axis: &Axis) -> f64 {
 
 /// Düşey some noktaları. Bakışımsız kurp, tepesinde birleşen iki parabol olduğundan iki some
 /// noktasıyla aynen yazılır.
-fn vertical(p: &Profile) -> Vec<Pvi> {
+pub(crate) fn vertical(p: &Profile) -> Vec<Pvi> {
     let mut v: Vec<Vertex> = p.vertices.clone();
     v.sort_by(|a, b| a.s.total_cmp(&b.s));
     v.dedup_by(|b, a| b.s - a.s < 1e-3);
@@ -481,12 +487,37 @@ fn equations(a: &Alignment) -> Option<(f64, Vec<Equation>)> {
     Some((first, station::within(&all, a.start, end).iter().map(|e| Equation { at: e.at + first, ..*e }).collect()))
 }
 
+/// Dosyadaki deveri, tam olduğu yerdeki daireye koyar; kurbu olmayanların sayısını verir.
+fn bank(a: &Alignment, pis: &mut [Pi]) -> usize {
+    let Ok(axis) = Axis::new(pis, || 0.0, |_| 0.0) else { return a.banking.len() };
+    let mut used = vec![false; a.banking.len()];
+    let mut of = |[from, to]: [f64; 2]| {
+        let mid = a.start + (from + to) / 2.0;
+        // dairenin ortası tam deverin içinde; sonu yazılmamışsa tam dever dairede başlar
+        let holds = |b: &crate::Banking| match b.to {
+            Some(t) => (b.from - JOINED..=t + JOINED).contains(&mid),
+            None => (a.start + from - JOINED..a.start + to).contains(&b.from),
+        };
+        let i = a.banking.iter().position(holds)?;
+        used[i] = true;
+        Some(a.banking[i].e)
+    };
+    for c in &axis.curves {
+        pis[c.at].e = of([c.sc, c.m1]);
+        if c.compound() {
+            pis[c.at].e2 = of([c.m2, c.cs]);
+        }
+    }
+    used.iter().filter(|u| !**u).count()
+}
+
 impl LandXml {
     /// Dosyadaki güzergâhlar, dosya sırasıyla.
     pub fn routes(&self) -> Vec<Route> {
         let mut out = vec![];
         for a in &self.alignments {
-            let axis = convert(a);
+            let mut axis = convert(a);
+            let unplaced = axis.as_mut().map_or(0, |(pis, _)| bank(a, pis));
             let found = equations(a);
             let known_equations = found.is_some();
             let (shift, equations) = found.unwrap_or_default();
@@ -509,6 +540,12 @@ impl LandXml {
                         r.pis = pis.clone();
                         if *distance > SILENT {
                             r.remarks.push(Remark::Deviation { distance: *distance });
+                        }
+                        if unplaced < a.banking.len() {
+                            r.remarks.push(Remark::Superelevation);
+                        }
+                        if unplaced > 0 {
+                            r.remarks.push(Remark::SuperelevationUnplaced { count: unplaced });
                         }
                         if p.vertices.is_empty() {
                             r.remarks.push(Remark::NoProfile);
