@@ -2276,6 +2276,7 @@ dependencies = [
  "pegax-io",
  "pegax-landxml",
  "pegax-model",
+ "pegax-ncz",
  "pegax-pipe",
  "pegax-plot",
  "pegax-survey",

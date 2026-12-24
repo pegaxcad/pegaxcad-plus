@@ -14,6 +14,8 @@ import { CommandLine, type Line } from "./CommandLine";
 import { named, type Command, type Menu } from "./commands";
 import { EditPanel, type EditHandle, type Modes, type Tool } from "./EditPanel";
 import { Explorer, NO_TERRAIN } from "./Explorer";
+import { ImportView } from "./ImportView";
+import { LayersView } from "./LayersView";
 import { Header } from "./Header";
 import { Ribbon, type RibbonItem } from "./Ribbon";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
@@ -58,7 +60,7 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import">("");
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -376,7 +378,7 @@ export function App() {
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
   /** tam ekran hesap ekranı açık */
-  const space = tool === "volume" || tool === "pit" || tool === "grading";
+  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import";
   const go = (what: typeof tool) => setTool((v) => (v === what ? "" : what));
   const openSurvey = (tab: SurveyTab) => {
     setSurveyTab({ tab });
@@ -406,7 +408,7 @@ export function App() {
   const panel = (key: "plot" | "survey" | "cadastre" | "utility" | "junction" | "volume" | "pit" | "grading", names: string) => command(t(key), () => go(key), { names, hint: t(`${key}Title`), on: tool === key });
   const about = async () => setMessage({ kind: "done", title: "PegaXCad+", text: t("helpAboutText", await getVersion().catch(() => "")) });
   const tasks: Command[] = [
-    command(t("taskImport"), () => openSurvey("points"), { names: "gnss csv txt import" }),
+    command(t("taskImport"), () => setTool("import"), { names: "gnss csv txt import" }),
     command(t("taskArea"), () => setTool("cadastre"), { names: "parsel alan listesi" }),
     command(t("taskVolume"), () => setTool("volume"), { names: "volume kazi dolgu" }),
     command(t("taskExport"), () => openSurvey("points"), { names: "koordinat ozet export" }),
@@ -430,6 +432,7 @@ export function App() {
     ] },
     { title: t("menuView"), items: [
       command(t("zoomAll"), zoomAll, { hint: t("zoomAllTitle"), keys: "Home", names: "z zoom" }),
+      command(t("layers"), () => go("layers"), { hint: t("layersHint"), on: tool === "layers", names: "la layer katman tabaka" }),
       command(t("solid"), openSolid, { hint: t("solidTitle"), on: tool === "solid", names: "3b 3d solid uc boyut" }),
       null,
       command(t("modeSnap"), () => setMode({ snap: !modes.snap }), { keys: "F3", on: modes.snap, names: "osnap" }),
@@ -513,7 +516,7 @@ export function App() {
       </Header>
       <Ribbon disabled={off} tool={editing ? drawTool : ""} layers={layers} layer={layer} onPick={pickRibbon} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
       <main>
-        {drawing && <Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain}
+        {drawing && <Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => setTool("layers")}
           modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} />}
         <div className="center">
         <div className="stage" ref={setStage}>
@@ -575,6 +578,12 @@ export function App() {
         {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
         {drawing && tool === "pit" && <PitView key={`k${opened}`} {...calculation} settings={modules.pit} onChange={changeModule("pit")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} />}
         {drawing && tool === "grading" && <GradingView key={`g${opened}`} {...calculation} settings={modules.grading} onChange={changeModule("grading")} />}
+        {drawing && tool === "layers" && <LayersView file={fileName(path || project)} visible={visible} onVisible={setVisible} current={layer} onCurrent={setLayer} selected={editPanel.current?.selected() ?? []} run={runEdit} revision={edit.revision} onClose={close} onMessage={setMessage} />}
+        {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={() => openSurvey("points")}
+          onDrawn={async (at) => {
+            await refresh();
+            canvas.current?.frame(at);
+          }} />}
         {space && <div className="spacenotice">{notice}</div>}
       </main>
       <footer data-renderer={renderer}>

@@ -229,6 +229,7 @@ pub struct Layer {
     pub lineweight: i32,
     /// sürekli ise yok
     pub linetype: Option<String>,
+    pub locked: bool,
 }
 
 pub struct Model<'a> {
@@ -262,6 +263,7 @@ impl<'a> Model<'a> {
             let o = &mut m.layers[k];
             o.color = l.saved.color;
             o.visible = l.saved.visible;
+            o.locked = l.locked;
             if l.saved.lineweight != -3 {
                 o.lineweight = l.saved.lineweight;
             }
@@ -467,7 +469,7 @@ fn ignored(e: &EntRef) -> bool {
 }
 
 fn new_layer(name: &str) -> Layer {
-    Layer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, linetype: None }
+    Layer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, linetype: None, locked: false }
 }
 
 /// AutoCAD'in ad kuralları: yasak karakterler `_` olur, boş ad "0".

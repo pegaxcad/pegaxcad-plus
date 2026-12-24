@@ -11,7 +11,7 @@ use pegax_survey::solve::Kind as Role;
 use pegax_survey::{book, gsi, solve, transform, traverse, Format, Listed, Settings, Solution, P2};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Önizlemede gösterilen satır.
@@ -33,6 +33,23 @@ pub enum Job {
         geoid: bool,
         average: bool,
         layer: String,
+        /// listedeki sağa–yukarı değerlerin sistemi; yoksa `crs`
+        #[serde(default)]
+        source: Option<i32>,
+        /// yalnız bu adlar ortalanır (`average` yerine)
+        #[serde(default)]
+        merge: Option<Vec<String>>,
+        /// alınmayacak noktaların listedeki sırası
+        #[serde(default)]
+        skip: HashSet<usize>,
+    },
+    /// Almadan önce denetler: dönüştürülmüş noktalar, yinelenen adlar, kot sapmaları, sistemin dışında kalanlar.
+    Check {
+        path: PathBuf,
+        format: Option<Format>,
+        source: Option<i32>,
+        crs: i32,
+        geoid: bool,
     },
     /// Çizimin görünen noktalarını yazar.
     Export {
@@ -99,10 +116,16 @@ fn list(text: &str, format: Option<Format>) -> (points::List, Format) {
     let f = format.unwrap_or_else(|| points::sniff(text));
     (points::read(text, &f), f)
 }
+/// Denetim tablosundaki satır ve haritadaki nokta sayısının sınırı.
+const TABLE: usize = 200;
+const MAPPED: usize = 20_000;
+/// Komşularından bundan az ayrılan kot bildirilmez, m.
+const DZ: f64 = 1.0;
+
 /// Coğrafi konumu çizimin sistemine, elipsoit yüksekliğini kota çevirir; geoidi bilinmeyen yer sayılır.
-fn ground(p: &mut Listed, crs: &Crs, geoid: bool) -> bool {
-    let place = if p.geographic { p.at } else { crs.inverse(p.at[0], p.at[1]) };
-    if p.geographic {
+fn ground(p: &mut Listed, source: &Crs, crs: &Crs, geoid: bool) -> bool {
+    let place = if p.geographic { p.at } else { source.inverse(p.at[0], p.at[1]) };
+    if p.geographic || source.epsg != crs.epsg {
         p.at = crs.forward(place[0], place[1]);
     }
     if let (Some(h), true) = (p.z, p.ellipsoidal && geoid) {
@@ -132,11 +155,17 @@ impl Work {
                     book: raw.map(|r| (book::write(&r.book, r.angle), r.angle)),
                 })
             }
-            Job::Import { path, format, crs, geoid, average, layer } => {
+            Job::Import { path, format, crs, geoid, average, layer, source, merge, skip } => {
                 let crs = system(crs)?;
+                let source = source.map_or(Ok(crs), system)?;
                 let mut l = list(&load(&path)?, format).0;
-                let missing = l.points.iter_mut().filter_map(|p| (!ground(p, crs, geoid)).then_some(())).count();
-                if average {
+                let missing = l.points.iter_mut().filter_map(|p| (!ground(p, source, crs, geoid)).then_some(())).count();
+                l.points = l.points.into_iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, p)| p).collect();
+                if let Some(names) = merge {
+                    let names: HashSet<String> = names.into_iter().collect();
+                    let (same, rest): (Vec<_>, Vec<_>) = l.points.into_iter().partition(|p| names.contains(&p.name));
+                    l.points = points::average(&same).0.into_iter().chain(rest).collect();
+                } else if average {
                     l.points = points::average(&l.points).0;
                 }
                 if l.points.iter().any(|p| !p.at.iter().all(|v| v.is_finite())) {
@@ -144,6 +173,48 @@ impl Work {
                 }
                 let (added, replaced) = self.place(&l.points, &layer)?;
                 Ok(json!({ "added": added, "replaced": replaced, "missing": missing }))
+            }
+            Job::Check { path, format, source, crs, geoid } => {
+                let crs = system(crs)?;
+                let source = source.map_or(Ok(crs), system)?;
+                let bytes = std::fs::read(&path).map_err(|e| TaskError::new("io", e))?;
+                let (l, format) = list(&pegax_survey::decode(&bytes), format);
+                let mut placed = l.points.clone();
+                let missing = placed.iter_mut().filter_map(|p| (!ground(p, source, crs, geoid)).then_some(())).count();
+                let unseen = |p: &Listed| {
+                    let g = crs.inverse(p.at[0], p.at[1]);
+                    !p.at.iter().all(|v| v.is_finite()) || !crs.contains(g[0], g[1])
+                };
+                let far: HashSet<usize> = (0..placed.len()).filter(|i| unseen(&placed[*i])).collect();
+                let mut repeats = points::average(&placed).1;
+                repeats.sort_by(|a, b| b.spread.total_cmp(&a.spread));
+                let again: HashSet<&str> = repeats.iter().map(|r| &r.name[..]).collect();
+                let mut odd = points::outliers(&placed, DZ);
+                let odds: HashSet<usize> = odd.iter().map(|o| o.0).collect();
+                let state = |i: usize| match () {
+                    _ if far.contains(&i) => "outside",
+                    _ if odds.contains(&i) => "level",
+                    _ if again.contains(&placed[i].name[..]) => "repeat",
+                    _ => "good",
+                };
+                // sorunlu satırlar komşularıyla; azsa baştan
+                let hit = |i: &usize| (i.saturating_sub(1)..(i + 2).min(placed.len())).any(|k| state(k) != "good");
+                let mut rows: BTreeSet<usize> = (0..placed.len()).filter(hit).take(TABLE).collect();
+                rows.extend((0..placed.len()).take(ROWS.saturating_sub(rows.len())));
+                let row = |i: usize| {
+                    let (a, p) = (&l.points[i], &placed[i]);
+                    json!({ "index": i, "name": p.name, "from": a.at, "h": a.z, "at": p.at, "z": p.z, "code": p.code, "state": state(i) })
+                };
+                odd.sort_by(|a, b| b.1.abs().total_cmp(&a.1.abs()));
+                let level = |(i, dz): &(usize, f64)| json!({ "index": i, "name": placed[*i].name, "at": placed[*i].at, "dz": dz });
+                let finite = |p: &P2| p.iter().all(|v| v.is_finite());
+                Ok(json!({
+                    "utf8": std::str::from_utf8(&bytes).is_ok(), "format": format, "count": placed.len(), "bad": l.bad, "missing": missing,
+                    "geographic": l.points.iter().any(|p| p.geographic), "ellipsoidal": l.points.iter().any(|p| p.ellipsoidal),
+                    "repeats": repeats, "outside": far.len(), "levels": odd.iter().map(level).collect::<Vec<_>>(),
+                    "rows": rows.into_iter().map(row).collect::<Vec<_>>(),
+                    "points": placed.iter().step_by(placed.len().div_ceil(MAPPED).max(1)).map(|p| p.at).filter(finite).collect::<Vec<_>>(),
+                }))
             }
             Job::Export { path, format, crs, visible } => {
                 let good = path.extension().is_some_and(|e| ["txt", "csv", "ncn", "xyz"].iter().any(|k| e.eq_ignore_ascii_case(k)));

@@ -347,9 +347,17 @@ export interface Traverse {
 export type SurveyFit = { fit: { scale: P2; turn: number; residuals: P2[]; s0: number | null } | null; names: string[]; bad: number[] };
 /** `missing`: geoidi bilinmeyen ya da dönüştürülemeyen */
 export type SurveyDrawn = { added: number; replaced: number; missing: number };
+/** İçe aktarmadan önceki denetim; `from` listedeki, `at` çizimin sistemindeki değer. */
+export interface PointCheck {
+  utf8: boolean; format: PointFormat; count: number; bad: number[]; missing: number; geographic: boolean; ellipsoidal: boolean; outside: number;
+  repeats: SurveyPreview["repeats"]; levels: { index: number; name: string; at: P2; dz: number }[];
+  rows: { index: number; name: string; from: P2; h: number | null; at: P2; z: number | null; code: string; state: "good" | "repeat" | "level" | "outside" }[];
+  points: P2[];
+}
 type SurveyJob =
   | { do: "read"; path: string; format: PointFormat | null }
-  | { do: "import"; path: string; format: PointFormat | null; crs: number; geoid: boolean; average: boolean; layer: string }
+  | { do: "import"; path: string; format: PointFormat | null; crs: number; geoid: boolean; average: boolean; layer: string; source?: number | null; merge?: string[]; skip?: number[] }
+  | { do: "check"; path: string; format: PointFormat | null; source: number | null; crs: number; geoid: boolean }
   | { do: "export"; path: string; format: PointFormat; crs: number; visible: readonly boolean[] }
   | { do: "known" | "apply"; settings: SurveySettings; visible: readonly boolean[] }
   | { do: "solve" | "traverse" | "fit"; settings: SurveySettings }
@@ -563,7 +571,7 @@ export type Change =
   | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null }
   | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string }
   | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string }
-  | { cmd: "layer"; name: string; color: number };
+  | { cmd: "layer"; name: string; color?: number; lineweight?: number; linetype?: string; locked?: boolean };
 /** `pegax_edit::request::State` */
 export interface EditState {
   revision: number;
@@ -571,7 +579,7 @@ export interface EditState {
   canRedo: boolean;
   stale: boolean;
   hidden: Hidden;
-  layers: { name: string; color: number; visible: boolean; count: number }[];
+  layers: { name: string; color: number; visible: boolean; count: number; locked: boolean; lineweight: number; linetype: string }[];
   added: number[];
   skipped: number;
 }
@@ -587,6 +595,16 @@ export interface Info {
   single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
+/** `pegax_project::layers` */
+export interface LayerSummary { kinds: Record<string, number>; closed: number; area: number; flat: number }
+type LayerRing = { id: number; ring: P2[] };
+export interface LayerLevels {
+  prefix: string; prefixes: [string, number][]; texts: number; layers: string[]; repeated: number; total: number;
+  items: (LayerRing & { z: number })[]; conflicts: LayerRing[]; missing: LayerRing[];
+}
+export const layerJob = <T>(job: { do: "names" } | { do: "summary"; layer: string } | { do: "levels"; layer: string; prefix: string | null } | { do: "setLevels"; layer: string; prefix: string }) => task<T>("layers", { job });
+export const layerLinetypes = () => edit<string[]>({ cmd: "linetypes" });
+export const layersOf = (ids: number[]) => edit<number[]>({ cmd: "layersOf", ids });
 export const change = (c: Change) => edit<EditState>(c);
 export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[]) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible });
 export const editPick = (x: number, y: number, max: number, visible: readonly boolean[]) => edit<number | null>({ cmd: "pick", x, y, max, visible });

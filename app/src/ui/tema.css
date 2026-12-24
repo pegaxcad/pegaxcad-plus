@@ -83,6 +83,7 @@
   --soil-0: #6b8e23;
   --soil-1: #c08552;
   --soil-2: #8c96a1;
+  --locked: #f5a524;
   /* yazı tipleri */
   --font: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
@@ -108,4 +109,24 @@
   --radius: 6px;
   --radius-small: 5px;
   --radius-box: 8px;
+}
+
+/* tam ekran sayfalar (3-Layers, 2-Import): tasarımda ana ekrandan bir ton açık */
+.page {
+  --ground: #0e1116;
+  --panel: #12161c;
+  --bar: #161b22;
+  --line: #262d36;
+  --control: #2f3742;
+  --rule: #222a33;
+  --text-menu: #c9d3dd;
+  --muted: #9aa4af;
+  --faint: #5b6672;
+  --hover: #1f2630;
+  --picked: #132733;
+  --size: 13px;
+  --pagebar: 55px;
+  --layerside: 340px;
+  --steps: 220px;
+  --step-done: #1f2a1f;
 }

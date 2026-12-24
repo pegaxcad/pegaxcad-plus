@@ -28,6 +28,7 @@ interface Props {
   /** açık modüllerin adları; tıklanınca paneli açılır */
   modules: Command[];
   onTerrain(road: boolean): void;
+  onLayers(): void;
   epsg: number;
   /** imlecin yeri; App doğrudan yazar */
   place: { lat: Ref<HTMLOutputElement>; lon: Ref<HTMLOutputElement>; geoid: Ref<HTMLOutputElement> };
@@ -46,7 +47,7 @@ const saved = (): Branch[] => {
 };
 const signed = (v: number) => `${v > 0 ? "+" : ""}${formatNumber(v, 1)} m³`;
 
-export function Explorer({ name, layers, visible, onVisible, points, terrain, modules, onTerrain, epsg, place, tasks }: Props) {
+export function Explorer({ name, layers, visible, onVisible, points, terrain, modules, onTerrain, onLayers, epsg, place, tasks }: Props) {
   const [open, setOpen] = useState(saved);
   const is = (b: Branch) => open.includes(b);
   const toggle = (b: Branch) => {
@@ -83,6 +84,7 @@ export function Explorer({ name, layers, visible, onVisible, points, terrain, mo
               <div className="row">
                 <button onClick={() => all(true)}>{t("allOn")}</button>
                 <button onClick={() => all(false)}>{t("allOff")}</button>
+                <button onClick={onLayers} title={t("layersHint")}>{t("layersManage")}</button>
               </div>
               <ul>
                 {layers.map((l, i) => (

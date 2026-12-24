@@ -22,6 +22,7 @@ pegax-geom.workspace = true
 pegax-io.workspace = true
 pegax-landxml.workspace = true
 pegax-model.workspace = true
+pegax-ncz.workspace = true
 pegax-plot.workspace = true
 pegax-survey.workspace = true
 pegax-terrain.workspace = true

@@ -210,8 +210,10 @@ impl Reader {
             lineweight: -3,
             saved: LayerState::default(),
             linetype: None,
+            locked: false,
         });
         let l = &mut self.doc.layers[k];
+        l.locked = r.int(70) & 4 != 0;
         if let Some(w) = lineweight(r) {
             (l.lineweight, l.saved.lineweight) = (w, w);
         } else if r.has(extra::LAYER_LINEWEIGHT) {

@@ -1,7 +1,7 @@
 //! Nokta listeleri ve alet dosyaları. Leica örnekleri "GSI Online", Nikon örneği "Nivo Series Instruction Manual"
 //! kılavuzlarındandır.
 
-use pegax_survey::points::{average, degrees, read, sniff, write, Column::*, Format, Separator};
+use pegax_survey::points::{average, degrees, outliers, read, sniff, write, Column::*, Format, Separator};
 use pegax_survey::solve::{solve, Settings};
 use pegax_survey::{gsi, transform, Angle};
 
@@ -197,4 +197,33 @@ fn transforms_find_their_parameters() {
     let (pairs, _) = transform::parse("a 0 0 5 5\nb 1 1 6 6\nc 2 2 7 7\n");
     assert!(transform::fit(&pairs, true).is_none() && transform::fit(&pairs[..1], false).is_none());
     assert!((transform::fit(&pairs[..2], false).unwrap().s0).is_none());
+}
+
+/// Eğimli yüzeyde düşük kotlu tek nokta bulunur; eğim, alanın kenarı ve yinelenen nokta sapma değildir.
+#[test]
+fn a_wrong_level_stands_out() {
+    for slope in [0.0, 0.05, 1.0] {
+        let point = |k: usize| {
+            let (x, y) = ((k % 20) as f64 * 5.0, (k / 20) as f64 * 5.0);
+            let wave = 0.05 * (k as f64 * 12.9898).sin();
+            pegax_survey::Listed { at: [420_000.0 + x, 4_183_000.0 + y], z: Some(950.0 + slope * x + wave), ..Default::default() }
+        };
+        let mut p: Vec<_> = (0..400).map(point).collect();
+        assert_eq!(outliers(&p, 1.0), []);
+        p.push(p[57].clone());
+        let drop = 14.0 + 200.0 * slope;
+        *p[210].z.as_mut().unwrap() -= drop;
+        let found = outliers(&p, 1.0);
+        assert_eq!(found.iter().map(|o| o.0).collect::<Vec<_>>(), [210], "{slope}");
+        assert!((found[0].1 + drop).abs() < 0.2 + 3.0 * slope);
+    }
+    assert_eq!(outliers(&[], 1.0), []);
+}
+
+/// Başlıksız ondalık derece: altı ve daha çok basamak. Az basamaklı küçük sayılar yerel koordinattır.
+#[test]
+fn decimal_degrees_without_a_header() {
+    let of = |s: &str| sniff(s).columns;
+    assert_eq!(of("P1,37.7781423,29.0915871,958.214,ZEMIN\nP2,37.7782187,29.0917322,958.507,ZEMIN\n"), [Name, Lat, Lon, Height, Code]);
+    assert_eq!(of("P1,37.778,29.092,958.214,ZEMIN\nP2,37.779,29.093,958.507,ZEMIN\n"), [Name, East, North, Z, Code]);
 }

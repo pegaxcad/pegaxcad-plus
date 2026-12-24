@@ -25,6 +25,7 @@ export interface EditHandle {
   /** Çizgi çizilirken tek harfli seçenekler (kapat, yay); kullanıldıysa doğru. */
   option(letter: string): boolean;
   addLayer(name: string, color: number): void;
+  selected(): number[];
 }
 export type Action = "undo" | "redo" | "delete" | "explode" | "join" | "all";
 /** Durum çubuğundaki kipler. */
@@ -656,6 +657,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     },
     enter,
     option,
+    selected: () => c.ids,
     addLayer: (name, color) => void act({ cmd: "layer", name, color }, "keep").then((s) => {
       const found = s?.layers.find((l) => l.name.toLocaleUpperCase(locale) === name.toLocaleUpperCase(locale));
       if (found) onLayer(found.name);

@@ -215,7 +215,13 @@ pub fn sniff(text: &str) -> Format {
     if width >= start + 2 {
         // yukarı değer (kuzey) sağa değerden büyüktür: 1 000 000'u aşan sütun; ayırt edilemezse Netcad sırası Y X
         let north_first = mid[start].is_some_and(|a| a.abs() > 1e6) && mid[start + 1].is_some_and(|b| b.abs() < 1e6);
-        let geo = (start..start + 2).all(|i| mid[i].is_none() && column(i).all(|s| degrees(s).is_some()));
+        let sexagesimal = (start..start + 2).all(|i| mid[i].is_none() && column(i).all(|s| degrees(s).is_some()));
+        // ondalık derece: sınırların içinde ve en az 6 basamak (1e-6° ≈ 0,1 m); metre bu kadar basamakla yazılmaz
+        let decimal = |i: usize, most: f64| {
+            let fine = |s: &str| s.rsplit_once(['.', ',']).is_some_and(|(_, d)| d.trim().len() >= 6);
+            column(i).next().is_some() && column(i).all(|s| fine(s) && number(s).is_some_and(|v| v.abs() <= most))
+        };
+        let geo = sexagesimal || (decimal(start, 90.0) && decimal(start + 1, 180.0));
         (columns[start], columns[start + 1]) = match (geo, north_first) {
             (true, _) => (Column::Lat, Column::Lon),
             (_, true) => (Column::North, Column::East),
@@ -339,4 +345,61 @@ pub fn average(points: &[Listed]) -> (Vec<Listed>, Vec<Repeat>) {
     };
     let out = groups.iter().map(mean).collect();
     (out, repeats)
+}
+
+/// Kot sapması aranırken bakılan komşu sayısı.
+const NEAR: usize = 8;
+
+/// Kotu komşularından belirgin ayrılan noktalar: sırası ve komşu ortancasından farkı, m. En yakın 8 noktanın kot ortancası
+/// alınır; fark hem `limit`'ten hem de komşuların kendi yayılımının (ortanca mutlak sapma, 1,4826 ile) 5 katından büyükse
+/// bildirilir. Yayılım eğimi de içerdiğinden dik arazi sapma sayılmaz. Ölçüt öneridir; karar kullanıcınındır.
+pub fn outliers(points: &[Listed], limit: f64) -> Vec<(usize, f64)> {
+    let known = points.iter().enumerate().filter_map(|(i, p)| Some((i, p.at, p.z?)));
+    let list: Vec<(usize, P2, f64)> = known.filter(|p| p.1.iter().all(|v| v.is_finite())).collect();
+    if list.len() <= NEAR / 2 {
+        return vec![];
+    }
+    let low = [0, 1].map(|k| list.iter().fold(f64::INFINITY, |m, p| m.min(p.1[k])));
+    let size = [0, 1].map(|k| list.iter().fold(f64::NEG_INFINITY, |m, p| m.max(p.1[k])) - low[k]);
+    // hücrede ortalama iki nokta; noktalar tek doğru üzerindeyse uzunluktan
+    let n = list.len() as f64;
+    let cell = (size[0] * size[1] * 2.0 / n).sqrt().max(size[0].max(size[1]) * 2.0 / n).max(1e-6);
+    let key = |p: P2| [0, 1].map(|k| ((p[k] - low[k]) / cell).floor() as i64);
+    let mut grid: HashMap<[i64; 2], Vec<usize>> = HashMap::new();
+    list.iter().enumerate().for_each(|(k, p)| grid.entry(key(p.1)).or_default().push(k));
+    let median = |v: &mut [f64]| {
+        v.sort_by(f64::total_cmp);
+        (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.0
+    };
+    let mut out = vec![];
+    let mut near: Vec<(f64, f64)> = vec![];
+    for (k, (index, at, z)) in list.iter().enumerate() {
+        let c = key(*at);
+        near.clear();
+        // halka halka; altı hücreden uzaktaki küme komşu sayılmaz
+        for r in 0..=6i64 {
+            for i in -r..=r {
+                for j in (-r..=r).filter(|j| i.abs().max(j.abs()) == r) {
+                    let here = grid.get(&[c[0] + i, c[1] + j]).into_iter().flatten();
+                    near.extend(here.filter(|q| **q != k).map(|q| (distance(*at, list[*q].1), list[*q].2)));
+                }
+            }
+            // sonraki halkada daha yakını olabilir: yeterince nokta bakılan karenin içinde kalmalı
+            if near.iter().filter(|q| q.0 <= r as f64 * cell).count() >= NEAR {
+                break;
+            }
+        }
+        if near.len() < NEAR / 2 {
+            continue;
+        }
+        near.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let mut v: Vec<f64> = near.iter().take(NEAR).map(|q| q.1).collect();
+        let mid = median(&mut v);
+        v.iter_mut().for_each(|q| *q = (*q - mid).abs());
+        let spread = 1.4826 * median(&mut v);
+        if (z - mid).abs() > limit.max(5.0 * spread) {
+            out.push((*index, z - mid));
+        }
+    }
+    out
 }

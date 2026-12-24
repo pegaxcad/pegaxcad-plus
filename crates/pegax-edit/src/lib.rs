@@ -17,7 +17,7 @@ pub use track::Track;
 pub use transform::{flatten, transform};
 
 use pegax_geom::Affine;
-use pegax_model::{Document, Drawing, Entity, Kind, Layer, NameId};
+use pegax_model::{Document, Drawing, Entity, Kind, Layer, LineType, LineTypeElement, LineTypeRecord, NameId};
 use prims::{dist, Box4, El, Prim, P2, P3};
 use serde::{Deserialize, Serialize};
 pub use shown::Hidden;
@@ -39,6 +39,8 @@ pub enum Fault {
     NotTouching,
     /// geçersiz sayı
     Invalid,
+    /// nesne kilitli katmanda
+    Locked,
 }
 
 /// Bir komutun değiştirdikleri.
@@ -52,6 +54,34 @@ struct Step {
     counts: Vec<i32>,
 }
 
+/// Katmanın değişen özellikleri; boş alan olduğu gibi kalır.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct LayerStyle {
+    /// ARGB
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub color: Option<i32>,
+    /// 1/100 mm; −3 varsayılan
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub lineweight: Option<i32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub linetype: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub locked: Option<bool>,
+}
+
+/// DXF ve DWG'nin tanıdığı kalınlıklar, 1/100 mm.
+pub const LINEWEIGHTS: [i32; 24] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
+
+/// Çizimde bulunmasa da verilebilen çizgi tipleri: ad ve parçalar (+ çizgi, − boşluk, 0 nokta), kâğıt mm'si; ISO oranlarında.
+pub const LINETYPES: [(&str, &[f64]); 5] = [
+    ("DASHED", &[12.0, -3.0]),
+    ("HIDDEN", &[6.0, -3.0]),
+    ("CENTER", &[24.0, -3.0, 6.0, -3.0]),
+    ("DASHDOT", &[12.0, -3.0, 0.0, -3.0]),
+    ("DOT", &[0.0, -3.0]),
+];
+
 /// Belgenin açıldığı halinden farkı: projeye ve kurtarma kopyasına yazılır.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Changes {
@@ -63,10 +93,13 @@ pub struct Changes {
     /// eklenen ya da değişen katmanlar: ad, renk (ARGB)
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub layers: Vec<(String, i32)>,
+    /// katmanların değişen kalınlığı, çizgi tipi ve kilidi
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub styles: Vec<(String, LayerStyle)>,
 }
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.added.is_empty() && self.layers.is_empty()
+        self.removed.is_empty() && self.added.is_empty() && self.layers.is_empty() && self.styles.is_empty()
     }
 }
 
@@ -74,7 +107,7 @@ pub struct Editor {
     doc: Document,
     /// açılan çizimin nesne sayısı ve katmanları
     base: u32,
-    base_layers: Vec<(String, i32)>,
+    base_layers: Vec<Layer>,
     steps: Vec<Step>,
     /// uygulanmış adım sayısı
     at: usize,
@@ -132,7 +165,7 @@ impl Editor {
         for l in &drawing.layers[doc.layers.len().min(drawing.layers.len())..] {
             doc.add_layer(&l.name, l.color as u32);
         }
-        let base_layers = doc.layers.iter().map(|l| (l.name.clone(), l.color)).collect();
+        let base_layers = doc.layers.clone();
         let e = Editor {
             base: doc.entities.len() as u32,
             base_layers,
@@ -172,10 +205,28 @@ impl Editor {
         self.stale |= self.differ.len() > REBUILD;
     }
 
+    fn locked(&self, id: u32) -> bool {
+        let name = self.doc.entities.get(id as usize).layer();
+        let Some(name) = self.doc.name(name).filter(|_| self.doc.layers.iter().any(|l| l.locked)) else { return false };
+        self.doc.layers.iter().any(|l| l.locked && l.name.to_uppercase() == name.to_uppercase())
+    }
+    /// Kilitli katmandakileri çıkarır; sayılarını verir.
+    pub(crate) fn unlocked(&self, ids: &mut Vec<u32>) -> Result<usize, Fault> {
+        let n = ids.len();
+        ids.retain(|i| !self.alive(*i) || !self.locked(*i));
+        if ids.is_empty() && n > 0 {
+            return Err(Fault::Locked);
+        }
+        Ok(n - ids.len())
+    }
+
     /// Tek adımda siler ve ekler; eklenenlerin sıralarını verir.
     pub fn commit(&mut self, removed: Vec<u32>, added: &[Entity]) -> Result<Vec<u32>, Fault> {
         if removed.is_empty() && added.is_empty() {
             return Err(Fault::Nothing);
+        }
+        if removed.iter().any(|i| self.locked(*i)) {
+            return Err(Fault::Locked);
         }
         let first = self.doc.entities.len() as u32;
         for e in added {
@@ -234,34 +285,76 @@ impl Editor {
         s.added.for_each(|id| self.mark(id, back));
         s.removed.iter().for_each(|id| self.mark(*id, !back));
         for (k, old, new) in s.layers {
-            self.stale |= old.color != new.color;
+            self.stale |= looks(&old) != looks(&new);
             self.doc.layers[k] = if back { old } else { new };
         }
     }
 
-    /// Katman ekler ya da rengini değiştirir.
-    pub fn set_layer(&mut self, name: &str, argb: i32) -> Result<(), Fault> {
+    /// Katmana verilebilecek çizgi tipleri: çizimdekiler ve [`LINETYPES`].
+    pub fn linetypes(&self) -> Vec<String> {
+        let mut out: Vec<String> = vec!["Continuous".into()];
+        let own = self.doc.line_types().iter().map(|l| l.name.as_str());
+        for n in own.chain(LINETYPES.iter().map(|l| l.0)) {
+            if !out.iter().any(|o| o.to_uppercase() == n.to_uppercase()) {
+                out.push(n.to_owned());
+            }
+        }
+        out
+    }
+    /// Çizgi tipinin tanımı çizimde yoksa bilinenlerden eklenir.
+    fn define(&mut self, name: &str) -> Result<(), Fault> {
+        let upper = name.to_uppercase();
+        if upper == "CONTINUOUS" || self.doc.line_type_id(&upper).is_some() {
+            return Ok(());
+        }
+        let (n, dashes) = LINETYPES.iter().find(|l| l.0 == upper).ok_or(Fault::Invalid)?;
+        let total = dashes.iter().map(|d| d.abs()).sum();
+        let part = |len: &f64| LineTypeElement { len: *len, flags: 0, scale: 1.0, rot: 0.0, dx: 0.0, dy: 0.0, text: None };
+        self.doc.set_line_type(LineType { name: upper, total, elements: dashes.iter().map(part).collect() });
+        self.doc.line_type_records.push(LineTypeRecord { name: (*n).into(), description: String::new(), total, dashes: dashes.to_vec() });
+        Ok(())
+    }
+
+    /// Katman ekler ya da özelliklerini değiştirir.
+    pub fn set_layer(&mut self, name: &str, style: &LayerStyle) -> Result<(), Fault> {
         let name = name.trim();
         if name.is_empty() || name.chars().any(|c| c.is_control() || "<>/\\\":;?*|=`".contains(c)) {
             return Err(Fault::Invalid);
         }
-        let argb = argb | 0xFF00_0000u32 as i32;
+        if style.lineweight.is_some_and(|w| w != -3 && !LINEWEIGHTS.contains(&w)) {
+            return Err(Fault::Invalid);
+        }
+        if let Some(l) = &style.linetype {
+            self.define(l)?;
+        }
         let n = self.doc.layers.len();
-        self.doc.add_layer(name, argb as u32);
-        if self.doc.layers.len() > n {
+        self.doc.add_layer(name, 0xFFFF_FFFF);
+        let fresh = self.doc.layers.len() > n;
+        let k = self.doc.layers.iter().position(|l| l.name.to_uppercase() == name.to_uppercase()).ok_or(Fault::Invalid)?;
+        let old = self.doc.layers[k].clone();
+        let mut new = old.clone();
+        if let Some(c) = style.color {
+            let argb = c | 0xFF00_0000u32 as i32;
+            (new.color, new.saved.color) = (argb, argb);
+        }
+        if let Some(w) = style.lineweight {
+            (new.lineweight, new.saved.lineweight) = (w, w);
+        }
+        if style.linetype.is_some() {
+            new.linetype.clone_from(&style.linetype);
+        }
+        new.locked = style.locked.unwrap_or(old.locked);
+        if fresh {
             // geri alınınca katman boş kalır; adım, kaydedilmemiş değişikliği gösterir
+            self.doc.layers[k] = new;
             self.push_step(vec![], 0..0, vec![]);
             return Ok(());
         }
-        let k = self.doc.layers.iter().position(|l| l.name.to_uppercase() == name.to_uppercase()).ok_or(Fault::Invalid)?;
-        let old = self.doc.layers[k].clone();
-        if old.color == argb {
+        if new == old {
             return Ok(());
         }
-        let mut new = old.clone();
-        (new.color, new.saved.color) = (argb, argb);
         self.doc.layers[k] = new.clone();
-        self.stale = true;
+        self.stale |= looks(&old) != looks(&new);
         self.push_step(vec![], 0..0, vec![(k, old, new)]);
         Ok(())
     }
@@ -295,7 +388,8 @@ impl Editor {
     /// Dönüştürür; `copy` ise asılları kalır. Dönüştürülemeyen nesne atlanır, sayısı ikinci değerdir.
     pub fn transform(&mut self, ids: &[u32], t: &Affine, copy: bool) -> Result<(Vec<u32>, usize), Fault> {
         finite(&[t.a, t.b, t.c, t.d, t.e, t.f])?;
-        let ids = self.group(ids);
+        let mut ids = self.group(ids);
+        let locked = if copy { 0 } else { self.unlocked(&mut ids)? };
         let (mut done, mut out) = (vec![], vec![]);
         for id in &ids {
             let mut e = self.entity(*id)?;
@@ -310,7 +404,7 @@ impl Editor {
         if done.is_empty() {
             return Err(if ids.is_empty() { Fault::Nothing } else { Fault::Unsupported });
         }
-        let skipped = ids.len() - done.len();
+        let skipped = locked + ids.len() - done.len();
         Ok((self.commit(if copy { vec![] } else { done }, &out)?, skipped))
     }
 
@@ -540,11 +634,23 @@ impl Editor {
     pub fn changes(&self) -> Changes {
         let t = &self.doc.entities;
         let deleted = |i: &u32| t.get(*i as usize).is_deleted();
-        let same = |i: usize, l: &Layer| self.base_layers.get(i).is_some_and(|b| b.1 == l.color);
+        let same = |i: usize, l: &Layer| self.base_layers.get(i).is_some_and(|b| b.color == l.color);
+        let style = |i: usize, l: &Layer| {
+            let b = self.base_layers.get(i);
+            let base = b.map_or((-3, None, false), |b| (b.saved.lineweight, b.linetype.clone(), b.locked));
+            let s = LayerStyle {
+                color: None,
+                lineweight: Some(l.saved.lineweight).filter(|w| *w != base.0),
+                linetype: l.linetype.clone().filter(|t| Some(t) != base.1.as_ref()),
+                locked: Some(l.locked).filter(|k| *k != base.2),
+            };
+            (s != LayerStyle::default()).then(|| (l.name.clone(), s))
+        };
         Changes {
             removed: if self.steps.is_empty() { vec![] } else { (0..self.base).filter(deleted).collect() },
             added: (self.base..t.len() as u32).filter(|i| !deleted(i)).map(|i| Entity::of(&self.doc, &t.get(i as usize))).collect(),
             layers: self.doc.layers.iter().enumerate().filter(|(i, l)| !same(*i, l)).map(|(_, l)| (l.name.clone(), l.color)).collect(),
+            styles: self.doc.layers.iter().enumerate().filter_map(|(i, l)| style(i, l)).collect(),
         }
     }
     /// Kaydedilmiş farkı uygular; geri alınamaz. `same`: çizim, fark kaydedildiğindekiyle aynı dosya. Değilse nesne sıraları
@@ -552,11 +658,18 @@ impl Editor {
     pub fn restore(&mut self, c: &Changes, same: bool) -> usize {
         for (name, color) in &c.layers {
             // geçersiz ad yalnız elle bozulmuş dosyada olur
-            let _ = self.set_layer(name, *color);
+            let _ = self.set_layer(name, &LayerStyle { color: Some(*color), ..Default::default() });
         }
+        // kilit sonda: aynı farktaki silme kilitlenmeden önce yapılmıştır
         let removed: Vec<u32> =
             if same { c.removed.iter().copied().filter(|i| *i < self.base && self.alive(*i)).collect() } else { vec![] };
+        // çizimin kendi kilidi de silmeyi durdurmaz: fark, kilit açıkken yapılmış olabilir
+        let locks: Vec<bool> = self.doc.layers.iter_mut().map(|l| std::mem::take(&mut l.locked)).collect();
         let _ = self.commit(removed, &c.added);
+        self.doc.layers.iter_mut().zip(locks).for_each(|(l, k)| l.locked = k);
+        for (name, style) in &c.styles {
+            let _ = self.set_layer(name, style);
+        }
         let id = self.revision();
         self.steps = vec![Step { id, removed: vec![], added: 0..0, layers: vec![], counts: vec![] }];
         self.at = 1;
@@ -570,6 +683,11 @@ impl Editor {
             c.removed.len()
         }
     }
+}
+
+/// Ekranı etkileyen özellikler.
+fn looks(l: &Layer) -> (i32, i32, Option<&str>) {
+    (l.color, l.lineweight, l.linetype.as_deref())
 }
 
 /// Yeni çizim: yalnız "0" katmanı.

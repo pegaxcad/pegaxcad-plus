@@ -124,3 +124,40 @@ fn reports_are_only_text() {
     std::fs::remove_file(path).unwrap();
     assert_eq!(write("x.bat").0.unwrap_err().code, "save_io");
 }
+
+/// İçe aktarma sihirbazının denetimi, `referans/sentetik_gnss.py` ile.
+#[test]
+fn list_is_checked_before_it_is_taken() {
+    let w = Work::blank().0;
+    let format = json!({ "separator": "comma", "columns": ["name", "lat", "lon", "height", "code"], "skip": 0, "decimals": 3 });
+    let check = json!({ "do": "check", "path": sample("saha.csv"), "format": format, "source": null, "crs": 5254, "geoid": true });
+    let r = run(&w, check).unwrap();
+    assert_eq!((&r["count"], &r["bad"], &r["missing"], &r["outside"]), (&json!(1284), &json!([]), &json!(0), &json!(0)));
+    assert_eq!((r["repeats"].as_array().unwrap().len(), &r["repeats"][0]["name"]), (1, &json!("P0457")));
+    // 1e-7° enlem 11,1 mm, 1e-7° boylam 8,8 mm: 14,2 mm
+    assert!((r["repeats"][0]["spread"].as_f64().unwrap() - 0.0142).abs() < 2e-4);
+    let odd = r["levels"].as_array().unwrap();
+    assert_eq!((odd.len(), &odd[0]["name"]), (1, &json!("P1102")));
+    assert!((odd[0]["dz"].as_f64().unwrap() + 14.0).abs() < 0.3);
+    // uyarılı satırlar ve komşuları; önizleme on iki satıra tamamlanır
+    assert_eq!(r["rows"].as_array().unwrap().len(), 12);
+    let states: Vec<_> = r["rows"].as_array().unwrap().iter().filter(|r| r["state"] != "good").map(|r| r["name"].clone()).collect();
+    assert_eq!(states, [json!("P0457"), json!("P0457"), json!("P1102")]);
+    let import = |merge: Value, skip: Value| {
+        json!({ "do": "import", "path": sample("saha.csv"), "format": format, "crs": 5254, "geoid": true, "average": false, "layer": "GNSS",
+                "merge": merge, "skip": skip })
+    };
+    assert_eq!(run(&w, import(json!(["P0457"]), json!([odd[0]["index"]]))).unwrap()["added"], 1282);
+    assert_eq!(run(&w, import(json!([]), json!([]))).unwrap()["added"], 1284);
+
+    // başka sistemdeki liste çizimin sistemine çevrilir; yanlış sistem seçilirse noktalar dışarıda kalır
+    let other = Work::blank().0;
+    let r = json!({ "do": "import", "path": sample("noktalar.csv"), "crs": 5255, "source": 5254, "geoid": false, "average": true, "layer": "N" });
+    run(&other, r).unwrap();
+    let f = other.editor().entity(0).unwrap().f;
+    let crs = |e| pegax_crs::by_epsg(e).unwrap();
+    let back = crs(5255).transform(crs(5254), f[0], f[1]);
+    assert!((back[0] - 465_200.09).abs() < 2e-3 && (back[1] - 4_204_100.26).abs() < 2e-3, "{back:?}");
+    let r = json!({ "do": "check", "path": sample("saha.csv"), "format": format, "source": null, "crs": 5259, "geoid": true });
+    assert_eq!(run(&w, r).unwrap()["outside"], 1284);
+}

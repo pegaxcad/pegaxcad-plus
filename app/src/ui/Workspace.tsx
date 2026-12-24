@@ -15,9 +15,7 @@ export interface SpaceProps {
   onTerrain(): void;
 }
 
-export function Workspace({ name, crumbs, badge, tabs, actions, left, right, children, leftLabel, wide, onClose }: {
-  name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; wide?: boolean; onClose(): void;
-}) {
+function useEscape(onClose: () => void) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) onClose();
@@ -25,6 +23,12 @@ export function Workspace({ name, crumbs, badge, tabs, actions, left, right, chi
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [onClose]);
+}
+
+export function Workspace({ name, crumbs, badge, tabs, actions, left, right, children, leftLabel, wide, onClose }: {
+  name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; wide?: boolean; onClose(): void;
+}) {
+  useEscape(onClose);
   return (
     <div className="space" role="region" aria-label={name}>
       <header className="top">
@@ -38,6 +42,22 @@ export function Workspace({ name, crumbs, badge, tabs, actions, left, right, chi
       <aside className="left" aria-label={leftLabel}>{left}</aside>
       <div className="middle">{children}</div>
       <aside className={wide ? "right wide" : "right"} aria-label={t("spaceResults")}>{right}</aside>
+    </div>
+  );
+}
+
+/** Tasarımdaki tam ekran sayfa (Katmanlar, içe aktarma): üstte adı, altında sayfanın kendi bölümleri. */
+export function Page({ className, name, crumb, back, onClose, children }: { className: string; name: string; crumb: string; back: string; onClose(): void; children: ReactNode }) {
+  useEscape(onClose);
+  return (
+    <div className={`space page ${className}`} role="region" aria-label={name}>
+      <header className="top">
+        <div className="logo" aria-hidden="true">P</div>
+        <strong>{name}</strong>
+        <div className="crumbs">{crumb}</div>
+        <div className="acts"><button onClick={onClose}>{back}</button></div>
+      </header>
+      {children}
     </div>
   );
 }

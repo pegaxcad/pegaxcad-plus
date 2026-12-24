@@ -544,6 +544,16 @@ fn unique(used: &mut HashSet<String>, name: &str, max: usize) -> Vec<u8> {
     s
 }
 
+/// NCZ'ye sığmadığı için kısalan katman adları: asıl ad ve yazılacak ad.
+pub fn shortened<'a>(layers: impl Iterator<Item = &'a str>) -> Vec<(&'a str, String)> {
+    let mut used = HashSet::new();
+    let short = |name: &'a str| {
+        let s = unique(&mut used, if name.is_empty() { "0" } else { name }, LAYER_NAME);
+        (name, encoding_rs::WINDOWS_1254.decode_without_bom_handling(&s).0.into_owned())
+    };
+    layers.map(short).filter(|(a, b)| !a.is_empty() && a.encode_utf16().count() != b.encode_utf16().count()).collect()
+}
+
 /// Tabaka tablosu ve model katmanlarının numaraları. Sığmıyorsa yalnız kullanılanlar yazılır.
 fn layer_table(m: &Model) -> Result<(Vec<u8>, Vec<u8>), Error> {
     let mut used = vec![m.layers.len() <= MAX_LAYERS; m.layers.len()];

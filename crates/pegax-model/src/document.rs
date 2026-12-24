@@ -39,6 +39,8 @@ pub struct Layer {
     pub saved: LayerState,
     /// çizgi tipi adı (dosyadaki yazımıyla)
     pub linetype: Option<String>,
+    /// kilitli katmanın nesneleri değiştirilemez
+    pub locked: bool,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -599,6 +601,7 @@ impl Document {
             lineweight: -3,
             saved: LayerState::default(),
             linetype: None,
+            locked: false,
         });
     }
 
@@ -612,6 +615,7 @@ impl Document {
             lineweight: -3,
             saved: LayerState { color, ..Default::default() },
             linetype: None,
+            locked: false,
         });
         self.intern(name)
     }

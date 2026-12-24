@@ -664,6 +664,9 @@ impl<'m, 'a> Writer<'m, 'a> {
             if !l.visible {
                 f |= 2;
             }
+            if l.locked {
+                f |= 8;
+            }
             if !eq_ignore_case(name, "Defpoints") {
                 f |= 16; // çizdirilir
             }

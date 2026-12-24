@@ -3,13 +3,13 @@
 use crate::prims::{self, dist, El, Prim, P2, P3};
 use crate::shown::Hidden;
 use crate::track::{polyline3, Track};
-use crate::{finite, ops, Editor, Fault};
+use crate::{finite, ops, Editor, Fault, LayerStyle};
 use pegax_geom::math::{atan2, hypot, to_degrees};
 use pegax_geom::Affine;
 use pegax_model::{Entity, Kind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 /// Çizilecek nesne.
 #[derive(Clone, Debug, Deserialize)]
@@ -186,10 +186,17 @@ pub enum Request {
         digits: usize,
         layer: Option<String>,
     },
+    /// katman ekler ya da verilen özelliklerini değiştirir
     Layer {
         name: String,
-        color: i32,
+        #[serde(flatten)]
+        style: LayerStyle,
     },
+    /// seçili nesnelerin katmanları ([`Document::layers`] sırası)
+    LayersOf {
+        ids: Vec<u32>,
+    },
+    Linetypes,
     Undo,
     Redo,
 }
@@ -201,6 +208,9 @@ struct LayerRow<'a> {
     color: i32,
     visible: bool,
     count: u32,
+    locked: bool,
+    lineweight: i32,
+    linetype: &'a str,
 }
 /// Değişiklikten sonraki hal.
 #[derive(Serialize)]
@@ -235,12 +245,20 @@ impl Editor {
             Outline { ids } => return Ok(json!(self.outline(&ids))),
             Info { ids } => return Ok(self.info(&ids)),
             Points => return Ok(json!(self.points())),
+            LayersOf { ids } => {
+                let of = self.layer_index();
+                let list: BTreeSet<usize> =
+                    ids.iter().filter(|i| self.alive(**i)).map(|i| of(self.doc.entities.get(*i as usize).layer())).collect();
+                return Ok(json!(list));
+            }
+            Linetypes => return Ok(json!(self.linetypes())),
             Add { shapes, layer, color } => {
                 let list = shapes.iter().map(|s| shape(s, layer.as_deref(), color)).collect::<Result<Vec<_>, _>>()?;
                 self.commit(vec![], &list)?
             }
             Delete { ids } => {
-                let ids = self.group(&ids);
+                let mut ids = self.group(&ids);
+                skipped = self.unlocked(&mut ids)?;
                 self.commit(ids, &[])?
             }
             Move { ids, d, copy } => self.turned(&ids, &Affine::translate(d[0], d[1]), copy, &mut skipped)?,
@@ -297,7 +315,8 @@ impl Editor {
                 }
             }
             Explode { ids } => {
-                let ids = self.group(&ids);
+                let mut ids = self.group(&ids);
+                let locked = self.unlocked(&mut ids)?;
                 let (mut done, mut out) = (vec![], vec![]);
                 for id in &ids {
                     let mut e = self.entity(*id)?;
@@ -313,17 +332,18 @@ impl Editor {
                         out.extend(parts);
                     }
                 }
-                skipped = ids.len() - done.len();
+                skipped = locked + ids.len() - done.len();
                 if done.is_empty() {
                     return Err(if ids.is_empty() { Fault::Nothing } else { Fault::Unsupported });
                 }
                 self.commit(done, &out)?
             }
-            Join { ids } => {
+            Join { mut ids } => {
+                let locked = self.unlocked(&mut ids)?;
                 let list = ids.iter().map(|i| self.entity(*i)).collect::<Result<Vec<_>, _>>()?;
                 let made = ops::join(&list)?;
                 let used: Vec<u32> = made.iter().flat_map(|m| m.1.iter().map(|k| ids[*k])).collect();
-                skipped = ids.len() - used.len();
+                skipped = locked + ids.len() - used.len();
                 self.commit(used, &made.into_iter().map(|m| m.0).collect::<Vec<_>>())?
             }
             Split { id, x, y } => {
@@ -337,7 +357,8 @@ impl Editor {
                 self.edit(&[id], |e| vertex(e, index, to))?
             }
             InsertVertex { id, x, y } => self.edit(&[id], |e| insert_vertex(e, [x, y]))?,
-            Props { ids, layer, color, height, z, text } => {
+            Props { mut ids, layer, color, height, z, text } => {
+                skipped = self.unlocked(&mut ids)?;
                 finite(&[height.unwrap_or(1.0), z.unwrap_or(0.0)])?;
                 if height.is_some_and(|h| h <= 0.0) {
                     return Err(Fault::Invalid);
@@ -382,8 +403,8 @@ impl Editor {
                 }
                 self.commit(vec![], &out)?
             }
-            Layer { name, color } => {
-                self.set_layer(&name, color)?;
+            Layer { name, style } => {
+                self.set_layer(&name, &style)?;
                 vec![]
             }
             Undo => {
@@ -407,7 +428,17 @@ impl Editor {
             can_redo: self.at < self.steps.len(),
             stale: self.stale,
             hidden: self.hidden(),
-            layers: rows.map(|(l, count)| LayerRow { name: &l.name, color: l.color, visible: l.visible, count }).collect(),
+            layers: rows
+                .map(|(l, count)| LayerRow {
+                    name: &l.name,
+                    color: l.color,
+                    visible: l.visible,
+                    count,
+                    locked: l.locked,
+                    lineweight: l.saved.lineweight,
+                    linetype: l.linetype.as_deref().filter(|t| !t.is_empty()).unwrap_or("Continuous"),
+                })
+                .collect(),
             added,
             skipped,
         })
