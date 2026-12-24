@@ -188,6 +188,22 @@ pub struct Drawing {
 }
 
 impl Drawing {
+    /// Hesaplanan çizgilerden (eşyükselti, üçgen kenarı…) bindirme. `lines`: katman ve yerel parçalar; renk katmanınkidir.
+    pub fn from_lines(origin: [f64; 2], layers: Vec<DrawLayer>, lines: Vec<(u32, Vec<[f32; 4]>)>) -> Drawing {
+        let mut bounds = Bounds::default();
+        let raw = lines.into_iter().map(|(layer, segs)| {
+            let mut b = RawBucket::new(layer, layers[layer as usize].color, 0);
+            for s in segs {
+                bounds.grow(s[0] as f64 + origin[0], s[1] as f64 + origin[1]);
+                bounds.grow(s[2] as f64 + origin[0], s[3] as f64 + origin[1]);
+                b.add(s, 3, -1, -1);
+            }
+            b
+        });
+        let raw = raw.collect();
+        Drawing { origin, bounds, buckets: finish_buckets(raw, &bounds, origin), layers, ..Default::default() }
+    }
+
     pub fn segment_count(&self) -> usize {
         self.buckets.iter().map(|b| b.segs.len()).sum()
     }

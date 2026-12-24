@@ -5,6 +5,7 @@ import { css } from "../render/texts";
 import { crsList, errorText, fileName, locate, openDrawing, pickFile, pickSavePath, saveDrawing, type Crs } from "./api";
 import { Canvas, type CanvasHandle } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
+import { TerrainPanel, type TerrainHandle } from "./TerrainPanel";
 
 /** TUREF / TM30 */
 const DEFAULT_CRS = 5254;
@@ -17,6 +18,11 @@ export function App() {
   const [working, setWorking] = useState("");
   const [message, setMessage] = useState<{ kind: "error" | "done"; title: string; text: string } | null>(null);
   const [renderer, setRenderer] = useState("");
+  /** açılan çizim sayısı: her çizimde arazi paneli baştan kurulur */
+  const [opened, setOpened] = useState(0);
+  const [terrain, setTerrain] = useState(false);
+  const [overlay, setOverlay] = useState<Drawing | null>(null);
+  const terrainPanel = useRef<TerrainHandle>(null);
   const canvas = useRef<CanvasHandle>(null);
   const east = useRef<HTMLOutputElement>(null);
   const north = useRef<HTMLOutputElement>(null);
@@ -40,6 +46,8 @@ export function App() {
       setWorking(t("loading", name));
       setMessage(null);
       const d = await openDrawing(path);
+      setOverlay(null);
+      setOpened((n) => n + 1);
       setDrawing(d);
       setVisible(d.layers.map((l) => l.visible));
       setPath(path);
@@ -92,6 +100,7 @@ export function App() {
     east.current!.value = p ? formatCoord(p.x) : "–";
     north.current!.value = p ? formatCoord(p.y) : "–";
     cursor.current.at = p;
+    terrainPanel.current?.cursor(p);
     void updatePlace();
   }, []);
 
@@ -134,12 +143,13 @@ export function App() {
         <button onClick={openFile} title={t("openTitle")} disabled={!!working}>{t("open")}</button>
         <button onClick={saveFile} title={t("saveTitle")} disabled={!drawing || !!working}>{t("save")}</button>
         <button onClick={() => canvas.current?.zoomAll()} title={t("zoomAllTitle")} disabled={!drawing}>{t("zoomAll")}</button>
+        <button onClick={() => setTerrain(!terrain)} title={t("terrainTitle")} aria-pressed={terrain} disabled={!drawing}>{t("terrain")}</button>
         <span className="file">{working || fileName(path)}</span>
       </header>
       <main>
         {drawing && <Layers drawing={drawing} visible={visible} onChange={setVisible} />}
         <div className="stage">
-          <Canvas ref={canvas} drawing={drawing} visible={visible} onCursor={showCursor} onRenderer={setRenderer} />
+          <Canvas ref={canvas} drawing={drawing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer} />
           {!drawing && !working && (
             <div className="empty">
               <h1>{t("emptyTitle")}</h1>
@@ -155,6 +165,8 @@ export function App() {
             </div>
           )}
         </div>
+        {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
+        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} onOverlay={setOverlay} />}
       </main>
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>

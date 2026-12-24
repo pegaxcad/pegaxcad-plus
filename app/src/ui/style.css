@@ -40,6 +40,25 @@ li input { accent-color: var(--accent); }
 li i { width: 11px; height: 11px; border: 1px solid #0008; border-radius: 2px; flex: none; }
 li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.terrain { width: 290px; border-right: 0; border-left: 1px solid var(--line); overflow-y: auto; padding-bottom: 12px; }
+.terrain[hidden] { display: none; }
+.terrain > label, .terrain > p { padding: 4px 12px; }
+.terrain .field { display: grid; gap: 3px; color: var(--muted); }
+.terrain .check { display: flex; align-items: center; gap: 8px; }
+.terrain input[type="checkbox"] { accent-color: var(--accent); }
+.terrain select, .terrain input:not([type]) {
+  font: inherit; color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; min-width: 0; width: 100%;
+}
+.terrain input[aria-invalid="true"] { border-color: #c25555; }
+.terrain .warn { color: var(--accent); }
+.terrain h2 { border-top: 1px solid var(--line); margin-top: 8px; }
+.terrain h2:first-child { border-top: 0; margin-top: 0; }
+.terrain dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 0 12px; }
+.terrain dt { color: var(--muted); }
+.terrain dd { text-align: right; font-variant-numeric: tabular-nums; user-select: text; }
+.terrain dl.old { opacity: 0.5; }
+
 .stage { position: relative; flex: 1; min-width: 0; }
 .canvas { position: absolute; inset: 0; background: var(--canvas); cursor: crosshair; touch-action: none; overflow: hidden; }
 .canvas canvas { position: absolute; inset: 0; width: 100%; height: 100%; }

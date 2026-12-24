@@ -19,17 +19,18 @@ export function sortPoints(d: Drawing): PointRuns {
   return { xy, runs };
 }
 
-/** Görünen katman ve öbekler; bitişik öbekler tek çağrıda birleşir (uzaktan bakışta kova başına bir çağrı). */
-export function plan(d: Drawing, pts: PointRuns, visible: readonly boolean[], v: View): Draw[] {
+/** Görünen katman (`visible` null: hepsi) ve öbekler; bitişik öbekler tek çağrıda birleşir (uzaktan bakışta kova başına bir çağrı). */
+export function plan(d: Drawing, pts: PointRuns, visible: readonly boolean[] | null, v: View): Draw[] {
+  const on = (layer: number) => !visible || visible[layer];
   const out: Draw[] = [];
   const cx = v.x - d.origin.x;
   const cy = v.y - d.origin.y;
   const hw = v.width / 2 / v.scale;
   const hh = v.height / 2 / v.scale;
   const [x0, y0, x1, y1] = [cx - hw, cy - hh, cx + hw, cy + hh];
-  for (const f of d.fills) if (visible[f.layer] && f.count) out.push({ kind: "fill", color: f.color, first: f.first, count: f.count });
+  for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", color: f.color, first: f.first, count: f.count });
   for (const b of d.buckets) {
-    if (!visible[b.layer]) continue;
+    if (!on(b.layer)) continue;
     let run: Draw | null = null;
     for (let c = b.firstChunk; c < b.firstChunk + b.chunkCount; c++) {
       const q = d.chunkBoxes;
@@ -40,7 +41,7 @@ export function plan(d: Drawing, pts: PointRuns, visible: readonly boolean[], v:
       else out.push((run = { kind: "line", color: b.color, first, count }));
     }
   }
-  for (const r of pts.runs) if (visible[r.layer]) out.push({ kind: "point", color: d.layers[r.layer].color, first: r.first, count: r.count });
+  for (const r of pts.runs) if (on(r.layer)) out.push({ kind: "point", color: d.layers[r.layer].color, first: r.first, count: r.count });
   return out;
 }
 

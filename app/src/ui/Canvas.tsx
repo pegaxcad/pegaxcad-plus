@@ -9,6 +9,8 @@ export interface CanvasHandle { zoomAll(): void }
 
 interface Props {
   drawing: Drawing | null;
+  /** çizimin üstündeki hesap sonucu; değişmesi görünümü oynatmaz */
+  overlay: Drawing | null;
   visible: readonly boolean[];
   ref: Ref<CanvasHandle>;
   /** İmlecin dünya koordinatı. React'i her fare olayında çizdirmemek için doğrudan çağrılır. */
@@ -16,12 +18,13 @@ interface Props {
   onRenderer(kind: string): void;
 }
 
-export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
+export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
+  const overlayTexts = useRef<HTMLCanvasElement>(null);
   const [failed, setFailed] = useState(false);
   // çizim durumu React dışında: kaydırma/yakınlaştırma yeniden render etmez
-  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, drawing, visible });
+  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, overlay, visible });
   s.current.visible = visible;
 
   const redraw = () => {
@@ -30,6 +33,7 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
       c.frame = 0;
       c.renderer?.draw(c.view, c.visible);
       c.texts?.draw(c.view, c.visible);
+      c.overlayTexts?.draw(c.view, null);
     });
   };
   const zoomAll = () => {
@@ -45,6 +49,7 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
     const c = s.current;
     let live = true;
     c.texts = new TextPainter(textCanvas.current!);
+    c.overlayTexts = new TextPainter(overlayTexts.current!);
     const el = host.current!;
     let attempt = 0;
     const start = async () => {
@@ -62,18 +67,21 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
       setFailed(!r);
       onRenderer(r?.kind ?? "");
       r?.load(c.drawing);
+      r?.overlay(c.overlay);
       redraw();
     };
     void start();
     // ekran kartı süreci çökerse yazı tuvali de silinir (donuk beyaz); tarayıcı geri verene kadar gizlenir
-    const text = textCanvas.current!;
-    const textLost = () => void (text.style.visibility = "hidden");
-    const textRestored = () => {
-      text.style.visibility = "";
+    const texts = [textCanvas.current!, overlayTexts.current!];
+    const textLost = (e: Event) => void ((e.target as HTMLElement).style.visibility = "hidden");
+    const textRestored = (e: Event) => {
+      (e.target as HTMLElement).style.visibility = "";
       redraw();
     };
-    text.addEventListener("contextlost", textLost);
-    text.addEventListener("contextrestored", textRestored);
+    for (const x of texts) {
+      x.addEventListener("contextlost", textLost);
+      x.addEventListener("contextrestored", textRestored);
+    }
     const size = new ResizeObserver(([e]) => {
       c.view = { ...c.view, width: Math.max(1, e.contentRect.width), height: Math.max(1, e.contentRect.height) };
       redraw();
@@ -82,8 +90,10 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
     return () => {
       live = false;
       size.disconnect();
-      text.removeEventListener("contextlost", textLost);
-      text.removeEventListener("contextrestored", textRestored);
+      for (const x of texts) {
+        x.removeEventListener("contextlost", textLost);
+        x.removeEventListener("contextrestored", textRestored);
+      }
       cancelAnimationFrame(c.frame);
       c.frame = 0;
       c.renderer?.destroy();
@@ -98,6 +108,13 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
     s.current.texts?.load(drawing);
     zoomAll();
   }, [drawing]);
+
+  useEffect(() => {
+    s.current.overlay = overlay;
+    s.current.renderer?.overlay(overlay);
+    s.current.overlayTexts?.load(overlay);
+    redraw();
+  }, [overlay]);
 
   useEffect(redraw, [visible]);
 
@@ -141,6 +158,7 @@ export function Canvas({ drawing, visible, ref, onCursor, onRenderer }: Props) {
       onPointerLeave={() => onCursor(null)}
     >
       <canvas ref={textCanvas} className="texts" />
+      <canvas ref={overlayTexts} className="texts" />
       {failed && <p className="notice">{t("error_renderer")}</p>}
     </div>
   );

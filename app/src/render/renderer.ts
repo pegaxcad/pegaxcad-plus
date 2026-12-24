@@ -7,6 +7,8 @@ export interface Renderer {
   readonly kind: "WebGPU" | "WebGL2";
   /** Tamponları ekran kartına yükler. */
   load(d: Drawing | null): void;
+  /** Çizimin üstüne çizilen hesap sonucu (eşyükselti…); başlangıcı (`origin`) çizimle aynıdır. */
+  overlay(d: Drawing | null): void;
   draw(v: View, visible: readonly boolean[]): void;
   destroy(): void;
 }

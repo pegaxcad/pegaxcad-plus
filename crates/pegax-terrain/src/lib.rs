@@ -1,0 +1,578 @@
+//! Açık çizimin arazi çalışması: yüzey, eşyükselti, kalite, kazı/dolgu.
+//!
+//! Ayarlar ve sonuçlar bağımlılık grafında ([`pegax_graph`]) yaşar; bir ayar değişince yalnız ona bağlı sonuçlar yeniden
+//! hesaplanır (ör. referans kot değişince hacim; yüzey ve eğriler değil).
+//!
+//! ```text
+//! çizim ─┬───────────► zemin ─┬─► kalite ─────────┐
+//! zemin kaynağı ──────►       ├─► eşyükselti ─────┼─► bindirme (ekran)
+//! aralık ─────────────────────┘        üçgenler ──┘
+//! çizim, karşılaştırma ──► ikinci yüzey ──► hacim ◄── zemin
+//! ```
+
+use pegax_graph::{Graph, NodeId};
+use pegax_model::drawing::{DrawLayer, Fill, Runs, TextItem};
+use pegax_model::{Document, Drawing, Kind};
+use pegax_tin::analysis::{self, Contour, Volume};
+use pegax_tin::surface::{self, Quality, Surface};
+use pegax_tin::{Tin, TinModel};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, HashMap};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+/// Yüzeyin kaynağı. Katman, çizimin katman sırasıdır; `None`: bütün katmanlar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Source {
+    #[default]
+    None,
+    /// çizimdeki 3B üçgenler (3DFACE, Netcad üçgeni)
+    Triangles { layer: Option<u32> },
+    /// kotlu noktalar ve 3B çoklu çizgiler; Delaunay üçgenlemesi
+    Points { layer: Option<u32> },
+}
+
+/// Zeminle karşılaştırılan (proje) yüzeyi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+pub enum Reference {
+    #[default]
+    None,
+    Level {
+        z: f64,
+    },
+    Surface {
+        source: Source,
+    },
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Settings {
+    pub ground: Source,
+    /// noktadan yüzeyde 3B çoklu çizgiler kırıklık hattı olsun
+    pub breaklines: bool,
+    /// noktadan yüzeyde dıştaki daha uzun kenarlı üçgenler budanır; 0: budama yok
+    pub max_edge: f64,
+    /// eşyükselti aralığı; yoksa önerilen
+    pub interval: Option<f64>,
+    pub reference: Reference,
+    pub show_triangles: bool,
+    pub quality: bool,
+}
+
+/// Seçilebilir kaynak.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Choice {
+    pub source: Source,
+    /// katman adı; bütün katmanlarda boş
+    pub layer: String,
+    /// üçgen ya da nokta sayısı
+    pub count: usize,
+    /// kırıklık hattı olabilecek 3B çoklu çizgi sayısı
+    pub lines: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SurfaceInfo {
+    pub triangles: usize,
+    pub vertices: usize,
+    /// plan alanı, m²
+    pub area: f64,
+    pub z_min: f64,
+    pub z_max: f64,
+    /// eğim sınıflarının (%0–5, 5–15, 15–30, 30+) plan alanı
+    pub slope_areas: [f64; 4],
+    /// aynı yerde farklı kotlu, ayıklanan nokta
+    pub duplicates: usize,
+    /// başka hatla kesiştiği için eklenemeyen kırıklık hattı parçası
+    pub failed_breaklines: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VolumeInfo {
+    pub cut: f64,
+    pub fill: f64,
+    pub cut_area: f64,
+    pub fill_area: f64,
+    pub area: f64,
+    pub cell: f64,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QualityInfo {
+    pub long_edge: usize,
+    pub thin: usize,
+    pub spikes: usize,
+    pub steep: usize,
+    pub flat: usize,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Report {
+    /// kaynak seçili ama yüzey kurulamadıysa `None`
+    pub surface: Option<SurfaceInfo>,
+    pub quality: Option<QualityInfo>,
+    pub volume: Option<VolumeInfo>,
+    pub contours: usize,
+    /// kullanılan aralık
+    pub interval: f64,
+    /// eğriler sınırı aştı: aralık çok küçük
+    pub too_many_contours: bool,
+    /// ekrandaki bindirme eskidi; [`Terrain::overlay`] yeniden alınmalı
+    pub overlay_changed: bool,
+}
+
+/// İmlecin altındaki yüzey.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+pub struct Spot {
+    pub z: f64,
+    /// %; dikey üçgende `None`
+    pub slope: Option<f64>,
+    /// yüzeyin aşağı baktığı yön: kuzeyden saat yönünde grad; yatay ya da dikeyde `None`
+    pub aspect: Option<f64>,
+}
+
+/// Çizimin arazi verisi.
+struct Base {
+    origin: [f64; 2],
+    layers: Vec<String>,
+    tin: Option<TinModel>,
+    points: Vec<([f64; 3], u32)>,
+    /// 3B çoklu çizgiler; noktadaki gibi 0 = kot yok, kotsuz köşesi olan çizgi alınmaz
+    lines: Vec<(Vec<[f64; 3]>, u32)>,
+}
+
+impl Base {
+    fn new(doc: &Document, d: &mut Drawing) -> Base {
+        let points = d.points.xy.iter().zip(&d.points.z).zip(&d.points.layer).filter(|p| !p.0 .1.is_nan());
+        let index: HashMap<&str, u32> = d.layers.iter().enumerate().map(|(i, l)| (&l.name[..], i as u32)).collect();
+        let mut lines = vec![];
+        for e in doc.entities.iter().filter(|e| e.kind() == Kind::Polyline && !e.is_paper() && !e.is_hidden()) {
+            const CLOSED: i32 = 1;
+            const MESH: i32 = 16 | 64;
+            let flags = e.ints()[0];
+            let mut v: Vec<[f64; 3]> = e.f().chunks_exact(4).map(|v| [v[0], v[1], v[2]]).collect();
+            let spatial = flags & 8 != 0 && flags & MESH == 0 && v.iter().all(|p| p[2] != 0.0);
+            if let (true, Some(l)) = (spatial, doc.name(e.layer()).and_then(|n| index.get(n))) {
+                if flags & CLOSED != 0 {
+                    v.push(v[0]);
+                }
+                lines.push((v, *l));
+            }
+        }
+        Base {
+            origin: d.origin,
+            layers: d.layers.iter().map(|l| l.name.clone()).collect(),
+            // çizim kotu f32'de tutulur; en kısa ondalık karşılığı ölçülen mm'li değeri geri verir
+            points: points.map(|((p, z), l)| ([p[0], p[1], z.to_string().parse().unwrap_or(*z as f64)], *l)).collect(),
+            lines,
+            tin: d.tin.take(),
+        }
+    }
+
+    fn choices(&self) -> Vec<Choice> {
+        let mut out = vec![];
+        let mut add = |make: fn(Option<u32>) -> Source, by_layer: BTreeMap<u32, [usize; 2]>, min: usize| {
+            let total = by_layer.values().fold([0, 0], |s, n| [s[0] + n[0], s[1] + n[1]]);
+            let all = (by_layer.len() > 1).then_some((None, total));
+            for (layer, n) in all.into_iter().chain(by_layer.iter().map(|(l, n)| (Some(*l), *n))).filter(|c| c.1[0] >= min) {
+                let name = layer.map_or(String::new(), |l| self.layers[l as usize].clone());
+                out.push(Choice { source: make(layer), layer: name, count: n[0], lines: n[1] });
+            }
+        };
+        let mut n: BTreeMap<u32, [usize; 2]> = BTreeMap::new();
+        self.tin.iter().flat_map(|t| &t.tri_layer).for_each(|l| n.entry(*l).or_default()[0] += 1);
+        add(|layer| Source::Triangles { layer }, n, 1);
+        let mut n: BTreeMap<u32, [usize; 2]> = BTreeMap::new();
+        self.points.iter().for_each(|p| n.entry(p.1).or_default()[0] += 1);
+        for (v, l) in &self.lines {
+            let n = n.entry(*l).or_default();
+            *n = [n[0] + v.len(), n[1] + 1];
+        }
+        add(|layer| Source::Points { layer }, n, 3);
+        out
+    }
+
+    fn surface(&self, spec: &Spec) -> Option<Ground> {
+        match spec.source {
+            Source::None => None,
+            Source::Triangles { layer } => {
+                let t = self.tin.as_ref()?;
+                let m = if layer.is_none() { t.clone() } else { analysis::subset(t, |l| Some(l) == layer)? };
+                Some(Ground { tin: Arc::new(Tin::new(m)), duplicates: 0, failed_breaklines: 0 })
+            }
+            Source::Points { layer } => {
+                let of = |l: &u32| layer.is_none_or(|k| k == *l);
+                let mut p: Vec<[f64; 3]> = self.points.iter().filter(|p| of(&p.1)).map(|p| p.0).collect();
+                let mut breaks = vec![];
+                for (v, _) in self.lines.iter().filter(|l| of(&l.1)) {
+                    if spec.breaklines {
+                        breaks.extend((1..v.len()).map(|i| [p.len() + i - 1, p.len() + i]));
+                    }
+                    p.extend(v);
+                }
+                let b = surface::build(&p, &breaks, None, spec.max_edge, "");
+                let tin = Arc::new(Tin::new(b.surface?.to_tin()?));
+                Some(Ground { tin, duplicates: b.duplicates, failed_breaklines: b.failed_breaklines })
+            }
+        }
+    }
+}
+
+/// Yüzeyi belirleyen ayarlar; üçgen kaynağını etkilemeyenler sıfırlanır ki değişince yüzey yeniden kurulmasın.
+#[derive(Clone, Debug, PartialEq)]
+struct Spec {
+    source: Source,
+    breaklines: bool,
+    max_edge: f64,
+}
+
+impl Spec {
+    fn new(source: Source, s: &Settings) -> Spec {
+        let points = matches!(source, Source::Points { .. });
+        Spec { source, breaklines: s.breaklines && points, max_edge: if points && s.max_edge > 0.0 { s.max_edge } else { 0.0 } }
+    }
+}
+
+struct Ground {
+    tin: Arc<Tin>,
+    duplicates: usize,
+    failed_breaklines: usize,
+}
+
+struct Contours {
+    interval: f64,
+    lines: Vec<Contour>,
+    too_many: bool,
+}
+
+/// Graf değeri. Büyük sonuçlar paylaşılır ve kimlikleriyle karşılaştırılır.
+enum Value {
+    Base(Arc<Base>),
+    Spec(Spec),
+    Interval(Option<f64>),
+    Level(Option<f64>),
+    Flag(bool),
+    Ground(Option<Arc<Ground>>),
+    Info(Option<SurfaceInfo>),
+    Quality(Option<Arc<Quality>>),
+    Contours(Option<Arc<Contours>>),
+    Volume(Option<Volume>),
+    Overlay(Option<Arc<Drawing>>),
+}
+
+impl PartialEq for Value {
+    fn eq(&self, o: &Value) -> bool {
+        fn same<T>(a: &Option<Arc<T>>, b: &Option<Arc<T>>) -> bool {
+            match (a, b) {
+                (Some(a), Some(b)) => Arc::ptr_eq(a, b),
+                (None, None) => true,
+                _ => false,
+            }
+        }
+        use Value::*;
+        match (self, o) {
+            (Base(a), Base(b)) => Arc::ptr_eq(a, b),
+            (Spec(a), Spec(b)) => a == b,
+            (Interval(a), Interval(b)) | (Level(a), Level(b)) => a == b,
+            (Flag(a), Flag(b)) => a == b,
+            (Ground(a), Ground(b)) => same(a, b),
+            (Info(a), Info(b)) => a == b,
+            (Quality(a), Quality(b)) => same(a, b),
+            (Contours(a), Contours(b)) => same(a, b),
+            (Volume(a), Volume(b)) => a == b,
+            (Overlay(a), Overlay(b)) => same(a, b),
+            _ => false,
+        }
+    }
+}
+
+/// Düğüm işlevlerinde bağımlılığın değeri; tür grafın kuruluşuyla sabittir.
+macro_rules! get {
+    ($value:expr, $kind:ident) => {
+        match $value {
+            Value::$kind(v) => v,
+            _ => unreachable!("graf düğümü: {}", stringify!($kind)),
+        }
+    };
+}
+
+struct Nodes {
+    ground_spec: NodeId,
+    interval: NodeId,
+    reference_spec: NodeId,
+    level: NodeId,
+    show_triangles: NodeId,
+    check_quality: NodeId,
+    ground: NodeId,
+    info: NodeId,
+    quality: NodeId,
+    contours: NodeId,
+    volume: NodeId,
+    overlay: NodeId,
+}
+
+struct Work {
+    graph: Graph<Value>,
+    n: Nodes,
+}
+
+impl Work {
+    fn new(base: Arc<Base>) -> Work {
+        let mut g = Graph::new();
+        let empty = || Value::Spec(Spec { source: Source::None, breaklines: false, max_edge: 0.0 });
+        let base = g.input(Value::Base(base));
+        let ground_spec = g.input(empty());
+        let reference_spec = g.input(empty());
+        let interval = g.input(Value::Interval(None));
+        let level = g.input(Value::Level(None));
+        let show_triangles = g.input(Value::Flag(false));
+        let check_quality = g.input(Value::Flag(false));
+
+        let build = |v: &[&Value]| Value::Ground(get!(v[0], Base).surface(get!(v[1], Spec)).map(Arc::new));
+        let ground = g.computed(&[base, ground_spec], build);
+        let reference = g.computed(&[base, reference_spec], build);
+        let info = g.computed(&[ground], |v| Value::Info(get!(v[0], Ground).as_deref().map(info)));
+        let quality = g.computed(&[ground, check_quality], |v| {
+            let t = get!(v[0], Ground).as_ref().filter(|_| *get!(v[1], Flag));
+            Value::Quality(t.map(|g| {
+                // köşe ve üçgen sıraları modelinkiyle aynı
+                let m = &g.tin.m;
+                let tri = m.tri.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
+                let s = Surface::new(m.x.clone(), m.y.clone(), m.z.clone(), tri, vec![0; m.triangle_count()], vec![]);
+                Arc::new(surface::inspect(&s, surface::LONG_FACTOR, surface::MIN_ANGLE_DEG))
+            }))
+        });
+        let contours = g.computed(&[ground, interval], |v| {
+            Value::Contours(get!(v[0], Ground).as_deref().map(|g| Arc::new(contours(&g.tin, *get!(v[1], Interval)))))
+        });
+        let volume = g.computed(&[ground, reference, level], |v| {
+            let Some(g) = get!(v[0], Ground) else { return Value::Volume(None) };
+            let (r, level) = (get!(v[1], Ground), get!(v[2], Level));
+            let max = analysis::MAX_CELLS;
+            Value::Volume(match (r, level) {
+                (Some(r), _) => Some(analysis::volume(&g.tin, |x, y| r.tin.z_at(x, y), None, max)),
+                (None, Some(z)) => Some(analysis::volume(&g.tin, |_, _| *z, None, max)),
+                _ => None,
+            })
+        });
+        let overlay = g.computed(&[base, ground, contours, quality, show_triangles], |v| {
+            let (Some(g), Some(c)) = (get!(v[1], Ground), get!(v[2], Contours)) else { return Value::Overlay(None) };
+            let q = get!(v[3], Quality).as_deref();
+            Value::Overlay(Some(Arc::new(overlay(get!(v[0], Base).origin, &g.tin, &c.lines, q, *get!(v[4], Flag)))))
+        });
+        let n = Nodes {
+            ground_spec,
+            interval,
+            reference_spec,
+            level,
+            show_triangles,
+            check_quality,
+            ground,
+            info,
+            quality,
+            contours,
+            volume,
+            overlay,
+        };
+        Work { graph: g, n }
+    }
+
+    fn update(&mut self, s: &Settings) -> Report {
+        let (source, level) = match s.reference {
+            Reference::None => (Source::None, None),
+            Reference::Level { z } => (Source::None, Some(z)),
+            Reference::Surface { source } => (source, None),
+        };
+        let (g, n) = (&mut self.graph, &self.n);
+        for (id, v) in [
+            (n.ground_spec, Value::Spec(Spec::new(s.ground, s))),
+            (n.reference_spec, Value::Spec(Spec::new(source, s))),
+            (n.interval, Value::Interval(s.interval)),
+            (n.level, Value::Level(level)),
+            (n.show_triangles, Value::Flag(s.show_triangles)),
+            (n.check_quality, Value::Flag(s.quality)),
+        ] {
+            g.set(id, v).expect("girdi düğümü");
+        }
+        let changed = g.update();
+        let c = get!(g.get(n.contours), Contours);
+        Report {
+            surface: get!(g.get(n.info), Info).clone(),
+            quality: get!(g.get(n.quality), Quality).as_ref().map(|q| QualityInfo {
+                long_edge: q.long_edge.len(),
+                thin: q.thin.len(),
+                spikes: q.spikes.len(),
+                steep: q.steep.len(),
+                flat: q.flat.len(),
+            }),
+            volume: get!(g.get(n.volume), Volume).map(|v| VolumeInfo {
+                cut: v.cut,
+                fill: v.fill,
+                cut_area: v.cut_area,
+                fill_area: v.fill_area,
+                area: v.area,
+                cell: v.cell,
+            }),
+            contours: c.as_ref().map_or(0, |c| c.lines.len()),
+            interval: c.as_ref().map_or(0.0, |c| c.interval),
+            too_many_contours: c.as_ref().is_some_and(|c| c.too_many),
+            overlay_changed: changed.contains(&n.overlay),
+        }
+    }
+}
+
+/// Açık çizimin arazi çalışması. Uzun hesap sürerken [`at`](Self::at) beklemez.
+pub struct Terrain {
+    choices: Vec<Choice>,
+    work: Mutex<Work>,
+    ground: Mutex<Option<Arc<Tin>>>,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Terrain {
+    /// Çizimin üçgen modelini devralır (`d.tin` boşalır). Hiçbir yüzey kurulmaz; ilk [`update`](Self::update) bekler.
+    pub fn new(doc: &Document, d: &mut Drawing) -> Terrain {
+        let base = Arc::new(Base::new(doc, d));
+        Terrain { choices: base.choices(), work: Mutex::new(Work::new(base)), ground: Mutex::new(None) }
+    }
+    pub fn choices(&self) -> &[Choice] {
+        &self.choices
+    }
+    pub fn update(&self, s: &Settings) -> Report {
+        let mut w = lock(&self.work);
+        let r = w.update(s);
+        *lock(&self.ground) = get!(w.graph.get(w.n.ground), Ground).as_ref().map(|g| g.tin.clone());
+        r
+    }
+    /// Ekrana çizilecek eğriler, üçgenler ve sorunlu yerler (`pegax_model::wire` ile gönderilir). Yüzey yoksa boş çizim.
+    pub fn overlay(&self) -> Arc<Drawing> {
+        let w = lock(&self.work);
+        get!(w.graph.get(w.n.overlay), Overlay).clone().unwrap_or_default()
+    }
+    pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
+        let t = lock(&self.ground).clone()?;
+        let k = t.triangle_at(x, y)?;
+        let [slope, aspect] = t.m.slope_at(k);
+        let flat = slope < 1e-9;
+        Some(Spot { z: t.z_at(x, y), slope: Some(slope).filter(|s| !s.is_nan()), aspect: Some(aspect).filter(|a| !a.is_nan() && !flat) })
+    }
+}
+
+fn info(g: &Ground) -> SurfaceInfo {
+    let t = &g.tin;
+    SurfaceInfo {
+        triangles: t.m.triangle_count(),
+        vertices: t.m.x.len(),
+        area: t.m.plan_area(),
+        z_min: t.min[2],
+        z_max: t.max[2],
+        slope_areas: analysis::slope_areas(&t.m),
+        duplicates: g.duplicates,
+        failed_breaklines: g.failed_breaklines,
+    }
+}
+
+fn contours(t: &Tin, interval: Option<f64>) -> Contours {
+    let range = t.max[2] - t.min[2];
+    let interval = interval.unwrap_or_else(|| analysis::suggest_interval(range));
+    let lines = analysis::contours(t, interval, analysis::MAX_SEGMENTS);
+    let segments: usize = lines.iter().map(|c| c.points.len() - 1).sum();
+    let too_many = segments > analysis::MAX_SEGMENTS || interval > 0.0 && range / interval > analysis::MAX_LEVELS;
+    Contours { interval, lines, too_many }
+}
+
+/// Bindirmenin katmanları (çizim sırası) ve renkleri.
+const LAYERS: [(&str, u32); 5] =
+    [("üçgen", 0xFF3E_5C6B), ("sorun", 0xFF7A_2E2E), ("ara eğri", 0xFF9A_7445), ("ana eğri", 0xFFE8_B062), ("sivri nokta", 0xFFFF_5C5C)];
+const TRIANGLE: u32 = 0;
+const PROBLEM: u32 = 1;
+const MINOR: u32 = 2;
+const MAJOR: u32 = 3;
+const SPIKE: u32 = 4;
+
+fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>, triangles: bool) -> Drawing {
+    let layer = |(name, color): (&str, u32)| DrawLayer { name: name.into(), color: color as i32, visible: true, lineweight: 0, count: 0 };
+    let layers: Vec<DrawLayer> = LAYERS.into_iter().map(layer).collect();
+    let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
+    let vertex = |v: usize| local([t.m.world(v)[0], t.m.world(v)[1]]);
+    let segment = |a: [f32; 2], b: [f32; 2]| [a[0], a[1], b[0], b[1]];
+    let of = |major: bool| {
+        let lines = contours.iter().filter(|c| c.major == major);
+        lines.flat_map(|c| c.points.windows(2)).map(|w| segment(local(w[0]), local(w[1]))).collect::<Vec<_>>()
+    };
+    let mut lines = vec![(MINOR, of(false)), (MAJOR, of(true))];
+    if triangles {
+        lines.insert(0, (TRIANGLE, t.m.edges().iter().map(|[a, b]| segment(vertex(*a as usize), vertex(*b as usize))).collect()));
+    }
+    let mut d = Drawing::from_lines(origin, layers, lines);
+    d.texts = labels(t, contours);
+    if let Some(q) = q {
+        let mut bad: Vec<usize> = [&q.long_edge, &q.thin, &q.steep].into_iter().flatten().copied().collect();
+        bad.sort_unstable();
+        bad.dedup();
+        let tri = |k: &usize| {
+            let [a, b, c] = t.m.corners(*k).map(vertex);
+            [a[0], a[1], b[0], b[1], c[0], c[1]]
+        };
+        let tris: Vec<[f32; 6]> = bad.iter().map(tri).collect();
+        let source = Runs::single(-1, tris.len() as u32);
+        d.fills = vec![Fill { layer: PROBLEM, color: LAYERS[PROBLEM as usize].1 as i32, solid: true, keep: true, tris, source }];
+        for v in &q.spikes {
+            let [x, y, _] = t.m.world(*v);
+            d.points.xy.push([x, y]);
+            d.points.layer.push(SPIKE);
+        }
+    }
+    d
+}
+
+/// Ana eğrilerin kot yazıları: eğrinin ortasında, eğri yönünde, okunur (soldan sağa) durur. Kısa eğriye yazılmaz.
+fn labels(t: &Tin, contours: &[Contour]) -> Vec<TextItem> {
+    use pegax_geom::math::{atan2, hypot, to_degrees};
+    let height = (hypot(t.max[0] - t.min[0], t.max[1] - t.min[1]) / 250.0).clamp(0.05, 50.0);
+    let label = |c: &Contour| {
+        let length = analysis::path_length(&c.points);
+        if !c.major || length < 12.0 * height {
+            return None;
+        }
+        let ([x, y], [mut ux, mut uy]) = analysis::point_at(&c.points, length / 2.0);
+        if ux < 0.0 {
+            (ux, uy) = (-ux, -uy);
+        }
+        Some(TextItem {
+            x,
+            y,
+            height,
+            rot_deg: to_degrees(atan2(uy, ux)),
+            // 955, 955.5, 955.25
+            text: ((c.level * 1000.0).round() / 1000.0).to_string(),
+            color: LAYERS[MAJOR as usize].1 as i32,
+            layer: MAJOR,
+            h_align: 1,
+            v_align: 1,
+            width_factor: 1.0,
+            oblique_deg: 0.0,
+            mtext: false,
+            wrap_width: 0.0,
+            line_spacing: 1.0,
+            fit_width: 0.0,
+            para_first: None,
+            para_left: None,
+            para_align: None,
+            para_height: None,
+            para_color: None,
+            serif: false,
+            source: -1,
+        })
+    };
+    contours.iter().filter_map(label).collect()
+}

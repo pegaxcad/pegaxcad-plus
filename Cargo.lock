@@ -2078,9 +2078,11 @@ dependencies = [
  "pegax-dwg",
  "pegax-dxf",
  "pegax-geoid",
+ "pegax-geom",
  "pegax-io",
  "pegax-model",
  "pegax-ncz",
+ "pegax-tin",
 ]
 
 [[package]]
@@ -2155,8 +2157,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "pegax-terrain"
+version = "0.1.0"
+dependencies = [
+ "pegax-geom",
+ "pegax-graph",
+ "pegax-io",
+ "pegax-model",
+ "pegax-tin",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pegax-tin"
 version = "0.1.0"
+dependencies = [
+ "pegax-geom",
+]
 
 [[package]]
 name = "pegaxcad"
@@ -2169,6 +2187,7 @@ dependencies = [
  "pegax-io",
  "pegax-model",
  "pegax-ncz",
+ "pegax-terrain",
  "serde",
  "tauri",
  "tauri-build",

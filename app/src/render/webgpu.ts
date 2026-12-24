@@ -1,5 +1,5 @@
 import type { Drawing } from "../drawing/wire";
-import { BACKGROUND, eachPage, PAGE_BYTES, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type PointRuns } from "./plan";
+import { BACKGROUND, eachPage, PAGE_BYTES, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type PointRuns } from "./plan";
 import { resize, type Renderer } from "./renderer";
 
 const SHADER = /* wgsl */ `
@@ -18,6 +18,8 @@ fn project(p: vec2f) -> vec2f { return ((p - view.center.xy) - view.center.zw) *
 
 @fragment fn paint() -> @location(0) vec4f { return color; }
 `;
+
+interface Scene { drawing: Drawing; points: PointRuns; pages: Record<Draw["kind"], GPUBuffer[]> }
 
 /** Dinamik uniform hizası (WebGPU varsayılan sınırı). */
 const ALIGN = 256;
@@ -61,9 +63,8 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
   let colorGroup: GPUBindGroup;
   let msaa: GPUTexture | null = null;
 
-  let drawing: Drawing | null = null;
-  let points: PointRuns;
-  let pages = { fill: [] as GPUBuffer[], line: [] as GPUBuffer[], point: [] as GPUBuffer[] };
+  /** çizim ve bindirme */
+  const scenes: (Scene | null)[] = [null, null];
 
   const upload = (a: Float32Array<ArrayBuffer>) => {
     const out: GPUBuffer[] = [];
@@ -76,6 +77,13 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
     return out;
   };
 
+  const load = (k: number, d: Drawing | null) => {
+    const old = scenes[k];
+    if (old) Object.values(old.pages).flat().forEach((b) => b.destroy());
+    const points = d && sortPoints(d);
+    scenes[k] = d && points && { drawing: d, points, pages: { fill: upload(d.triangles), line: upload(d.segments), point: upload(points.xy) } };
+  };
+
   let alive = true;
   void device.lost.then((e) => {
     if (!alive) return;
@@ -85,13 +93,8 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
 
   return {
     kind: "WebGPU",
-    load(d) {
-      Object.values(pages).flat().forEach((b) => b.destroy());
-      drawing = d;
-      if (!d) return void (pages = { fill: [], line: [], point: [] });
-      points = sortPoints(d);
-      pages = { fill: upload(d.triangles), line: upload(d.segments), point: upload(points.xy) };
-    },
+    load: (d) => load(0, d),
+    overlay: (d) => load(1, d),
     draw(v, visible) {
       resize(canvas, v);
       if (msaa?.width !== canvas.width || msaa.height !== canvas.height) {
@@ -106,8 +109,9 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
           loadOp: "clear", storeOp: "discard", clearValue: { r, g, b, a: 1 },
         }],
       });
-      if (drawing) {
-        const draws = plan(drawing, points, visible, v);
+      const first = scenes[0] ?? scenes[1];
+      if (first) {
+        const draws = scenes.flatMap((s, k) => (s ? plan(s.drawing, s.points, k ? null : visible, v).map((d) => ({ ...d, pages: s.pages })) : []));
         const need = Math.max(1, draws.length) * ALIGN;
         if (!colorBuffer || colorBuffer.size < need) {
           colorBuffer?.destroy();
@@ -118,14 +122,14 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
         draws.forEach((d, i) => colorData.set([...rgb(d.color), 1], (i * ALIGN) / 4));
         device.queue.writeBuffer(colorBuffer, 0, colorData, 0, need / 4);
         const [w, h] = [2 / v.width, 2 / v.height];
-        device.queue.writeBuffer(viewBuffer, 0, new Float32Array([...splitCenter(drawing, v), w * v.scale, h * v.scale, w * POINT_HALF, h * POINT_HALF]));
+        device.queue.writeBuffer(viewBuffer, 0, new Float32Array([...splitCenter(first.drawing, v), w * v.scale, h * v.scale, w * POINT_HALF, h * POINT_HALF]));
         pass.setBindGroup(0, viewGroup);
         let current = "";
         draws.forEach((d, i) => {
           if (d.kind !== current) pass.setPipeline(pipelines[(current = d.kind) as typeof d.kind]);
           pass.setBindGroup(1, colorGroup, [i * ALIGN]);
           eachPage(d.first, d.count, STRIDE[d.kind], (page, first, count) => {
-            pass.setVertexBuffer(0, pages[d.kind][page]);
+            pass.setVertexBuffer(0, d.pages[d.kind][page]);
             if (d.kind === "point") pass.draw(4, count, 0, first);
             else {
               const n = STRIDE[d.kind] / 8;

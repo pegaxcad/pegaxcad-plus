@@ -1,25 +1,32 @@
 /**
  * Arayüz uçtan uca testi: gerçek çizim → Rust çekirdeği → ikili tampon → derlenmiş arayüz (Chromium).
- * Yalnız Tauri IPC'si taklit edilir. Önce: npm run build ve cargo build --release -p pegax-io --example ekran
+ * Yalnız Tauri IPC'si taklit edilir. Önce: npm run build ve cargo build --release -p pegax-io -p pegax-terrain --example ekran --example arazi
  * CIZICI=webgpu: WebGPU ile çizilmeli. CIZICI=otomatik: WebGPU denenir, koparsa uygulama WebGL2 ile sürdürmeli
  * (CI makinesinin yazılım ekran kartında WebGPU çöküyor). EKRAN=<klasör> verilirse ekran görüntüleri yazılır.
  */
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
-import { createReadStream, mkdtempSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { createReadStream, mkdtempSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
+import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
 const root = join(import.meta.dirname, "../..");
 const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
 const engine = process.env.CIZICI ?? "webgl2";
-const port = engine !== "webgl2" ? 4178 : 4179;
+const port = Number(process.env.PORT) || (engine !== "webgl2" ? 4178 : 4179);
 const shots = process.env.EKRAN;
 
 const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
 execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
+
+// arazi hesapları Rust çekirdeğinden gelir: satır başına bir istek, bir yanıt
+const terrain = spawn(join(root, "target/release/examples/arazi"), [join(root, "testdata", file)], { stdio: ["pipe", "pipe", "inherit"] });
+const replies = createInterface({ input: terrain.stdout })[Symbol.asyncIterator]();
+let queue = Promise.resolve();
+const ask = (q) => (queue = queue.then(async () => (terrain.stdin.write(`${JSON.stringify(q)}\n`), JSON.parse((await replies.next()).value))));
 
 const drawing = {
   name: "cizim",
@@ -34,6 +41,12 @@ try {
   const problems = [];
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
+  await page.exposeFunction("arazi", ask);
+  await page.exposeFunction("araziCizim", async () => {
+    const path = `${bin}.arazi`;
+    await ask({ cmd: "overlay", path });
+    return readFileSync(path).toString("base64");
+  });
   await page.addInitScript(
     ([engine, file]) => {
       localStorage.setItem("cizici", engine);
@@ -56,6 +69,14 @@ try {
             window.suren--;
             window.son = args;
             return args.epsg === 2320 ? null : { lat: 39.5, lon: 30.25, inside: args.epsg === 5254, undulation: 37.456, model: "TG-20" };
+          }
+          if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
+          if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
+          if (cmd === "terrain_overlay") return Uint8Array.from(atob(await window.araziCizim()), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "terrain_update") {
+            (window.ayarlar ??= []).push(args.settings);
+            await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
+            return window.arazi({ cmd: "update", settings: args.settings });
           }
           if (cmd !== "open_drawing") throw new Error(cmd);
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
@@ -179,6 +200,71 @@ try {
   assert.ok(!before.equals(await page.locator(".canvas").screenshot()), "tek katman kapatma etkisiz");
   await box.check();
 
+  // arazi: kaynak, eşyükselti, imleç, hacim
+  const choices = await ask({ cmd: "choices" });
+  const panel = page.getByRole("complementary", { name: "Arazi" });
+  const ready = () => panel.getByText("Hesaplanıyor…").waitFor({ state: "detached" });
+  const row = (name) => panel.locator("dt", { hasText: name }).first().locator("+ dd").innerText();
+  await page.getByRole("button", { name: "Arazi" }).click();
+  if (!choices.length) await panel.getByText(/^Bu çizimde yüzey kaynağı yok/).waitFor();
+  else {
+    await page.getByRole("button", { name: "Tümünü kapat" }).click();
+    await panel.getByText("Plan alanı").waitFor();
+    await ready();
+    const area = await row("Plan alanı");
+    const report = await ask({ cmd: "update", settings: { ground: choices[0].source, breaklines: true } });
+    assert.equal(area, `${report.surface.area.toLocaleString("tr", { minimumFractionDigits: 1, maximumFractionDigits: 1 })} m²`);
+    await page.keyboard.press("Home");
+    const contours = await ink();
+    assert.ok(contours > 500, `eşyükselti görünmüyor: ${contours}`);
+    // üçgenler ve sorunlu yerler görünümü oynatmadan eklenir
+    const view = await cursor();
+    await panel.getByLabel("Üçgenleri göster").check();
+    await ready();
+    const edges = await ink();
+    assert.ok(edges > contours, `üçgenler görünmüyor: ${edges} ≤ ${contours}`);
+    await panel.getByLabel("Sorunlu yerleri göster").check();
+    await panel.getByText("İnce üçgen").waitFor();
+    await ready();
+    assert.deepEqual(await cursor(), view);
+    // hızlı yazınca ara değerler atlanır, son değer hesaplanır
+    await page.evaluate(() => ((window.gecikme = 150), (window.ayarlar = [])));
+    await panel.getByLabel("Eşyükselti aralığı (m)").pressSequentially("0,25", { delay: 20 });
+    await ready();
+    const sent = (await page.evaluate(() => window.ayarlar)).map((s) => s.interval);
+    assert.ok(sent.at(-1) === 0.25 && sent.length < 4, `aralık istekleri: ${sent}`);
+    assert.equal((await panel.getByLabel("Eşyükselti aralığı (m)").getAttribute("aria-invalid")), "false");
+    await panel.getByLabel("Eşyükselti aralığı (m)").fill("-1");
+    assert.equal((await panel.getByLabel("Eşyükselti aralığı (m)").getAttribute("aria-invalid")), "true");
+    await panel.getByLabel("Eşyükselti aralığı (m)").fill("");
+    // sabit kota göre hacim: bütün yüzey en düşük kotun üstünde → dolgu yok
+    await panel.getByLabel("Kazı/dolgu karşılaştırması").selectOption("Sabit kot");
+    await panel.getByLabel("Kot (m)", { exact: true }).fill(String(Math.floor(report.surface.zMin)));
+    await panel.getByText("Ortak alan").waitFor();
+    await ready();
+    assert.equal(await row("Dolgu"), "0,0 m³");
+    assert.notEqual(await row("Kazı"), "0,0 m³");
+    await shot("arazi");
+    // imleçte kot: yüzeyin üstünde bir yer aranır
+    const stage = await page.locator(".stage").boundingBox();
+    const heights = [];
+    for (let i = 1; i < 60; i++) {
+      await page.mouse.move(stage.x + (stage.width * (i % 10)) / 10, stage.y + (stage.height * i) / 60);
+      await page.waitForTimeout(15);
+      heights.push(await panel.locator("output").first().innerText());
+    }
+    const seen = heights.filter((h) => h !== "–").map((h) => Number(h.replace(/[^\d,-]/g, "").replace(",", ".")));
+    assert.ok(seen.length && seen.every((z) => z >= report.surface.zMin - 0.001 && z <= report.surface.zMax + 0.001), `imleç kotu: ${heights}`);
+    // panel kapanınca bindirme kalkar, açılınca ayarlarıyla geri gelir
+    await page.getByRole("button", { name: "Arazi" }).click();
+    assert.equal(await ink(), 0, "bindirme kapanmadı");
+    await page.getByRole("button", { name: "Arazi" }).click();
+    assert.ok((await ink()) > 500);
+    assert.ok(await panel.getByLabel("Üçgenleri göster").isChecked());
+    await page.getByRole("button", { name: "Tümünü aç" }).click();
+  }
+  await page.getByRole("button", { name: "Arazi" }).click();
+
   // hata iletisi; açık çizim kaybolmaz
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
   await page.getByRole("button", { name: "Aç", exact: true }).click();
@@ -209,8 +295,9 @@ try {
 
   assert.deepEqual(problems, []);
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, koordinat sistemi, hata iletisi, kaydetme`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak), koordinat sistemi, hata iletisi, kaydetme`);
 } finally {
+  terrain.kill();
   await browser.close();
   await server.close();
 }

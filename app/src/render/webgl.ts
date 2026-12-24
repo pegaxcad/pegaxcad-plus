@@ -1,5 +1,5 @@
 import type { Drawing } from "../drawing/wire";
-import { BACKGROUND, eachPage, PAGE_BYTES, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type PointRuns } from "./plan";
+import { BACKGROUND, eachPage, PAGE_BYTES, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type PointRuns } from "./plan";
 import { resize, type Renderer } from "./renderer";
 
 const VERTEX = `#version 300 es
@@ -13,6 +13,8 @@ const FRAGMENT = `#version 300 es
 precision mediump float;
 uniform vec3 color; out vec4 c;
 void main() { c = vec4(color, 1); }`;
+
+interface Scene { drawing: Drawing; points: PointRuns; pages: Record<Draw["kind"], WebGLBuffer[]> }
 
 export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void): Promise<Renderer | null> {
   const gl = canvas.getContext("webgl2", { antialias: true, alpha: false, powerPreference: "high-performance" });
@@ -31,9 +33,8 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
   const u = (n: string) => gl.getUniformLocation(program, n);
   const [center, scale, mark, color] = [u("center"), u("scale"), u("mark"), u("color")];
 
-  let drawing: Drawing | null = null;
-  let points: PointRuns;
-  let pages = { fill: [] as WebGLBuffer[], line: [] as WebGLBuffer[], point: [] as WebGLBuffer[] };
+  /** çizim ve bindirme */
+  const scenes: (Scene | null)[] = [null, null];
   const upload = (a: Float32Array) => {
     const out: WebGLBuffer[] = [];
     for (let at = 0; at < a.length; at += PAGE_BYTES / 4) {
@@ -45,6 +46,13 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
     return out;
   };
 
+  const load = (k: number, d: Drawing | null) => {
+    const old = scenes[k];
+    if (old) Object.values(old.pages).flat().forEach((b) => gl.deleteBuffer(b));
+    const points = d && sortPoints(d);
+    scenes[k] = d && points && { drawing: d, points, pages: { fill: upload(d.triangles), line: upload(d.segments), point: upload(points.xy) } };
+  };
+
   const lost = (e: Event) => {
     e.preventDefault();
     onLost();
@@ -53,23 +61,20 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
 
   return {
     kind: "WebGL2",
-    load(d) {
-      Object.values(pages).flat().forEach((b) => gl.deleteBuffer(b));
-      drawing = d;
-      if (!d) return void (pages = { fill: [], line: [], point: [] });
-      points = sortPoints(d);
-      pages = { fill: upload(d.triangles), line: upload(d.segments), point: upload(points.xy) };
-    },
+    load: (d) => load(0, d),
+    overlay: (d) => load(1, d),
     draw(v, visible) {
       resize(canvas, v);
       gl.viewport(0, 0, canvas.width, canvas.height);
       gl.clearColor(...BACKGROUND, 1);
       gl.clear(gl.COLOR_BUFFER_BIT);
-      if (!drawing) return;
       const [w, h] = [2 / v.width, 2 / v.height];
-      gl.uniform4f(center, ...splitCenter(drawing, v));
       gl.uniform2f(scale, w * v.scale, h * v.scale);
-      for (const d of plan(drawing, points, visible, v)) {
+      const draws = scenes.flatMap((s, k) => (s ? plan(s.drawing, s.points, k ? null : visible, v).map((d) => ({ ...d, s })) : []));
+      let current: Scene | null = null;
+      for (const d of draws) {
+        const { pages } = d.s;
+        if (d.s !== current) gl.uniform4f(center, ...splitCenter((current = d.s).drawing, v));
         const isPoint = d.kind === "point";
         gl.uniform3f(color, ...rgb(d.color));
         gl.uniform2f(mark, isPoint ? w * POINT_HALF : 0, isPoint ? h * POINT_HALF : 0);

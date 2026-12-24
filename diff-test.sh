@@ -18,3 +18,11 @@ referans/calistir.sh --koordinat "$cikti/koordinat.txt" $veri/crslib.bin $veri/t
 cargo run --release --quiet -p pegax-diff -- --koordinat "$cikti/koordinat.txt"
 printf '%s\0' "$@" | xargs -0 -P 3 -n 1 referans/calistir.sh "$cikti"
 cargo run --release --quiet -p pegax-diff -- "$cikti" testdata
+# yüzey hesapları: üçgen modelli ve kotlu noktalı çizimler, rastgele nokta kümeleri. NCZ'de iki taraf da hakemin DXF metnini
+# okur (metinden geçen sayının son biti dosyadakinden ayrılabilir)
+yuzeyler=()
+for y in "$cikti"/{Ucgen_Model.NCZ,BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ,sentetik-r2018.dwg}.dxf testdata/{sentetik-utf8,REVIZYON_1000_3-SON}.dxf; do
+    if [ -f "$y" ]; then yuzeyler+=("$y"); fi
+done
+referans/calistir.sh --yuzey "$cikti/yuzey.txt" "${yuzeyler[@]}"
+cargo run --release --quiet -p pegax-diff -- --yuzey "$cikti/yuzey.txt" "${yuzeyler[@]}"

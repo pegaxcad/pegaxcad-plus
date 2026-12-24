@@ -1,14 +1,27 @@
 // Sürüm derlemesinde Windows'ta ek konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use pegax_terrain::{Choice, Report, Settings, Spot, Terrain};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 
-/// Açık belge: kaydederken dosya yeniden okunmaz.
+/// Açık çizim: kaydederken dosya yeniden okunmaz; arazi hesapları belgeyle birlikte değişir.
+struct Work {
+    doc: pegax_model::Document,
+    terrain: Terrain,
+}
+
 #[derive(Default)]
-struct Open(Arc<Mutex<Option<Arc<pegax_model::Document>>>>);
+struct Open(Arc<Mutex<Option<Arc<Work>>>>);
+
+impl Open {
+    fn get(&self) -> Result<Arc<Work>, CommandError> {
+        let work = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        work.ok_or(CommandError { code: "internal", detail: "açık çizim yok".into() })
+    }
+}
 
 /// Arayüzün çevirdiği hata: kod + ayrıntı.
 #[derive(Debug, Serialize)]
@@ -62,9 +75,10 @@ async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Re
     let open = state.0.clone();
     blocking(move || {
         let doc = pegax_io::read_file(&path)?;
-        let drawing = pegax_model::tessellate(&doc, Default::default());
+        let mut drawing = pegax_model::tessellate(&doc, Default::default());
+        let terrain = Terrain::new(&doc, &mut drawing);
         let response = Response::new(pegax_model::wire::encode(&drawing));
-        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(doc));
+        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Work { terrain, doc }));
         Ok(response)
     })
     .await
@@ -73,13 +87,38 @@ async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Re
 /// Açık çizimi uzantısına göre DWG 2000 ya da Netcad NCZ olarak kaydeder.
 #[tauri::command]
 async fn save_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
-    let doc = state.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-    let doc = doc.ok_or(CommandError { code: "internal", detail: "açık çizim yok".into() })?;
+    let work = state.get()?;
     blocking(move || {
-        let s = pegax_io::save(&path, &doc)?;
+        let s = pegax_io::save(&path, &work.doc)?;
         Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
     .await
+}
+
+/// Çizimdeki yüzey kaynakları.
+#[tauri::command]
+fn terrain_choices(state: tauri::State<'_, Open>) -> Result<Vec<Choice>, CommandError> {
+    Ok(state.get()?.terrain.choices().to_vec())
+}
+
+/// Arazi ayarlarını uygular; yalnız etkilenen sonuçlar yeniden hesaplanır.
+#[tauri::command]
+async fn terrain_update(settings: Settings, state: tauri::State<'_, Open>) -> Result<Report, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(work.terrain.update(&settings))).await
+}
+
+/// Eşyükseltiler ve üçgenler: çizimle aynı ikili biçim.
+#[tauri::command]
+async fn terrain_overlay(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(pegax_model::wire::encode(&work.terrain.overlay())))).await
+}
+
+/// İmlecin altındaki yüzey kotu, eğimi, bakısı.
+#[tauri::command]
+fn terrain_at(x: f64, y: f64, state: tauri::State<'_, Open>) -> Result<Option<Spot>, CommandError> {
+    Ok(state.get()?.terrain.at(x, y))
 }
 
 /// Koordinat sistemi listesi: (EPSG, ad, ülke).
@@ -130,7 +169,16 @@ fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Open::default())
-        .invoke_handler(tauri::generate_handler![open_drawing, save_drawing, crs_list, locate])
+        .invoke_handler(tauri::generate_handler![
+            open_drawing,
+            save_drawing,
+            crs_list,
+            locate,
+            terrain_choices,
+            terrain_update,
+            terrain_overlay,
+            terrain_at
+        ])
         .run(tauri::generate_context!())
         .expect("uygulama başlatılamadı");
 }

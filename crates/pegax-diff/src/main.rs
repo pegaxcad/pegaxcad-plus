@@ -13,6 +13,7 @@ mod compare;
 mod koordinat;
 mod records;
 mod save;
+mod yuzey;
 
 use std::fs::File;
 use std::path::{Path, PathBuf};
@@ -30,13 +31,18 @@ fn main() -> ExitCode {
             return write_ncz(refs, files);
         }
     }
-    if let [flag, file] = args.as_slice() {
-        if flag.as_os_str() == "--koordinat" {
-            return match koordinat::compare(file) {
+    if let [flag, file, inputs @ ..] = args.as_slice() {
+        let result = match flag.to_str() {
+            Some("--koordinat") => Some(koordinat::compare(file)),
+            Some("--yuzey") => Some(yuzey::compare(file, inputs)),
+            _ => None,
+        };
+        if let Some(r) = result {
+            return match r {
                 Ok(true) => ExitCode::SUCCESS,
                 Ok(false) => ExitCode::FAILURE,
                 Err(e) => {
-                    println!("✗ koordinat: {e}");
+                    println!("✗ {e}");
                     ExitCode::FAILURE
                 }
             };

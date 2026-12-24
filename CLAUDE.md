@@ -19,10 +19,14 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 - NCZ yazısındaki satır sonu: hakemin DXF çıktısını bozar, Rust boşluğa çevirir.
 - Kotu yalnız bazı noktalarında olan eğri (SPLINE): hakem koordinatları kaydırır, Rust kotu 0 sayar.
 
+- Eşyükselti seviyesi 100 000'i aşan anlamsız aralık: hakemin döngüsü bitmez, Rust eğri üretmez.
 - Boylam farkı 1000 radyanı aşan anlamsız girdi: hakemin sarma döngüsü bitmez, Rust NaN verir.
 
 ### Koordinat ve geoit denetimi
 İki bağımsız denetim vardır. Hakem (`referans/src/Koordinat.kt` ↔ `pegax-diff --koordinat`, `diff-test.sh` koşar) bit bit aynı olmalıdır. PROJ/NGA değerleri (`crates/pegax-crs/tests/proj.txt`, `crates/pegax-geoid/tests/egm2008.txt`; üreteç `referans/proj_ornek.py`) hakemin kendi yanlışını yakalar. Güneye yönelik sistemlerde (TMSO) çizim koordinatı, PROJ'un batı/güney değerinin eksilisidir. Datum dönüşümü iki boyutludur, yükseklik atılır.
+
+### Yüzey denetimi
+Hakem (`referans/src/Yuzey.kt` ↔ `pegax-diff --yuzey`, `diff-test.sh` koşar) bit bit aynı olmalıdır; iki taraf aynı işlemleri aynı sırayla ve aynı `java.util.Random` dizisiyle yapar, biri değişirse öteki de değişir. Kimi toplam Java `HashMap` gezinme sırasına bağlıdır (`surface::java_order`). Bağımsız denetim: `crates/pegax-tin/tests/bagimsiz.rs` (kesin yüklemlerle Delaunay koşulu, kapalı formülle hacim). Büyük yüzey süresi: `cargo run --release -p pegax-tin --example olcum`.
 
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
@@ -41,7 +45,8 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 | `crates/pegax-graph` | bağımlılık grafı |
 | `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
 | `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: okuma ve `write/` yazma). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
-| `crates/pegax-tin` | üçgen model |
+| `crates/pegax-tin` | üçgen model: arama, kesit, hacim, eşyükselti, eğim, akış (`analysis`), Delaunay ve kırıklık hattı (`delaunay`), kalite ve düzeltme (`surface`) |
+| `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; arayüzün JSON türleri burada |
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
 | `crates/pegax-calc` | iskelet |
@@ -56,7 +61,7 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 - `cargo test --workspace --exclude pegaxcad`
 - `./diff-test.sh [dosya…]`: hakemle karşılaştırma (JDK 21). Tolerans 1e-9; fark çıkarsa tolerans gevşetilmez, nedeni bulunur.
 - `cd app && npm ci && npm run tauri dev`
-- `cargo build --release -p pegax-io --example ekran && cd app && npm run build && npm test`: arayüz testi
+- `cargo build --release -p pegax-io -p pegax-terrain --example ekran --example arazi && cd app && npm run build && npm test`: arayüz testi
 
 ## Kurallar
 - Çevrilen her davranış için `testdata/`'da örneği olsun; gerçek dosyada yoksa `referans/sentetik.py`'ye (DXF), `referans/sentetik_dwg.py`'ye ya da `referans/sentetik_ncz.py`'ye eklenir.
@@ -64,4 +69,4 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**)

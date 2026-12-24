@@ -4,7 +4,7 @@
 //! Aynı çizim Windows, Linux ve Android'de bit düzeyinde aynı sonucu versin diye fdlibm türevi saf Rust `libm`
 //! kullanılır. Kotlin hakemi de fdlibm ile çalıştırılır (`referans/calistir.sh`).
 
-pub use libm::{asin, atan, atan2, exp, pow, tan};
+pub use libm::{acos, asin, atan, atan2, exp, pow, tan};
 
 /// Doğal logaritma, fdlibm `e_log.c`. `libm::log` indirgemesi farklıdır, değerlerin ~%2'sinde son biti ayrılır.
 ///

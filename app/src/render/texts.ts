@@ -34,7 +34,7 @@ export class TextPainter {
     this.cache.clear();
   }
 
-  draw(v: View, visible: readonly boolean[]) {
+  draw(v: View, visible: readonly boolean[] | null) {
     const { ctx, canvas, drawing: d } = this;
     resize(canvas, v);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
@@ -48,7 +48,7 @@ export class TextPainter {
     for (let i = 0; i < d.texts.count && budget > 0; i++) {
       const q = i * TEXT_GEOMETRY;
       const h = g[q + 2];
-      if (h * v.scale < MIN_PX || !visible[a[i * TEXT_ATTRIBUTES]]) continue;
+      if (h * v.scale < MIN_PX || (visible && !visible[a[i * TEXT_ATTRIBUTES]])) continue;
       const x = ox + g[q] * k;
       const y = oy - g[q + 1] * k;
       // kaba ayıklama: yazı bağlantı noktasından en çok bu kadar uzanır
