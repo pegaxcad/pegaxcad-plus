@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Katman ve özellik paneli</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0E1116}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.btn{height:34px;padding:0 12px;border:1px solid #2F3742;border-radius:8px;background:transparent;color:#E6EDF3;font:500 13px Inter,sans-serif;cursor:pointer}
+.chip{height:30px;padding:0 10px;border:1px solid #2F3742;border-radius:999px;background:transparent;color:#C9D3DD;font:500 12px Inter,sans-serif}
+.lt{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font:13px Inter,sans-serif;color:#E6EDF3;background:#161B22;border-radius:10px}
+.lt th{font:600 11px Inter,sans-serif;letter-spacing:.04em;text-transform:uppercase;color:#9AA4AF;text-align:left;padding:10px 12px;border-bottom:1px solid #2F3742;background:#12161C}
+.lt td{padding:8px 12px;border-bottom:1px solid #222A33}
+.lt tbody tr:last-child td{border-bottom:0}
+.ic{width:28px;height:28px;display:grid;place-items:center;border:0;border-radius:6px;background:transparent;color:#C9D3DD;cursor:pointer}
+.sw{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:middle}
+.kv{display:flex;justify-content:space-between;gap:12px;padding:7px 0;border-bottom:1px solid #222A33;font-size:13px}
+.kv span:first-child{color:#9AA4AF}
+</style>
+</helmet>
+<div style="width:100%;min-height:660px;display:flex;flex-direction:column;background:#0E1116;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;align-items:center;gap:10px;padding:10px 16px;background:#161B22;border-bottom:1px solid #262D36">
+<div style="width:28px;height:28px;border-radius:6px;background:#F5A524;color:#0E1116;display:grid;place-items:center;font-weight:700;font-size:13px">P</div>
+<div style="font-weight:600;font-size:14px">Katmanlar</div>
+<div style="font-size:13px;color:#9AA4AF">PROJE1_SINCAN.dwg · 9 katman</div>
+<button class="btn" style="margin-left:auto">Çizime dön</button>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+<main style="flex:999 1 560px;min-width:0;padding:20px 24px;display:flex;flex-direction:column;gap:14px">
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:8px">
+<label style="flex:0 1 280px;display:flex;align-items:center;gap:8px;height:34px;padding:0 10px;border:1px solid #2F3742;border-radius:8px;background:#0E1116;color:#9AA4AF">
+<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="11" cy="11" r="7"></circle><path d="M20 20l-4-4"></path></svg>
+<input placeholder="Katman ara" aria-label="Katman ara" style="flex:1;background:transparent;border:0;color:#E6EDF3;font:13px Inter,sans-serif;outline:none">
+</label>
+<button class="chip">Boş katmanları gizle</button>
+<button class="chip">Seçili nesnelerin katmanları</button>
+<button class="btn" style="margin-left:auto;border:0;background:#F5A524;color:#0E1116;font-weight:600">+ Yeni katman</button>
+</div>
+
+<div style="overflow-x:auto">
+<table class="lt" style="min-width:720px">
+<thead><tr><th scope="col" style="width:7%">Göster</th><th scope="col" style="width:7%">Kilit</th><th scope="col" style="width:7%">Renk</th><th scope="col" style="width:26%">Katman</th><th scope="col" style="width:13%;text-align:right">Nesne</th><th scope="col" style="width:22%">Çizgi tipi</th><th scope="col" style="width:18%;text-align:right">Kalınlık</th></tr></thead>
+<tbody>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#E6EDF3"></span></td><td class="mono">0</td><td class="mono" style="text-align:right">0</td><td>Sürekli</td><td class="mono" style="text-align:right">0.25 mm</td></tr>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#E6EDF3"></span></td><td class="mono">NOKTA</td><td class="mono" style="text-align:right">1 284</td><td>Sürekli</td><td class="mono" style="text-align:right">0.18 mm</td></tr>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#8B98A5"></span></td><td class="mono">PARSEL</td><td class="mono" style="text-align:right">37</td><td>Sürekli</td><td class="mono" style="text-align:right">0.35 mm</td></tr>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#C08552"></span></td><td class="mono">BINA</td><td class="mono" style="text-align:right">52</td><td>Sürekli</td><td class="mono" style="text-align:right">0.35 mm</td></tr>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilidi aç" style="color:#F5A524">■</button></td><td><span class="sw" style="background:#7D8894"></span></td><td class="mono">YOL_EKSEN</td><td class="mono" style="text-align:right">4</td><td>Eksen (— · —)</td><td class="mono" style="text-align:right">0.25 mm</td></tr>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#5B6672"></span></td><td class="mono">YOL_KENAR</td><td class="mono" style="text-align:right">8</td><td>Sürekli</td><td class="mono" style="text-align:right">0.35 mm</td></tr>
+<tr><td><button class="ic" aria-label="Göster" style="color:#5B6672">○</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#24374A"></span></td><td class="mono" style="color:#9AA4AF">ESYUKSELTI</td><td class="mono" style="text-align:right;color:#9AA4AF">212</td><td style="color:#9AA4AF">Sürekli</td><td class="mono" style="text-align:right;color:#9AA4AF">0.13 mm</td></tr>
+<tr><td><button class="ic" aria-label="Gizle">●</button></td><td><button class="ic" aria-label="Kilitle">○</button></td><td><span class="sw" style="background:#E6EDF3"></span></td><td class="mono">YAZI</td><td class="mono" style="text-align:right">73</td><td>—</td><td class="mono" style="text-align:right">—</td></tr>
+<tr><td style="background:#132733"><button class="ic" aria-label="Gizle">●</button></td><td style="background:#132733"><button class="ic" aria-label="Kilitle">○</button></td><td style="background:#132733"><span class="sw" style="background:#4CC9F0"></span></td><td class="mono" style="background:#132733;color:#4CC9F0;font-weight:500">TEMEL_ALAN</td><td class="mono" style="background:#132733;text-align:right">49</td><td style="background:#132733">Sürekli</td><td class="mono" style="background:#132733;text-align:right">0.50 mm</td></tr>
+</tbody>
+</table>
+</div>
+<p style="margin:0;font-size:12px;color:#9AA4AF">● görünür · ○ gizli · ■ kilitli. Gizli katman çizimde görünmez ama hesaplara dahil edilip edilmeyeceği ayrıca sorulur.</p>
+</main>
+
+<aside aria-label="Katman özellikleri" style="flex:0 0 340px;padding:20px 18px;background:#12161C;border-left:1px solid #262D36;display:flex;flex-direction:column;gap:16px">
+<div>
+<div style="font-size:12px;color:#9AA4AF">Seçili katman</div>
+<div class="mono" style="font-size:18px;font-weight:500;color:#4CC9F0;margin-top:2px">TEMEL_ALAN</div>
+</div>
+<div>
+<div class="kv"><span>Nesne</span><span>49 kapalı poligon</span></div>
+<div class="kv"><span>Toplam alan</span><span class="mono">[hesaplanır] m²</span></div>
+<div class="kv"><span>Kot durumu</span><span style="color:#F5A524">Köşe kotları 0</span></div>
+<div class="kv"><span>Renk</span><span><span class="sw" style="background:#4CC9F0;margin-right:6px"></span>Camgöbeği</span></div>
+<div class="kv"><span>Çizgi tipi / kalınlık</span><span>Sürekli · <span class="mono">0.50 mm</span></span></div>
+</div>
+
+<section style="padding:14px;border:1px solid #2F3742;border-radius:10px;background:#161B22">
+<div style="display:flex;align-items:center;gap:8px;font-weight:600;font-size:13px"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5A524" stroke-width="2" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z"></path></svg>Önerilen işlem</div>
+<p style="margin:8px 0 10px;font-size:13px;line-height:1.5">Kapalı poligonların köşe kotlarını içlerindeki <span class="mono">KK:</span> kazı kotu yazısından ata.</p>
+<div style="font-size:12px;color:#9AA4AF;line-height:1.6">YAZI katmanında <span class="mono">73</span> KK yazısı bulundu. Nokta-poligon içinde testiyle <span class="mono">49 / 49</span> poligon eşleşti; bazı poligonlarda yazı yinelenmiş, aynı değerli olanlar tek sayıldı.</div>
+<div style="display:flex;gap:8px;margin-top:12px"><button class="btn" style="height:32px">Eşleşmeleri göster</button><button class="btn" style="height:32px;border:0;background:#F5A524;color:#0E1116;font-weight:600">Kotları ata</button></div>
+</section>
+
+<section style="display:flex;gap:10px;padding:12px;border:1px solid #6B4E16;background:#221A0C;border-radius:10px;font-size:12px;line-height:1.5">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5A524" stroke-width="2" style="flex:none;margin-top:2px" aria-hidden="true"><path d="M12 3L2 20h20zM12 10v4M12 17v.5"></path></svg>
+<div>NCZ olarak kaydederken katman adları en fazla 10 karakter olur. <span class="mono">TEMEL_ALAN</span> sınırda; daha uzun adlar kısaltılır ve kısaltma listesi gösterilir.</div>
+</section>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":660}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

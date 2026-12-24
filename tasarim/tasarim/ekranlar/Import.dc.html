@@ -1,0 +1,125 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Nokta / GNSS içe aktarma</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0E1116}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.card{background:#161B22;border:1px solid #262D36;border-radius:10px;padding:16px}
+.h{font-weight:600;font-size:14px;margin:0 0 10px}
+.map{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid #222A33;font-size:13px}
+.step{display:flex;align-items:center;gap:10px;padding:10px 8px;font-size:13px;color:#9AA4AF}
+.dot{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font:600 12px Inter,sans-serif;border:1px solid #2F3742}
+.btn{height:36px;padding:0 14px;border:1px solid #2F3742;border-radius:8px;background:transparent;color:#E6EDF3;font:500 13px Inter,sans-serif;cursor:pointer}
+.pt{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font:12px 'JetBrains Mono',monospace;color:#E6EDF3;background:#161B22;border-radius:10px}
+.pt th{font:600 11px Inter,sans-serif;color:#9AA4AF;text-align:right;padding:9px 10px;border-bottom:1px solid #2F3742;background:#12161C}
+.pt td{padding:8px 10px;border-bottom:1px solid #222A33;text-align:right}
+.pt tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="width:100%;min-height:900px;display:flex;flex-direction:column;background:#0E1116;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;align-items:center;gap:10px;padding:10px 16px;background:#161B22;border-bottom:1px solid #262D36">
+<div style="width:28px;height:28px;border-radius:6px;background:#F5A524;color:#0E1116;display:grid;place-items:center;font-weight:700;font-size:13px">P</div>
+<div style="font-weight:600;font-size:14px">Nokta / GNSS içe aktar</div>
+<div style="font-size:13px;color:#9AA4AF">→ PROJE1_SINCAN.dwg</div>
+<button class="btn" style="margin-left:auto">Vazgeç</button>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+<nav aria-label="Adımlar" style="flex:0 0 220px;padding:16px 12px;background:#12161C;border-right:1px solid #262D36">
+<div class="step"><span class="dot" style="background:#1F2A1F;border-color:#3FB950;color:#3FB950">✓</span>Dosya</div>
+<div class="step"><span class="dot" style="background:#1F2A1F;border-color:#3FB950;color:#3FB950">✓</span>Sütunlar</div>
+<div class="step"><span class="dot" style="background:#1F2A1F;border-color:#3FB950;color:#3FB950">✓</span>Koordinat sistemi</div>
+<div class="step" style="color:#E6EDF3;font-weight:600;background:#1F2630;border-radius:8px"><span class="dot" style="background:#F5A524;border-color:#F5A524;color:#0E1116">4</span>Kontrol</div>
+<div class="step"><span class="dot">5</span>İçe aktar</div>
+</nav>
+
+<main style="flex:999 1 560px;min-width:0;padding:24px 28px;display:flex;flex-direction:column;gap:20px">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:12px">
+<h1 style="margin:0;font-size:22px;font-weight:600">Kontrol</h1>
+<span class="mono" style="font-size:12px;color:#9AA4AF;border:1px solid #2F3742;border-radius:6px;padding:3px 8px">saha_2026-12-15.csv · virgül ayraçlı · UTF-8</span>
+</div>
+
+<div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:16px">
+<section class="card">
+<h2 class="h">Sütun eşleme</h2>
+<div class="map"><span class="mono" style="color:#9AA4AF;width:70px">Sütun 1</span>→<span>Nokta no</span></div>
+<div class="map"><span class="mono" style="color:#9AA4AF;width:70px">Sütun 2</span>→<span>Enlem (φ)</span></div>
+<div class="map"><span class="mono" style="color:#9AA4AF;width:70px">Sütun 3</span>→<span>Boylam (λ)</span></div>
+<div class="map"><span class="mono" style="color:#9AA4AF;width:70px">Sütun 4</span>→<span>Elipsoit yüksekliği (h)</span></div>
+<div class="map" style="border-bottom:0"><span class="mono" style="color:#9AA4AF;width:70px">Sütun 5</span>→<span>Kod</span></div>
+</section>
+<section class="card">
+<h2 class="h">Koordinat sistemi</h2>
+<div style="display:flex;flex-direction:column;gap:8px;font-size:13px">
+<div><span style="color:#9AA4AF">Kaynak</span><div class="mono" style="margin-top:2px">EPSG:4326 · WGS84 coğrafi (φ, λ, h)</div></div>
+<div><span style="color:#9AA4AF">Hedef</span><div class="mono" style="margin-top:2px;color:#F5A524">EPSG:5254 · TUREF / TM30</div></div>
+<div style="display:flex;align-items:flex-start;gap:10px;margin-top:4px;padding:10px 12px;border:1px solid #6B4E16;background:#221A0C;border-radius:8px">
+<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="#F5A524" stroke-width="2" style="flex:none;margin-top:2px" aria-hidden="true"><path d="M12 3L2 20h20zM12 10v4M12 17v.5"></path></svg>
+<div>Geoid modeli seçilmedi. Kotlar <b>elipsoit yüksekliği</b> olarak kalır, ortometrik kot değildir.<div style="margin-top:8px"><button class="btn" style="height:30px">Geoid modeli seç</button></div></div>
+</div>
+</div>
+</section>
+</div>
+
+<section class="card">
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:16px;margin-bottom:12px">
+<h2 class="h" style="margin:0">Kontrol sonucu</h2>
+<span style="font-size:13px"><b class="mono">1 284</b> nokta okundu</span>
+<span style="font-size:13px;color:#3FB950">0 hata</span>
+<span style="font-size:13px;color:#F5A524">3 uyarı</span>
+</div>
+<div style="display:flex;flex-direction:column;gap:8px;font-size:13px">
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 12px;background:#12161C;border-radius:8px">
+<span style="color:#F5A524;font-weight:600">Yinelenen no</span><span><span class="mono">P0457</span> iki kez geçiyor, aralarındaki yatay mesafe <span class="mono">0.014 m</span></span>
+<span style="margin-left:auto;display:flex;gap:8px"><button class="btn" style="height:30px">Ortalamasını al</button><button class="btn" style="height:30px">İkisini de tut</button></span>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 12px;background:#12161C;border-radius:8px">
+<span style="color:#F5A524;font-weight:600">Kot sapması</span><span><span class="mono">P1102</span> komşularından yaklaşık <span class="mono">14 m</span> düşük</span>
+<span style="margin-left:auto;display:flex;gap:8px"><button class="btn" style="height:30px">Haritada göster</button><button class="btn" style="height:30px">Dışarıda bırak</button></span>
+</div>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 12px;background:#12161C;border-radius:8px">
+<span style="color:#F5A524;font-weight:600">Yükseklik</span><span>Geoid modeli seçilmedi</span>
+<span style="margin-left:auto"><button class="btn" style="height:30px">Geoid modeli seç</button></span>
+</div>
+</div>
+</section>
+
+<div style="overflow-x:auto;border:1px solid #262D36;border-radius:10px">
+<table class="pt" style="min-width:860px">
+<thead><tr><th scope="col" style="width:10%;text-align:left">No</th><th scope="col" style="width:14%">Enlem φ (°)</th><th scope="col" style="width:14%">Boylam λ (°)</th><th scope="col" style="width:11%">h (m)</th><th scope="col" style="width:14%">Doğu E (m)</th><th scope="col" style="width:15%">Kuzey N (m)</th><th scope="col" style="width:9%;text-align:left">Kod</th><th scope="col" style="width:13%;text-align:left">Durum</th></tr></thead>
+<tbody>
+<tr><td style="text-align:left">P0455</td><td>37.7781423</td><td>29.0915871</td><td>958.214</td><td>419 971.242</td><td>4 183 261.729</td><td style="text-align:left">ZEMIN</td><td style="text-align:left;color:#3FB950">Uygun</td></tr>
+<tr><td style="text-align:left">P0456</td><td>37.7782187</td><td>29.0917322</td><td>958.507</td><td>419 984.107</td><td>4 183 270.085</td><td style="text-align:left">ZEMIN</td><td style="text-align:left;color:#3FB950">Uygun</td></tr>
+<tr><td style="text-align:left;color:#F5A524">P0457</td><td>37.7783051</td><td>29.0918644</td><td>958.902</td><td>419 995.847</td><td>4 183 279.562</td><td style="text-align:left">BORDUR</td><td style="text-align:left;color:#F5A524">Yinelenen</td></tr>
+<tr><td style="text-align:left;color:#F5A524">P0457</td><td>37.7783052</td><td>29.0918645</td><td>958.897</td><td>419 995.856</td><td>4 183 279.573</td><td style="text-align:left">BORDUR</td><td style="text-align:left;color:#F5A524">Yinelenen</td></tr>
+<tr><td style="text-align:left">P0458</td><td>37.7783904</td><td>29.0920013</td><td>959.331</td><td>420 008.000</td><td>4 183 288.913</td><td style="text-align:left">BORDUR</td><td style="text-align:left;color:#3FB950">Uygun</td></tr>
+<tr><td style="text-align:left;color:#F5A524">P1102</td><td>37.7790118</td><td>29.0931475</td><td>945.064</td><td>420 109.648</td><td>4 183 356.906</td><td style="text-align:left">ZEMIN</td><td style="text-align:left;color:#F5A524">Kot sapması</td></tr>
+</tbody>
+</table>
+</div>
+
+<div style="display:flex;flex-wrap:wrap;gap:10px;justify-content:flex-end">
+<button class="btn">Geri</button>
+<button class="btn" style="border:0;background:#F5A524;color:#0E1116;font-weight:600">1 284 noktayı içe aktar</button>
+</div>
+</main>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":900}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>

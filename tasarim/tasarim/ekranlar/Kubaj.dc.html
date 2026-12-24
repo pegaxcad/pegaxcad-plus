@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Kübaj modülü</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0D1014}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.sec{font:600 11px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8C96A1;margin:0 0 8px}
+.in{padding:10px 12px;border:1px solid #252C35;border-radius:8px;background:#14181E;font-size:12px;line-height:1.55}
+.n{display:inline-grid;place-items:center;width:18px;height:18px;border-radius:50%;background:#1E252E;color:#D5DDE5;font:600 10px Inter,sans-serif;margin-right:6px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #20262E;font-size:12px}
+.kv span:first-child{color:#8C96A1}
+.btn{height:30px;padding:0 12px;border:1px solid #2C343E;border-radius:6px;background:transparent;color:#D5DDE5;font:500 12px Inter,sans-serif;cursor:pointer}
+.ct{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font:11px 'JetBrains Mono',monospace;color:#D5DDE5}
+.ct th{font:600 10px Inter,sans-serif;color:#8C96A1;text-align:right;padding:6px 4px;border-bottom:1px solid #2C343E}
+.ct td{padding:6px 4px;border-bottom:1px solid #20262E;text-align:right}
+.ct tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="width:100%;min-height:960px;display:flex;flex-direction:column;background:#0D1014;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;height:44px;padding:0 14px;background:#14181E;border-bottom:1px solid #252C35">
+<div style="width:22px;height:22px;border-radius:5px;background:#F5A524;color:#0D1014;display:grid;place-items:center;font-weight:700;font-size:11px">P</div>
+<div style="font-size:13px;font-weight:600">Kübaj</div>
+<div style="font-size:12px;color:#8C96A1">PROJE1_SINCAN.dwg › Hesaplar › <span style="color:#D5DDE5">Kübaj-01</span></div>
+<div style="margin-left:auto;display:flex;gap:8px">
+<button class="btn">Rapor (PDF)</button><button class="btn">Excel'e aktar</button><button class="btn">Çizime işle</button>
+</div>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+
+<aside aria-label="Hesap girdileri" style="flex:0 0 290px;padding:16px 14px;background:#11151A;border-right:1px solid #252C35;display:flex;flex-direction:column;gap:12px">
+<div class="sec">Hesap girdileri</div>
+<div class="in"><div style="font-weight:600"><span class="n">1</span>Mevcut yüzey</div><div class="mono" style="margin-top:4px">Zemin_TIN</div><div style="color:#8C96A1">1 156 nokta · Delaunay<br>En küçük üçgen açısı <span class="mono">13.2°</span></div></div>
+<div class="in"><div style="font-weight:600"><span class="n">2</span>Proje yüzeyi</div><div class="mono" style="margin-top:4px">Yatay platform +922.50 m</div><div style="color:#8C96A1">Şevsiz, parsel sınırında kesilir</div></div>
+<div class="in"><div style="font-weight:600"><span class="n">3</span>Sınır</div><div class="mono" style="margin-top:4px">Parsel 128/4</div><div style="color:#8C96A1">Alan <span class="mono">42 482.25 m²</span></div></div>
+<div class="in"><div style="font-weight:600"><span class="n">4</span>Yöntem</div><div style="margin-top:4px">Prizma (TIN – yüzey)</div><div style="color:#8C96A1">Kontrol: en kesit, <span class="mono">10 m</span> aralık, <span class="mono">26</span> kesit</div></div>
+<button style="height:36px;border:0;border-radius:7px;background:#F5A524;color:#0D1014;font:600 13px Inter,sans-serif">Yeniden hesapla</button>
+<div style="font-size:11px;line-height:1.5;color:#8C96A1">Kabarma ve sıkışma katsayısı uygulanmadı. Hacimler yerinde (doğal) hacimdir.</div>
+</aside>
+
+<main style="flex:999 1 520px;min-width:0;display:flex;flex-direction:column">
+<div style="position:relative;flex:1;min-height:520px;background:#0A0C10;display:grid;place-items:center;overflow:hidden">
+<img src="/_blob/47133270ac43c596895a8583f498b30d" alt="Parsel 128/4 kazı-dolgu haritası: kuzeyde kazı, güneyde dolgu, aradaki beyaz çizgi sıfır çizgisi" style="width:100%;height:100%;max-height:600px;object-fit:contain">
+<div style="position:absolute;top:12px;left:12px;padding:10px 12px;background:#14181E;border:1px solid #2C343E;border-radius:8px;font-size:11px">
+<div style="font-weight:600;margin-bottom:6px">Kot farkı (zemin − proje)</div>
+<div style="width:200px;height:10px;border-radius:2px;background:linear-gradient(90deg,#1E5BD8,#1A2129 50%,#F59E0B)"></div>
+<div class="mono" style="display:flex;justify-content:space-between;margin-top:4px;color:#C2CBD4"><span>−2.0 m</span><span>0</span><span>+2.0 m</span></div>
+<div style="display:flex;justify-content:space-between;margin-top:2px;color:#8C96A1"><span>Dolgu</span><span>Kazı</span></div>
+<div style="display:flex;align-items:center;gap:6px;margin-top:8px;color:#C2CBD4"><span style="width:18px;height:2px;background:#FFFFFF"></span>Sıfır çizgisi (kazı/dolgu sınırı)</div>
+<div style="display:flex;align-items:center;gap:6px;margin-top:4px;color:#C2CBD4"><span style="width:18px;border-top:2px dashed #E6EDF3"></span>A–A en kesiti</div>
+</div>
+</div>
+
+<section aria-label="A–A en kesiti" style="padding:12px 16px 14px;background:#11151A;border-top:1px solid #252C35">
+<div style="display:flex;flex-wrap:wrap;align-items:baseline;gap:16px;font-size:12px;margin-bottom:6px">
+<b style="font-weight:600">A–A en kesiti</b><span class="mono" style="color:#8C96A1">N = 4 182 600.000</span>
+<span>Kazı alanı <b class="mono" style="color:#F5A524">34.11 m²</b></span><span>Dolgu alanı <b class="mono" style="color:#6F9BFF">11.94 m²</b></span>
+<span style="margin-left:auto;color:#8C96A1">Düşey ölçek 25× abartılı</span>
+</div>
+<svg viewBox="0 0 680 170" style="width:100%;height:auto;max-height:200px;display:block" role="img" aria-label="A–A en kesiti: zemin çizgisi, +922.50 proje kotu, kazı ve dolgu alanları">
+<g stroke="#20262E" stroke-width="1"><path d="M40 50.5H640M40 126.9H640"></path></g>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="4" y="53.5">923.00</text><text x="4" y="129.9">922.00</text></g>
+<path d="M271.6 88.7 L273.1 88.5 L274.6 88.3 L276.1 88.2 L277.6 88.0 L279.1 87.9 L280.6 87.7 L282.1 87.5 L283.6 87.4 L285.1 87.2 L286.6 87.0 L288.1 86.9 L289.6 86.7 L291.1 86.5 L292.6 86.3 L294.1 86.2 L295.6 86.0 L297.1 85.8 L298.6 85.6 L300.2 85.4 L301.7 85.2 L303.2 85.0 L304.7 84.8 L306.2 84.6 L307.7 84.4 L309.2 84.3 L310.7 84.1 L312.2 83.9 L313.7 83.7 L315.2 83.6 L316.7 83.4 L318.2 83.2 L319.7 83.1 L321.2 82.9 L322.7 82.7 L324.2 82.6 L325.7 82.4 L327.2 82.2 L328.7 82.0 L330.2 81.9 L331.7 81.7 L333.2 81.5 L334.7 81.4 L336.2 81.2 L337.7 81.0 L339.2 80.8 L340.8 80.6 L342.3 80.5 L343.8 80.3 L345.3 80.1 L346.8 79.9 L348.3 79.7 L349.8 79.5 L351.3 79.3 L352.8 79.2 L354.3 79.0 L355.8 78.8 L357.3 78.7 L358.8 78.5 L360.3 78.3 L361.8 78.1 L363.3 77.9 L364.8 77.8 L366.3 77.6 L367.8 77.4 L369.3 77.2 L370.8 77.0 L372.3 76.8 L373.8 76.6 L375.3 76.4 L376.8 76.2 L378.3 76.0 L379.8 75.8 L381.4 75.6 L382.9 75.4 L384.4 75.2 L385.9 75.1 L387.4 74.9 L388.9 74.7 L390.4 74.6 L391.9 74.4 L393.4 74.2 L394.9 74.1 L396.4 73.9 L397.9 73.7 L399.4 73.5 L400.9 73.4 L402.4 73.2 L403.9 73.0 L405.4 72.8 L406.9 72.7 L408.4 72.5 L409.9 72.3 L411.4 72.1 L412.9 71.9 L414.4 71.7 L415.9 71.5 L417.4 71.3 L418.9 71.1 L420.5 70.9 L422.0 70.7 L423.5 70.5 L425.0 70.3 L426.5 70.1 L428.0 70.0 L429.5 69.8 L431.0 69.6 L432.5 69.5 L434.0 69.3 L435.5 69.1 L437.0 69.0 L438.5 68.8 L440.0 68.6 L441.5 68.5 L443.0 68.3 L444.5 68.1 L446.0 68.0 L447.5 67.8 L449.0 67.6 L450.5 67.5 L452.0 67.3 L453.5 67.1 L455.0 66.9 L456.5 66.7 L458.0 66.5 L459.5 66.3 L461.1 66.1 L462.6 65.9 L464.1 65.7 L465.6 65.5 L467.1 65.4 L468.6 65.2 L470.1 65.1 L471.6 64.9 L473.1 64.8 L474.6 64.6 L476.1 64.4 L477.6 64.2 L479.1 64.1 L480.6 63.9 L482.1 63.7 L483.6 63.5 L485.1 63.3 L486.6 63.1 L488.1 62.9 L489.6 62.7 L491.1 62.6 L492.6 62.4 L494.1 62.3 L495.6 62.1 L497.1 61.9 L498.6 61.8 L500.2 61.6 L501.7 61.5 L503.2 61.3 L504.7 61.1 L506.2 60.9 L507.7 60.7 L509.2 60.6 L510.7 60.4 L512.2 60.2 L513.7 60.0 L515.2 59.8 L516.7 59.7 L518.2 59.5 L519.7 59.3 L521.2 59.1 L522.7 59.0 L524.2 58.8 L525.7 58.7 L527.2 58.5 L528.7 58.3 L530.2 58.2 L531.7 58.0 L533.2 57.8 L534.7 57.7 L536.2 57.5 L537.7 57.3 L539.2 57.2 L540.8 57.0 L542.3 56.8 L543.8 56.7 L545.3 56.5 L546.8 56.4 L548.3 56.2 L549.8 56.0 L551.3 55.9 L552.8 55.7 L554.3 55.6 L555.8 55.4 L557.3 55.3 L558.8 55.1 L560.3 54.9 L561.8 54.8 L563.3 54.6 L564.8 54.5 L566.3 54.3 L567.8 54.1 L569.3 54.0 L570.8 53.8 L572.3 53.7 L573.8 53.5 L575.3 53.4 L576.8 53.2 L578.3 53.0 L579.8 52.9 L581.4 52.7 L582.9 52.6 L584.4 52.4 L585.9 52.3 L587.4 52.1 L588.9 52.0 L590.4 51.8 L591.9 51.7 L593.4 51.5 L594.9 51.4 L596.4 51.2 L597.9 51.1 L599.4 50.9 L600.9 50.8 L602.4 50.6 L603.9 50.5 L605.4 50.3 L606.9 50.2 L608.4 50.0 L609.9 49.9 L611.4 49.7 L612.9 49.6 L614.4 49.4 L615.9 49.3 L617.4 49.1 L618.9 49.0 L620.5 48.9 L622.0 48.7 L623.5 48.6 L625.0 48.4 L626.5 48.3 L628.0 48.2 L629.5 48.0 L631.0 47.9 L632.5 47.8 L634.0 47.6 L635.5 47.5 L637.0 47.3 L638.5 47.2 L640.0 47.1 L640.0 88.7 L271.6 88.7Z" fill="rgba(245,158,11,.45)"></path>
+<path d="M40.0 111.5 L41.5 111.4 L43.0 111.2 L44.5 111.1 L46.0 110.9 L47.5 110.8 L49.0 110.7 L50.5 110.5 L52.0 110.4 L53.5 110.3 L55.0 110.1 L56.5 110.0 L58.0 109.9 L59.5 109.8 L61.1 109.7 L62.6 109.5 L64.1 109.4 L65.6 109.3 L67.1 109.2 L68.6 109.1 L70.1 109.0 L71.6 108.8 L73.1 108.7 L74.6 108.6 L76.1 108.4 L77.6 108.3 L79.1 108.2 L80.6 108.0 L82.1 107.9 L83.6 107.8 L85.1 107.6 L86.6 107.5 L88.1 107.4 L89.6 107.3 L91.1 107.1 L92.6 107.0 L94.1 106.9 L95.6 106.7 L97.1 106.6 L98.6 106.5 L100.2 106.3 L101.7 106.2 L103.2 106.0 L104.7 105.9 L106.2 105.7 L107.7 105.6 L109.2 105.5 L110.7 105.3 L112.2 105.2 L113.7 105.1 L115.2 105.0 L116.7 104.8 L118.2 104.7 L119.7 104.6 L121.2 104.4 L122.7 104.3 L124.2 104.1 L125.7 104.0 L127.2 103.9 L128.7 103.7 L130.2 103.6 L131.7 103.4 L133.2 103.3 L134.7 103.1 L136.2 103.0 L137.7 102.8 L139.2 102.7 L140.8 102.6 L142.3 102.4 L143.8 102.3 L145.3 102.1 L146.8 102.0 L148.3 101.8 L149.8 101.7 L151.3 101.5 L152.8 101.4 L154.3 101.3 L155.8 101.1 L157.3 101.0 L158.8 100.8 L160.3 100.7 L161.8 100.5 L163.3 100.4 L164.8 100.2 L166.3 100.0 L167.8 99.9 L169.3 99.7 L170.8 99.6 L172.3 99.4 L173.8 99.3 L175.3 99.1 L176.8 99.0 L178.3 98.8 L179.8 98.7 L181.4 98.5 L182.9 98.4 L184.4 98.2 L185.9 98.1 L187.4 97.9 L188.9 97.7 L190.4 97.6 L191.9 97.4 L193.4 97.3 L194.9 97.1 L196.4 96.9 L197.9 96.8 L199.4 96.6 L200.9 96.5 L202.4 96.3 L203.9 96.2 L205.4 96.0 L206.9 95.9 L208.4 95.7 L209.9 95.5 L211.4 95.4 L212.9 95.2 L214.4 95.1 L215.9 94.9 L217.4 94.8 L218.9 94.6 L220.5 94.5 L222.0 94.3 L223.5 94.1 L225.0 94.0 L226.5 93.8 L228.0 93.6 L229.5 93.4 L231.0 93.3 L232.5 93.1 L234.0 92.9 L235.5 92.8 L237.0 92.6 L238.5 92.5 L240.0 92.3 L241.5 92.1 L243.0 92.0 L244.5 91.8 L246.0 91.7 L247.5 91.5 L249.0 91.3 L250.5 91.1 L252.0 91.0 L253.5 90.8 L255.0 90.6 L256.5 90.4 L258.0 90.2 L259.5 90.1 L261.1 89.9 L262.6 89.7 L264.1 89.5 L265.6 89.3 L267.1 89.1 L268.6 89.0 L270.1 88.8 L270.1 88.7 L40.0 88.7Z" fill="rgba(30,91,216,.55)"></path>
+<path d="M40 88.7H640" fill="none" stroke="#4CC9F0" stroke-width="1.6"></path>
+<text x="636" y="84" text-anchor="end" fill="#8FDDF5" font-family="JetBrains Mono" font-size="9">Proje +922.50</text>
+<path d="M40.0 111.5 L47.6 110.8 L55.2 110.1 L62.8 109.5 L70.4 108.9 L78.0 108.3 L85.6 107.6 L93.2 107.0 L100.8 106.3 L108.4 105.5 L115.9 104.9 L123.5 104.2 L131.1 103.5 L138.7 102.7 L146.3 102.0 L153.9 101.3 L161.5 100.5 L169.1 99.8 L176.7 99.0 L184.3 98.2 L191.9 97.4 L199.5 96.6 L207.1 95.8 L214.7 95.1 L222.3 94.3 L229.9 93.4 L237.5 92.6 L245.1 91.8 L252.7 90.9 L260.3 90.0 L267.8 89.1 L275.4 88.2 L283.0 87.4 L290.6 86.6 L298.2 85.7 L305.8 84.7 L313.4 83.8 L321.0 82.9 L328.6 82.1 L336.2 81.2 L343.8 80.3 L351.4 79.3 L359.0 78.5 L366.6 77.6 L374.2 76.5 L381.8 75.5 L389.4 74.7 L397.0 73.8 L404.6 73.0 L412.2 72.0 L419.7 71.0 L427.3 70.0 L434.9 69.2 L442.5 68.4 L450.1 67.5 L457.7 66.5 L465.3 65.6 L472.9 64.8 L480.5 63.9 L488.1 62.9 L495.7 62.1 L503.3 61.3 L510.9 60.4 L518.5 59.4 L526.1 58.6 L533.7 57.8 L541.3 56.9 L548.9 56.1 L556.5 55.3 L564.1 54.5 L571.6 53.7 L579.2 53.0 L586.8 52.2 L594.4 51.4 L602.0 50.7 L609.6 49.9 L617.2 49.2 L624.8 48.5 L632.4 47.8 L640.0 47.1" fill="none" stroke="#E6EDF3" stroke-width="1.6"></path>
+<g fill="#8C96A1" font-family="JetBrains Mono" font-size="9"><text x="40" y="162">E 421 329.11</text><text x="640" y="162" text-anchor="end">E 421 525.54</text><text x="340" y="162" text-anchor="middle">196.43 m</text></g>
+</svg>
+</section>
+</main>
+
+<aside aria-label="Sonuçlar" style="flex:0 0 330px;padding:16px;background:#11151A;border-left:1px solid #252C35;display:flex;flex-direction:column;gap:16px">
+<div class="sec" style="margin:0">Sonuçlar · Prizma yöntemi</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px">
+<div style="padding:12px;border-radius:8px;background:#1F1808;border:1px solid #5C4410"><div style="font-size:11px;color:#F5C26B">Kazı</div><div class="mono" style="font-size:20px;font-weight:500;margin-top:4px">15 657.7</div><div style="font-size:11px;color:#8C96A1">m³</div></div>
+<div style="padding:12px;border-radius:8px;background:#0C1630;border:1px solid #22407F"><div style="font-size:11px;color:#9DB8FF">Dolgu</div><div class="mono" style="font-size:20px;font-weight:500;margin-top:4px">11 133.0</div><div style="font-size:11px;color:#8C96A1">m³</div></div>
+</div>
+<div style="padding:10px 12px;border-radius:8px;background:#14181E;border:1px solid #252C35;font-size:12px"><span style="color:#8C96A1">Net</span> <b class="mono" style="font-size:16px;margin-left:6px">+4 524.7 m³</b> <span style="color:#8C96A1">fazla kazı</span></div>
+<div>
+<div class="kv"><span>Kazı alanı</span><span class="mono">21 693.56 m²</span></div>
+<div class="kv"><span>Dolgu alanı</span><span class="mono">20 788.69 m²</span></div>
+<div class="kv"><span>Toplam</span><span class="mono">42 482.25 m²</span></div>
+<div class="kv"><span>Dengeli kot</span><span class="mono" style="color:#4CC9F0">≈ 922.61 m</span></div>
+</div>
+<div>
+<div class="sec">Yöntem kontrolü</div>
+<table class="ct">
+<thead><tr><th scope="col" style="width:34%;text-align:left">Yöntem</th><th scope="col" style="width:33%">Kazı m³</th><th scope="col" style="width:33%">Dolgu m³</th></tr></thead>
+<tbody>
+<tr><td style="text-align:left;font-family:Inter,sans-serif">Prizma</td><td>15 657.7</td><td>11 133.0</td></tr>
+<tr><td style="text-align:left;font-family:Inter,sans-serif">En kesit 10 m</td><td>15 505.3</td><td>11 093.4</td></tr>
+<tr><td style="text-align:left;font-family:Inter,sans-serif;color:#8C96A1">Fark</td><td style="color:#3FB950">−0.97 %</td><td style="color:#3FB950">−0.36 %</td></tr>
+</tbody>
+</table>
+<div style="margin-top:8px;font-size:11px;line-height:1.5;color:#8C96A1">İki yöntem arasındaki fark %2 eşiğinin altında. En kesit yöntemi ortalama alan formülüyle hesaplandı.</div>
+</div>
+<div style="font-size:11px;line-height:1.5;color:#8C96A1;padding-top:10px;border-top:1px solid #20262E">Dengeli kot: platform bu kota çıkarılırsa kazı ve dolgu hacmi eşitlenir (proje kotundan +0.11 m).</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":960}}'>
+class Component extends DCLogic {
+renderVals() { return {}; }
+}
+</script>
+</body>
+</html>
