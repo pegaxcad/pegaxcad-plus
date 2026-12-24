@@ -104,10 +104,12 @@ pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     }
 }
 
-/// Çizimi [`Format::of`] biçiminde kaydeder. Önce yanına geçici dosya yazılır, bitince yerine konur: kayıt yarıda kalırsa (disk dolu,
+/// Dosyayı `f`'in yazdığıyla değiştirir. Önce yanına geçici dosya yazılır, bitince yerine konur: kayıt yarıda kalırsa (disk dolu,
 /// elektrik) eski dosya bozulmaz.
-pub fn save(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
-    let format = Format::of(path);
+pub fn replace<T, E: From<std::io::Error>>(
+    path: &Path,
+    f: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<T, E>,
+) -> Result<T, E> {
     // bağlantı ise kendisi değil gösterdiği dosya değişir
     let path = path.canonicalize().unwrap_or_else(|_| path.to_owned());
     let name = path.file_name().ok_or_else(|| std::io::Error::from(std::io::ErrorKind::InvalidInput))?;
@@ -116,16 +118,7 @@ pub fn save(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
     hidden.push(format!(".{}.tmp", std::process::id()));
     let tmp = Temp(path.with_file_name(hidden));
     let mut out = std::io::BufWriter::with_capacity(1 << 20, std::fs::File::create_new(&tmp.0)?);
-    let summary = match format {
-        Format::Dwg => {
-            let s = pegax_dwg::write::write(doc, &pegax_dwg::write::Stamp::now(), &mut out)?;
-            Summary { written: s.written, dropped: s.dropped, outlined: 0 }
-        }
-        Format::Ncz => {
-            let s = pegax_ncz::write::write(doc, &mut out)?;
-            Summary { written: s.written, dropped: s.dropped, outlined: s.outlined }
-        }
-    };
+    let done = f(&mut out)?;
     out.flush()?;
     out.get_ref().sync_all()?;
     drop(out);
@@ -136,7 +129,21 @@ pub fn save(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
         std::fs::set_permissions(&tmp.0, m.permissions())?;
     }
     std::fs::rename(&tmp.0, &path)?;
-    Ok(summary)
+    Ok(done)
+}
+
+/// Çizimi [`Format::of`] biçiminde kaydeder ([`replace`] ile).
+pub fn save(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
+    replace(path, |out| match Format::of(path) {
+        Format::Dwg => {
+            let s = pegax_dwg::write::write(doc, &pegax_dwg::write::Stamp::now(), out)?;
+            Ok(Summary { written: s.written, dropped: s.dropped, outlined: 0 })
+        }
+        Format::Ncz => {
+            let s = pegax_ncz::write::write(doc, out)?;
+            Ok(Summary { written: s.written, dropped: s.dropped, outlined: s.outlined })
+        }
+    })
 }
 
 /// Yerine konamayan geçici dosya silinir.

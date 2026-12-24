@@ -2,7 +2,7 @@
 
 Masaüstü harita ve inşaat CAD programı. Çekirdek Rust, uygulama Tauri 2 (TypeScript + React, WebGPU / WebGL2).
 
-**Şu anki sürüm (Aşama 8):** DXF, DWG (R13–2018) ve Netcad NCZ açma, DWG 2000 ya da NCZ olarak kaydetme, kaydırma, yakınlaştırma, tümünü göster, katman aç/kapa, imleç koordinatı; ~4100 koordinat sistemi (TUREF, ED50, UTM, dünya) arasından seçim, imlecin WGS84 enlemi, boylamı ve geoit yüksekliği (TG-20, EGM2008); arazi: çizimdeki üçgenlerden ya da kotlu noktalardan yüzey, eşyükselti, eğim, kalite denetimi, sabit kota ya da ikinci yüzeye göre kazı/dolgu, boy ve en kesit, yüzey düzeltme (geri alınabilir), yüzeyi DWG/NCZ olarak kaydetme; yol: güzergâh (klotoid–daire), kırmızı çizgi, KGM 2022 değerleriyle öneri ve geometri denetimi, en kesitler, kübaj ve kütle eğrisi, yolu DWG/NCZ olarak kaydetme.
+**Şu anki sürüm (Aşama 9):** DXF, DWG (R13–2018) ve Netcad NCZ açma, DWG 2000 ya da NCZ olarak kaydetme, kaydırma, yakınlaştırma, tümünü göster, katman aç/kapa, imleç koordinatı; ~4100 koordinat sistemi (TUREF, ED50, UTM, dünya) arasından seçim, imlecin WGS84 enlemi, boylamı ve geoit yüksekliği (TG-20, EGM2008); arazi: çizimdeki üçgenlerden ya da kotlu noktalardan yüzey, eşyükselti, eğim, kalite denetimi, sabit kota ya da ikinci yüzeye göre kazı/dolgu, boy ve en kesit, yüzey düzeltme (geri alınabilir), yüzeyi DWG/NCZ olarak kaydetme; yol: güzergâh (klotoid–daire), kırmızı çizgi, KGM 2022 değerleriyle öneri ve geometri denetimi, en kesitler, kübaj ve kütle eğrisi, yolu DWG/NCZ olarak kaydetme; çalışmayı proje dosyasında (.pegax) saklama.
 
 ## Kurulum paketi
 GitHub → **Actions** → son başarılı **CI** → **Artifacts** → `PegaXCad-msi`.

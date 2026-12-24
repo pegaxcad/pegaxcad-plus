@@ -20,4 +20,5 @@ serde.workspace = true
 
 [dev-dependencies]
 pegax-io.workspace = true
+pegax-project.workspace = true
 serde_json.workspace = true

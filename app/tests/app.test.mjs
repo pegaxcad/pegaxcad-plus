@@ -6,9 +6,9 @@
  */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createReadStream, mkdtempSync, readFileSync } from "node:fs";
+import { createReadStream, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { basename, join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -42,6 +42,12 @@ try {
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   await page.exposeFunction("arazi", ask);
+  // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
+  const projectFile = (path) => join(dirname(bin), path.split("\\").pop());
+  await page.exposeFunction("proje", async (cmd, args) => {
+    const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
+    return cmd === "projectSave" ? args.path : r;
+  });
   await page.exposeFunction("araziTampon", async (cmd) => {
     const path = `${bin}.arazi`;
     await ask({ cmd, path });
@@ -52,9 +58,23 @@ try {
       localStorage.setItem("cizici", engine);
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
+      window.__TAURI_EVENT_PLUGIN_INTERNALS__ = { unregisterListener: () => {} };
       window.__TAURI_INTERNALS__ = {
+        metadata: { currentWindow: { label: "main" } },
+        transformCallback: (f) => ((window.dinleyen = f), 1),
         invoke: async (cmd, args) => {
-          if (cmd === "plugin:dialog|open") return window.sonraki;
+          if (cmd === "plugin:event|listen") return args.event === "tauri://close-requested" ? 1 : 0;
+          if (cmd === "plugin:event|unlisten") return;
+          if (cmd === "plugin:window|destroy") return void (window.kapandi = true);
+          if (cmd === "plugin:dialog|message") return (window.soruldu = (window.soruldu ?? 0) + 1), window.cevap;
+          if (cmd === "plugin:dialog|open") return (window.acmaBasligi = args.options.title), args.options.title ? window.cizimYeri : window.sonraki;
+          if (cmd === "project_save") return window.proje("projectSave", args);
+          if (cmd === "project_restore") return window.proje("projectRestore", args);
+          if (cmd === "project_open") {
+            const r = await window.proje("projectOpen", args);
+            if (r.code) throw r;
+            return r;
+          }
           if (cmd === "plugin:dialog|save") return (window.onerilen = args.options.defaultPath), window.kayitYolu;
           if (cmd === "save_drawing") {
             if (args.path.includes("dolu")) throw { code: "save_io", detail: "disk dolu" };
@@ -84,6 +104,7 @@ try {
           }
           if (cmd !== "open_drawing") throw new Error(cmd);
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
+          await window.arazi({ cmd: "open" });
           return (await fetch("/__cizim")).arrayBuffer();
         },
       };
@@ -92,6 +113,7 @@ try {
   );
   if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
   await page.goto(`http://localhost:${port}`);
+  const changes = { overlayChanged: 0, sectionsChanged: 0, roadChanged: 0 };
   const footer = page.locator("footer");
   const shot = (n) => shots && page.screenshot({ path: join(shots, `${engine}-${n}.png`) });
   /** Tuvalin (yazısız) zeminden farklı piksel sayısı. */
@@ -455,6 +477,50 @@ try {
       assert.match(await page.evaluate(() => window.onerilen), /-yol\.(dwg|ncz)$/);
       assert.equal(await page.evaluate(() => window.yolKaydi), true);
       await page.getByRole("button", { name: "Kapat", exact: true }).click();
+      // proje: kayıt, kaydedilmemiş değişiklik uyarısı, geri açılınca aynı ayarlar ve aynı sonuç
+      const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
+      await mark.waitFor();
+      await page.evaluate(() => (window.kayitYolu = "C:\\x\\iş.pegax"));
+      await page.keyboard.press("Control+s");
+      await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();
+      await page.getByRole("button", { name: "Kapat", exact: true }).click();
+      assert.equal(await page.evaluate(() => window.onerilen), `C:\\Projeler\\${file.replace(/\.[^.]*$/, "")}.pegax`);
+      assert.equal(await page.locator("header .file").innerText(), `iş.pegax — ${file}`);
+      assert.equal(await mark.count(), 0);
+      await shot("proje");
+      const kept = await page.evaluate(() => window.ayarlar.at(-1));
+      const result = await ask({ cmd: "update", settings: kept });
+      const keptLength = await row("Yol boyu");
+      const layersOn = () => page.locator("aside li input:checked").count();
+      const on = await layersOn();
+      await panel.getByLabel("S2 R (m)").fill("-3");
+      await page.keyboard.press("Control+s");
+      await page.getByRole("alert").getByText(/geçersiz bir sayı/).waitFor();
+      await page.getByRole("button", { name: "Kapat", exact: true }).click();
+      await panel.getByLabel("S2 R (m)").fill("2");
+      await mark.waitFor();
+      await ready();
+      await page.evaluate(() => ((window.cevap = "Vazgeç"), (window.sonraki = "C:\\x\\iş.pegax")));
+      const opens = await page.evaluate(() => window.ayarlar.length);
+      await page.getByRole("button", { name: "Aç", exact: true }).click();
+      await page.waitForFunction(() => window.soruldu === 1);
+      await page.evaluate(() => window.dinleyen({ event: "tauri://close-requested", id: 1 }));
+      assert.deepEqual(await page.evaluate(() => [window.soruldu, !!window.kapandi, window.ayarlar.length]), [2, false, opens]);
+      await page.evaluate(() => (window.cevap = "Kaydetmeden devam et"));
+      await page.getByRole("button", { name: "Tümünü aç" }).click();
+      await page.getByRole("button", { name: "Aç", exact: true }).click();
+      await page.waitForFunction((n) => window.ayarlar.length > n, opens);
+      await panel.getByRole("tab", { name: "Yol" }).click();
+      await roadLine.waitFor();
+      await ready();
+      assert.deepEqual(await page.evaluate(() => window.ayarlar.at(-1)), kept);
+      assert.deepEqual({ ...(await ask({ cmd: "update", settings: kept })), ...changes }, { ...result, ...changes });
+      assert.equal(await row("Yol boyu"), keptLength);
+      assert.equal(await layersOn(), on);
+      assert.equal(await mark.count(), 0);
+      // kaydedilmiş proje sormadan kapanır
+      await page.evaluate(() => window.dinleyen({ event: "tauri://close-requested", id: 1 }));
+      assert.deepEqual(await page.evaluate(() => [window.soruldu, window.kapandi]), [3, true]);
       await panel.getByRole("button", { name: "Yolu sil" }).click();
       await roadLine.waitFor({ state: "detached" });
       await ready();
@@ -470,6 +536,48 @@ try {
     await page.getByRole("button", { name: "Tümünü aç" }).click();
   }
   await page.getByRole("button", { name: "Arazi" }).click();
+
+  // proje, arazisi olsun olmasın: katman ve sistem geri gelir; bozuk dosya, değişmiş ve yeri değişmiş çizim
+  {
+    const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
+    const open = () => page.getByRole("button", { name: "Aç", exact: true }).click();
+    const header = page.locator("header .file");
+    const first = page.locator("aside li input").first();
+    await answer({ cevap: "Kaydetmeden devam et", sonraki: `C:\\Projeler\\${file}`, kayitYolu: "C:\\x\\genel.pegax" });
+    await open();
+    await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
+    const asked = await page.evaluate(() => window.soruldu ?? 0);
+    const was = await first.isChecked();
+    await first.click();
+    await page.getByRole("button", { name: "Projeyi kaydet" }).click();
+    await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();
+    await first.click();
+    await page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" }).waitFor();
+    await answer({ sonraki: "C:\\x\\genel.pegax" });
+    await open();
+    await page.waitForFunction((was) => document.querySelector("aside li input").checked !== was, was);
+    assert.equal(await page.evaluate(() => window.soruldu), asked + 1);
+    assert.equal(await page.getByRole("alert").count(), 0);
+    const saved = JSON.parse(readFileSync(projectFile("genel.pegax"), "utf8"));
+    writeFileSync(projectFile("bozuk.pegax"), "{");
+    await answer({ sonraki: "C:\\x\\bozuk.pegax" });
+    await open();
+    await page.getByRole("alert").getByText(/projesi değil ya da bozuk/).waitFor();
+    assert.equal(await header.innerText(), `genel.pegax — ${file}`);
+    saved.drawing = { ...saved.drawing, relative: null, path: "D:\\eski\\cizim.ncz", hash: "0" };
+    writeFileSync(projectFile("tasinan.pegax"), JSON.stringify(saved));
+    await answer({ sonraki: "C:\\x\\tasinan.pegax", cizimYeri: null });
+    await open();
+    await page.getByRole("alert").getByText("Projenin çizimi bulunamadı: D:\\eski\\cizim.ncz").waitFor();
+    assert.equal(await page.evaluate(() => window.acmaBasligi), "Projenin çizimini gösterin: cizim.ncz");
+    await answer({ cizimYeri: `C:\\Projeler\\${file}` });
+    await open();
+    await page.getByRole("status").getByText(/^Çizim, proje kaydedildikten sonra değişmiş/).waitFor();
+    assert.equal(await header.innerText(), `tasinan.pegax — ${file}`);
+    await answer({ sonraki: `C:\\Projeler\\${file}` });
+    await open();
+    await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
+  }
 
   // hata iletisi; açık çizim kaybolmaz
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
@@ -501,7 +609,7 @@ try {
 
   assert.deepEqual(problems, []);
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim, yol), koordinat sistemi, hata iletisi, kaydetme`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim, yol), koordinat sistemi, proje, hata iletisi, kaydetme`);
 } finally {
   terrain.kill();
   await browser.close();

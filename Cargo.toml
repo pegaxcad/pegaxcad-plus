@@ -23,9 +23,11 @@ pegax-crs = { path = "crates/pegax-crs" }
 pegax-geoid = { path = "crates/pegax-geoid" }
 pegax-tin = { path = "crates/pegax-tin" }
 pegax-calc = { path = "crates/pegax-calc" }
+pegax-project = { path = "crates/pegax-project" }
 pegax-terrain = { path = "crates/pegax-terrain" }
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+# float_roundtrip: proje dosyasındaki koordinat bit bit geri gelsin
+serde_json = { version = "1", features = ["float_roundtrip"] }
 libm = "0.2"
 robust = "1"
 regex = "1"

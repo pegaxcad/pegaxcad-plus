@@ -31,6 +31,9 @@ Hakem (`referans/src/Yuzey.kt` ↔ `pegax-diff --yuzey`, `diff-test.sh` koşar) 
 ### Yol denetimi
 Hakem (`referans/src/Yol.kt` ↔ `pegax-diff --yol`, `diff-test.sh` koşar): KGM değerleri ve aynı elemanlara uygulanan geometri kuralları bit bit aynı olmalıdır. Hakemde proje yolu ve kübaj yoktur; onların denetimi `crates/pegax-calc/tests/kubaj.rs`'dedir (kapalı formüller ve en kesit kullanmayan plan ızgarası). En kesitte uzaklık sol eksi, sağ artıdır. Süre: `cargo run --release -p pegax-terrain --example yol_suresi`.
 
+### Proje dosyası
+`pegax_terrain::Settings` olduğu gibi yazılır: yeni ayar alanı `#[serde(default)]` ile eklenir ve `crates/pegax-project/tests/proje.rs` örneğine konur; anlamı değişen alan `VERSION`'ı artırır ve eski dosyanın okunması korunur. Arayüzde `formOf`, `settingsOf`'un tersidir; ikisi birlikte değişir. Yüzey kaynağı dosyada katman adıyla bağlanır.
+
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
@@ -53,6 +56,7 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
 | `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), geometri kuralları (`check`) |
+| `crates/pegax-project` | proje dosyası (`.pegax`, JSON): çizimin yeri ve özeti, katmanlar, sistem, arazi ve yol ayarları |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
 | `referans/` | Kotlin hakem çalıştırıcısı, sentetik DXF, DWG ve NCZ üreteçleri |
@@ -72,4 +76,4 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**)

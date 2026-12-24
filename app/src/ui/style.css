@@ -26,6 +26,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 
 header { display: flex; align-items: center; gap: 8px; padding: 6px 12px; border-bottom: 1px solid var(--line); }
 header strong { margin-right: 10px; }
+header > button { flex: none; white-space: nowrap; }
 .file { margin-left: 8px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 main { display: flex; min-height: 0; }
@@ -116,6 +117,7 @@ footer { display: flex; align-items: center; gap: 16px; padding: 4px 12px; borde
 .coord { display: flex; align-items: baseline; gap: 5px; color: var(--muted); white-space: nowrap; }
 .coord { min-width: 0; overflow: hidden; }
 .coord output { min-width: 96px; color: var(--text); user-select: text; }
+.dirty { color: var(--accent); }
 .outside { color: var(--accent); white-space: nowrap; }
 .crs { position: relative; }
 .crs > button { padding: 1px 8px; white-space: nowrap; max-width: 240px; overflow: hidden; text-overflow: ellipsis; }

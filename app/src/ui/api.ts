@@ -1,9 +1,32 @@
 import { invoke } from "@tauri-apps/api/core";
-import { open, save } from "@tauri-apps/plugin-dialog";
+import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { decode, type Drawing } from "../drawing/wire";
 import { formatCount, t, type MessageKey } from "../i18n";
 
-export const pickFile = () => open({ multiple: false, filters: [{ name: t("drawingFiles"), extensions: ["dxf", "dwg", "ncz"] }] });
+const DRAWINGS = ["dxf", "dwg", "ncz"];
+const PROJECT = "pegax";
+/** Çizim ya da proje. */
+export const pickFile = () => open({ multiple: false, filters: [{ name: t("openFiles"), extensions: [...DRAWINGS, PROJECT] }] });
+/** Projenin bulunamayan çizimi. */
+export const pickDrawing = (title: string) => open({ title, multiple: false, filters: [{ name: t("drawingFiles"), extensions: DRAWINGS }] });
+export const isProject = (path: string) => path.toLowerCase().endsWith(`.${PROJECT}`);
+
+/** Kaydedilmemiş çalışma bırakılsın mı? */
+export const confirmDiscard = () => confirm(t("unsavedText"), { title: t("unsavedTitle"), kind: "warning", okLabel: t("unsavedDiscard"), cancelLabel: t("unsavedKeep") });
+
+/** `pegax_project::Project`; içeriğini Rust yorumlar. */
+export type Project = { crs: number; terrainOpen: boolean };
+export const projectOpen = (path: string) => invoke<{ project: Project; drawing: string | null; wanted: string }>("project_open", { path });
+/** `pegax_project::Restored` */
+export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; missing: string[]; changed: boolean };
+export const projectRestore = (project: Project) => invoke<Restored>("project_restore", { project });
+/** `pegax_project::State` */
+export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null };
+/** Yazılan yolu verir. */
+export const projectSave = (path: string, work: WorkState) => invoke<string>("project_save", { path, work });
+/** `path`: açık çizim; proje yanına önerilir. */
+export const pickProjectPath = (path: string) =>
+  save({ defaultPath: `${path.replace(/\.[^.\\/]*$/, "")}.${PROJECT}`, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });
 
 export const openDrawing = async (path: string): Promise<Drawing> => decode(await invoke<ArrayBuffer>("open_drawing", { path }));
 
@@ -179,7 +202,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "too_many_layers"];
+const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "too_many_layers", "project_corrupt", "project_newer"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

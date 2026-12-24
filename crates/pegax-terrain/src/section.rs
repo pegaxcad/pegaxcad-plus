@@ -5,7 +5,7 @@ use pegax_tin::Tin;
 use serde::{Deserialize, Serialize};
 
 /// Kesit hattı ve en kesitin yeri.
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Section {
     /// (x, y) köşeleri; ikiden azsa kesit yok

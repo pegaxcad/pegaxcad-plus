@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import type { Drawing } from "../drawing/wire";
-import { formatCount, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
   errorText, fileName, pickSavePath, savedMessage, terrainAt, terrainChoices, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
   terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Source, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, km, movePvi, pvisOf, RoadPanel, roadSettings, type RoadForm } from "./RoadPanel";
+import { EMPTY_ROAD, km, movePvi, pvisOf, RoadPanel, roadForm, roadSettings, type RoadForm } from "./RoadPanel";
 import { SectionChart } from "./SectionChart";
 
 type Point = { x: number; y: number };
@@ -28,6 +28,10 @@ interface Props {
   dock: HTMLElement | null;
   onMessage(m: Message): void;
   onOverlay(d: Drawing): void;
+  /** projeden gelen çalışma */
+  initial: TerrainSettings | null;
+  /** Çalışma değişti: ayarların JSON'u; dokunulmamışsa boş, alanlardan biri geçersizse null. */
+  onWork(settings: string | null): void;
 }
 
 /** Sayı alanlarının yazılı hali; geçerli olunca ayara geçer. */
@@ -83,6 +87,25 @@ function settingsOf(f: Form): TerrainSettings | null {
   };
 }
 
+/** `settingsOf`'un tersi. */
+function formOf(s: TerrainSettings): Form {
+  const source = (v: Source) => (v.kind === "none" ? "" : JSON.stringify(v));
+  return {
+    ground: source(s.ground), breaklines: s.breaklines, maxEdge: s.maxEdge ? formatExact(s.maxEdge) : "", interval: formatExact(s.interval),
+    reference: s.reference.kind === "surface" ? source(s.reference.source) : s.reference.kind === "level" ? "level" : "",
+    level: s.reference.kind === "level" ? formatExact(s.reference.z) : "",
+    showTriangles: s.showTriangles, quality: s.quality, edits: s.edits,
+    section: s.section.path, station: formatExact(s.section.station), half: s.section.half ? formatExact(s.section.half) : "",
+    road: roadForm(s.road),
+  };
+}
+const written = (f: Form) => {
+  const s = settingsOf(f);
+  return s && JSON.stringify(s);
+};
+/** Projeden gelen ayarların `onWork` ile bildirilecek hali. */
+export const workOf = (s: TerrainSettings | null) => (s ? written(formOf(s)) : "");
+
 /** Eğim sınıfları (`pegax_tin::analysis::SLOPE_CLASSES`). */
 const SLOPES = ["%0–5", "%5–15", "%15–30", "%30+"];
 
@@ -119,9 +142,12 @@ function along(path: [number, number][], d: number): { at: [number, number]; u: 
 /** En kesit ekseninden sağa `d` metre. */
 const aside = ({ at, u }: { at: [number, number]; u: [number, number] }, d: number): [number, number] => [at[0] + u[1] * d, at[1] - u[0] * d];
 
+/** Dokunulmamış çalışma: ilk kaynak seçili. */
+const fresh = (list: Choice[]): Form => ({ ...EMPTY, ground: JSON.stringify(list[0].source) });
+
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessage }: Props) {
+export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -427,7 +453,8 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       (list) => {
         if (!work.current.live) return;
         setChoices(list);
-        if (list.length) setForm({ ...EMPTY, ground: JSON.stringify(list[0].source) });
+        if (initial) setForm(formOf(initial));
+        else if (list.length) setForm(fresh(list));
       },
       (e) => work.current.live && setError(errorText(e)),
     );
@@ -435,6 +462,10 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
 
   const settings = settingsOf(form);
   const key = settings && JSON.stringify(settings);
+  useEffect(() => {
+    // yüzey kaynağı olmayan çizimde projeden gelen çalışma olduğu gibi kalır
+    if (choices?.length) onWork(key === written(fresh(choices)) ? "" : key);
+  }, [choices, key]);
   useEffect(() => {
     if (choices?.length && key) void compute(JSON.parse(key));
   }, [choices, key]);

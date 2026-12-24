@@ -2164,6 +2164,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pegax-project"
+version = "0.1.0"
+dependencies = [
+ "pegax-io",
+ "pegax-model",
+ "pegax-terrain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pegax-terrain"
 version = "0.1.0"
 dependencies = [
@@ -2172,6 +2183,7 @@ dependencies = [
  "pegax-graph",
  "pegax-io",
  "pegax-model",
+ "pegax-project",
  "pegax-tin",
  "serde",
  "serde_json",
@@ -2195,6 +2207,7 @@ dependencies = [
  "pegax-io",
  "pegax-model",
  "pegax-ncz",
+ "pegax-project",
  "pegax-terrain",
  "serde",
  "tauri",

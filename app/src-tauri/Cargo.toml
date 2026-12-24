@@ -21,6 +21,7 @@ pegax-geoid.workspace = true
 pegax-io.workspace = true
 pegax-model.workspace = true
 pegax-ncz.workspace = true
+pegax-project.workspace = true
 pegax-terrain.workspace = true
 serde.workspace = true
 tauri = { version = "2", features = [] }

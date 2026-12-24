@@ -64,7 +64,7 @@ pub enum Reference {
     },
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
     pub ground: Source,
@@ -84,7 +84,15 @@ pub struct Settings {
     pub road: Option<Road>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+impl Settings {
+    /// Ayarlarda adı geçen bütün yüzey kaynakları.
+    pub fn sources_mut(&mut self) -> impl Iterator<Item = &mut Source> {
+        let reference = if let Reference::Surface { source } = &mut self.reference { Some(source) } else { None };
+        std::iter::once(&mut self.ground).chain(reference).chain(self.edits.iter_mut().map(|e| &mut e.source))
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SourceEdit {
     pub source: Source,
     #[serde(flatten)]

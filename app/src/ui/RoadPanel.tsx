@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { formatCount, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings } from "./api";
 
 type Pvi = { s: string; z: string; l: string };
@@ -40,6 +40,17 @@ export function roadSettings(f: RoadForm): RoadSettings | null | undefined {
     ...(Object.fromEntries(numbers) as Record<RoadNumber, number | null>),
     pis, pvis: pvis as RoadSettings["pvis"], class: f.class, topo: f.topo, station,
     superelevation: f.superelevation, widening: f.widening, curveCorrection: f.curveCorrection,
+  };
+}
+
+/** `roadSettings`'in tersi. */
+export function roadForm(r: RoadSettings | null): RoadForm {
+  if (!r) return EMPTY_ROAD;
+  return {
+    pis: r.pis.map((p) => ({ x: p.x, y: p.y, r: formatExact(p.r), ls: formatExact(p.ls) })),
+    pvis: r.pvis.map((p) => ({ s: formatExact(p.s), z: formatExact(p.z), l: formatExact(p.l) })),
+    class: r.class, topo: r.topo, numbers: Object.fromEntries(ROAD_NUMBERS.map((k) => [k, formatExact(r[k])])) as Record<RoadNumber, string>,
+    station: formatExact(r.station), superelevation: r.superelevation, widening: r.widening, curveCorrection: r.curveCorrection,
   };
 }
 

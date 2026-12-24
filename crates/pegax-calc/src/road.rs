@@ -6,7 +6,7 @@ use crate::standard::{self, at, RoadClass, Super, Topo};
 use serde::{Deserialize, Serialize};
 
 /// Yolun ayarları. Genişlikler eksenin bir yanı için, m; eğimler %; şevler yatay / düşey.
-#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Road {
     pub pis: Vec<Pi>,

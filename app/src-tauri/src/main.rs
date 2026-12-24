@@ -1,6 +1,7 @@
 // Sürüm derlemesinde Windows'ta ek konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use pegax_project::{Opened, Origin, Project, Restored, State};
 use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Terrain, Tool};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -11,6 +12,7 @@ use tauri::ipc::Response;
 struct Work {
     doc: pegax_model::Document,
     terrain: Terrain,
+    origin: Origin,
 }
 
 #[derive(Default)]
@@ -45,6 +47,17 @@ impl From<pegax_io::Error> for CommandError {
     }
 }
 
+impl From<pegax_project::Error> for CommandError {
+    fn from(e: pegax_project::Error) -> Self {
+        let (code, detail) = match e {
+            pegax_project::Error::Io(e) => ("io", e.to_string()),
+            pegax_project::Error::Corrupt(e) => ("project_corrupt", e),
+            pegax_project::Error::Newer(v) => ("project_newer", v.to_string()),
+        };
+        CommandError { code, detail }
+    }
+}
+
 impl From<pegax_io::SaveError> for CommandError {
     fn from(e: pegax_io::SaveError) -> Self {
         match e {
@@ -74,11 +87,11 @@ async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, CommandError>
 async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let open = state.0.clone();
     blocking(move || {
-        let doc = pegax_io::read_file(&path)?;
+        let (doc, stamp) = Origin::read(&path)?;
         let mut drawing = pegax_model::tessellate(&doc, Default::default());
         let terrain = Terrain::new(&doc, &mut drawing);
         let response = Response::new(pegax_model::wire::encode(&drawing));
-        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Work { terrain, doc }));
+        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Work { origin: Origin::new(path, stamp, &drawing), terrain, doc }));
         Ok(response)
     })
     .await
@@ -93,6 +106,25 @@ async fn save_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Sa
         Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
     .await
+}
+
+/// Proje dosyasını okur, çizimini arar. Açık çizim değişmez: ardından `open_drawing`, sonra `project_restore`.
+#[tauri::command]
+async fn project_open(path: PathBuf) -> Result<Opened, CommandError> {
+    blocking(move || Ok(pegax_project::open(&path)?)).await
+}
+
+/// Projedeki çalışmayı açık çizimin katmanlarına bağlar.
+#[tauri::command]
+async fn project_restore(project: Project, state: tauri::State<'_, Open>) -> Result<Restored, CommandError> {
+    Ok(project.restore(&state.get()?.origin))
+}
+
+/// Çalışmayı proje dosyasına yazar; yazılan yolu verir.
+#[tauri::command]
+async fn project_save(path: PathBuf, work: State, state: tauri::State<'_, Open>) -> Result<PathBuf, CommandError> {
+    let open = state.get()?;
+    blocking(move || pegax_project::save(&path, &open.origin, work).map_err(|e| pegax_io::SaveError::Io(e).into())).await
 }
 
 /// Çizimdeki yüzey kaynakları.
@@ -206,6 +238,9 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             open_drawing,
             save_drawing,
+            project_open,
+            project_restore,
+            project_save,
             crs_list,
             locate,
             terrain_choices,

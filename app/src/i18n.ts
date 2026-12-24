@@ -1,9 +1,9 @@
 /** Arayüz metinleri. Yeni dil: `Messages` türünde bir sözlük ekleyip `dictionaries`'e yazın; eksik anahtar derlenmez. */
 const tr = {
   open: "Aç",
-  openTitle: "Çizim aç: DXF, DWG, NCZ (Ctrl+O)",
+  openTitle: "Çizim ya da proje aç: DXF, DWG, NCZ, PEGAX (Ctrl+O)",
   save: "Farklı kaydet",
-  saveTitle: "Farklı kaydet: DWG 2000 ya da Netcad NCZ (Ctrl+Shift+S)",
+  saveTitle: "Çizimi farklı kaydet: DWG 2000 ya da Netcad NCZ (Ctrl+Shift+S)",
   saving: "{0} kaydediliyor…",
   saved: "{0} kaydedildi",
   savedObjects: "{0} nesne yazıldı.",
@@ -229,9 +229,27 @@ const tr = {
   roadR_crestShort: "Tepe kurbu kısa: {0} m, en az {1} m",
   roadR_sagShort: "Dere kurbu kısa: {0} m, en az {1} m",
   roadR_noPassing: "Tepe kurbunda sollama görüşü yok: K = {0}, {1} gerekir",
+  openFiles: "Çizim ve projeler (DXF, DWG, NCZ, PEGAX)",
+  projectFiles: "PegaXCad+ projesi (PEGAX)",
+  projectSave: "Projeyi kaydet",
+  projectSaveTitle: "Arazi ve yol çalışmasını, katman görünürlüğünü ve koordinat sistemini .pegax dosyasına yazar; çizimin kendisi içine girmez (Ctrl+S)",
+  projectSavedText: "Çizim dosyasını silmeyin: proje onu yerinden okur.",
+  projectUnsaved: "Kaydedilmemiş değişiklik var",
+  projectInvalid: "Arazi panelinde kırmızı çerçeveli geçersiz bir sayı var. Düzeltip yeniden kaydedin.",
+  projectFind: "Projenin çizimini gösterin: {0}",
+  projectNoDrawing: "Projenin çizimi bulunamadı: {0}",
+  projectOpened: "{0} açıldı",
+  projectChanged: "Çizim, proje kaydedildikten sonra değişmiş; sonuçları denetleyin.",
+  projectMissing: "Çizimde artık bulunmayan katmanlar: {0}. Bunlara bağlı yüzey seçimi ve düzeltmeler uygulanmadı. Proje dosyası değişmedi; üstüne kaydederseniz bunlar kaybolur.",
+  unsavedTitle: "Kaydedilmemiş çalışma",
+  unsavedText: "Son değişiklikler projeye kaydedilmedi. Devam ederseniz kaybolur.",
+  unsavedDiscard: "Kaydetmeden devam et",
+  unsavedKeep: "Vazgeç",
+  error_project_corrupt: "Bu dosya bir PegaXCad+ projesi değil ya da bozuk ({0}).",
+  error_project_newer: "Proje, programın daha yeni bir sürümüyle kaydedilmiş (biçim {0}). Programı güncelleyin.",
   drawingFiles: "Çizimler (DXF, DWG, NCZ)",
   emptyTitle: "Açık çizim yok",
-  emptyHint: "Başlamak için bir DXF, DWG ya da NCZ dosyası açın.",
+  emptyHint: "Başlamak için bir çizim (DXF, DWG, NCZ) ya da proje (PEGAX) açın.",
   emptyDrawing: "Dosyada çizilecek nesne bulunamadı.",
   dismiss: "Kapat",
   errorTitle: "{0} açılamadı",
@@ -254,9 +272,9 @@ export type MessageKey = keyof Messages;
 
 const en: Messages = {
   open: "Open",
-  openTitle: "Open a drawing: DXF, DWG, NCZ (Ctrl+O)",
+  openTitle: "Open a drawing or project: DXF, DWG, NCZ, PEGAX (Ctrl+O)",
   save: "Save as",
-  saveTitle: "Save as DWG 2000 or Netcad NCZ (Ctrl+Shift+S)",
+  saveTitle: "Save the drawing as DWG 2000 or Netcad NCZ (Ctrl+Shift+S)",
   saving: "Saving {0}…",
   saved: "{0} saved",
   savedObjects: "{0} objects written.",
@@ -482,9 +500,27 @@ const en: Messages = {
   roadR_crestShort: "Short crest curve: {0} m, at least {1} m",
   roadR_sagShort: "Short sag curve: {0} m, at least {1} m",
   roadR_noPassing: "No passing sight on the crest: K = {0}, {1} is needed",
+  openFiles: "Drawings and projects (DXF, DWG, NCZ, PEGAX)",
+  projectFiles: "PegaXCad+ project (PEGAX)",
+  projectSave: "Save project",
+  projectSaveTitle: "Writes the terrain and road work, layer visibility and coordinate system to a .pegax file; the drawing itself is not included (Ctrl+S)",
+  projectSavedText: "Keep the drawing file: the project reads it from its place.",
+  projectUnsaved: "There are unsaved changes",
+  projectInvalid: "The terrain panel has an invalid number, framed in red. Correct it and save again.",
+  projectFind: "Locate the project's drawing: {0}",
+  projectNoDrawing: "The project's drawing was not found: {0}",
+  projectOpened: "{0} opened",
+  projectChanged: "The drawing changed after the project was saved; check the results.",
+  projectMissing: "Layers no longer in the drawing: {0}. The surface choice and edits that depend on them were not applied. The project file is unchanged; saving over it will lose them.",
+  unsavedTitle: "Unsaved work",
+  unsavedText: "The latest changes are not saved in the project. They will be lost if you continue.",
+  unsavedDiscard: "Continue without saving",
+  unsavedKeep: "Cancel",
+  error_project_corrupt: "This file is not a PegaXCad+ project or it is damaged ({0}).",
+  error_project_newer: "The project was saved by a newer version of the program (format {0}). Update the program.",
   drawingFiles: "Drawings (DXF, DWG, NCZ)",
   emptyTitle: "No drawing open",
-  emptyHint: "Open a DXF, DWG or NCZ file to start.",
+  emptyHint: "Open a drawing (DXF, DWG, NCZ) or a project (PEGAX) to start.",
   emptyDrawing: "The file has nothing to draw.",
   dismiss: "Dismiss",
   errorTitle: "Could not open {0}",
@@ -520,6 +556,14 @@ export const formatCount = (n: number) => integer.format(n);
 export const formatNumber = (v: number, digits: number) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits });
 /** Basamak ayırıcısız: tabloya yapıştırılacak ya da giriş alanına yazılacak sayı. */
 export const formatPlain = (v: number, digits: number) => v.toLocaleString(locale, { minimumFractionDigits: digits, maximumFractionDigits: digits, useGrouping: false });
+const POINT = formatPlain(0.5, 1)[1];
+/** Giriş alanına yazılacak, geri okununca (`parseNumber`) aynı kalan sayı; yoksa boş. */
+export function formatExact(v: number | null): string {
+  if (v === null) return "";
+  const s = String(v);
+  // çok küçük sayının üslü yazımı giriş alanında geçersizdir
+  return s.includes("e") ? v.toLocaleString(locale, { maximumFractionDigits: 20, useGrouping: false }) : s.replace(".", POINT);
+}
 /** Kullanıcının yazdığı ondalık sayı: virgül ya da nokta. Boş: null, geçersiz: NaN. */
 export const parseNumber = (s: string) => (s.trim() ? (/^[+-]?(\d+[.,]?\d*|[.,]\d+)$/.test(s.trim()) ? Number(s.trim().replace(",", ".")) : NaN) : null);
 
