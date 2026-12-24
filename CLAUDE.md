@@ -34,6 +34,8 @@ Hakem (`referans/src/Yol.kt` ↔ `pegax-diff --yol`, `diff-test.sh` koşar): KGM
 
 İki daireli kurp (`Pi::r2`, ara klotoid `lm`, ilk yay `la`) tek some noktasıdır; `lm` yoksa bileşik kurp, varsa yumurta eğrisidir. Daha çok daireli zincir LandXML'den alınırken dairelerin ortasında bölünür. İstasyon: ayarlarda, raporda ve arayüze giden dizilerde kesintisizdir (`Road::start` + yol boyu; LandXML'in "internal" istasyonu). İstasyon eşitliği (`pegax_calc::station`, arayüzde `ui/stations.ts`; ikisi birlikte değişir) yalnız yazılan değeri ve kesit yerlerini değiştirir; `Design` ve içindeki her şey yolun başından ölçer. Kesitler yuvarlak km'lere düşer; başlangıç, aralığın katı değilse kübaj bu yüzden biraz değişir.
 
+Bitkisel toprak (`topsoil`): kazı ve dolgu sıyrılmış zeminden, sıyırma şev uçları arasında; kazı şevinde yalnız kazılan kısım. Her kesitte `dolgu − kazı − sıyırma = tasarım − zemin` (alan, moment ve hacimde) sağlanır. Palye kazıda şevin dibinden, dolguda platform kenarından ölçülür.
+
 ### Proje dosyası
 `pegax_terrain::Settings` olduğu gibi yazılır: yeni ayar alanı `#[serde(default)]` ile eklenir ve `crates/pegax-project/tests/proje.rs` örneğine konur; anlamı değişen alan `VERSION`'ı artırır ve eski dosyanın okunması korunur. Arayüzde `formOf`, `settingsOf`'un tersidir; ikisi birlikte değişir. Yüzey kaynağı dosyada katman adıyla bağlanır.
 
@@ -83,4 +85,4 @@ Hakem (`referans/src/LandXmlHakem.kt` ↔ `pegax-diff --landxml`, `diff-test.sh`
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**)

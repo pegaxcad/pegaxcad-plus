@@ -456,6 +456,39 @@ try {
       assert.ok((await where()) > picked);
       assert.ok((await roadCross.locator("path").nth(1).getAttribute("d")).length > 20, "en kesit zemini boş");
       await shot("yol");
+      // bitkisel toprak sıyırma ve palye
+      {
+        const old = await roadOf();
+        assert.equal(old.strip, 0);
+        await panel.getByText("Tip kesit", { exact: true }).click();
+        await panel.getByLabel("Bitkisel toprak (m)").fill("0,3");
+        await ready();
+        const stripped = await roadOf();
+        assert.ok(stripped.strip > 0 && Math.abs(stripped.fill - stripped.cut - stripped.strip - (old.fill - old.cut)) < 1e-6 * (1 + old.fill), "sıyırma dengesi");
+        assert.equal(await row("Sıyırma"), shown(stripped.strip, 1, "m³"));
+        assert.equal(await row("Sıyırma alanı"), shown(stripped.cross.strip, 2, "m²"));
+        const corners = async () => (await roadCross.locator("path").first().getAttribute("d")).match(/[ML]/g).length;
+        const plain = await corners();
+        const sent0 = await sent();
+        await panel.getByLabel("Dolguda her … m").fill("0,2");
+        assert.equal(await panel.getByLabel("Dolguda her … m").getAttribute("aria-invalid"), "true");
+        await panel.getByLabel("Palye eğimi (%)").fill("-4");
+        for (const n of ["Dolguda her … m", "Kazıda her … m"]) await panel.getByLabel(n).fill("0,5");
+        for (const n of ["Dolgu palyesi (m)", "Kazı palyesi (m)"]) await panel.getByLabel(n).fill("1");
+        await ready();
+        const now = await sent();
+        assert.deepEqual([now.topsoil, now.fillBenchHeight, now.cutBenchHeight, now.fillBenchWidth, now.cutBenchWidth, now.benchSlope], [0.3, 0.5, 0.5, 1, 1, -4]);
+        assert.ok(sent0.fillBenchHeight === null);
+        const benched = await roadOf();
+        assert.ok(benched.fill + benched.cut > stripped.fill + stripped.cut, "palye hacmi değiştirmedi");
+        assert.ok((await corners()) >= plain);
+        await panel.getByLabel("Bitkisel toprak (m)").scrollIntoViewIfNeeded();
+        await shot("palye");
+        for (const n of ["Bitkisel toprak (m)", "Dolguda her … m", "Kazıda her … m", "Dolgu palyesi (m)", "Kazı palyesi (m)", "Palye eğimi (%)"]) await panel.getByLabel(n).fill("");
+        await ready();
+        assert.deepEqual(await roadOf(), old);
+        await panel.getByText("Tip kesit", { exact: true }).click();
+      }
       // başlangıç km'si: yol yerinde kalır, istasyonlar kayar; geçersiz ara yazım bir şey bozmaz
       {
         const [old, at, was] = [await roadOf(), await where(), (await sent()).pvis];
@@ -540,7 +573,7 @@ try {
       await panel.getByRole("button", { name: "Kübajı kopyala" }).click();
       const table = (await page.evaluate(() => window.pano)).split("\n").map((l) => l.split("\t"));
       assert.equal(table.length, road.sections + 1);
-      assert.ok(table.every((l) => l.length === 10));
+      assert.ok(table.every((l) => l.length === 12));
       const total = Number(table.at(-1)[7].replace(",", "."));
       assert.ok(Math.abs(total - road.cut) < 0.002, `birikimli kazı ${total} / ${road.cut}`);
       await roadLine.getByRole("button", { name: "Kütle" }).click();

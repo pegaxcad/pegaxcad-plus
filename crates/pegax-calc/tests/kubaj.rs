@@ -264,3 +264,167 @@ fn curve_correction_by_hand() {
     let want = [3.125 * length * (1.0 + 11.25 / 3.0 / 60.0), 0.5 * toe * length * (1.0 - (5.0 + toe) / 3.0 / 60.0)];
     assert!((cut / want[0] - 1.0).abs() < 0.005 && (fill / want[1] - 1.0).abs() < 0.005, "{cut} {fill} {want:?}");
 }
+
+/// Düz zeminde 12 m yarma, 5 m'de bir 3 m palye, şev 1:1: kesit elle kurulur. Dolguda 7 m, 1:1,5, 3 m'de bir 2 m palye.
+#[test]
+fn benches_by_hand() {
+    let t = terrain([400.0, 200.0], 10.0, |_, _| 50.0);
+    let line = [[0.0, 0.0], [200.0, 0.0]];
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} ≠ {b}");
+    let r = Road { cut_bench_height: Some(5.0), cut_bench_width: Some(3.0), ..road(&line, &[(0.0, 38.0), (200.0, 38.0)]) };
+    let c = cross_section(&design(&r, &t), &t, 50.0);
+    let right: Vec<_> = c.design.iter().filter(|p| p[0] >= 5.0).copied().collect();
+    let want = [[5.0, 38.0], [10.0, 43.0], [13.0, 43.0], [18.0, 48.0], [21.0, 48.0], [23.0, 50.0]];
+    assert_eq!(right.len(), want.len(), "{right:?}");
+    right.iter().zip(want).for_each(|(p, q)| (near(p[0], q[0]), near(p[1], q[1])).1);
+    // platform 10×12; bir yanda 5×(12+7)/2 + 3×7 + 5×(7+2)/2 + 3×2 + 2×2/2
+    near(c.area.cut, 120.0 + 2.0 * (47.5 + 21.0 + 22.5 + 6.0 + 2.0));
+
+    // eğimli palye: aşağıya %10 (dolguda dışarı alçalır)
+    let r = Road {
+        fill_bench_height: Some(3.0),
+        fill_bench_width: Some(2.0),
+        bench_slope: Some(10.0),
+        ..road(&line, &[(0.0, 57.0), (200.0, 57.0)])
+    };
+    let c = cross_section(&design(&r, &t), &t, 50.0);
+    let right: Vec<_> = c.design.iter().filter(|p| p[0] >= 5.0).copied().collect();
+    let want = [[5.0, 57.0], [9.5, 54.0], [11.5, 53.8], [16.0, 50.8], [18.0, 50.6], [18.9, 50.0]];
+    assert_eq!(right.len(), want.len(), "{right:?}");
+    right.iter().zip(want).for_each(|(p, q)| (near(p[0], q[0]), near(p[1], q[1])).1);
+    // zemin palyenin üstünde biter: 5 m yarmada, içe eğimli palye zemine değmeden şev sürer
+    let r = Road {
+        cut_bench_height: Some(4.0),
+        cut_bench_width: Some(3.0),
+        bench_slope: Some(-10.0),
+        ..road(&line, &[(0.0, 45.0), (200.0, 45.0)])
+    };
+    let c = cross_section(&design(&r, &t), &t, 50.0);
+    near(c.design.last().unwrap()[0], 5.0 + 4.0 + 3.0 + 1.3);
+}
+
+/// Sıyırma elle: 0,3 m bitkisel toprak, düz zemin.
+#[test]
+fn topsoil_by_hand() {
+    let t = terrain([400.0, 200.0], 10.0, |_, _| 50.0);
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-9, "{a} ≠ {b}");
+    let at = |z: f64| {
+        let r = Road { topsoil: Some(0.3), compaction: Some(1.2), ..road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, z), (200.0, z)]) };
+        let d = design(&r, &t);
+        (cross_section(&d, &t, 50.0).area, table(&d, &t))
+    };
+    // 4 m yarma: üstten 0,3 m'lik yamuk (üst genişlik 18, alt 17,4) sıyırma, kalan 56 − 5,31 kazı
+    let (a, k) = at(46.0);
+    near(a.strip, 0.3 * (18.0 + 17.4) / 2.0);
+    near(a.cut, 56.0 - 5.31);
+    near(a.fill, 0.0);
+    assert!((k.strip - 5.31 * 200.0).abs() < 1e-6 && (k.rows.last().unwrap().mass - k.cut).abs() < 1e-6);
+    // 2 m dolgu: tabanı 16 m, sıyrılan 16×0,3 dolguyla tamamlanır
+    let (a, k) = at(52.0);
+    near(a.strip, 4.8);
+    near(a.fill, 26.0 + 4.8);
+    near(a.cut, 0.0);
+    assert!((k.rows.last().unwrap().mass + 1.2 * k.fill).abs() < 1e-6);
+    // 0,1 m yarma: platformun altındaki toprak bütün alınır, 0,2 m geri doldurulur; şevde yalnız kazılan (üçgen 0,1×0,1/2)
+    let (a, _) = at(49.9);
+    near(a.strip, 10.0 * 0.3 + 0.01);
+    near(a.fill, 10.0 * 0.2);
+    near(a.cut, 0.0);
+}
+
+/// Dalgalı zemin, kurp, hendek, üstyapı, palye: sıyırmalı kesitler eksene dik yönde tek tek noktalardan toplanan alanlarla aynıdır ve
+/// dolgu − kazı − sıyırma, sıyırmasız dolgu − kazıya eşittir (alanda da kurp düzeltmesinin momentinde de).
+#[test]
+fn topsoil_agrees_with_point_sums() {
+    let f = |x: f64, y: f64| 112.0 + 0.12 * y + 7.0 * (x / 60.0).sin() + 1.5 * (y / 9.0).cos();
+    let t = terrain([700.0, 700.0], 5.0, f);
+    let mut r = Road {
+        pavement: Some(0.4),
+        ditch_depth: Some(0.5),
+        cut_bench_height: Some(3.0),
+        cut_bench_width: Some(2.0),
+        fill_bench_height: Some(2.5),
+        fill_bench_width: Some(1.5),
+        bench_slope: Some(4.0),
+        ..road(&[[0.0, -100.0], [250.0, -100.0], [330.0, 150.0]], &[(0.0, 97.0), (180.0, 104.0), (440.0, 99.0)])
+    };
+    (r.pis[1].r, r.pis[1].ls, r.curve_correction) = (Some(90.0), Some(30.0), true);
+    let plain = design(&r, &t);
+    let depth = 0.35;
+    r.topsoil = Some(depth);
+    let d = design(&r, &t);
+    let (mut seen, mut shallow) = ([0; 2], 0);
+    for i in 0..=80 {
+        let s = d.alignment.length * i as f64 / 80.0;
+        let (a, b) = (cross_section(&plain, &t, s), cross_section(&d, &t, s));
+        assert_eq!((&a.design, a.ends), (&b.design, b.ends));
+        assert!((b.area.fill - b.area.cut - b.area.strip - (a.area.fill - a.area.cut)).abs() < 1e-8, "{s}");
+        let moment = |a: &pegax_calc::earthwork::Area| a.fill_moment - a.cut_moment - a.strip_moment;
+        assert!((moment(&b.area) - moment(&a.area)).abs() < 1e-7, "{s}");
+        b.ends.iter().for_each(|e| seen[(*e == End::Fill) as usize] += 1);
+
+        // noktalardan: her noktada kazılan dip, tasarım ve zeminden
+        let at = d.alignment.at(s);
+        let edge = [-1.0, 1.0].map(|k| k * d.half_width(&d.sides(s)[(k > 0.0) as usize]));
+        let (x0, x1) = (b.design[0][0], b.design[b.design.len() - 1][0]);
+        let n = 20_000;
+        let w = (x1 - x0) / n as f64;
+        let mut sum = [0.0; 3];
+        for j in 0..n {
+            let x = x0 + (j as f64 + 0.5) * w;
+            let k = b.design.partition_point(|p| p[0] <= x);
+            let (p, q) = (b.design[k - 1], b.design[k]);
+            let z = p[1] + (q[1] - p[1]) * (x - p[0]) / (q[0] - p[0]);
+            let p = at.aside(x);
+            let g = t.z_at(p[0], p[1]);
+            let in_cut = (x < edge[0] && b.ends[0] == End::Cut) || (x > edge[1] && b.ends[1] == End::Cut);
+            let bottom = if in_cut { z } else { z.min(g - depth) };
+            shallow += (!in_cut && z < g && z > g - depth) as usize;
+            let strip = depth.min(g - bottom);
+            sum[0] += (g - strip - bottom) * w;
+            sum[1] += (z - bottom) * w;
+            sum[2] += strip * w;
+        }
+        for (got, want) in [b.area.cut, b.area.fill, b.area.strip].into_iter().zip(sum) {
+            assert!((got - want).abs() < 2e-3 * (1.0 + want), "{s}: {got} {want}");
+        }
+    }
+    // tabloda da: toplam ve her satır, kurp düzeltmesiyle
+    let (a, b) = (table(&plain, &t), table(&d, &t));
+    assert!((b.fill - b.cut - b.strip - (a.fill - a.cut)).abs() < 1e-5 && b.strip > 1000.0);
+    for (p, q) in a.rows.iter().zip(&b.rows) {
+        assert!((q.fill_volume - q.cut_volume - q.strip_volume - (p.fill_volume - p.cut_volume)).abs() < 1e-6, "{}", p.s);
+    }
+    // örnek her durumu içeriyor
+    assert!(seen[0] > 20 && seen[1] > 20 && shallow > 100, "{seen:?} {shallow}");
+}
+
+/// Yüzeyin bittiği ve delik olduğu yerde de sıyırma, zemini bilinen bütün genişliktedir.
+#[test]
+fn topsoil_up_to_the_end_of_the_surface() {
+    let f = |x: f64, y: f64| 50.0 + 0.03 * y + 0.5 * (x / 20.0).sin();
+    let whole = terrain([400.0, 40.0], 5.0, f);
+    let mut b = Builder::default();
+    for k in 0..whole.m.triangle_count() {
+        let c = whole.m.corners(k).map(|v| whole.m.world(v));
+        // sağ platformun altında delik
+        if !c.iter().all(|p| (40.0..=60.0).contains(&p[0]) && (-5.0..=0.0).contains(&p[1])) {
+            b.add(c, 0).unwrap();
+        }
+    }
+    let t = Tin::new(b.build().unwrap());
+    let line = [[0.0, 0.0], [200.0, 0.0]];
+    for z in [20.0, 49.9, 90.0] {
+        let mut r = road(&line, &[(0.0, z), (200.0, z)]);
+        let a = design(&r, &t);
+        r.topsoil = Some(0.3);
+        let b = design(&r, &t);
+        for s in [10.0, 47.0, 50.0, 90.0] {
+            let (p, q) = (cross_section(&a, &t, s), cross_section(&b, &t, s));
+            assert_eq!(p.missing, s == 47.0 || s == 50.0);
+            let (p, q) = (p.area, q.area);
+            assert!((q.fill - q.cut - q.strip - (p.fill - p.cut)).abs() < 1e-9, "{z} {s}: {p:?} {q:?}");
+            assert!((q.fill_moment - q.cut_moment - q.strip_moment - (p.fill_moment - p.cut_moment)).abs() < 1e-8, "{z} {s}");
+        }
+    }
+}

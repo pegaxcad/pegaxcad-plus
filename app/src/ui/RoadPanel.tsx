@@ -31,8 +31,11 @@ export const EMPTY_ROAD: RoadForm = {
 };
 
 /** Sıfır anlamlı olanlar; ötekiler artı olmalı. */
-const ZERO: RoadNumber[] = ["median", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope"];
-const okNumber = (k: RoadNumber, v: number | null) => v === null || (ZERO.includes(k) ? v >= 0 : v > 0);
+const ZERO: RoadNumber[] = ["median", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope", "topsoil"];
+/** Palye yüksekliği 0 olabilir; çekirdek 0,5 m'den küçük basamak yapmaz. */
+const BENCH: RoadNumber[] = ["cutBenchHeight", "cutBenchWidth", "fillBenchHeight", "fillBenchWidth"];
+const okNumber = (k: RoadNumber, v: number | null) =>
+  v === null || (k === "benchSlope" ? Math.abs(v) <= 50 : BENCH.includes(k) ? v >= 0.5 || (v === 0 && k.endsWith("Height")) : ZERO.includes(k) ? v >= 0 : v > 0);
 const CURVE = ["r", "ls", "ls2", "r2", "lm", "la"] as const;
 type CurveField = (typeof CURVE)[number];
 const okLength = (v: number | null) => v === null || v >= 0;
@@ -116,7 +119,11 @@ export function movePvi(f: RoadForm, r: RoadReport | null, i: number, change: Pa
 const TEMPLATE: [RoadNumber, MessageKey, MessageKey?][] = [
   ["lanes", "roadLanes"], ["shoulder", "roadShoulder"], ["median", "roadMedian"], ["crossfall", "roadCrossfall"],
   ["cutSlope", "roadCutSlope"], ["fillSlope", "roadFillSlope"], ["ditchDepth", "roadDitchDepth"], ["ditchWidth", "roadDitchWidth"],
-  ["ditchSlope", "roadDitchSlope"], ["pavement", "roadPavement", "roadPavementTitle"],
+  ["ditchSlope", "roadDitchSlope"], ["pavement", "roadPavement", "roadPavementTitle"], ["topsoil", "roadTopsoil", "roadTopsoilTitle"],
+];
+const BENCHES: [RoadNumber, MessageKey, MessageKey?][] = [
+  ["cutBenchHeight", "roadCutBench", "roadCutBenchTitle"], ["cutBenchWidth", "roadCutBenchWidth"], ["fillBenchHeight", "roadFillBench", "roadFillBenchTitle"],
+  ["fillBenchWidth", "roadFillBenchWidth"], ["benchSlope", "roadBenchSlope", "roadBenchSlopeTitle"],
 ];
 const CLASSES = ["B", "1", "2", "3", "4", "CB", "CI", "KB", "KI"];
 const TOPO: [string, MessageKey][] = [["flat", "roadFlat"], ["rolling", "roadRolling"], ["mountain", "roadMountain"]];
@@ -246,11 +253,11 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
   };
   const copy = () => {
     let [cut, fill] = [0, 0];
-    const head = [t("roadStation"), t("terrainGround"), t("roadRed"), t("terrainCutArea"), t("terrainFillArea"), t("terrainCut"), t("terrainFill"), t("roadCumCut"), t("roadCumFill"), t("roadMassLabel")];
-    const rows = (road?.rows ?? []).map(([s, g, z, ca, fa, cv, fv, mass]) => {
+    const head = [t("roadStation"), t("terrainGround"), t("roadRed"), t("terrainCutArea"), t("terrainFillArea"), t("terrainCut"), t("terrainFill"), t("roadCumCut"), t("roadCumFill"), t("roadMassLabel"), t("roadStripArea"), t("roadStrip")];
+    const rows = (road?.rows ?? []).map(([s, g, z, ca, fa, cv, fv, mass, sa, sv]) => {
       cut += cv;
       fill += fv;
-      return [kmAt(st, s), ...[g, z, ca, fa, cv, fv, cut, fill, mass].map((v) => (v === v ? formatPlain(v, 3) : ""))];
+      return [kmAt(st, s), ...[g, z, ca, fa, cv, fv, cut, fill, mass, sa, sv].map((v) => (v === v ? formatPlain(v, 3) : ""))];
     });
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
@@ -365,6 +372,8 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
       <details>
         <summary>{t("roadTemplate")}</summary>
         <div className="pair">{TEMPLATE.map(([k, label, title]) => number(k, label, title))}</div>
+        <h3>{t("roadBenches")}</h3>
+        <div className="pair">{BENCHES.map(([k, label, title]) => number(k, label, title))}</div>
         {check("superelevation", "roadSuper")}
         {check("widening", "roadWiden")}
       </details>
@@ -376,6 +385,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
           {check("curveCorrection", "roadCorrection", "roadCorrectionTitle")}
           {table([
             [t("roadLength"), `${formatNumber(report.length, 2)} m`], [t("terrainCut"), m3(report.cut)], [t("terrainFill"), m3(report.fill)],
+            ...(report.used.topsoil > 0 ? [[t("roadStrip"), m3(report.strip)] as [string, ReactNode]] : []),
             [t(report.balance >= 0 ? "roadSurplus" : "roadShortage"), m3(Math.abs(report.balance))], [t("roadSections"), formatCount(report.sections)],
           ])}
           {report.open > 0 && <p className="warn">{t("roadOpen", formatCount(report.open))}</p>}
@@ -388,7 +398,8 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
             <button onClick={() => step(-1)}>{t("roadPrev")}</button>
             <button onClick={() => step(1)}>{t("roadNext")}</button>
           </div>
-          {report.cross && table([[t("terrainCutArea"), m2(report.cross.cut)], [t("terrainFillArea"), m2(report.cross.fill)]])}
+          {report.cross && table([[t("terrainCutArea"), m2(report.cross.cut)], [t("terrainFillArea"), m2(report.cross.fill)],
+            ...(report.used.topsoil > 0 ? [[t("roadStripArea"), m2(report.cross.strip)] as [string, ReactNode]] : [])])}
           <div className="tools">
             <button onClick={copy}>{t("roadCopyTable")}</button>
             <button disabled={working} onClick={onSave} title={t("roadSaveTitle")}>{t("roadSave")}</button>

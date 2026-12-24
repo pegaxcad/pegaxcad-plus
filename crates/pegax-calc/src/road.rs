@@ -39,6 +39,15 @@ pub struct Road {
     pub ditch_slope: Option<f64>,
     pub cut_slope: Option<f64>,
     pub fill_slope: Option<f64>,
+    /// palye: şev bu yükseklikte bir basamak yapar; 0 ya da boşsa palye yok. Kazıda şevin dibinden, dolguda platformdan ölçülür
+    pub cut_bench_height: Option<f64>,
+    pub cut_bench_width: Option<f64>,
+    pub fill_bench_height: Option<f64>,
+    pub fill_bench_width: Option<f64>,
+    /// palyenin aşağıya (kazıda yola, dolguda dışarı) eğimi, %; eksi: şevin içine
+    pub bench_slope: Option<f64>,
+    /// şev uçları arasında sıyrılan bitkisel toprağın kalınlığı
+    pub topsoil: Option<f64>,
     /// en kesit aralığı
     pub interval: Option<f64>,
     /// 1 m³ dolgu için gereken kazı (yerinde), m³
@@ -72,6 +81,12 @@ impl Default for Road {
             ditch_slope: None,
             cut_slope: None,
             fill_slope: None,
+            cut_bench_height: None,
+            cut_bench_width: None,
+            fill_bench_height: None,
+            fill_bench_width: None,
+            bench_slope: None,
+            topsoil: None,
             interval: None,
             compaction: None,
             curve_correction: false,
@@ -97,12 +112,20 @@ pub struct Used {
     pub ditch_slope: f64,
     pub cut_slope: f64,
     pub fill_slope: f64,
+    pub cut_bench_height: f64,
+    pub cut_bench_width: f64,
+    pub fill_bench_height: f64,
+    pub fill_bench_width: f64,
+    pub bench_slope: f64,
+    pub topsoil: f64,
     pub interval: f64,
     pub compaction: f64,
 }
 
 /// Dikeye yakın şev sınırı (şartnamedeki `Slope.safeM`).
 const STEEPEST: f64 = 0.001;
+/// En küçük palye yüksekliği ve genişliği: kesitte sayısız basamak oluşmasın.
+const MIN_BENCH: f64 = 0.5;
 /// Çizilemeyecek kadar sık kesit istenmesin.
 const MIN_INTERVAL: f64 = 0.1;
 
@@ -112,6 +135,7 @@ impl Used {
         let t = r.topo as usize;
         let or = |v: Option<f64>, d: f64| v.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(d);
         let pos = |v: Option<f64>, d: f64| v.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(d);
+        let step = |v: Option<f64>| Some(or(v, 0.0)).filter(|v| *v > 0.0).map_or(0.0, |v| v.max(MIN_BENCH));
         let lanes = c.lane[t] * if c.divided { 2.0 } else { 1.0 };
         let median = match c.platform[t] {
             _ if !c.divided => 0.0,
@@ -132,6 +156,12 @@ impl Used {
             ditch_slope: or(r.ditch_slope, 1.5).max(STEEPEST),
             cut_slope: or(r.cut_slope, 1.0).max(STEEPEST),
             fill_slope: or(r.fill_slope, 1.5).max(STEEPEST),
+            cut_bench_height: step(r.cut_bench_height),
+            cut_bench_width: pos(r.cut_bench_width, 3.0).max(MIN_BENCH),
+            fill_bench_height: step(r.fill_bench_height),
+            fill_bench_width: pos(r.fill_bench_width, 3.0).max(MIN_BENCH),
+            bench_slope: r.bench_slope.filter(|v| v.is_finite()).unwrap_or(0.0).clamp(-50.0, 50.0),
+            topsoil: or(r.topsoil, 0.0),
             interval: pos(r.interval, 20.0).max(MIN_INTERVAL),
             compaction: pos(r.compaction, 1.0),
         }
@@ -479,5 +509,27 @@ mod tests {
             })
         };
         assert_eq!(shift(12_500.0), Design { start: 12_500.0, ..shift(0.0) });
+    }
+
+    /// Anlamsız palye ayarı sayısız basamak üretmez; 0 ve boş, palyesizdir.
+    #[test]
+    fn bench_settings_are_bounded() {
+        let used = |h, w, e| {
+            let r = Road {
+                cut_bench_height: h,
+                fill_bench_height: h,
+                cut_bench_width: w,
+                fill_bench_width: w,
+                bench_slope: e,
+                ..Default::default()
+            };
+            let u = Used::new(&r);
+            assert_eq!((u.cut_bench_height, u.cut_bench_width), (u.fill_bench_height, u.fill_bench_width));
+            (u.cut_bench_height, u.cut_bench_width, u.bench_slope)
+        };
+        assert_eq!(used(None, None, None), (0.0, 3.0, 0.0));
+        assert_eq!(used(Some(0.0), Some(4.0), Some(-3.0)), (0.0, 4.0, -3.0));
+        assert_eq!(used(Some(1e-9), Some(1e-9), Some(1e9)), (0.5, 0.5, 50.0));
+        assert_eq!(used(Some(-5.0), Some(f64::NAN), Some(f64::NAN)), (0.0, 3.0, 0.0));
     }
 }

@@ -93,7 +93,7 @@ import type { Equation } from "./stations";
 
 export const ROAD_NUMBERS = [
   "speed", "emax", "median", "lanes", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope",
-  "interval", "compaction",
+  "cutBenchHeight", "cutBenchWidth", "fillBenchHeight", "fillBenchWidth", "benchSlope", "topsoil", "interval", "compaction",
 ] as const;
 export type RoadNumber = (typeof ROAD_NUMBERS)[number];
 /** `pegax_calc::road::Road` */
@@ -131,11 +131,12 @@ export interface RoadReport {
   issues: { s0: number; s1: number; severity: "info" | "warning" | "error"; rule: string; values: (number | null)[]; reference: string }[];
   cut: number;
   fill: number;
+  strip: number;
   balance: number;
   sections: number;
   open: number;
   missing: number;
-  cross: { s: number; cut: number; fill: number; ends: ("cut" | "fill" | "open")[] } | null;
+  cross: { s: number; cut: number; fill: number; strip: number; ends: ("cut" | "fill" | "open")[] } | null;
 }
 /** `pegax_terrain::Tool` */
 export type EditTool = "flip" | "removeVertex" | "setZ" | "removeTriangle";
@@ -181,8 +182,9 @@ export async function terrainSections(): Promise<[along: Section | null, across:
 }
 
 type Saved = { written: number; dropped: number; outlined: number };
-/** Kübaj satırı: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle. */
-export type RoadRow = [s: number, ground: number, z: number, cut: number, fill: number, cutVolume: number, fillVolume: number, mass: number];
+/** Kübaj satırı: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle, sıyırma alanı ve hacmi. */
+const ROW = 10;
+export type RoadRow = [s: number, ground: number, z: number, cut: number, fill: number, cutVolume: number, fillVolume: number, mass: number, strip: number, stripVolume: number];
 export interface Road {
   axis: [number, number][];
   /** sol ve sağ kenar */
@@ -216,7 +218,7 @@ export async function terrainRoad(): Promise<Road | null> {
     }
     toes.push(part);
   }
-  const rows = Array.from({ length: table.length / 8 }, (_, i) => Array.from(table.subarray(8 * i, 8 * i + 8)) as RoadRow);
+  const rows = Array.from({ length: table.length / ROW }, (_, i) => Array.from(table.subarray(ROW * i, ROW * (i + 1))) as RoadRow);
   const column = (a: Float64Array, k: number) => Float64Array.from({ length: a.length / 2 }, (_, i) => a[2 * i + k]);
   return {
     axis, edges: [left, right], toes, rows,

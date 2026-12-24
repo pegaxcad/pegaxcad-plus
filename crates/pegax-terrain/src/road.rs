@@ -104,6 +104,8 @@ pub struct RoadReport {
     pub issues: Vec<Issue>,
     pub cut: f64,
     pub fill: f64,
+    /// sıyrılan bitkisel toprak
+    pub strip: f64,
     /// kazı − katsayı × dolgu
     pub balance: f64,
     pub sections: usize,
@@ -119,6 +121,7 @@ pub struct Cross {
     pub s: f64,
     pub cut: f64,
     pub fill: f64,
+    pub strip: f64,
     pub ends: [End; 2],
 }
 
@@ -136,11 +139,12 @@ impl RoadReport {
             issues: w.map_or(vec![], |w| w.issues.iter().map(|i| Issue { s0: i.s0 + start, s1: i.s1 + start, ..i.clone() }).collect()),
             cut: table.map_or(0.0, |t| t.cut),
             fill: table.map_or(0.0, |t| t.fill),
+            strip: table.map_or(0.0, |t| t.strip),
             balance: table.and_then(|t| t.rows.last()).map_or(0.0, |r| r.mass),
             sections: table.map_or(0, |t| t.rows.len()),
             open: table.map_or(0, |t| t.open),
             missing: table.map_or(0, |t| t.missing),
-            cross: c.map(|c| Cross { s: c.s + start, cut: c.area.cut, fill: c.area.fill, ends: c.ends }),
+            cross: c.map(|c| Cross { s: c.s + start, cut: c.area.cut, fill: c.area.fill, strip: c.area.strip, ends: c.ends }),
         }
     }
 }
@@ -169,10 +173,10 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     out
 }
 
-/// Satırdaki sayılar: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle.
-pub const ROW: usize = 8;
+/// Satırdaki sayılar: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle, sıyırma alanı ve hacmi.
+pub const ROW: usize = 10;
 fn row(r: &earthwork::Row, start: f64) -> [f64; ROW] {
-    [r.s + start, r.ground, r.z, r.cut, r.fill, r.cut_volume, r.fill_volume, r.mass]
+    [r.s + start, r.ground, r.z, r.cut, r.fill, r.cut_volume, r.fill_volume, r.mass, r.strip, r.strip_volume]
 }
 
 #[cfg(test)]

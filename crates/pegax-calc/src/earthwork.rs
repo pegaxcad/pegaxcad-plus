@@ -28,13 +28,15 @@ pub struct CrossSection {
     pub missing: bool,
 }
 
-/// Kazı ve dolgu alanı (m²) ve eksene göre alan momentleri (m³; sağ +).
+/// Kazı, dolgu ve bitkisel toprak sıyırma alanı (m²) ve eksene göre alan momentleri (m³; sağ +).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Area {
     pub cut: f64,
     pub fill: f64,
     pub cut_moment: f64,
     pub fill_moment: f64,
+    pub strip: f64,
+    pub strip_moment: f64,
 }
 
 /// Parçalı doğrunun `x`'i içeren parçasındaki değeri (`x` parçanın içinden seçilir, `at`'te okunur).
@@ -154,18 +156,21 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
             };
             halves.push(half(d, q, z, g, reach));
         }
-        let open = |h: &(Vec<[f64; 2]>, End, bool)| h.1 == End::Open && h.2;
+        let open = |h: &Half| h.1 == End::Open && h.2;
         if halves.iter().any(open) && reach < limit {
             reach *= 4.0;
             continue;
         }
         let (right, left) = (halves.pop().expect("iki yan"), halves.pop().expect("iki yan"));
-        let ends = [left.1, right.1];
+        let (ends, cuts) = ([left.1, right.1], [left.3, right.3]);
         let mut design: Vec<[f64; 2]> = left.0.iter().rev().map(|p| [-p[0], p[1]]).collect();
         design.extend(&right.0);
         design.dedup();
-        let (area, _) = area(&ground, &design);
         let edge = [-d.half_width(&sides[0]), d.half_width(&sides[1])];
+        let area = match d.used.topsoil {
+            t if t > 0.0 => stripped(&ground, &design, t, edge, cuts),
+            _ => area(&ground, &design).0,
+        };
         let missing = self::area(&ground, &[[edge[0], 0.0], [edge[1], 0.0]]).1 > 1e-6;
         // çizimde kesitin iki yanından biraz zemin de görünsün
         let (a, b) = (design[0][0], design[design.len() - 1][0]);
@@ -173,6 +178,37 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
         let shown = clip(&ground, a - margin, b + margin);
         return CrossSection { s, design, ground: shown, area, ends, missing };
     }
+}
+
+/// Bitkisel toprağı (`depth`) sıyrılmış zeminden alanlar. Platformun ve dolgunun altında bütün kalınlık alınır, yeri dolguyla
+/// tamamlanır; kazı şevinde (`cuts`) yalnız şevin üstünde kalan toprak alınır. Her yerde dolgu − kazı − sıyırma = tasarım − zemin.
+fn stripped(ground: &[[f64; 2]], design: &[[f64; 2]], depth: f64, edge: [f64; 2], cuts: [bool; 2]) -> Area {
+    let below: Vec<[f64; 2]> = ground.iter().map(|p| [p[0], p[1] - depth]).collect();
+    let mut out = Area::default();
+    let slope = |cut: bool| if cut { 1.0 } else { 0.0 };
+    // sol şev, platform, sağ şev; kenardaki basamağın iki noktası da iki parçada bulunabilir, genişliği yoktur
+    let parts = [(f64::NEG_INFINITY, edge[0], slope(cuts[0])), (edge[0], edge[1], 0.0), (edge[1], f64::INFINITY, slope(cuts[1]))];
+    for (a, b, in_cut) in parts {
+        let part: Vec<[f64; 2]> = design.iter().filter(|p| p[0] >= a && p[0] <= b).copied().collect();
+        let (Some(first), Some(last)) = (part.first(), part.last()) else { continue };
+        let work = area(&below, &part).0;
+        out.cut += work.cut;
+        out.cut_moment += work.cut_moment;
+        // kazı şevinin ucunda sıyrılmış zemin şevin altındadır: aradaki toprak yerinde kalır
+        out.fill += work.fill * (1.0 - in_cut);
+        out.fill_moment += work.fill_moment * (1.0 - in_cut);
+        out.strip -= work.fill * in_cut;
+        out.strip_moment -= work.fill_moment * in_cut;
+        // bütün katman: zeminin bilindiği genişlik × kalınlık
+        for w in ground.windows(2).filter(|w| !(w[0][1] + w[1][1]).is_nan()) {
+            let (a, b) = (w[0][0].max(first[0]), w[1][0].min(last[0]));
+            if b > a {
+                out.strip += depth * (b - a);
+                out.strip_moment += depth * (b - a) * (a + b) / 2.0;
+            }
+        }
+    }
+    out
 }
 
 fn clip(line: &[[f64; 2]], a: f64, b: f64) -> Vec<[f64; 2]> {
@@ -184,8 +220,24 @@ fn clip(line: &[[f64; 2]], a: f64, b: f64) -> Vec<[f64; 2]> {
     out
 }
 
-/// Bir yan, eksenden dışarı: noktalar, sonu ve (açıksa) zeminin aranan genişliğin sonuna dek sürüp sürmediği.
-fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f64) -> (Vec<[f64; 2]>, End, bool) {
+/// Şevin `from`'dan `reach`'e kadarki noktaları; `up`: yükselen kazı şevi. Her `height`'ta `width` genişliğinde palye.
+fn slope(path: &mut Vec<[f64; 2]>, reach: f64, up: f64, m: f64, [height, width]: [f64; 2], tilt: f64) {
+    let [mut x, mut z] = path[path.len() - 1];
+    while height > 0.0 && x + height * m < reach {
+        (x, z) = (x + height * m, z + up * height);
+        path.push([x, z]);
+        // eğim aşağıya: kazıda dışarı doğru yükselir, dolguda alçalır
+        (x, z) = (x + width, z + up * width * tilt / 100.0);
+        path.push([x, z]);
+    }
+    if x < reach {
+        path.push([reach, z + up * (reach - x) / m]);
+    }
+}
+
+/// Bir yan, eksenden dışarı: noktalar, sonu, (açıksa) zeminin aranan genişliğin sonuna dek sürüp sürmediği, şevin kazı olup olmadığı.
+type Half = (Vec<[f64; 2]>, End, bool, bool);
+fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f64) -> Half {
     let u = &d.used;
     let hinge = d.half_width(q);
     let edge = z + q.slope * (hinge - u.median);
@@ -193,7 +245,7 @@ fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f
     out.dedup();
     let g = read(ground, hinge, hinge);
     if g.is_nan() {
-        return (out, End::Open, false);
+        return (out, End::Open, false, false);
     }
     let above = g > edge;
     let mut path = vec![[hinge, edge]];
@@ -202,10 +254,9 @@ fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f
             path.push([hinge + u.ditch_depth * u.ditch_slope, edge - u.ditch_depth]);
             path.push([hinge + u.ditch_depth * u.ditch_slope + u.ditch_width, edge - u.ditch_depth]);
         }
-        let last = path[path.len() - 1];
-        path.push([reach, last[1] + (reach - last[0]) / u.cut_slope]);
+        slope(&mut path, reach, 1.0, u.cut_slope, [u.cut_bench_height, u.cut_bench_width], u.bench_slope);
     } else {
-        path.push([reach, edge - (reach - hinge) / u.fill_slope]);
+        slope(&mut path, reach, -1.0, u.fill_slope, [u.fill_bench_height, u.fill_bench_width], u.bench_slope);
     }
     path.dedup();
     let end = if above { End::Cut } else { End::Fill };
@@ -216,8 +267,8 @@ fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f
     out.extend(path.iter().filter(|p| p[0] < stop || p[0] == hinge));
     out.extend(toe.or_else(|| Some([stop, read(&path, stop.min(reach - 1e-9), stop)])).filter(|p| p[0] > hinge && !p[1].is_nan()));
     match toe {
-        Some(_) => (out, end, false),
-        None => (out, End::Open, stop >= reach - 1e-6),
+        Some(_) => (out, end, false, above),
+        None => (out, End::Open, stop >= reach - 1e-6, above),
     }
 }
 
@@ -233,7 +284,10 @@ pub struct Row {
     /// önceki satırdan buraya kadar, m³
     pub cut_volume: f64,
     pub fill_volume: f64,
-    /// kütle: birikimli kazı − katsayı × birikimli dolgu
+    /// sıyrılan bitkisel toprağın alanı ve önceki satırdan buraya hacmi
+    pub strip: f64,
+    pub strip_volume: f64,
+    /// kütle: birikimli kazı − katsayı × birikimli dolgu (bitkisel toprak dolguda kullanılmaz)
     pub mass: f64,
     /// şev uçlarının eksenden uzaklığı (sol eksi); açıksa NaN
     pub toes: [f64; 2],
@@ -244,6 +298,7 @@ pub struct Table {
     pub rows: Vec<Row>,
     pub cut: f64,
     pub fill: f64,
+    pub strip: f64,
     /// şevi zeminle buluşmayan ve platformunun altında zemin eksik olan kesitler
     pub open: usize,
     pub missing: usize,
@@ -277,20 +332,22 @@ pub fn table(d: &Design, t: &Tin) -> Table {
         let c = cross_section(d, t, s);
         out.open += c.ends.contains(&End::Open) as usize;
         out.missing += c.missing as usize;
-        let (mut cut, mut fill) = (0.0, 0.0);
+        let (mut cut, mut fill, mut strip) = (0.0, 0.0, 0.0);
         if let Some((s0, a)) = last {
             let (ds, b) = (s - s0, c.area);
-            (cut, fill) = ((a.cut + b.cut) / 2.0 * ds, (a.fill + b.fill) / 2.0 * ds);
+            (cut, fill, strip) = ((a.cut + b.cut) / 2.0 * ds, (a.fill + b.fill) / 2.0 * ds, (a.strip + b.strip) / 2.0 * ds);
             if d.curve_correction {
                 // Pappus–Guldin: eksenden sağa x'teki şeridin boyu (1 + k·x)·ds; eğrilik aralığın iç yanından okunur
                 let k = [s0 + ds * 1e-6, s - ds * 1e-6].map(|s| d.alignment.at(s).k);
                 cut += (k[0] * a.cut_moment + k[1] * b.cut_moment) / 2.0 * ds;
                 fill += (k[0] * a.fill_moment + k[1] * b.fill_moment) / 2.0 * ds;
+                strip += (k[0] * a.strip_moment + k[1] * b.strip_moment) / 2.0 * ds;
             }
         }
         last = Some((s, c.area));
         out.cut += cut;
         out.fill += fill;
+        out.strip += strip;
         mass += cut - d.used.compaction * fill;
         let p = d.alignment.at(s).p;
         let toe = |i: usize, p: Option<&[f64; 2]>| if c.ends[i] == End::Open { f64::NAN } else { p.map_or(f64::NAN, |p| p[0]) };
@@ -302,6 +359,8 @@ pub fn table(d: &Design, t: &Tin) -> Table {
             fill: c.area.fill,
             cut_volume: cut,
             fill_volume: fill,
+            strip: c.area.strip,
+            strip_volume: strip,
             mass,
             toes: [toe(0, c.design.first()), toe(1, c.design.last())],
         });

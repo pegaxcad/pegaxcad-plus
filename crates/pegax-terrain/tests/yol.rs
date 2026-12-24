@@ -59,7 +59,7 @@ fn road_follows_the_ground_and_only_its_own_part_changes() {
     let a = arrays(&t.road());
     assert_eq!(a.len(), 11);
     assert_eq!(a[8].len(), road.sections * ROW);
-    assert!((a[8][a[8].len() - 1] - road.balance).abs() < 1e-9);
+    assert!((a[8][a[8].len() - ROW + 7] - road.balance).abs() < 1e-9);
     assert!((a[8].chunks(ROW).map(|r| r[5]).sum::<f64>() - road.cut).abs() < 1e-6);
     assert!(a[5].len() == a[6].len() && a[6].len() == a[7].len() && a[5].windows(2).all(|w| w[1] >= w[0]));
     // sol kenar ve şev ucu yürüyüş yönünün solunda, öteki sağında
@@ -190,4 +190,22 @@ fn a_station_equation_renames_what_follows() {
     let drawn = pegax_model::tessellate(&t.road_document().unwrap(), Default::default()).texts;
     let text: Vec<_> = drawn.iter().map(|t| &t.text[..]).collect();
     assert_eq!((text[0], text[text.len() - 1]), ("5+300", "0+100.00 = 5+200.00"));
+}
+
+/// Sıyırma raporda, tabloda ve en kesitte aynıdır; dengeyi yalnız kazı ve dolgu kurar.
+#[test]
+fn topsoil_is_reported() {
+    let (t, mut s) = open();
+    s["road"]["station"] = 0.0.into();
+    let a = t.update(&parse(&s)).road.unwrap();
+    s["road"]["topsoil"] = 0.4.into();
+    let b = t.update(&parse(&s)).road.unwrap();
+    let near = |a: f64, b: f64| assert!((a - b).abs() < 1e-6 * (1.0 + b.abs()), "{a} ≠ {b}");
+    assert!(a.strip == 0.0 && b.strip > 0.0);
+    near(b.fill - b.cut - b.strip, a.fill - a.cut);
+    near(b.balance, b.cut - b.fill);
+    let rows = arrays(&t.road()).swap_remove(8);
+    near(rows.chunks(ROW).map(|r| r[9]).sum(), b.strip);
+    near(rows[8], b.cross.unwrap().strip);
+    assert!(rows[8] > 0.0 && rows[9] == 0.0);
 }
