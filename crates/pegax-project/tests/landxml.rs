@@ -9,7 +9,8 @@ fn save_surface_and_road() {
     let mut d = pegax_model::tessellate(&doc, Default::default());
     let layer = d.layers.iter().position(|l| l.name.starts_with("Arazi")).unwrap() as u32;
     let t = Terrain::new(&doc, &mut d);
-    let names: Vec<_> = t.choices().iter().take(4).map(|c| &c.layer[..]).collect();
+    let choices = t.choices();
+    let names: Vec<_> = choices.iter().take(4).map(|c| &c.layer[..]).collect();
     assert_eq!(names, ["Arazi & _halihazır_", "Proje", "Yüzey 3", ""]);
     let ground = t.choices().iter().map(|c| c.source).find(|s| matches!(s, Source::Triangles { layer: l } if *l == Some(layer))).unwrap();
     let r = pegax_io::routes(root.as_ref()).unwrap().remove(0);

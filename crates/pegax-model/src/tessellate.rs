@@ -17,11 +17,15 @@ use std::f64::consts::PI;
 pub struct Options {
     /// Kapalıysa bütün çizgiler düz çizilir.
     pub line_types: bool,
+    /// Kaynak numarası dosyadaki kayıt sırası değil, nesnenin [`Document::entities`] içindeki sırası olsun (düzenleme).
+    pub by_index: bool,
+    /// Silinmiş nesneler de çizilsin (yalnız istenenler: [`tessellate_some`]).
+    pub deleted: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { line_types: true }
+        Options { line_types: true, by_index: false, deleted: false }
     }
 }
 
@@ -30,8 +34,14 @@ const MAX_LT_TEXTS: usize = 200_000;
 const OLE_LABEL: &str = "Gömülü tablo (OLE / Excel)";
 
 pub fn tessellate(doc: &Document, opt: Options) -> Drawing {
+    tessellate_some(doc, opt, 0..doc.entities.len(), None)
+}
+
+/// Yalnız `ids` sırasındaki nesneler; `origin` verilirse yerel koordinat ondan ölçülür.
+pub fn tessellate_some(doc: &Document, opt: Options, ids: impl IntoIterator<Item = usize>, origin: Option<[f64; 2]>) -> Drawing {
     let mut t = Tess::new(doc, opt);
-    t.emit(&doc.entities, 0..doc.entities.len(), &Affine::IDENTITY, &Inherited { color: None, layer: None, lw: 0, lt: None }, 0);
+    t.origin = origin;
+    t.emit(&doc.entities, ids, &Affine::IDENTITY, &Inherited { color: None, layer: None, lw: 0, lt: None }, 0);
     t.finish()
 }
 
@@ -199,7 +209,7 @@ impl<'a> Tess<'a> {
 
     /// Nesnenin görünümü; çizilmeyecekse `None`.
     fn style(&mut self, e: &EntRef, inh: &Inherited) -> Option<Style> {
-        if e.is_hidden() {
+        if e.is_hidden() && !(self.opt.deleted && e.is_deleted()) {
             return None;
         }
         let (own, zero) = self.layer(e.layer());
@@ -231,11 +241,11 @@ impl<'a> Tess<'a> {
         Some(Style { color, layer, lw, lt, lts: e.linetype_scale() })
     }
 
-    fn emit(&mut self, table: &'a EntityTable, range: std::ops::Range<usize>, tf: &Affine, inh: &Inherited, depth: u32) {
+    fn emit(&mut self, table: &'a EntityTable, range: impl IntoIterator<Item = usize>, tf: &Affine, inh: &Inherited, depth: u32) {
         for i in range {
             let e = table.get(i);
             if depth == 0 {
-                self.source = e.source() as i32;
+                self.source = if self.opt.by_index { i as i32 } else { e.source() as i32 };
             }
             if e.is_paper() {
                 continue;
@@ -322,6 +332,7 @@ impl<'a> Tess<'a> {
                 }
                 self.points.xy.push([x, y]);
                 self.points.layer.push(st.layer);
+                self.points.source.push(self.source);
                 self.points.name.push(e.str(0).map(str::to_owned));
                 self.points.code.push(e.str(1).map(str::to_owned));
                 self.points.z.push(if f[2].is_finite() && f[2] != 0.0 { f[2] as f32 } else { f32::NAN });

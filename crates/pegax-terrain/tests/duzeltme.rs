@@ -222,7 +222,7 @@ fn saved_surface_reads_back() {
         let saved = pegax_io::save(&path, &doc).unwrap();
         assert_eq!((saved.dropped, saved.written), (0, want.triangles + r.contours), "{name}");
         let back = read(&path);
-        let c = back.choices().iter().find(|c| matches!(c.source, Source::Triangles { .. })).unwrap();
+        let c = back.choices().into_iter().find(|c| matches!(c.source, Source::Triangles { .. })).unwrap();
         assert_eq!(c.layer.to_uppercase(), t.choices()[0].layer.to_uppercase(), "{name}");
         let got = back.update(&Settings { ground: c.source, ..Default::default() });
         let info = got.surface.unwrap();

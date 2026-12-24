@@ -38,6 +38,7 @@ pub struct Recovered {
     /// bulunan çizim ([`crate::Opened`] gibi)
     pub drawing: Option<PathBuf>,
     pub wanted: String,
+    pub blank: bool,
     pub file: Option<PathBuf>,
     pub newer: bool,
 }
@@ -169,7 +170,14 @@ impl Recovery {
             self.slot = Some((id.to_owned(), lock));
         }
         let drawing = find(&project, meta.file.as_deref().unwrap_or(&self.data(id)));
-        Ok(Recovered { drawing, wanted: project.drawing.path.clone(), project, newer: meta.newer(), file: meta.file })
+        Ok(Recovered {
+            drawing,
+            wanted: project.drawing.path.clone(),
+            blank: project.is_blank(),
+            project,
+            newer: meta.newer(),
+            file: meta.file,
+        })
     }
 
     /// Kurtarma tamamlanamadı: kopya yerinde kalır, yeniden denenebilir.

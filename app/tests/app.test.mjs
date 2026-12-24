@@ -60,9 +60,9 @@ try {
       await page.waitForTimeout(100);
     }
   };
-  await page.exposeFunction("araziTampon", async (cmd) => {
+  await page.exposeFunction("araziTampon", async (cmd, more) => {
     const path = `${bin}.arazi`;
-    await ask({ cmd, path });
+    await ask({ cmd, path, ...more });
     return readFileSync(path).toString("base64");
   });
   await page.addInitScript(
@@ -138,7 +138,19 @@ try {
             await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
             return window.arazi({ cmd: "update", settings: args.settings });
           }
+          const buffer = async (cmd, more) => Uint8Array.from(atob(await window.araziTampon(cmd, more)), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "edit") {
+            const r = await window.arazi({ cmd: "edit", request: args.request });
+            if (r?.code === "edit") throw r;
+            return r;
+          }
+          if (cmd === "edit_view") {
+            const b = await buffer("view", { redraw: args.redraw });
+            window.cizilenDuzen = (window.cizilenDuzen ?? 0) + 1;
+            return b;
+          }
           if (cmd !== "open_drawing") throw new Error(cmd);
+          if (args.path === null) return buffer("blank");
           if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
           await window.arazi({ cmd: "open" });
@@ -912,6 +924,230 @@ try {
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
+  // çizim ve düzenleme: boş çizimde araçlar, koordinat girişi, yakalama, seçim, geri alma, proje
+  {
+    const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
+    const state = () => ask({ cmd: "edit", request: { cmd: "state" } });
+    const all = async () => ask({ cmd: "edit", request: { cmd: "all", visible: (await state()).layers.map(() => true) } });
+    const info = async (ids) => ask({ cmd: "edit", request: { cmd: "info", ids } });
+    const edit = page.getByRole("complementary", { name: "Çizim", exact: true });
+    const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
+    const tool = (n) => edit.getByRole("button", { name: n, exact: true }).click();
+    const type = async (s) => {
+      await edit.getByLabel("Koordinat ya da uzunluk").fill(s);
+      await page.keyboard.press("Enter");
+    };
+    /** `count`. değişiklik ekrana gelsin. */
+    const settled = async (count) => {
+      for (let k = 0; (await page.evaluate(() => window.cizilenDuzen ?? 0)) !== count; k++) {
+        assert.ok(k < 100, `düzenleme ${count} gelmedi: ${await edit.getByRole("status").allInnerTexts()}`);
+        await page.waitForTimeout(30);
+      }
+      await page.waitForTimeout(80);
+    };
+    await answer({ cevap: "Kaydetmeden devam et" });
+    await page.getByRole("button", { name: "Yeni", exact: true }).click();
+    await edit.waitFor();
+    assert.equal(await page.locator("header .file").innerText(), "adsız");
+    assert.equal(await ink(), 0);
+    let n = 0;
+    // yazılan koordinatlar: mutlak, göreli, kutupsal (derece ve grad), imleç yönünde uzunluk
+    await tool("Çizgi");
+    for (const s of ["500000,4400000", "@40,0", "@30<90", "@40<300g"]) await type(s);
+    assert.equal(await ink() > 50, true, "taslak görünmüyor");
+    await page.locator(".stage").focus().catch(() => {});
+    await edit.getByLabel("Koordinat ya da uzunluk").blur();
+    await page.keyboard.press("c");
+    await settled(++n);
+    let [parcel] = await all();
+    let got = await info([parcel]);
+    assert.ok(Math.abs(got.area - 1200) < 1e-6 && Math.abs(got.length - 140) < 1e-6 && got.single.closed, JSON.stringify(got));
+    await mark.waitFor();
+    // ekran ↔ dünya, bütün çizim görünürken
+    const stage = await page.locator(".stage").boundingBox();
+    const [m0, m1] = [[stage.x + 100, stage.y + 100], [stage.x + 400, stage.y + 300]];
+    let [w, k] = [[], 1];
+    const showAll = async () => {
+      await page.getByRole("button", { name: "Tümünü göster" }).click();
+      await page.waitForTimeout(100);
+      w = [];
+      for (const m of [m0, m1]) {
+        await page.mouse.move(...m);
+        w.push(await cursor());
+      }
+      k = (m1[0] - m0[0]) / (w[1][0] - w[0][0]);
+    };
+    await showAll();
+    const at = (x, y) => [m0[0] + (500000 + x - w[0][0]) * k, m0[1] - (4400000 + y - w[0][1]) * k];
+    const click = async (x, y, off = 0, more) => {
+      const [a, b] = at(x, y);
+      await page.mouse.move(a + off, b + off);
+      await page.mouse.click(a + off, b + off, more);
+      await page.waitForTimeout(60);
+    };
+    // köşegen: uca yakın tıklanınca tam köşe yakalanır
+    // araç seçili kalır
+    await click(0, 0, 4);
+    await click(40, 30, -4);
+    await page.mouse.move(...at(20, 0).map((v, i) => v + 3 * i));
+    await page.waitForTimeout(100);
+    await shot("cizim-taslak");
+    await page.mouse.click(...at(20, 10), { button: "right" });
+    await settled(++n);
+    const diagonal = (await all()).find((i) => i !== parcel);
+    got = await info([diagonal]);
+    assert.ok(Math.abs(got.length - 50) < 1e-9, `yakalama: ${got.length}`);
+    // daire, budama: parselin içindeki yarı köşegen silinir
+    await tool("Daire");
+    await click(20, 15); // kesişim yok; orta noktayı yakalar
+    await type("5");
+    await settled(++n);
+    await tool("Buda");
+    await click(20 - 1.6, 15 - 1.2);
+    await settled(++n);
+    const cut = await info(await all());
+    assert.equal(cut.count, 4, "budama köşegeni ikiye bölmeli");
+    await shot("cizim-buda");
+    await page.keyboard.press("Control+z");
+    await settled(++n);
+    assert.equal((await info(await all())).count, 3);
+    await page.keyboard.press("Control+y");
+    await settled(++n);
+    // pencere: soldan sağa içindekiler, sağdan sola değenler
+    await page.keyboard.press("Escape");
+    const drag = async (a, b) => {
+      await page.mouse.move(...a);
+      await page.mouse.down();
+      await page.mouse.move(...b, { steps: 4 });
+      await page.mouse.up();
+      await page.waitForTimeout(100);
+    };
+    const count = () => edit.locator("h2 small").innerText();
+    await drag(at(12, 8), at(28, 22));
+    assert.equal(await count(), "1");
+    assert.equal(await edit.locator("dt", { hasText: "Yarıçap" }).locator("+ dd").innerText(), "5,000 m");
+    await drag(at(28, 22), at(12, 8));
+    assert.equal(await count(), "3");
+    // taşıma: önce seçim, sonra iki nokta
+    await tool("Taşı");
+    await click(20, 15, 20);
+    await type("@0,100");
+    await settled(++n);
+    assert.equal((await info(await all())).count, 4);
+    const north = async () => Math.max(...(await ask({ cmd: "edit", request: { cmd: "outline", ids: await all() } })).flat().map((p) => p[1])) - 4400000;
+    assert.ok(Math.abs((await north()) - 130) < 1e-6, `taşıma: ${await north()}`);
+    await page.locator(".edit h2").first().click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Control+z");
+    await settled(++n);
+    assert.ok(Math.abs((await north()) - 30) < 1e-6);
+    // yazılan yer ekranın dışındaydı, görünüm ona gitti
+    await showAll();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    // katman, nokta ve adın artması
+    await edit.getByLabel("Yeni katman ekle").fill("NİRENGİ");
+    await page.keyboard.press("Enter");
+    await settled(++n);
+    assert.equal(await edit.getByLabel("Yeni nesnelerin katmanı").inputValue(), "NİRENGİ");
+    await tool("Nokta");
+    await edit.getByLabel("Ad", { exact: true }).fill("P9");
+    await edit.getByLabel("Kot (m)", { exact: true }).first().fill("101,5");
+    for (const s of ["500010,4400010", "500030;4400010;99,25"]) {
+      await type(s);
+      await settled(++n);
+    }
+    assert.equal(await edit.getByLabel("Ad", { exact: true }).inputValue(), "P11");
+    const points = [];
+    for (const i of await all()) {
+      const q = (await info([i])).single;
+      if (q.kind === "Point") points.push([q.name, q.vertices[0][2]]);
+    }
+    assert.deepEqual(points, [["P9", 101.5], ["P10", 99.25]]);
+    // yazı
+    await tool("Yazı");
+    await edit.getByLabel("Yazı", { exact: true }).first().fill("Ada 101");
+    await edit.getByLabel("Yazı yüksekliği").first().fill("3");
+    await click(4, 24);
+    await settled(++n);
+    // tutamakla köşe taşıma: parselin alanı değişir
+    await page.keyboard.press("Escape");
+    await click(20, 0);
+    assert.equal(await count(), "1");
+    await click(0, 0, 2);
+    await type("@-10,0");
+    await settled(++n);
+    parcel = (await all()).at(-1);
+    got = await info([parcel]);
+    assert.ok(Math.abs(got.area - 1350) < 1e-6, `köşe taşıma: ${got.area}`);
+    // özellik ve etiket
+    await edit.getByLabel("Renk").selectOption("Sarı");
+    await settled(++n);
+    await edit.getByText("Ölçü yazıları").click();
+    await edit.getByRole("button", { name: "Alan yaz" }).click();
+    await settled(++n);
+    await edit.getByRole("button", { name: "Kenar uzunlukları" }).click();
+    await settled(++n);
+    assert.equal((await info(await all())).kinds.Text, 6);
+    assert.equal(await page.locator("aside li").filter({ hasText: "NİRENGİ" }).locator("small, span").last().innerText(), "8");
+    await showAll();
+    await shot("cizim");
+    assert.equal(await edit.getByText(/\{\d\}|undefined|NaN/).count(), 0, "eksik metin");
+    // ölçme
+    await tool("Ölç");
+    await click(0, 30);
+    await click(40, 30);
+    await page.mouse.move(...at(40, 0));
+    await page.waitForFunction((v) => document.querySelector(".edit .measure").textContent === v, "30,000 m · 200,0000 g · toplam 70,000 m · Alan 600,00 m²");
+    await shot("cizim-olcme");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await page.mouse.move(stage.x + 5, stage.y + 5);
+    await page.waitForTimeout(100);
+    // silme ve geri alma; açık çizim olmadan proje
+    const before = await ink();
+    const total = (await info(await all())).count;
+    await page.keyboard.press("Control+a");
+    await page.waitForTimeout(100);
+    assert.equal(await count(), String(total));
+    await page.keyboard.press("Delete");
+    await settled(++n);
+    assert.equal(await ink(), 0, "silinenler görünüyor");
+    await page.keyboard.press("Control+z");
+    await settled(++n);
+    assert.ok(Math.abs((await ink()) - before) < before / 50, "geri alma");
+    await answer({ kayitYolu: "C:\\x\\yeni.pegax" });
+    await page.getByRole("button", { name: "Projeyi kaydet" }).click();
+    await page.getByRole("button", { name: "Kapat", exact: true }).click();
+    assert.equal(await mark.count(), 0);
+    assert.equal(await page.locator("header .file").innerText(), "yeni.pegax");
+    const kept = await info(await all());
+    // açık çizimi düzenleme: silinen ekrandan kalkar, geri gelir; projeyle saklanır
+    await answer({ sonraki: `C:\\Projeler\\${file}` });
+    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
+    if (file === "sentetik.xml") await page.getByRole("button", { name: "Kapat", exact: true }).click();
+    await page.evaluate(() => (window.cizilenDuzen = 0));
+    const whole = await ink();
+    await page.keyboard.press("Control+a");
+    await page.waitForFunction(() => document.querySelector(".edit h2 small"));
+    await page.keyboard.press("Delete");
+    await settled(1);
+    assert.equal(await ink(), 0, "dosyadan gelen nesneler silinmedi");
+    await page.keyboard.press("Control+z");
+    await settled(2);
+    assert.equal(await ink(), whole, "geri alınca aynı görüntü gelmeli");
+    await answer({ sonraki: "C:\\x\\yeni.pegax" });
+    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await page.waitForFunction(() => document.querySelector("header .file").innerText === "yeni.pegax");
+    await page.waitForTimeout(200);
+    assert.deepEqual(await info(await all()), kept);
+    assert.ok((await ink()) > 500, "açılan yeni çizim görünmüyor");
+    assert.equal(await mark.count(), 0);
+    await page.getByRole("button", { name: "Çizim", exact: true }).click();
+    await edit.waitFor({ state: "hidden" });
+  }
   // otomatik kayıt ve kurtarma: sayfa yeniden yüklenince çalışma ancak diskteki kopyadan geri gelir
   {
     const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
@@ -1001,7 +1237,7 @@ try {
   }
 
   assert.deepEqual(problems, []);
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim, yol), koordinat sistemi, proje, hata iletisi, kaydetme, kurtarma`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim, yol), koordinat sistemi, proje, hata iletisi, kaydetme, çizim ve düzenleme, kurtarma`);
 } finally {
   terrain.kill();
   await browser.close();

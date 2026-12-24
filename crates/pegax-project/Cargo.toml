@@ -12,6 +12,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pegax-edit.workspace = true
 pegax-io.workspace = true
 pegax-landxml.workspace = true
 pegax-model.workspace = true

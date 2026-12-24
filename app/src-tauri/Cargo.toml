@@ -15,6 +15,7 @@ workspace = true
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+pegax-edit.workspace = true
 pegax-crs.workspace = true
 pegax-dwg.workspace = true
 pegax-dxf.workspace = true
@@ -26,5 +27,6 @@ pegax-ncz.workspace = true
 pegax-project.workspace = true
 pegax-terrain.workspace = true
 serde.workspace = true
+serde_json.workspace = true
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"

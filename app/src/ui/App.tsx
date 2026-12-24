@@ -1,22 +1,23 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import type { Drawing } from "../drawing/wire";
+import type { Drawing, Layer } from "../drawing/wire";
 import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
 import {
-  confirmDiscard, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryList, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, type Crs, type Found, type Message, type TerrainSettings,
+  change, confirmDiscard, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
+  projectSave, recoveryList, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type Message, type TerrainSettings,
 } from "./api";
 import { useAutosave } from "./autosave";
 import { Canvas, type CanvasHandle } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
+import { EditPanel, type EditHandle } from "./EditPanel";
 import { Recovery } from "./Recovery";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
 /** TUREF / TM30 */
 const DEFAULT_CRS = 5254;
 /** Kurtarılan çalışma hiçbir kayıtlı duruma eşit değildir. */
-const UNSAVED = { work: "-", state: "-" };
+const UNSAVED = { work: "-", state: "-", edit: -1 };
 /** Kullanıcının son seçtiği sistem; projenin sistemi bunu değiştirmez. */
 const defaultCrs = () => Number(localStorage.getItem("koordinatSistemi")) || DEFAULT_CRS;
 
@@ -26,7 +27,12 @@ const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
+  const [layers, setLayers] = useState<Layer[]>([]);
   const [visible, setVisible] = useState<boolean[]>([]);
+  /** düzenlemenin ekrandaki sonucu ve numarası */
+  const [edit, setEdit] = useState(NO_EDIT);
+  const [editing, setEditing] = useState(false);
+  const editPanel = useRef<EditHandle>(null);
   /** açık proje dosyası; yalnız çizim açıksa boş */
   const [project, setProject] = useState("");
   /** projeden gelen arazi çalışması */
@@ -34,7 +40,7 @@ export function App() {
   /** şimdiki arazi çalışması (`TerrainPanel.onWork`) */
   const [work, setWork] = useState<string | null>("");
   /** son kaydedilen ya da açılan durum */
-  const [saved, setSaved] = useState<{ work: string | null; state: string }>({ work: "", state: "" });
+  const [saved, setSaved] = useState<{ work: string | null; state: string; edit: number }>({ work: "", state: "", edit: 0 });
   /** süren işin iletisi */
   const [working, setWorking] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
@@ -66,12 +72,12 @@ export function App() {
 
   const state = JSON.stringify([epsg, visible]);
   // proje açılmadıkça katman ve sistem değişikliği sorulmaz: yalnız çizime bakan kullanıcı uyarı görmesin
-  const dirty = !!drawing && (work !== saved.work || (!!project && state !== saved.state));
-  const latest = useRef({ dirty, path, project, epsg, visible, terrain, work });
-  latest.current = { dirty, path, project, epsg, visible, terrain, work };
+  const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || (!!project && state !== saved.state));
+  const latest = useRef({ dirty, path, project, epsg, visible, terrain, work, drawing, revision: 0, saved });
+  latest.current = { dirty, path, project, epsg, visible, terrain, work, drawing, revision: edit.revision, saved };
   const autosave = useAutosave(
     dirty,
-    work === null ? null : JSON.stringify([path, project, state, work, terrain]),
+    work === null ? null : JSON.stringify([path, project, state, work, terrain, edit.revision]),
     () => ({ project: latest.current.project, work: workState() }),
     (e) => setMessage({ kind: "error", title: t("recoveryFailed"), text: errorText(e) }),
   );
@@ -81,20 +87,34 @@ export function App() {
     return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null };
   };
 
-  /** Dosya seçtirip açar; `path` verilirse onu, `copy` verilirse kurtarma kopyasını açar. */
-  const openFile = useCallback(async ({ path: given, copy }: { path?: string; copy?: Found } = {}) => {
+  /** Düzenlemeden sonraki hali ekrana getirir. */
+  const showEdit = async (s: EditState) => {
+    const d = await editView(s.stale);
+    setLayers(s.layers);
+    setVisible((v) => s.layers.map((l, i) => v[i] ?? l.visible));
+    if (s.stale) setDrawing(d);
+    setEdit({ ...s, additions: s.stale ? null : d, hidden: s.stale ? NO_EDIT.hidden : s.hidden });
+  };
+  const runEdit = useCallback(async (c: Change) => {
+    const s = await change(c);
+    await showEdit(s);
+    return s;
+  }, []);
+
+  /** Dosya seçtirip açar; `path` verilirse onu, `copy` verilirse kurtarma kopyasını, `blank` ise boş çizimi açar. */
+  const openFile = useCallback(async ({ path: given, copy, blank }: { path?: string; copy?: Found; blank?: boolean } = {}) => {
     if (busy.current) return;
     busy.current = true;
     let name = "";
     let adopted = false;
     try {
       if (latest.current.dirty && !(await confirmDiscard())) return;
-      const picked = copy ? (copy.file ?? copy.drawing) : (given ?? (await pickFile()));
-      if (!picked) return;
+      const picked = blank ? "" : copy ? (copy.file ?? copy.drawing) : (given ?? (await pickFile()));
+      if (picked === null) return;
       name = fileName(picked);
       // çöken çalışma, dosya başlangıç ekranı görülmeden açılınca da önerilir; şimdi bırakılan çalışma önerilmez
       const same = (f: Found) => pathKey(f.file ?? f.drawing) === pathKey(picked) && !(f.own && latest.current.path);
-      const left = copy ? undefined : (await recoveryList().catch(() => [])).find(same);
+      const left = copy || blank ? undefined : (await recoveryList().catch(() => [])).find(same);
       if (left && (await confirmRecover(name, left))) copy = left;
       setWorking(t("loading", name));
       setMessage(null);
@@ -102,13 +122,15 @@ export function App() {
       adopted = !!copy;
       const found = recovered ?? (isProject(picked) ? await projectOpen(picked) : null);
       let path: string | null = picked;
-      if (found) {
+      if (found?.blank) path = "";
+      else if (found) {
         path = found.drawing ?? (await pickDrawing(t("projectFind", fileName(found.wanted))));
         if (!path) return setMessage({ kind: "error", title: t("errorTitle", name), text: t("projectNoDrawing", found.wanted) });
       }
       autosave.hold();
-      const d = await openDrawing(path);
+      const d = await openDrawing(path || null);
       const restored = found && (await projectRestore(found.project));
+      const edited = found && (await change({ cmd: "state" }));
       const visible = restored?.visible ?? d.layers.map((l) => l.visible);
       const crs = found?.project.crs ?? defaultCrs();
       const open = found ? found.project.terrainOpen : latest.current.terrain;
@@ -116,19 +138,24 @@ export function App() {
       setOverlay(null);
       setOpened((n) => n + 1);
       setDrawing(d);
+      setLayers(d.layers);
+      setEdit(NO_EDIT);
       setVisible(visible);
+      if (edited?.revision) await showEdit(edited);
+      if (blank) setEditing(true);
       setPath(path);
       setProject(recovered ? (recovered.file ?? "") : found ? picked : "");
       setInitial(restored?.terrain ?? null);
       setWork(work);
       setTerrain(open);
       applyCrs(crs);
-      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]) });
+      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited?.revision ?? 0 });
       if (copy) autosave.adopt();
       adopted = false;
       const notes = copy ? [t("recoveredText")] : [];
       if (recovered?.newer) notes.push(t("recoveredNewer"));
       if (restored?.changed) notes.push(t("projectChanged"));
+      if (restored?.skipped) notes.push(t("projectSkipped", formatCount(restored.skipped)));
       if (restored?.missing.length) notes.push(t("projectMissing", restored.missing.join(", ")));
       notes.push(...(await drawingNotes()));
       if (notes.length) setMessage({ kind: "done", title: t(copy ? "recovered" : "opened", name), text: notes.join(" ") });
@@ -145,8 +172,8 @@ export function App() {
 
   /** `other`: açık proje olsa da yeri sorulur; sonraki kayıtlar yeni dosyaya gider. */
   const saveProject = useCallback(async (other = false) => {
-    const { path, project, epsg, visible, work } = latest.current;
-    if (busy.current || !path) return;
+    const { path, project, epsg, visible, work, drawing, revision } = latest.current;
+    if (busy.current || !drawing) return;
     busy.current = true;
     let name = "";
     try {
@@ -158,7 +185,7 @@ export function App() {
       setMessage(null);
       const written = await projectSave(target, workState());
       setProject(written);
-      setSaved({ work, state: JSON.stringify([epsg, visible]) });
+      setSaved({ work, state: JSON.stringify([epsg, visible]), edit: revision });
       if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
@@ -180,7 +207,8 @@ export function App() {
   }, []);
 
   const saveFile = useCallback(async () => {
-    if (busy.current || !path) return;
+    if (busy.current || !latest.current.drawing) return;
+    const { revision } = latest.current;
     busy.current = true;
     let name = "";
     try {
@@ -190,6 +218,8 @@ export function App() {
       setWorking(t("saving", name));
       setMessage(null);
       setMessage(savedMessage(name, await saveDrawing(target)));
+      // proje açık değilse düzenlemeler artık yeni çizimdedir
+      if (!latest.current.project) setSaved((s) => ({ ...s, edit: revision }));
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {
@@ -203,10 +233,13 @@ export function App() {
       if (e.ctrlKey && e.key.toLowerCase() === "o") {
         e.preventDefault();
         void openFile();
+      } else if (e.ctrlKey && e.key.toLowerCase() === "n") {
+        e.preventDefault();
+        void openFile({ blank: true });
       } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void (e.shiftKey ? saveFile() : saveProject(e.altKey));
-      } else if (e.key === "Home") canvas.current?.zoomAll();
+      } else if (e.key === "Home" && !(e.target instanceof HTMLInputElement)) canvas.current?.zoomAll();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -217,6 +250,7 @@ export function App() {
     north.current!.value = p ? formatCoord(p.y) : "–";
     cursor.current.at = p;
     terrainPanel.current?.cursor(p);
+    editPanel.current?.cursor(p);
     void updatePlace();
   }, []);
 
@@ -248,38 +282,44 @@ export function App() {
     applyCrs(epsg);
   };
 
-  const objects = useMemo(() => drawing?.layers.reduce((n, l) => n + l.count, 0) ?? 0, [drawing]);
+  const objects = useMemo(() => layers.reduce((n, l) => n + l.count, 0), [layers]);
 
   return (
     <>
       <header>
         <strong>PegaXCad+</strong>
+        <button onClick={() => void openFile({ blank: true })} title={t("newTitle")} disabled={!!working}>{t("new")}</button>
         <button onClick={() => void openFile()} title={t("openTitle")} disabled={!!working}>{t("open")}</button>
         <button onClick={() => void saveProject()} title={t("projectSaveTitle")} disabled={!drawing || !!working}>{t("projectSave")}</button>
         {project && <button onClick={() => void saveProject(true)} title={t("projectSaveAsTitle")} disabled={!!working}>{t("projectSaveAs")}</button>}
         <button onClick={saveFile} title={t("saveTitle")} disabled={!drawing || !!working}>{t("save")}</button>
         <button onClick={() => canvas.current?.zoomAll()} title={t("zoomAllTitle")} disabled={!drawing}>{t("zoomAll")}</button>
+        <button onClick={() => setEditing(!editing)} title={t("editTitle")} aria-pressed={editing} disabled={!drawing}>{t("edit")}</button>
         <button onClick={() => setTerrain(!terrain)} title={t("terrainTitle")} aria-pressed={terrain} disabled={!drawing}>{t("terrain")}</button>
         <span className="file">
           {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
-          {working || (project ? `${fileName(project)} — ${fileName(path)}` : fileName(path))}
+          {working || (!drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path))}
         </span>
       </header>
       <main>
-        {drawing && <Layers drawing={drawing} visible={visible} onChange={setVisible} />}
+        {drawing && <Layers layers={layers} visible={visible} onChange={setVisible} />}
         <div className="center">
         <div className="stage">
-          <Canvas ref={canvas} drawing={drawing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer}
-            onClick={(p) => terrainPanel.current?.click(p)} onFinish={() => terrainPanel.current?.finish()} />
+          <Canvas ref={canvas} drawing={drawing} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer}
+            onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
+            onFinish={() => (editing ? editPanel : terrainPanel).current?.finish()} />
           {!drawing && !working && (
             <div className="empty">
               <h1>{t("emptyTitle")}</h1>
               <p>{t("emptyHint")}</p>
-              <button className="primary" onClick={() => void openFile()}>{t("open")}</button>
+              <div className="row">
+                <button className="primary" onClick={() => void openFile()}>{t("open")}</button>
+                <button onClick={() => void openFile({ blank: true })}>{t("newDrawing")}</button>
+              </div>
               <Recovery onOpen={(copy) => void openFile({ copy })} onMessage={setMessage} />
             </div>
           )}
-          {drawing && !drawing.view && <p className="notice">{t("emptyDrawing")}</p>}
+          {drawing && !drawing.view && !editing && !edit.additions?.view && <p className="notice">{t("emptyDrawing")}</p>}
           {message && (
             <div className={`message ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
               <div><strong>{message.title}</strong><p>{message.text}</p></div>
@@ -290,8 +330,9 @@ export function App() {
         <div ref={setDock} className="dock" hidden={!terrain} />
         </div>
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onMessage={setMessage}
+        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} passive={editing} onArm={() => setEditing(false)} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onMessage={setMessage}
           initial={initial} onWork={setWork} />}
+        {drawing && <EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} canUndo={edit.canUndo} canRedo={edit.canRedo} run={runEdit} />}
       </main>
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>
@@ -303,7 +344,7 @@ export function App() {
         <span className="coord" title={t("geoidTitle")}>{t("geoid")} <output ref={geoid}>–</output></span>
         <span className="right">
           {drawing && <span>{t("objects", formatCount(objects))}</span>}
-          {drawing && <span>{t("segments", formatCount(drawing.segments.length / 4))}</span>}
+          {drawing && <span>{t("segments", formatCount((drawing.segments.length + (edit.additions?.segments.length ?? 0) - 4 * edit.hidden.segments.reduce((n, r) => n + r[1], 0)) / 4))}</span>}
           <span>{renderer}</span>
         </span>
       </footer>
@@ -311,22 +352,22 @@ export function App() {
   );
 }
 
-function Layers({ drawing, visible, onChange }: { drawing: Drawing; visible: boolean[]; onChange(v: boolean[]): void }) {
+function Layers({ layers, visible, onChange }: { layers: Layer[]; visible: boolean[]; onChange(v: boolean[]): void }) {
   const all = (on: boolean) => onChange(visible.map(() => on));
   return (
     <aside>
-      <h2>{t("layers")} <small>{drawing.layers.length}</small></h2>
+      <h2>{t("layers")} <small>{layers.length}</small></h2>
       <div className="row">
         <button onClick={() => all(true)}>{t("allOn")}</button>
         <button onClick={() => all(false)}>{t("allOff")}</button>
       </div>
       <ul>
-        {drawing.layers.map((l, i) => (
+        {layers.map((l, i) => (
           <li key={i}>
             <label title={l.name}>
               <input
                 type="checkbox"
-                checked={visible[i]}
+                checked={visible[i] ?? true}
                 aria-label={t("layerToggle", l.name)}
                 onChange={(e) => onChange(visible.with(i, e.target.checked))}
               />

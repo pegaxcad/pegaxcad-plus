@@ -10,6 +10,7 @@
 pub mod color;
 pub mod document;
 pub mod drawing;
+pub mod entity;
 pub mod export;
 pub mod hatch;
 pub mod mtext;
@@ -21,4 +22,5 @@ pub use document::{
     Block, Document, EntRef, EntityTable, Kind, Layer, LayerState, LineType, LineTypeElement, LineTypeRecord, NameId, TextStyle,
 };
 pub use drawing::Drawing;
-pub use tessellate::tessellate;
+pub use entity::Entity;
+pub use tessellate::{tessellate, tessellate_some};

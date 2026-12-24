@@ -43,6 +43,9 @@ Bitkisel toprak (`topsoil`): kazı ve dolgu sıyrılmış zeminden, sıyırma ş
 
 Otomatik kayıt (`pegax_project::recovery`, arayüzde `ui/autosave.ts`): kaydedilmemiş çalışma, değişiklikten en geç 3 sn sonra uygulamanın veri klasöründeki kurtarma kopyasına yazılır; kullanıcının `.pegax` dosyasına kendiliğinden yazılmaz. Kopya kaydedince ya da bırakınca silinir. Yaşayan pencerenin kopyasını dosya kilidi korur; kilitsiz kopya açılışta ve kendi dosyası açılırken önerilir. Çift tıklanan `.pegax` programa ilk argüman olarak gelir (`startup_file`); her dosya kendi penceresinde açılır.
 
+### Çizim ve düzenleme
+`pegax_edit::Editor` belgeyi tutar; her değişiklik tek geri alınabilir adımdır (`commit(silinenler, eklenenler)`): eski nesne `DELETED` olur, yenisi sona eklenir, kimlikler değişmez. Değişiklik üreten her modül (pafta dışındakiler) nesnelerini böyle ekler. `Revision` son adımın kimliğidir; geri alınca eskisine döner. Ekrana bütün çizim değil yalnız eklenenler ve gizlenecek aralıklar (`Hidden`) gider; `REBUILD` aşılınca (`stale`) tampon baştan kurulur. Proje, düzenlemeleri çizim dosyasına göre saklar (`Project::edits`); bu yüzden düzenlenmiş çizim kendi dosyasının üstüne kaydedilmez. Araçların durumu ve önizlemesi TS'dedir (`ui/EditPanel.tsx`, `ui/draft.ts`), kalıcı geometri Rust'ta. `pegax_project::Work` çizimi, araziyi ve dosyayı birlikte tutar; masaüstü kabuğu ve arayüz testi aynı `Work`'ü kullanır. Süre: `cargo run --release -p pegax-edit --example sure`.
+
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
@@ -63,6 +66,7 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 |---|---|
 | `crates/pegax-geom` | matematik, yüklemler, dönüşüm, yay, kırpma, üçgenleme |
 | `crates/pegax-model` | belge (SoA), ekran geometrisi (`tessellate`), kaydedilecek model (`export`), arayüz ikili biçimi (`wire`) |
+| `crates/pegax-edit` | çizim düzenleme: seçme, yakalama, çizme, değiştirme (`ops`, `transform`), geri alma, istekler (`request`) |
 | `crates/pegax-graph` | bağımlılık grafı |
 | `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
 | `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: okuma ve `write/` yazma). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
@@ -92,4 +96,4 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**) → 16 çizim ve düzenleme (**bitti**)

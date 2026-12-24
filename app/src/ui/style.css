@@ -83,6 +83,14 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .terrain details > .check { margin: 0; padding: 2px 12px; }
 .terrain summary { padding: 2px 12px; color: var(--muted); cursor: pointer; }
 
+.edit .tools { grid-template-columns: repeat(3, 1fr); gap: 4px; }
+.edit .tools button { padding: 4px 2px; font-size: 12px; }
+.edit .tools button[aria-pressed="true"] { border-color: var(--accent); }
+.edit .measure { min-height: 1.4em; font-variant-numeric: tabular-nums; font-size: 12px; }
+.edit form.pair { grid-template-columns: 1fr 34px; }
+.edit .swatch { width: 34px; height: 100%; padding: 1px; background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; }
+.edit .pair .field { padding: 0; }
+
 .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dock { flex: none; display: flex; }
 .dock[hidden] { display: none; }

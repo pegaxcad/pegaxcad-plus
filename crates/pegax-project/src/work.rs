@@ -1,0 +1,111 @@
+//! Açık çizim: düzenleyici, arazi çalışması ve dosyanın kendisi birlikte. Masaüstü kabuğu ve arayüz testi bunu kullanır.
+
+use crate::{Origin, Project, Restored, Stamp};
+use pegax_edit::{Editor, Fault, Request};
+use pegax_model::{wire, Drawing};
+use pegax_terrain::Terrain;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
+
+pub struct Work {
+    editor: Mutex<Editor>,
+    terrain: Terrain,
+    /// arazi yüzeylerinin kurulduğu çizimin numarası ([`Editor::revision`])
+    based: Mutex<u64>,
+    /// dosyası olmayan yeni çizimde boş
+    path: PathBuf,
+    stamp: Stamp,
+}
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+impl Work {
+    /// Çizimi açar; ekran verisini ikili tampon olarak verir (`pegax_model::wire`).
+    pub fn open(path: PathBuf) -> Result<(Work, Vec<u8>), pegax_io::Error> {
+        let (doc, stamp) = Origin::read(&path)?;
+        Ok(Work::new(doc, path, stamp))
+    }
+    /// Boş çizim.
+    pub fn blank() -> (Work, Vec<u8>) {
+        Work::new(pegax_edit::blank(), PathBuf::new(), Stamp::default())
+    }
+    fn new(doc: pegax_model::Document, path: PathBuf, stamp: Stamp) -> (Work, Vec<u8>) {
+        let (editor, mut drawing) = Editor::new(doc);
+        let terrain = Terrain::new(editor.doc(), &mut drawing);
+        let bytes = wire::encode(&drawing);
+        (Work { editor: Mutex::new(editor), terrain, based: Mutex::new(0), path, stamp }, bytes)
+    }
+    /// Kendi içinde kilitlenir: `Work::edit` ile aynı iş parçacığında iç içe kullanılmaz.
+    pub fn editor(&self) -> MutexGuard<'_, Editor> {
+        lock(&self.editor)
+    }
+    pub fn edit(&self, r: Request) -> Result<serde_json::Value, Fault> {
+        self.editor().call(r)
+    }
+    /// Ekranın düzenleme sonrası verisi: `redraw` ise bütün çizim baştan, değilse yalnız eklenenler.
+    pub fn view(&self, redraw: bool) -> Vec<u8> {
+        let mut e = self.editor();
+        wire::encode(&if redraw { e.redraw() } else { e.additions() })
+    }
+    /// Son kurulduğu haliyle arazi.
+    pub fn terrain(&self) -> &Terrain {
+        &self.terrain
+    }
+    /// Çizimin şimdiki haline göre arazi: düzenleme olduysa yüzey kaynakları yenilenir, ona bağlı zincir yeniden hesaplanır.
+    pub fn current_terrain(&self) -> &Terrain {
+        let e = self.editor();
+        let mut based = lock(&self.based);
+        if *based != e.revision() {
+            *based = e.revision();
+            let mut d: Drawing = pegax_model::tessellate(e.doc(), Default::default());
+            self.terrain.rebase(e.doc(), &mut d);
+        }
+        &self.terrain
+    }
+    /// Projeye girecek hali.
+    pub fn origin(&self) -> Origin {
+        let e = self.editor();
+        Origin {
+            path: self.path.clone(),
+            stamp: self.stamp.clone(),
+            layers: e.doc().layers.iter().map(|l| (l.name.clone(), l.visible)).collect(),
+            changes: e.changes(),
+        }
+    }
+    /// Projedeki düzenlemeleri uygular, çalışmayı çizimin katmanlarına bağlar. Yeni açılmış çizimde çağrılır.
+    pub fn restore(&self, p: &Project) -> Restored {
+        let skipped = {
+            let mut e = self.editor();
+            if e.revision() == 0 {
+                e.restore(&p.edits, p.drawing.stamp == self.stamp)
+            } else {
+                0
+            }
+        };
+        Restored { skipped, ..p.restore(&self.origin()) }
+    }
+    /// Çizimi uzantısına göre DWG 2000 ya da NCZ olarak yazar. Düzenlenmiş çizim kendi dosyasının üstüne yazılmaz: proje,
+    /// düzenlemeleri o dosyaya göre tutar.
+    pub fn save(&self, path: &Path) -> Result<pegax_io::Summary, SaveError> {
+        let e = self.editor();
+        let same = || std::fs::canonicalize(path).is_ok_and(|p| std::fs::canonicalize(&self.path).is_ok_and(|q| p == q));
+        if !e.changes().is_empty() && same() {
+            return Err(SaveError::InPlace);
+        }
+        Ok(pegax_io::save(path, e.doc())?)
+    }
+}
+
+#[derive(Debug)]
+pub enum SaveError {
+    /// düzenlenmiş çizim, açıldığı dosyanın üstüne kaydedilmek isteniyor
+    InPlace,
+    Io(pegax_io::SaveError),
+}
+impl From<pegax_io::SaveError> for SaveError {
+    fn from(e: pegax_io::SaveError) -> Self {
+        SaveError::Io(e)
+    }
+}

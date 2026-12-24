@@ -14,3 +14,7 @@ workspace = true
 pegax-geom.workspace = true
 pegax-tin.workspace = true
 regex.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

@@ -5,7 +5,8 @@ import type { Drawing } from "../drawing/wire";
 export interface Draw { kind: "fill" | "line" | "point"; color: number; first: number; count: number }
 
 /** Noktalar katman sırasına dizilir: açık katmanlar ardışık aralık olur. */
-export interface PointRuns { xy: Float32Array<ArrayBuffer>; runs: { layer: number; first: number; count: number }[] }
+/** `order`: çizimdeki noktanın dizideki yeri. */
+export interface PointRuns { xy: Float32Array<ArrayBuffer>; order: Uint32Array; runs: { layer: number; first: number; count: number }[] }
 
 export function sortPoints(d: Drawing): PointRuns {
   const n = d.pointLayers.length;
@@ -15,8 +16,9 @@ export function sortPoints(d: Drawing): PointRuns {
   const runs = d.layers.map((_, layer) => ({ layer, first: start[layer], count: start[layer + 1] - start[layer] })).filter((r) => r.count);
   const xy = new Float32Array(n * 2);
   const at = start.slice();
-  for (let i = 0; i < n; i++) xy.set(d.points.subarray(2 * i, 2 * i + 2), 2 * at[d.pointLayers[i]]++);
-  return { xy, runs };
+  const order = new Uint32Array(n);
+  for (let i = 0; i < n; i++) xy.set(d.points.subarray(2 * i, 2 * i + 2), 2 * (order[i] = at[d.pointLayers[i]]++));
+  return { xy, order, runs };
 }
 
 /** Görünen katman (`visible` null: hepsi) ve öbekler; bitişik öbekler tek çağrıda birleşir (uzaktan bakışta kova başına bir çağrı). */
@@ -69,6 +71,39 @@ export function splitCenter(d: Drawing, v: View): [number, number, number, numbe
   const y = v.y - d.origin.y;
   const [hx, hy] = [Math.fround(x), Math.fround(y)];
   return [hx, hy, x - hx, y - hy];
+}
+
+/** Tampondan gizlenecek aralıklar (`pegax_edit::Hidden`): ilk, sayı; yazı ve noktada sıra. */
+export interface Hidden { segments: [number, number][]; triangles: [number, number][]; texts: number[]; points: number[] }
+export const NOTHING: Hidden = { segments: [], triangles: [], texts: [], points: [] };
+
+/** Bu kadar uzaktaki nokta görünmez. */
+const FAR = 1e15;
+
+/**
+ * Ekran kartındaki tamponda gizlenenleri sıfır boylu yapar, artık gizlenmeyenleri geri yazar. `write`: sayfa, sayfa içi ilk öğe,
+ * veri (öğeler f32).
+ */
+export function patch(d: Drawing, pts: PointRuns, old: Hidden, next: Hidden, write: (kind: Draw["kind"], page: number, first: number, data: Float32Array<ArrayBuffer>) => void) {
+  const put = (kind: Draw["kind"], first: number, data: Float32Array<ArrayBuffer>) => {
+    const n = STRIDE[kind] / 4;
+    let done = 0;
+    eachPage(first, data.length / n, STRIDE[kind], (page, at, count) => {
+      write(kind, page, at, data.subarray(done * n, (done + count) * n));
+      done += count;
+    });
+  };
+  const ranges = (kind: "line" | "fill", all: Float32Array<ArrayBuffer>, a: [number, number][], b: [number, number][]) => {
+    const n = STRIDE[kind] / 4;
+    const [was, now] = [new Set(a.map((r) => r[0])), new Set(b.map((r) => r[0]))];
+    for (const [first, count] of a) if (!now.has(first)) put(kind, first, all.subarray(first * n, (first + count) * n));
+    for (const [first, count] of b) if (!was.has(first)) put(kind, first, new Float32Array(count * n));
+  };
+  ranges("line", d.segments, old.segments, next.segments);
+  ranges("fill", d.triangles, old.triangles, next.triangles);
+  const [was, now] = [new Set(old.points), new Set(next.points)];
+  for (const i of was) if (!now.has(i)) put("point", pts.order[i], pts.xy.subarray(2 * pts.order[i], 2 * pts.order[i] + 2));
+  for (const i of now) if (!was.has(i)) put("point", pts.order[i], new Float32Array([FAR, FAR]));
 }
 
 export const rgb = (argb: number): [number, number, number] => [((argb >> 16) & 255) / 255, ((argb >> 8) & 255) / 255, (argb & 255) / 255];

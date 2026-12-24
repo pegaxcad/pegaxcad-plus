@@ -1,5 +1,5 @@
 import type { Drawing } from "../drawing/wire";
-import { BACKGROUND, eachPage, PAGE_BYTES, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type PointRuns } from "./plan";
+import { BACKGROUND, eachPage, NOTHING, PAGE_BYTES, patch, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type Hidden, type PointRuns } from "./plan";
 import { resize, type Renderer } from "./renderer";
 
 const SHADER = /* wgsl */ `
@@ -33,9 +33,9 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
   ctx.configure({ device, format, alphaMode: "opaque" });
 
   const module = device.createShaderModule({ code: SHADER });
-  const layouts = [false, true].map((dynamic) =>
+  const layouts = [0, 1].map(() =>
     device.createBindGroupLayout({
-      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { hasDynamicOffset: dynamic } }],
+      entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { hasDynamicOffset: true } }],
     }),
   );
   const pipeline = (entryPoint: string, topology: GPUPrimitiveTopology, stepMode: GPUVertexStepMode) =>
@@ -56,15 +56,17 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
   const uniform = (size: number) => device.createBuffer({ size, usage: GPUBufferUsage.UNIFORM | GPUBufferUsage.COPY_DST });
   const bind = (k: number, buffer: GPUBuffer, size: number) =>
     device.createBindGroup({ layout: layouts[k], entries: [{ binding: 0, resource: { buffer, size } }] });
-  const viewBuffer = uniform(32);
+  /** sahne başına bir görünüm: başlangıçları ayrı olabilir */
+  const viewBuffer = uniform(3 * ALIGN);
   const viewGroup = bind(0, viewBuffer, 32);
   let colorData = new Float32Array(0);
   let colorBuffer: GPUBuffer | null = null;
   let colorGroup: GPUBindGroup;
   let msaa: GPUTexture | null = null;
 
-  /** çizim ve bindirme */
-  const scenes: (Scene | null)[] = [null, null];
+  /** çizim, düzenlemede eklenenler, bindirme (arazi) */
+  const scenes: (Scene | null)[] = [null, null, null];
+  let hidden: Hidden = NOTHING;
 
   const upload = (a: Float32Array<ArrayBuffer>) => {
     const out: GPUBuffer[] = [];
@@ -84,6 +86,9 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
     scenes[k] = d && points && { drawing: d, points, pages: { fill: upload(d.triangles), line: upload(d.segments), point: upload(points.xy) } };
   };
 
+  const write = (kind: Draw["kind"], page: number, first: number, data: Float32Array<ArrayBuffer>) =>
+    device.queue.writeBuffer(scenes[0]!.pages[kind][page], first * STRIDE[kind], data.buffer, data.byteOffset, data.byteLength);
+
   let alive = true;
   void device.lost.then((e) => {
     if (!alive) return;
@@ -93,8 +98,17 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
 
   return {
     kind: "WebGPU",
-    load: (d) => load(0, d),
-    overlay: (d) => load(1, d),
+    load(d) {
+      load(0, d);
+      hidden = NOTHING;
+    },
+    hide(h) {
+      const s = scenes[0];
+      if (s) patch(s.drawing, s.points, hidden, h, write);
+      hidden = h;
+    },
+    additions: (d) => load(1, d),
+    overlay: (d) => load(2, d),
     draw(v, visible) {
       resize(canvas, v);
       if (msaa?.width !== canvas.width || msaa.height !== canvas.height) {
@@ -109,9 +123,8 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
           loadOp: "clear", storeOp: "discard", clearValue: { r, g, b, a: 1 },
         }],
       });
-      const first = scenes[0] ?? scenes[1];
-      if (first) {
-        const draws = scenes.flatMap((s, k) => (s ? plan(s.drawing, s.points, k ? null : visible, v).map((d) => ({ ...d, pages: s.pages })) : []));
+      if (scenes.some(Boolean)) {
+        const draws = scenes.flatMap((s, k) => (s ? plan(s.drawing, s.points, k === 2 ? null : visible, v).map((d) => ({ ...d, k, pages: s.pages })) : []));
         const need = Math.max(1, draws.length) * ALIGN;
         if (!colorBuffer || colorBuffer.size < need) {
           colorBuffer?.destroy();
@@ -122,11 +135,11 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
         draws.forEach((d, i) => colorData.set([...rgb(d.color), 1], (i * ALIGN) / 4));
         device.queue.writeBuffer(colorBuffer, 0, colorData, 0, need / 4);
         const [w, h] = [2 / v.width, 2 / v.height];
-        device.queue.writeBuffer(viewBuffer, 0, new Float32Array([...splitCenter(first.drawing, v), w * v.scale, h * v.scale, w * POINT_HALF, h * POINT_HALF]));
-        pass.setBindGroup(0, viewGroup);
-        let current = "";
+        scenes.forEach((s, k) => s && device.queue.writeBuffer(viewBuffer, k * ALIGN, new Float32Array([...splitCenter(s.drawing, v), w * v.scale, h * v.scale, w * POINT_HALF, h * POINT_HALF])));
+        let [scene, current] = [-1, ""];
         draws.forEach((d, i) => {
           if (d.kind !== current) pass.setPipeline(pipelines[(current = d.kind) as typeof d.kind]);
+          if (d.k !== scene) pass.setBindGroup(0, viewGroup, [(scene = d.k) * ALIGN]);
           pass.setBindGroup(1, colorGroup, [i * ALIGN]);
           eachPage(d.first, d.count, STRIDE[d.kind], (page, first, count) => {
             pass.setVertexBuffer(0, d.pages[d.kind][page]);

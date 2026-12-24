@@ -97,7 +97,7 @@ pub struct Block {
 }
 
 /// Nesne türü. Yorumlar [`EntRef::f`] / [`EntRef::ints`] / [`EntRef::str`] düzenidir.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, serde::Serialize, serde::Deserialize)]
 #[repr(u8)]
 pub enum Kind {
     /// Tanınmayan tür; s0 = DXF adı. Kaybolmaz, çizilmez.
@@ -198,6 +198,8 @@ pub const FLAG_PAPER: u8 = 1;
 pub const FLAG_HIDDEN: u8 = 2;
 /// Yalnız görüntü için türetilmiş nesne (DWG taramasının sınır çizgisi); kaydedilmez.
 pub const FLAG_DERIVED: u8 = 4;
+/// Düzenlemede silindi: çizilmez, seçilmez, kaydedilmez. Sırası yerinde kalır ki geri alma ve ekran eşlemesi bozulmasın.
+pub const FLAG_DELETED: u8 = 8;
 
 /// Bütün nesnelerin ortak özellikleri.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -366,6 +368,10 @@ impl EntityTable {
         }
         id
     }
+    pub fn set_deleted(&mut self, id: u32, deleted: bool) {
+        let f = &mut self.flags[id as usize];
+        *f = if deleted { *f | FLAG_DELETED } else { *f & !FLAG_DELETED };
+    }
     pub fn set_hatch(&mut self, id: u32, h: Hatch) {
         self.hatch.insert(id, Box::new(h));
     }
@@ -430,8 +436,15 @@ impl<'a> EntRef<'a> {
     pub fn is_paper(&self) -> bool {
         self.t.flags[self.i] & FLAG_PAPER != 0
     }
+    /// Gizli ya da silinmiş.
     pub fn is_hidden(&self) -> bool {
-        self.t.flags[self.i] & FLAG_HIDDEN != 0
+        self.t.flags[self.i] & (FLAG_HIDDEN | FLAG_DELETED) != 0
+    }
+    pub fn is_deleted(&self) -> bool {
+        self.t.flags[self.i] & FLAG_DELETED != 0
+    }
+    pub fn flags(&self) -> u8 {
+        self.t.flags[self.i]
     }
     pub fn is_derived(&self) -> bool {
         self.t.flags[self.i] & FLAG_DERIVED != 0
@@ -475,6 +488,13 @@ impl<'a> EntRef<'a> {
     }
     pub fn ints(&self) -> &'a [i32] {
         &self.t.i[self.t.i_at[self.i] as usize..self.t.i_at[self.i + 1] as usize]
+    }
+    pub(crate) fn has_str(&self, k: usize) -> bool {
+        k < (self.t.s_at[self.i + 1] - self.t.s_at[self.i]) as usize
+    }
+    /// Türetilemeyen ham tarama sınırı.
+    pub(crate) fn own_outline(&self) -> Option<&'a [f64]> {
+        self.t.outline.get(&(self.i as u32)).map(|b| &**b)
     }
     pub fn str(&self, k: usize) -> Option<&'a str> {
         let r = &self.t.s[self.t.s_at[self.i] as usize..self.t.s_at[self.i + 1] as usize];

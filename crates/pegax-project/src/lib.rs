@@ -4,6 +4,10 @@
 //! sırası kayar, adı kalır.
 
 pub mod recovery;
+mod work;
+
+pub use pegax_edit::Changes;
+pub use work::{SaveError, Work};
 
 use pegax_model::{Document, Drawing};
 use pegax_terrain::{Settings, Source};
@@ -15,7 +19,8 @@ use std::path::{Component, Path, PathBuf};
 pub const EXTENSION: &str = "pegax";
 const FORMAT: &str = "PegaXCad+";
 /// Eski sürümün yanlış okuyacağı bir değişiklikte artar; eklenen isteğe bağlı alan artırmaz.
-const VERSION: u32 = 1;
+/// 2: çizimde düzenleme var ([`Project::edits`]); düzenlemesiz proje 1 yazılır, eski sürüm de açar.
+const VERSION: u32 = 2;
 
 #[derive(Debug)]
 pub enum Error {
@@ -66,6 +71,8 @@ pub struct Origin {
     pub stamp: Stamp,
     /// katmanların adı ve çizimdeki görünürlüğü, [`Drawing::layers`] sırasında
     pub layers: Vec<(String, bool)>,
+    /// çizimde yapılan düzenlemeler
+    pub changes: Changes,
 }
 impl Origin {
     /// Çizimi okur ve özetini çıkarır.
@@ -73,7 +80,7 @@ impl Origin {
         pegax_io::with_bytes(path, |b| Ok((pegax_io::read(b)?, Stamp::of(b))))?
     }
     pub fn new(path: PathBuf, stamp: Stamp, drawing: &Drawing) -> Origin {
-        Origin { path, stamp, layers: drawing.layers.iter().map(|l| (l.name.clone(), l.visible)).collect() }
+        Origin { path, stamp, layers: drawing.layers.iter().map(|l| (l.name.clone(), l.visible)).collect(), changes: Changes::default() }
     }
 }
 
@@ -111,6 +118,9 @@ pub struct Project {
     /// arazi ve yol çalışması; yoksa dokunulmamış
     #[serde(default)]
     terrain: Option<Terrain>,
+    /// çizimin düzenlemeleri
+    #[serde(default, skip_serializing_if = "Changes::is_empty")]
+    edits: Changes,
 }
 
 /// Arayüzün kaydedilecek durumu.
@@ -133,6 +143,8 @@ pub struct Restored {
     pub missing: Vec<String>,
     /// çizim, proje kaydedildikten sonra değişmiş
     pub changed: bool,
+    /// çizim değiştiği için uygulanamayan silme sayısı
+    pub skipped: usize,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -142,6 +154,8 @@ pub struct Opened {
     pub drawing: Option<PathBuf>,
     /// projedeki yolu
     pub wanted: String,
+    /// dosyasız çizim: boş çizimle başlanır
+    pub blank: bool,
 }
 
 fn layer_of(s: &mut Source) -> Option<&mut u32> {
@@ -170,7 +184,8 @@ fn relative(folder: &Path, to: &Path) -> Option<String> {
 impl Project {
     fn new(file: &Path, origin: &Origin, state: State) -> Project {
         let full = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
-        let (file, drawing) = (full(file), full(&origin.path));
+        let blank = origin.path.as_os_str().is_empty();
+        let (file, drawing) = (full(file), if blank { PathBuf::new() } else { full(&origin.path) });
         let terrain = state.terrain.map(|mut settings| {
             let used: BTreeSet<u32> = settings.sources_mut().filter_map(|s| layer_of(s).copied()).collect();
             let name = |l: u32| origin.layers.get(l as usize).map(|n| (l, n.0.clone()));
@@ -178,9 +193,9 @@ impl Project {
         });
         Project {
             format: FORMAT.into(),
-            version: VERSION,
+            version: if origin.changes.is_empty() && !blank { 1 } else { VERSION },
             drawing: Reference {
-                relative: file.parent().and_then(|f| relative(f, &drawing)),
+                relative: if blank { None } else { file.parent().and_then(|f| relative(f, &drawing)) },
                 path: drawing.to_string_lossy().into_owned(),
                 stamp: origin.stamp.clone(),
             },
@@ -188,7 +203,11 @@ impl Project {
             layers: origin.layers.iter().zip(&state.visible).map(|(l, v)| (l.0.clone(), *v)).collect(),
             terrain_open: state.terrain_open,
             terrain,
+            edits: origin.changes.clone(),
         }
+    }
+    fn is_blank(&self) -> bool {
+        self.drawing.path.is_empty()
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Project, Error> {
@@ -231,6 +250,7 @@ impl Project {
             terrain,
             missing: missing.into_iter().collect(),
             changed: self.drawing.stamp != origin.stamp,
+            skipped: 0,
         }
     }
 }
@@ -254,7 +274,7 @@ fn find(project: &Project, file: &Path) -> Option<PathBuf> {
 /// Projeyi okur ve çizimini arar.
 pub fn open(file: &Path) -> Result<Opened, Error> {
     let project = pegax_io::with_bytes(file, Project::parse)??;
-    Ok(Opened { drawing: find(&project, file), wanted: project.drawing.path.clone(), project })
+    Ok(Opened { drawing: find(&project, file), wanted: project.drawing.path.clone(), blank: project.is_blank(), project })
 }
 
 /// Projeyi kaydeder; uzantı eksikse eklenir. Yazılan yolu verir.

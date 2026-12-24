@@ -1,21 +1,15 @@
 // Sürüm derlemesinde Windows'ta ek konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+use pegax_edit::Request;
 use pegax_project::recovery::{Found, Recovered, Recovery};
-use pegax_project::{Opened, Origin, Project, Restored, State};
-use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Terrain, Tool};
+use pegax_project::{Opened, Project, Restored, State, Work};
+use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Tool};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::Manager;
-
-/// Açık çizim: kaydederken dosya yeniden okunmaz; arazi hesapları belgeyle birlikte değişir.
-struct Work {
-    doc: pegax_model::Document,
-    terrain: Terrain,
-    origin: Origin,
-}
 
 #[derive(Default)]
 struct Open(Arc<Mutex<Option<Arc<Work>>>>);
@@ -69,6 +63,15 @@ impl From<pegax_project::Error> for CommandError {
     }
 }
 
+impl From<pegax_project::SaveError> for CommandError {
+    fn from(e: pegax_project::SaveError) -> Self {
+        match e {
+            pegax_project::SaveError::InPlace => CommandError { code: "in_place", detail: String::new() },
+            pegax_project::SaveError::Io(e) => e.into(),
+        }
+    }
+}
+
 impl From<pegax_io::SaveError> for CommandError {
     fn from(e: pegax_io::SaveError) -> Self {
         match e {
@@ -99,19 +102,37 @@ fn startup_file(state: tauri::State<'_, Startup>) -> Option<PathBuf> {
     state.0.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
-/// Çizimi okur; ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
+/// Çizimi okur (`path` yoksa boş çizim); ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
 #[tauri::command]
-async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+async fn open_drawing(path: Option<PathBuf>, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let open = state.0.clone();
     blocking(move || {
-        let (doc, stamp) = Origin::read(&path)?;
-        let mut drawing = pegax_model::tessellate(&doc, Default::default());
-        let terrain = Terrain::new(&doc, &mut drawing);
-        let response = Response::new(pegax_model::wire::encode(&drawing));
-        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(Work { origin: Origin::new(path, stamp, &drawing), terrain, doc }));
-        Ok(response)
+        let (work, bytes) = match path {
+            Some(p) => Work::open(p)?,
+            None => Work::blank(),
+        };
+        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(work));
+        Ok(Response::new(bytes))
     })
     .await
+}
+
+/// Düzenleme isteği (`pegax_edit::Request`).
+#[tauri::command]
+async fn edit(request: Request, state: tauri::State<'_, Open>) -> Result<serde_json::Value, CommandError> {
+    let work = state.get()?;
+    let fault = |f| CommandError {
+        code: "edit",
+        detail: serde_json::to_value(f).ok().and_then(|v| Some(v.as_str()?.to_owned())).unwrap_or_default(),
+    };
+    blocking(move || work.edit(request).map_err(fault)).await
+}
+
+/// Düzenleme sonrası ekran verisi: eklenenler ya da (`redraw`) bütün çizim.
+#[tauri::command]
+async fn edit_view(redraw: bool, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.view(redraw)))).await
 }
 
 /// Açık çizimi uzantısına göre DWG 2000 ya da Netcad NCZ olarak kaydeder.
@@ -119,7 +140,7 @@ async fn open_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Re
 async fn save_drawing(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
     let work = state.get()?;
     blocking(move || {
-        let s = pegax_io::save(&path, &work.doc)?;
+        let s = work.save(&path)?;
         Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
     .await
@@ -134,14 +155,15 @@ async fn project_open(path: PathBuf) -> Result<Opened, CommandError> {
 /// Projedeki çalışmayı açık çizimin katmanlarına bağlar.
 #[tauri::command]
 async fn project_restore(project: Project, state: tauri::State<'_, Open>) -> Result<Restored, CommandError> {
-    Ok(project.restore(&state.get()?.origin))
+    let work = state.get()?;
+    blocking(move || Ok(work.restore(&project))).await
 }
 
 /// Çalışmayı proje dosyasına yazar; yazılan yolu verir.
 #[tauri::command]
 async fn project_save(path: PathBuf, work: State, state: tauri::State<'_, Open>) -> Result<PathBuf, CommandError> {
     let open = state.get()?;
-    blocking(move || pegax_project::save(&path, &open.origin, work).map_err(|e| pegax_io::SaveError::Io(e).into())).await
+    blocking(move || pegax_project::save(&path, &open.origin(), work).map_err(|e| pegax_io::SaveError::Io(e).into())).await
 }
 
 /// Kurtarma yuvasında çalışır; istekler sırayla, arayüzü durdurmadan.
@@ -165,7 +187,7 @@ async fn recovery_write(
     slot: tauri::State<'_, Slot>,
 ) -> Result<(), CommandError> {
     let open = state.get()?;
-    in_slot(slot, move |r| r.write(&open.origin, file, work).map_err(write_error)).await
+    in_slot(slot, move |r| r.write(&open.origin(), file, work).map_err(write_error)).await
 }
 
 /// Çalışma kaydedildi ya da bırakıldı.
@@ -203,49 +225,50 @@ async fn recovery_discard(id: String, slot: tauri::State<'_, Slot>) -> Result<()
 
 /// Çizimdeki yüzey kaynakları.
 #[tauri::command]
-fn terrain_choices(state: tauri::State<'_, Open>) -> Result<Vec<Choice>, CommandError> {
-    Ok(state.get()?.terrain.choices().to_vec())
+async fn terrain_choices(state: tauri::State<'_, Open>) -> Result<Vec<Choice>, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(work.current_terrain().choices())).await
 }
 
 /// Arazi ayarlarını uygular; yalnız etkilenen sonuçlar yeniden hesaplanır.
 #[tauri::command]
 async fn terrain_update(settings: Settings, state: tauri::State<'_, Open>) -> Result<Report, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(work.terrain.update(&settings))).await
+    blocking(move || Ok(work.current_terrain().update(&settings))).await
 }
 
 /// Eşyükseltiler ve üçgenler: çizimle aynı ikili biçim.
 #[tauri::command]
 async fn terrain_overlay(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(Response::new(pegax_model::wire::encode(&work.terrain.overlay())))).await
+    blocking(move || Ok(Response::new(pegax_model::wire::encode(&work.terrain().overlay())))).await
 }
 
 /// İmlecin altındaki yüzey kotu, eğimi, bakısı.
 #[tauri::command]
 fn terrain_at(x: f64, y: f64, state: tauri::State<'_, Open>) -> Result<Option<Spot>, CommandError> {
-    Ok(state.get()?.terrain.at(x, y))
+    Ok(state.get()?.terrain().at(x, y))
 }
 
 /// Düzeltme aracının `max` metre içinde bulduğu köşe, kenar ya da üçgen.
 #[tauri::command]
 async fn terrain_pick(tool: Tool, x: f64, y: f64, max: f64, state: tauri::State<'_, Open>) -> Result<Option<Pick>, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(work.terrain.pick(tool, x, y, max))).await
+    blocking(move || Ok(work.terrain().pick(tool, x, y, max))).await
 }
 
 /// Boy ve en kesit (`pegax_terrain::section::encode`).
 #[tauri::command]
 async fn terrain_sections(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(Response::new(work.terrain.sections()))).await
+    blocking(move || Ok(Response::new(work.terrain().sections()))).await
 }
 
 /// Yolun planı, boy kesiti, kübajı ve seçili en kesiti (`pegax_terrain::road::encode`).
 #[tauri::command]
 async fn terrain_road(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(Response::new(work.terrain.road()))).await
+    blocking(move || Ok(Response::new(work.terrain().road()))).await
 }
 
 /// Yolu (`road`) ya da zemini ve eşyükseltileri yeni bir dosyaya yazar ([`pegax_project::export`]).
@@ -253,7 +276,7 @@ async fn terrain_road(state: tauri::State<'_, Open>) -> Result<Response, Command
 async fn terrain_save(path: PathBuf, road: bool, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
     let work = state.get()?;
     blocking(move || {
-        let s = pegax_project::export(&work.terrain, &path, road)?;
+        let s = pegax_project::export(work.terrain(), &path, road)?;
         Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
     .await
@@ -262,7 +285,7 @@ async fn terrain_save(path: PathBuf, road: bool, state: tauri::State<'_, Open>) 
 /// Çizim okunurken çıkan notlar: (kod, metindeki yerler).
 #[tauri::command]
 fn drawing_notes(state: tauri::State<'_, Open>) -> Result<Vec<(&'static str, Vec<String>)>, CommandError> {
-    Ok(state.get()?.doc.notes.iter().map(|n| (n.code, n.args.clone())).collect())
+    Ok(state.get()?.editor().doc().notes.iter().map(|n| (n.code, n.args.clone())).collect())
 }
 
 /// LandXML dosyasındaki güzergâhlar, yol ayarı olarak.
@@ -331,6 +354,8 @@ fn main() {
             startup_file,
             open_drawing,
             save_drawing,
+            edit,
+            edit_view,
             drawing_notes,
             landxml_routes,
             project_open,

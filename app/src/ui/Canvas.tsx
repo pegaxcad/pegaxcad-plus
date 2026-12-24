@@ -2,20 +2,25 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "reac
 import { fit, pan, toWorld, zoomAt, type View } from "../drawing/view";
 import type { Drawing } from "../drawing/wire";
 import { t } from "../i18n";
+import { NOTHING, type Hidden } from "../render/plan";
 import { createRenderer, resize, type Renderer } from "../render/renderer";
 import { TextPainter } from "../render/texts";
 
 /** Araçların geçici çizimi (dünya koordinatı): seçilecek eleman, kesit hattı. */
 export interface Sketch {
-  shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number }[];
-  marks: { at: readonly [number, number]; color: string }[];
+  shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** ARGB değil CSS */ fill?: string }[];
+  /** `square`: tutamak */
+  marks: { at: readonly [number, number]; color: string; square?: boolean; label?: string }[];
 }
 
 export interface CanvasHandle {
   zoomAll(): void;
-  sketch(s: Sketch): void;
+  /** `layer`: 0 arazi, 1 çizim araçları. */
+  sketch(s: Sketch, layer?: 0 | 1): void;
   /** Bir CSS pikselinin dünyadaki boyu, m. */
   pixel(): number;
+  /** Nokta görünmüyorsa görünümü ona taşır. */
+  reveal(p: readonly [number, number]): void;
 }
 
 /** Bu kadar pikselden az oynayan basış tıklamadır, kaydırma değil. */
@@ -23,6 +28,13 @@ const CLICK_SLOP = 4;
 
 interface Props {
   drawing: Drawing | null;
+  /** değişince bütün çizim gösterilir; `drawing` yalnız yenilenince görünüm oynamaz */
+  opened: number;
+  /** düzenlemede eklenenler ve çizimin gizlenen parçaları */
+  additions: Drawing | null;
+  hidden: Hidden;
+  /** sol sürükleme kaydırmaz, pencere çizer */
+  selecting: boolean;
   /** çizimin üstündeki hesap sonucu; değişmesi görünümü oynatmaz */
   overlay: Drawing | null;
   visible: readonly boolean[];
@@ -31,12 +43,14 @@ interface Props {
   onCursor(p: { x: number; y: number } | null): void;
   onRenderer(kind: string): void;
   /** Sol tık (sürüklemeden). */
-  onClick(p: { x: number; y: number }): void;
+  onClick(p: { x: number; y: number }, shift: boolean): void;
+  /** Sürüklenen seçim penceresi; `b` yoksa bırakıldı. */
+  onWindow(a: { x: number; y: number }, b: { x: number; y: number }, done: boolean, shift: boolean): void;
   /** Sağ tık. */
   onFinish(): void;
 }
 
-export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, onClick, onFinish }: Props) {
+export function Canvas({ drawing, opened, additions, hidden, selecting, overlay, visible, ref, onCursor, onRenderer, onClick, onWindow, onFinish }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
   const overlayTexts = useRef<HTMLCanvasElement>(null);
@@ -44,7 +58,8 @@ export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, o
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   // çizim durumu React dışında: kaydırma/yakınlaştırma yeniden render etmez
-  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, overlay, visible, sketch: { shapes: [], marks: [] } as Sketch });
+  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, additions, hidden, overlay, visible, selecting, sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch] });
+  s.current.selecting = selecting;
   s.current.visible = visible;
 
   const redraw = () => {
@@ -54,23 +69,36 @@ export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, o
       c.renderer?.draw(c.view, c.visible);
       c.texts?.draw(c.view, c.visible);
       c.overlayTexts?.draw(c.view, null);
-      drawSketch(sketchCanvas.current!, c.view, c.sketch);
+      drawSketch(sketchCanvas.current!, c.view, c.sketches);
     });
   };
   const zoomAll = () => {
     const c = s.current;
     // ölçü doğrudan alınır: katman paneli yeni açıldıysa ResizeObserver henüz haber vermemiştir
     const { width, height } = host.current!.getBoundingClientRect();
-    if (c.drawing?.view) c.view = fit({ ...c.view, width: Math.max(1, width), height: Math.max(1, height) }, c.drawing.view);
+    const boxes = [c.drawing?.view, c.additions?.view].filter((b) => !!b);
+    if (!boxes.length) c.view = { ...c.view, x: 0, y: 0, scale: Math.max(1, width) / 200, width: Math.max(1, width), height: Math.max(1, height) };
+    else {
+      const box = boxes.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }));
+      // tek nokta: çevresiyle
+      const pad = Math.max(box.x1 - box.x0, box.y1 - box.y0) < 1e-3 ? 10 : 0;
+      c.view = fit({ ...c.view, width: Math.max(1, width), height: Math.max(1, height) }, { x0: box.x0 - pad, y0: box.y0 - pad, x1: box.x1 + pad, y1: box.y1 + pad });
+    }
     redraw();
   };
   useImperativeHandle(ref, () => ({
     zoomAll,
-    sketch(sketch) {
-      s.current.sketch = sketch;
+    sketch(sketch, layer = 0) {
+      s.current.sketches[layer] = sketch;
       redraw();
     },
     pixel: () => 1 / s.current.view.scale,
+    reveal([x, y]) {
+      const v = s.current.view;
+      if (Math.abs(x - v.x) * v.scale * 2 < v.width && Math.abs(y - v.y) * v.scale * 2 < v.height) return;
+      s.current.view = { ...v, x, y };
+      redraw();
+    },
   }));
 
   useEffect(() => {
@@ -95,6 +123,8 @@ export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, o
       setFailed(!r);
       onRenderer(r?.kind ?? "");
       r?.load(c.drawing);
+      r?.additions(c.additions);
+      if (c.hidden !== NOTHING) r?.hide(c.hidden);
       r?.overlay(c.overlay);
       redraw();
     };
@@ -137,8 +167,32 @@ export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, o
     s.current.drawing = drawing;
     s.current.renderer?.load(drawing);
     s.current.texts?.load(drawing);
-    zoomAll();
+    redraw();
   }, [drawing]);
+
+  useEffect(() => {
+    const c = s.current;
+    const [first, box] = [!c.drawing?.view && !c.additions?.view, additions?.view];
+    c.additions = additions;
+    // boş çizimin ilk nesnesi (açılan proje, yazılan koordinat) ekranın dışında kalmasın
+    if (first && box) {
+      const { x, y, scale, width, height } = c.view;
+      if (Math.max(x - box.x0, box.x1 - x) * scale * 2 > width || Math.max(y - box.y0, box.y1 - y) * scale * 2 > height) zoomAll();
+    }
+    s.current.renderer?.additions(additions);
+    s.current.texts?.load(additions, 1);
+    redraw();
+  }, [additions]);
+
+  // çizim yüklendikten sonra
+  useEffect(() => {
+    s.current.hidden = hidden;
+    s.current.renderer?.hide(hidden);
+    s.current.texts?.hide(hidden.texts);
+    redraw();
+  }, [drawing, hidden]);
+
+  useEffect(zoomAll, [opened]);
 
   useEffect(() => {
     s.current.overlay = overlay;
@@ -182,20 +236,24 @@ export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, o
         const c = s.current;
         const p = press.current;
         if (p && Math.hypot(e.clientX - p.x, e.clientY - p.y) > CLICK_SLOP) p.moved = true;
+        const r = e.currentTarget.getBoundingClientRect();
         // tıklamanın el titremesi çizimi kaydırmaz
-        if (e.currentTarget.hasPointerCapture(e.pointerId) && (!p || p.moved)) {
+        if (p?.moved && c.selecting) onWindow(toWorld(c.view, p.x - r.left, p.y - r.top), toWorld(c.view, e.clientX - r.left, e.clientY - r.top), false, e.shiftKey);
+        else if (e.currentTarget.hasPointerCapture(e.pointerId) && (!p || p.moved)) {
           c.view = pan(c.view, e.movementX, e.movementY);
           redraw();
         }
-        const r = e.currentTarget.getBoundingClientRect();
         onCursor(c.drawing ? toWorld(c.view, e.clientX - r.left, e.clientY - r.top) : null);
       }}
       onPointerUp={(e) => {
         const p = press.current;
         press.current = null;
-        if (!p || p.moved || e.button !== 0 || !s.current.drawing) return;
+        const c = s.current;
+        if (!p || e.button !== 0 || !c.drawing) return;
         const r = e.currentTarget.getBoundingClientRect();
-        onClick(toWorld(s.current.view, e.clientX - r.left, e.clientY - r.top));
+        const at = toWorld(c.view, e.clientX - r.left, e.clientY - r.top);
+        if (!p.moved) onClick(at, e.shiftKey);
+        else if (c.selecting) onWindow(toWorld(c.view, p.x - r.left, p.y - r.top), at, true, e.shiftKey);
       }}
       onPointerCancel={() => void (press.current = null)}
       onContextMenu={(e) => {
@@ -212,25 +270,40 @@ export function Canvas({ drawing, overlay, visible, ref, onCursor, onRenderer, o
   );
 }
 
-function drawSketch(canvas: HTMLCanvasElement, v: View, s: Sketch) {
+function drawSketch(canvas: HTMLCanvasElement, v: View, sketches: readonly Sketch[]) {
   const ctx = canvas.getContext("2d")!;
   resize(canvas, v);
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   ctx.clearRect(0, 0, v.width, v.height);
   const at = ([x, y]: readonly [number, number]) => [v.width / 2 + (x - v.x) * v.scale, v.height / 2 - (y - v.y) * v.scale] as const;
-  for (const { points, color, closed, width = 2 } of s.shapes) {
-    ctx.lineWidth = width;
-    ctx.strokeStyle = color;
-    ctx.beginPath();
-    points.forEach((p) => ctx.lineTo(...at(p)));
-    if (closed) ctx.closePath();
-    ctx.stroke();
-  }
-  ctx.lineWidth = 2;
-  for (const m of s.marks) {
-    ctx.strokeStyle = m.color;
-    ctx.beginPath();
-    ctx.arc(...at(m.at), 6, 0, 2 * Math.PI);
-    ctx.stroke();
+  for (const s of sketches) {
+    for (const { points, color, closed, width = 2, dashed, fill } of s.shapes) {
+      ctx.lineWidth = width;
+      ctx.strokeStyle = color;
+      ctx.setLineDash(dashed ? [6, 4] : []);
+      ctx.beginPath();
+      points.forEach((p) => ctx.lineTo(...at(p)));
+      if (closed) ctx.closePath();
+      if (fill) {
+        ctx.fillStyle = fill;
+        ctx.fill();
+      }
+      ctx.stroke();
+    }
+    ctx.setLineDash([]);
+    ctx.lineWidth = 2;
+    ctx.font = "12px 'Segoe UI', 'DejaVu Sans', sans-serif";
+    for (const m of s.marks) {
+      ctx.strokeStyle = m.color;
+      const [x, y] = at(m.at);
+      ctx.beginPath();
+      if (m.square) ctx.rect(x - 4, y - 4, 8, 8);
+      else ctx.arc(x, y, 6, 0, 2 * Math.PI);
+      ctx.stroke();
+      if (m.label) {
+        ctx.fillStyle = m.color;
+        ctx.fillText(m.label, x + 12, y - 10);
+      }
+    }
   }
 }

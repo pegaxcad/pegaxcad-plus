@@ -3,66 +3,85 @@
 //! Kullanım: `arazi <çizim> [kurtarma klasörü]`; standart girdide satır başına bir istek (JSON), çıktıda satır başına bir yanıt (JSON):
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`,
+//! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
 //! `{"cmd":"recoveryWrite","file":null,"work":{…}}`, `recoveryList`, `recoveryOpen`, `recoveryDiscard` (`id`), `recoveryRelease`, `recoveryClear`,
 //! `{"cmd":"pick","tool":"flip","x":…,"y":…,"max":…}`, `{"cmd":"at","x":…,"y":…}`
 
-use pegax_project::{Origin, Project};
+use pegax_project::Work;
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args_os().nth(1).ok_or("kullanım: arazi <çizim>")?;
-    let (doc, stamp) = Origin::read(path.as_ref())?;
-    let mut drawing = pegax_model::tessellate(&doc, Default::default());
-    let mut t = pegax_terrain::Terrain::new(&doc, &mut drawing);
-    let origin = Origin::new(path.into(), stamp, &drawing);
+    let mut w = Work::open((&path).into())?.0;
     let mut recovery = pegax_project::recovery::Recovery::new(std::env::args_os().nth(2).unwrap_or_default().into());
     for line in std::io::stdin().lock().lines() {
         let mut q: Value = serde_json::from_str(&line?)?;
         let out = match q["cmd"].as_str() {
             // çizim yeniden açılınca çalışma da baştan kurulur
             Some("open") => {
-                t = pegax_terrain::Terrain::new(&doc, &mut pegax_model::tessellate(&doc, Default::default()));
+                w = Work::open((&path).into())?.0;
                 json!(true)
             }
-            Some("choices") => serde_json::to_value(t.choices())?,
-            Some("update") => serde_json::to_value(t.update(&serde_json::from_value(q["settings"].take())?))?,
+            Some("blank") => {
+                let (new, bytes) = Work::blank();
+                std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
+                w = new;
+                json!(true)
+            }
+            Some("edit") => match w.edit(serde_json::from_value(q["request"].take())?) {
+                Ok(v) => v,
+                Err(f) => json!({ "code": "edit", "detail": f }),
+            },
+            Some("view") => {
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.view(q["redraw"] == true))?;
+                json!(true)
+            }
+            Some("saveDrawing") => match w.save(q["path"].as_str().ok_or("path")?.as_ref()) {
+                Ok(s) => json!({ "written": s.written, "dropped": s.dropped, "outlined": s.outlined }),
+                Err(e) => json!({ "code": "save_io", "detail": format!("{e:?}") }),
+            },
+            Some("choices") => serde_json::to_value(w.current_terrain().choices())?,
+            Some("update") => serde_json::to_value(w.current_terrain().update(&serde_json::from_value(q["settings"].take())?))?,
             Some("overlay") => {
-                std::fs::write(q["path"].as_str().ok_or("path")?, pegax_model::wire::encode(&t.overlay()))?;
+                std::fs::write(q["path"].as_str().ok_or("path")?, pegax_model::wire::encode(&w.terrain().overlay()))?;
                 json!(true)
             }
             Some("sections") => {
-                std::fs::write(q["path"].as_str().ok_or("path")?, t.sections())?;
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.terrain().sections())?;
                 json!(true)
             }
             Some("road") => {
-                std::fs::write(q["path"].as_str().ok_or("path")?, t.road())?;
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.terrain().road())?;
                 json!(true)
             }
             Some("save") => {
-                let s = pegax_project::export(&t, q["path"].as_str().ok_or("path")?.as_ref(), q["road"] == true)
+                let s = pegax_project::export(w.terrain(), q["path"].as_str().ok_or("path")?.as_ref(), q["road"] == true)
                     .map_err(|e| format!("{e:?}"))?;
                 json!({ "written": s.written, "dropped": s.dropped, "outlined": s.outlined })
             }
-            Some("notes") => json!(doc.notes.iter().map(|n| json!([n.code, n.args])).collect::<Vec<_>>()),
+            Some("notes") => json!(w.editor().doc().notes.iter().map(|n| json!([n.code, n.args])).collect::<Vec<_>>()),
             Some("routes") => match pegax_io::routes(q["path"].as_str().ok_or("path")?.as_ref()) {
                 Ok(r) => serde_json::to_value(r)?,
                 Err(_) => json!({ "code": "not_landxml", "detail": "" }),
             },
             Some("projectSave") => {
-                let path =
-                    pegax_project::save(q["path"].as_str().ok_or("path")?.as_ref(), &origin, serde_json::from_value(q["work"].clone())?)?;
+                let path = pegax_project::save(
+                    q["path"].as_str().ok_or("path")?.as_ref(),
+                    &w.origin(),
+                    serde_json::from_value(q["work"].clone())?,
+                )?;
                 serde_json::to_value(path)?
             }
             Some("projectOpen") => match pegax_project::open(q["path"].as_str().ok_or("path")?.as_ref()) {
                 Ok(p) => serde_json::to_value(p)?,
                 Err(e) => json!({ "code": "project_corrupt", "detail": e.to_string() }),
             },
-            Some("projectRestore") => serde_json::to_value(serde_json::from_value::<Project>(q["project"].take())?.restore(&origin))?,
+            Some("projectRestore") => serde_json::to_value(w.restore(&serde_json::from_value(q["project"].take())?))?,
             Some("recoveryWrite") => {
-                recovery.write(&origin, serde_json::from_value(q["file"].take())?, serde_json::from_value(q["work"].take())?)?;
+                recovery.write(&w.origin(), serde_json::from_value(q["file"].take())?, serde_json::from_value(q["work"].take())?)?;
                 json!(true)
             }
             Some("recoveryList") => serde_json::to_value(recovery.list())?,
@@ -84,9 +103,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("pick") => {
                 let n = |k: &str| q[k].as_f64().ok_or("sayı");
-                serde_json::to_value(t.pick(serde_json::from_value(q["tool"].clone())?, n("x")?, n("y")?, n("max")?))?
+                serde_json::to_value(w.terrain().pick(serde_json::from_value(q["tool"].clone())?, n("x")?, n("y")?, n("max")?))?
             }
-            Some("at") => serde_json::to_value(t.at(q["x"].as_f64().ok_or("x")?, q["y"].as_f64().ok_or("y")?))?,
+            Some("at") => serde_json::to_value(w.terrain().at(q["x"].as_f64().ok_or("x")?, q["y"].as_f64().ok_or("y")?))?,
             _ => return Err("bilinmeyen istek".into()),
         };
         println!("{out}");

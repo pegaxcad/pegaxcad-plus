@@ -1,5 +1,5 @@
 import type { Drawing } from "../drawing/wire";
-import { BACKGROUND, eachPage, PAGE_BYTES, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type PointRuns } from "./plan";
+import { BACKGROUND, eachPage, NOTHING, PAGE_BYTES, patch, plan, POINT_HALF, rgb, sortPoints, splitCenter, STRIDE, type Draw, type Hidden, type PointRuns } from "./plan";
 import { resize, type Renderer } from "./renderer";
 
 const VERTEX = `#version 300 es
@@ -33,8 +33,9 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
   const u = (n: string) => gl.getUniformLocation(program, n);
   const [center, scale, mark, color] = [u("center"), u("scale"), u("mark"), u("color")];
 
-  /** çizim ve bindirme */
-  const scenes: (Scene | null)[] = [null, null];
+  /** çizim, düzenlemede eklenenler, bindirme (arazi) */
+  const scenes: (Scene | null)[] = [null, null, null];
+  let hidden: Hidden = NOTHING;
   const upload = (a: Float32Array) => {
     const out: WebGLBuffer[] = [];
     for (let at = 0; at < a.length; at += PAGE_BYTES / 4) {
@@ -53,6 +54,11 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
     scenes[k] = d && points && { drawing: d, points, pages: { fill: upload(d.triangles), line: upload(d.segments), point: upload(points.xy) } };
   };
 
+  const write = (kind: Draw["kind"], page: number, first: number, data: Float32Array) => {
+    gl.bindBuffer(gl.ARRAY_BUFFER, scenes[0]!.pages[kind][page]);
+    gl.bufferSubData(gl.ARRAY_BUFFER, first * STRIDE[kind], data);
+  };
+
   const lost = (e: Event) => {
     e.preventDefault();
     onLost();
@@ -61,8 +67,17 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
 
   return {
     kind: "WebGL2",
-    load: (d) => load(0, d),
-    overlay: (d) => load(1, d),
+    load(d) {
+      load(0, d);
+      hidden = NOTHING;
+    },
+    hide(h) {
+      const s = scenes[0];
+      if (s) patch(s.drawing, s.points, hidden, h, write);
+      hidden = h;
+    },
+    additions: (d) => load(1, d),
+    overlay: (d) => load(2, d),
     draw(v, visible) {
       resize(canvas, v);
       gl.viewport(0, 0, canvas.width, canvas.height);
@@ -70,7 +85,7 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
       gl.clear(gl.COLOR_BUFFER_BIT);
       const [w, h] = [2 / v.width, 2 / v.height];
       gl.uniform2f(scale, w * v.scale, h * v.scale);
-      const draws = scenes.flatMap((s, k) => (s ? plan(s.drawing, s.points, k ? null : visible, v).map((d) => ({ ...d, s })) : []));
+      const draws = scenes.flatMap((s, k) => (s ? plan(s.drawing, s.points, k === 2 ? null : visible, v).map((d) => ({ ...d, s })) : []));
       let current: Scene | null = null;
       for (const d of draws) {
         const { pages } = d.s;

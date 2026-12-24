@@ -2115,6 +2115,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pegax-edit"
+version = "0.1.0"
+dependencies = [
+ "pegax-geom",
+ "pegax-io",
+ "pegax-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pegax-geoid"
 version = "0.1.0"
 dependencies = [
@@ -2166,6 +2177,8 @@ dependencies = [
  "pegax-geom",
  "pegax-tin",
  "regex",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2185,6 +2198,7 @@ name = "pegax-project"
 version = "0.1.0"
 dependencies = [
  "pegax-calc",
+ "pegax-edit",
  "pegax-io",
  "pegax-landxml",
  "pegax-model",
@@ -2223,6 +2237,7 @@ dependencies = [
  "pegax-crs",
  "pegax-dwg",
  "pegax-dxf",
+ "pegax-edit",
  "pegax-geoid",
  "pegax-io",
  "pegax-landxml",
@@ -2231,6 +2246,7 @@ dependencies = [
  "pegax-project",
  "pegax-terrain",
  "serde",
+ "serde_json",
  "tauri",
  "tauri-build",
  "tauri-plugin-dialog",

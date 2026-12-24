@@ -3,7 +3,7 @@
 use pegax_geom::math::{cos, sin, to_radians};
 
 /// Nesne koordinatında tarama.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct Hatch {
     /// sınır döngüleri (x,y,x,y…) ve DXF 92 bayrakları
     pub loops: Vec<Vec<f64>>,

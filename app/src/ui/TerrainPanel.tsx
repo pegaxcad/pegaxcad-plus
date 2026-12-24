@@ -21,6 +21,12 @@ export interface TerrainHandle {
 interface Props {
   ref: Ref<TerrainHandle>;
   open: boolean;
+  /** tıklama ve tuşlar çizim panelinin */
+  passive: boolean;
+  /** bir araç seçildi: tıklamalar bu panele gelmeli */
+  onArm(): void;
+  /** çizimin düzenleme numarası; değişince yüzey kaynakları yenilenir */
+  revision: number;
   /** açık çizim (kaydetme önerisi için) */
   path: string;
   canvas: RefObject<CanvasHandle | null>;
@@ -151,7 +157,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, passive, onArm, revision, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -173,7 +179,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
   const z = useRef<HTMLOutputElement>(null);
   const slope = useRef<HTMLOutputElement>(null);
   const aspect = useRef<HTMLOutputElement>(null);
-  const work = useRef({ live: true, open, wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
+  const work = useRef({ live: true, open, passive, sources: -1, wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
     /** eklenen, henüz sonucu görülmeyen düzeltme */
     fresh: -1,
     draft: [] as [number, number][],
@@ -184,7 +190,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
     moving: -1,
     tool, vertex, form, tab, road,
   });
-  Object.assign(work.current, { open, tool, vertex, form, tab, road });
+  Object.assign(work.current, { open, passive, tool, vertex, form, tab, road });
 
   /** İmlecin altındaki yüzey; aynı anda tek istek, sonuç imlecin son yerine ait. */
   const ask = useCallback(async () => {
@@ -275,6 +281,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
     (document.activeElement as HTMLElement | null)?.blur();
     Object.assign(work.current, { draft: [], hover: null, moving: -1, tool: next });
     setTool(next);
+    if (next) onArm();
     setNote("");
     setVertex(null);
   };
@@ -290,7 +297,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
   const click = async (p: Point) => {
     const c = work.current;
     const { tool } = c;
-    if (!c.open || !tool) return;
+    if (!c.open || c.passive || !tool) return;
     if (tool === "movePi") {
       const { pis } = c.form.road;
       if (c.moving >= 0) {
@@ -320,7 +327,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
   };
   const finish = () => {
     const c = work.current;
-    if (!c.open || !c.tool) return;
+    if (!c.open || c.passive || !c.tool) return;
     if (drawing(c.tool) && c.draft.length > 1) {
       const section = c.draft;
       let length = 0;
@@ -353,6 +360,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
     if (!open) return;
     const key = (e: KeyboardEvent) => {
       const c = work.current;
+      if (c.passive) return;
       if (e.target instanceof HTMLInputElement && e.target.type !== "checkbox") return;
       if (e.key === "Escape" && c.tool) actions.current.choose(null);
       else if (e.key === "Enter" && drawing(c.tool)) actions.current.finish();
@@ -475,19 +483,24 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
     return () => void (c.live = false);
   }, []);
 
-  // kaynaklar ve ilk hesap, panel ilk açıldığında
+  // kaynaklar ve ilk hesap, panel ilk açıldığında; sonra çizim düzenlendikçe
   useEffect(() => {
-    if (!open || choices) return;
+    const first = !choices?.length;
+    if (!open || work.current.sources === revision) return;
+    work.current.sources = revision;
     terrainChoices().then(
       (list) => {
         if (!work.current.live) return;
+        // bu sırada yine düzenlendi
+        if (work.current.sources !== revision) return;
         setChoices(list);
-        if (initial) setForm(formOf(initial));
+        if (!first) return;
+        if (initial && !choices) setForm(formOf(initial));
         else if (list.length) setForm(fresh(list));
       },
       (e) => work.current.live && setError(errorText(e)),
     );
-  }, [open, choices]);
+  }, [open, revision]);
 
   const settings = settingsOf(form);
   const key = settings && JSON.stringify(settings);

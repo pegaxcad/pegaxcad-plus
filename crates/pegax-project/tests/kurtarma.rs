@@ -18,7 +18,12 @@ fn folder(name: &str) -> Folder {
     Folder(p)
 }
 fn origin(path: &Path) -> Origin {
-    Origin { path: path.into(), stamp: Stamp::of(b"a"), layers: vec![("0".into(), true), ("YOL".into(), true)] }
+    Origin {
+        path: path.into(),
+        stamp: Stamp::of(b"a"),
+        layers: vec![("0".into(), true), ("YOL".into(), true)],
+        changes: Default::default(),
+    }
 }
 fn state(z: f64) -> State {
     let ground = json!({ "kind": "triangles", "layer": 1 });

@@ -378,6 +378,7 @@ macro_rules! get {
 }
 
 struct Nodes {
+    base: NodeId,
     ground_spec: NodeId,
     interval: NodeId,
     reference_spec: NodeId,
@@ -486,6 +487,7 @@ impl Work {
             Value::Cross(Some(Arc::new(pegax_calc::earthwork::cross_section(d, &g.tin, s.clamp(0.0, d.alignment.length)))))
         });
         let n = Nodes {
+            base,
             ground_spec,
             interval,
             reference_spec,
@@ -578,7 +580,7 @@ impl Work {
 
 /// Açık çizimin arazi çalışması. Uzun hesap sürerken [`at`](Self::at) beklemez.
 pub struct Terrain {
-    choices: Vec<Choice>,
+    choices: Mutex<Vec<Choice>>,
     work: Mutex<Work>,
     ground: Mutex<Option<Arc<Tin>>>,
 }
@@ -591,10 +593,19 @@ impl Terrain {
     /// Çizimin üçgen modelini devralır (`d.tin` boşalır). Hiçbir yüzey kurulmaz; ilk [`update`](Self::update) bekler.
     pub fn new(doc: &Document, d: &mut Drawing) -> Terrain {
         let base = Arc::new(Base::new(doc, d));
-        Terrain { choices: base.choices(), work: Mutex::new(Work::new(base)), ground: Mutex::new(None) }
+        Terrain { choices: Mutex::new(base.choices()), work: Mutex::new(Work::new(base)), ground: Mutex::new(None) }
     }
-    pub fn choices(&self) -> &[Choice] {
-        &self.choices
+    /// Çizim düzenlendi: yüzey kaynakları yenilenir. Katman sıraları aynı kalmalıdır; sonuçlar sıradaki [`update`](Self::update)'te.
+    pub fn rebase(&self, doc: &Document, d: &mut Drawing) {
+        let base = Arc::new(Base::new(doc, d));
+        *lock(&self.choices) = base.choices();
+        let mut w = lock(&self.work);
+        w.layers = base.layers.clone();
+        let node = w.n.base;
+        w.graph.set(node, Value::Base(base)).expect("girdi düğümü");
+    }
+    pub fn choices(&self) -> Vec<Choice> {
+        lock(&self.choices).clone()
     }
     pub fn update(&self, s: &Settings) -> Report {
         let mut w = lock(&self.work);

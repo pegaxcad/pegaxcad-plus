@@ -1,5 +1,6 @@
 import type { View } from "../drawing/view";
 import type { Drawing } from "../drawing/wire";
+import type { Hidden } from "./plan";
 import { createWebGl } from "./webgl";
 import { createWebGpu } from "./webgpu";
 
@@ -7,7 +8,11 @@ export interface Renderer {
   readonly kind: "WebGPU" | "WebGL2";
   /** Tamponları ekran kartına yükler. */
   load(d: Drawing | null): void;
-  /** Çizimin üstüne çizilen hesap sonucu (eşyükselti…); başlangıcı (`origin`) çizimle aynıdır. */
+  /** Yüklenen çizimin gizlenecek parçaları (silinen, değişen nesneler). */
+  hide(h: Hidden): void;
+  /** Düzenlemede eklenen nesneler. */
+  additions(d: Drawing | null): void;
+  /** Çizimin üstüne çizilen hesap sonucu (eşyükselti…). */
   overlay(d: Drawing | null): void;
   draw(v: View, visible: readonly boolean[]): void;
   destroy(): void;

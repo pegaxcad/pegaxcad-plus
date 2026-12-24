@@ -123,6 +123,7 @@ pub struct Points {
     pub z: Vec<f32>,
     pub name: Vec<Option<String>>,
     pub code: Vec<Option<String>>,
+    pub source: Vec<i32>,
 }
 
 /// Model alanındaki blok yerleşimi: tek nesne olarak seçilir. Kutu çizilen (kırpılmış) parçaların sınırıdır.

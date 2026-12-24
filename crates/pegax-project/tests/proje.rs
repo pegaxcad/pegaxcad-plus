@@ -32,7 +32,7 @@ fn gone() -> PathBuf {
 }
 fn origin(names: &[&str]) -> Origin {
     let layers = names.iter().map(|n| (n.to_string(), true)).collect();
-    Origin { path: gone(), stamp: Stamp::of(b"a"), layers }
+    Origin { path: gone(), stamp: Stamp::of(b"a"), layers, changes: Default::default() }
 }
 fn state(settings: serde_json::Value, visible: Vec<bool>) -> State {
     State { crs: 5254, visible, terrain_open: true, terrain: Some(serde_json::from_value(settings).unwrap()) }
@@ -76,7 +76,7 @@ fn every_setting_survives() {
     let p = open(&file).unwrap();
     assert_eq!((p.drawing, PathBuf::from(p.wanted), p.project.crs, p.project.terrain_open), (None, gone(), 5254, true));
     let r = p.project.restore(&o);
-    assert_eq!(r, Restored { visible: vec![false, true], terrain: Some(s), missing: vec![], changed: false });
+    assert_eq!(r, Restored { visible: vec![false, true], terrain: Some(s), missing: vec![], changed: false, skipped: 0 });
 }
 
 /// Gerçek çizim, düzeltme ve yol: yeniden açılınca hesap aynı sonucu verir.
@@ -168,7 +168,7 @@ fn bad_files_are_refused() {
     for bad in ["", "{}", "AC1015", &text[..text.len() / 2], &text.replace("PegaXCad+", "Baska")] {
         assert!(matches!(Project::parse(bad.as_bytes()), Err(Error::Corrupt(_))), "{bad:.20}");
     }
-    assert!(matches!(Project::parse(text.replace("\"version\": 1", "\"version\": 2").as_bytes()), Err(Error::Newer(2))));
+    assert!(matches!(Project::parse(text.replace("\"version\": 1", "\"version\": 3").as_bytes()), Err(Error::Newer(3))));
     // bilinmeyen alan (aynı sürümün sonraki eklemesi) okumayı bozmaz
     assert!(Project::parse(text.replacen('{', "{\"yeni\": 1,", 1).as_bytes()).is_ok());
     assert!(matches!(open(&dir.0.join("yok.pegax")), Err(Error::Io(_))));
@@ -182,4 +182,81 @@ fn bad_files_are_refused() {
 fn stamps_never_change() {
     let of = |n: u8| Stamp::of(&(0..n).collect::<Vec<_>>()).hash;
     assert_eq!([of(0), of(8), of(21)], ["90c036fbf5ec77a9", "5a1592820ca94f1e", "5465e9f53dfabd5f"]);
+}
+
+/// Düzenleme projeye ve kurtarma kopyasına girer; açılınca çizim, çalışma ve sayılar aynı haldedir.
+#[test]
+fn edits_travel_with_the_project() {
+    use pegax_project::{SaveError, Work};
+    let edit = |w: &Work, v: serde_json::Value| w.edit(serde_json::from_value(v).unwrap()).unwrap();
+    let d = folder("duzenleme");
+    let file = d.0.join("is.pegax");
+    let (w, _) = Work::open(sample()).unwrap();
+    let ids: Vec<u32> = {
+        let e = w.editor();
+        (0..e.doc().entities.len() as u32).filter(|i| !e.doc().entities.get(*i as usize).is_hidden()).take(40).collect()
+    };
+    edit(&w, json!({"cmd": "delete", "ids": ids[..20]}));
+    edit(&w, json!({"cmd": "move", "ids": ids[20..], "d": [3, 4], "copy": false}));
+    edit(&w, json!({"cmd": "add", "layer": "YENİ KATMAN", "color": null, "shapes": [{"kind": "circle", "c": [1, 2], "r": 3}]}));
+    let layers = w.origin().layers.len();
+    let file = pegax_project::save(&file, &w.origin(), state(json!({"ground": {"kind": "none"}}), vec![true; layers])).unwrap();
+    // kurtarma kopyası da aynı düzenlemeyi taşır
+    let mut r = pegax_project::recovery::Recovery::new(d.0.join("kurtarma"));
+    r.write(&w.origin(), None, state(json!({"ground": {"kind": "none"}}), vec![true; layers])).unwrap();
+    let copy = r.open(&r.list()[0].id).unwrap();
+    for p in [pegax_project::open(&file).unwrap().project, copy.project] {
+        let (o, _) = Work::open(sample()).unwrap();
+        let got = o.restore(&p);
+        assert_eq!((got.changed, got.skipped, got.visible.len()), (false, 0, layers));
+        assert_eq!(format!("{:?}", o.origin().changes), format!("{:?}", w.origin().changes));
+        assert_eq!(o.editor().counts(), w.editor().counts());
+        // kendi dosyasının üstüne yazılmaz
+        assert!(matches!(o.save(&sample()), Err(SaveError::InPlace)));
+        let out = d.0.join("cikti.ncz");
+        o.save(&out).unwrap();
+        assert!(pegax_io::read_file(&out).unwrap().entities.iter().any(|e| e.kind() == pegax_model::Kind::Circle));
+    }
+    // çizim başka bir çizimse silinenler uygulanmaz, eklenenler gelir
+    let other = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/sentetik.ncz");
+    let (o, _) = Work::open(other).unwrap();
+    let got = o.restore(&pegax_project::open(&file).unwrap().project);
+    assert_eq!((got.changed, got.skipped), (true, 40));
+    assert_eq!((o.origin().changes.removed.len(), o.origin().changes.added.len()), (0, 21));
+    // düzenlemesiz proje eski sürümle de açılır
+    let version = |o: &Origin| {
+        let f = pegax_project::save(&d.0.join("s"), o, state(json!({"ground": {"kind": "none"}}), vec![])).unwrap();
+        serde_json::from_slice::<serde_json::Value>(&std::fs::read(f).unwrap()).unwrap()["version"].as_u64().unwrap()
+    };
+    assert_eq!((version(&Work::open(sample()).unwrap().0.origin()), version(&w.origin())), (1, 2));
+}
+
+/// Dosyasız çizim projede bütünüyle durur.
+#[test]
+fn a_new_drawing_lives_in_the_project() {
+    use pegax_project::Work;
+    let d = folder("yeni");
+    let (w, _) = Work::blank();
+    w.edit(
+        serde_json::from_value(json!({"cmd": "add", "layer": "A", "color": null, "shapes": [
+        {"kind": "point", "p": [0, 0, 10], "name": "1"}, {"kind": "point", "p": [10, 0, 10]}, {"kind": "point", "p": [0, 10, 20]}]}))
+        .unwrap(),
+    )
+    .unwrap();
+    let f = pegax_project::save(&d.0.join("y"), &w.origin(), state(json!({"ground": {"kind": "none"}}), vec![])).unwrap();
+    let p = pegax_project::open(&f).unwrap();
+    assert!(p.blank && p.drawing.is_none());
+    let (o, _) = Work::blank();
+    assert!(!o.restore(&p.project).changed);
+    assert_eq!(o.editor().counts(), w.editor().counts());
+    // çizilen noktalar yüzey kaynağıdır; nokta taşınınca yüzey yeniden kurulur
+    let c = o.current_terrain().choices();
+    let s: Settings = serde_json::from_value(json!({"ground": serde_json::to_value(c[0].source).unwrap()})).unwrap();
+    let area = |w: &Work| w.current_terrain().update(&s).surface.map(|s| s.area);
+    assert_eq!(area(&o), Some(50.0));
+    let id = o.edit(serde_json::from_value(json!({"cmd": "pick", "x": 10, "y": 0, "max": 1, "visible": []})).unwrap()).unwrap();
+    o.edit(serde_json::from_value(json!({"cmd": "move", "ids": [id], "d": [10, 0], "copy": false})).unwrap()).unwrap();
+    assert_eq!(area(&o), Some(100.0));
+    o.edit(serde_json::from_value(json!({"cmd": "undo"})).unwrap()).unwrap();
+    assert_eq!(area(&o), Some(50.0));
 }

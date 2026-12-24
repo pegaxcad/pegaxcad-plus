@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { decode, type Drawing } from "../drawing/wire";
+import { NOTHING, type Hidden } from "../render/plan";
 import { formatCount, formatTime, t, type MessageKey } from "../i18n";
 
 const LANDXML = ["xml", "landxml"];
@@ -17,9 +18,9 @@ export const confirmDiscard = () => confirm(t("unsavedText"), { title: t("unsave
 
 /** `pegax_project::Project`; içeriğini Rust yorumlar. */
 export type Project = { crs: number; terrainOpen: boolean };
-export const projectOpen = (path: string) => invoke<{ project: Project; drawing: string | null; wanted: string }>("project_open", { path });
+export const projectOpen = (path: string) => invoke<{ project: Project; drawing: string | null; wanted: string; blank: boolean }>("project_open", { path });
 /** `pegax_project::Restored` */
-export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; missing: string[]; changed: boolean };
+export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; missing: string[]; changed: boolean; /** çizim değiştiği için uygulanamayan silme sayısı */ skipped: number };
 export const projectRestore = (project: Project) => invoke<Restored>("project_restore", { project });
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null };
@@ -28,7 +29,7 @@ export type Found = { id: string; saved: number; file: string | null; drawing: s
 export const recoveryList = () => invoke<Found[]>("recovery_list");
 /** Kopyayı üstlenir; açma tamamlanamazsa `recoveryRelease`. */
 export const recoveryOpen = (id: string) =>
-  invoke<{ project: Project; drawing: string | null; wanted: string; file: string | null; newer: boolean }>("recovery_open", { id });
+  invoke<{ project: Project; drawing: string | null; wanted: string; blank: boolean; file: string | null; newer: boolean }>("recovery_open", { id });
 export const recoveryRelease = () => invoke<void>("recovery_release");
 export const recoveryDiscard = (id: string) => invoke<void>("recovery_discard", { id });
 export const recoveryWrite = (file: string | null, work: WorkState) => invoke<void>("recovery_write", { file, work });
@@ -63,9 +64,10 @@ export const drawingNotes = async () =>
 export const projectSave = (path: string, work: WorkState) => invoke<string>("project_save", { path, work });
 /** `path`: açık çizim ya da proje; yanına, onun adıyla önerilir. */
 export const pickProjectPath = (path: string) =>
-  save({ defaultPath: `${path.replace(/\.[^.\\/]*$/, "")}.${PROJECT}`, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });
+  save({ defaultPath: `${(path || t("untitled")).replace(/\.[^.\\/]*$/, "")}.${PROJECT}`, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });
 
-export const openDrawing = async (path: string): Promise<Drawing> => decode(await invoke<ArrayBuffer>("open_drawing", { path }));
+/** `path` yoksa boş çizim. */
+export const openDrawing = async (path: string | null): Promise<Drawing> => decode(await invoke<ArrayBuffer>("open_drawing", { path }));
 
 /**
  * Biçimi uzantı belirler (`pegax_io::Format`). Öneri: NCZ çiziminde `<ad>-plus.ncz`, ötekilerde `<ad>-2000.dwg`; asıl
@@ -74,9 +76,9 @@ export const openDrawing = async (path: string): Promise<Drawing> => decode(awai
 export const pickSavePath = (path: string, suffix?: string) => {
   const dwg = { name: t("dwg2000"), extensions: ["dwg"] };
   const ncz = { name: t("ncz"), extensions: ["ncz"] };
-  const base = path.replace(/\.[^.\\/]*$/, "");
+  const base = (path || t("untitled")).replace(/\.[^.\\/]*$/, "");
   const netcad = /\.ncz$/i.test(path);
-  return save({ defaultPath: base + (suffix ?? (netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: [...(netcad ? [ncz, dwg] : [dwg, ncz]), ...(suffix ? [{ name: "LandXML", extensions: ["xml"] }] : [])] });
+  return save({ defaultPath: base + (suffix ?? (!path ? "" : netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: [...(netcad ? [ncz, dwg] : [dwg, ncz]), ...(suffix ? [{ name: "LandXML", extensions: ["xml"] }] : [])] });
 };
 
 export type Crs = [epsg: number, name: string, country: string];
@@ -278,12 +280,72 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {
   const { code, detail } = (e ?? {}) as { code?: string; detail?: string };
+  if (code === "edit") return t(`edit_${detail}` as MessageKey);
   return code && CODES.includes(code) ? t(`error_${code}` as MessageKey, detail) : t("error_unknown", e instanceof Error ? e.message : String(e));
 }
 
-export const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
+export const fileName = (path: string) => path.split(/[\\/]/).pop() || t("untitled");
+
+export type P2 = [number, number];
+/** `pegax_edit::Shape` */
+export type Shape =
+  | { kind: "path"; /** x, y, kot, kabarıklık */ points: [number, number, number, number][]; closed?: boolean }
+  | { kind: "circle"; c: P2; r: number; z?: number }
+  | { kind: "arc"; a: P2; b: P2; c: P2; z?: number }
+  | { kind: "point"; p: [number, number, number]; name?: string; code?: string }
+  | { kind: "text"; p: [number, number, number]; height: number; rot?: number; text: string; align?: [number, number] };
+type Seen = { visible: readonly boolean[] };
+/** Çizimi değiştiren istekler (`pegax_edit::Request`); yanıtları `EditState`. */
+export type Change =
+  | { cmd: "state" | "undo" | "redo" }
+  | { cmd: "add"; shapes: Shape[]; layer: string; color?: number | null }
+  | { cmd: "delete" | "explode" | "join"; ids: number[] }
+  | { cmd: "move"; ids: number[]; d: P2; copy: boolean }
+  | { cmd: "rotate"; ids: number[]; c: P2; deg: number; copy: boolean }
+  | { cmd: "scale"; ids: number[]; c: P2; k: number; copy: boolean }
+  | { cmd: "mirror"; ids: number[]; a: P2; b: P2; copy: boolean }
+  | { cmd: "offset"; id: number; distance: number; side: P2 }
+  | ({ cmd: "trim" | "extend"; id: number; x: number; y: number } & Seen)
+  | { cmd: "split" | "insertVertex"; id: number; x: number; y: number }
+  | { cmd: "fillet"; a: number; pa: P2; b: number; pb: P2; r: number }
+  | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null }
+  | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string }
+  | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string }
+  | { cmd: "layer"; name: string; color: number };
+/** `pegax_edit::request::State` */
+export interface EditState {
+  revision: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  stale: boolean;
+  hidden: Hidden;
+  layers: { name: string; color: number; visible: boolean; count: number }[];
+  added: number[];
+  skipped: number;
+}
+export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, additions: null as Drawing | null, hidden: NOTHING };
+export type Snap = { kind: "end" | "mid" | "center" | "node" | "quadrant" | "intersection" | "perpendicular" | "nearest"; x: number; y: number; z: number };
+export interface Info {
+  count: number;
+  kinds: Record<string, number>;
+  layer: string | null;
+  color: number | null;
+  length: number | null;
+  area: number | null;
+  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null } | null;
+}
+const edit = <T>(request: object) => invoke<T>("edit", { request });
+export const change = (c: Change) => edit<EditState>(c);
+export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[]) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible });
+export const editPick = (x: number, y: number, max: number, visible: readonly boolean[]) => edit<number | null>({ cmd: "pick", x, y, max, visible });
+export const editWindow = (a: P2, b: P2, crossing: boolean, visible: readonly boolean[]) => edit<number[]>({ cmd: "window", a, b, crossing, visible });
+export const editAll = (visible: readonly boolean[]) => edit<number[]>({ cmd: "all", visible });
+export const editOutline = (ids: number[]) => edit<P2[][]>({ cmd: "outline", ids });
+export const editInfo = (ids: number[]) => edit<Info>({ cmd: "info", ids });
+/** Eklenenler ya da (`redraw`) bütün çizim. */
+export const editView = async (redraw: boolean): Promise<Drawing> => decode(await invoke<ArrayBuffer>("edit_view", { redraw }));

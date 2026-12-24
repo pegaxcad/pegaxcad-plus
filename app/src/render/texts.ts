@@ -14,8 +14,8 @@ const font = (serif: boolean) => `${FONT_PX}px ${serif ? '"Times New Roman", ser
 export class TextPainter {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly measurer: Measurer;
-  private cache = new Map<number, Layout>();
-  private drawing: Drawing | null = null;
+  /** çizim ve düzenlemede eklenenler */
+  private readonly parts: { drawing: Drawing | null; cache: Map<number, Layout>; hidden: Set<number> }[] = [0, 1].map(() => ({ drawing: null, cache: new Map(), hidden: new Set() }));
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = (this.ctx = canvas.getContext("2d")!);
@@ -29,34 +29,41 @@ export class TextPainter {
     };
   }
 
-  load(d: Drawing | null) {
-    this.drawing = d;
-    this.cache.clear();
+  load(d: Drawing | null, part: 0 | 1 = 0) {
+    this.parts[part] = { drawing: d, cache: new Map(), hidden: new Set() };
+  }
+  /** Çizimin gizlenecek yazıları. */
+  hide(texts: readonly number[]) {
+    this.parts[0].hidden = new Set(texts);
   }
 
   draw(v: View, visible: readonly boolean[] | null) {
-    const { ctx, canvas, drawing: d } = this;
+    const { ctx, canvas } = this;
     resize(canvas, v);
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!d) return;
+    let budget = MAX_PER_FRAME;
+    for (const p of this.parts) if (p.drawing) budget = this.paint(p.drawing, p.cache, p.hidden, v, visible, budget);
+  }
+
+  private paint(d: Drawing, cache: Map<number, Layout>, hidden: Set<number>, v: View, visible: readonly boolean[] | null, budget: number) {
+    const { ctx, canvas } = this;
     const [g, a] = [d.texts.geometry, d.texts.attributes];
     const k = v.scale * devicePixelRatio;
     const ox = canvas.width / 2 - (v.x - d.origin.x) * k;
     const oy = canvas.height / 2 + (v.y - d.origin.y) * k;
-    let budget = MAX_PER_FRAME;
     for (let i = 0; i < d.texts.count && budget > 0; i++) {
       const q = i * TEXT_GEOMETRY;
       const h = g[q + 2];
-      if (h * v.scale < MIN_PX || (visible && !visible[a[i * TEXT_ATTRIBUTES]])) continue;
+      if (h * v.scale < MIN_PX || (visible && !visible[a[i * TEXT_ATTRIBUTES]]) || hidden.has(i)) continue;
       const x = ox + g[q] * k;
       const y = oy - g[q + 1] * k;
       // kaba ayıklama: yazı bağlantı noktasından en çok bu kadar uzanır
       const n = d.texts.string(a[i * TEXT_ATTRIBUTES + 5]).length;
       const reach = Math.max(h * n * 2 * Math.max(1, g[q + 4]), g[q + 6], g[q + 8]) * k;
       if (x + reach < 0 || y + reach < 0 || x - reach > canvas.width || y - reach > canvas.height) continue;
-      let l = this.cache.get(i);
-      if (!l) this.cache.set(i, (l = layout(d.texts, i, this.measurer)));
+      let l = cache.get(i);
+      if (!l) cache.set(i, (l = layout(d.texts, i, this.measurer)));
       budget--;
       const r = (g[q + 3] * Math.PI) / 180;
       const [c, s] = [Math.cos(r), Math.sin(r)];
@@ -72,6 +79,7 @@ export class TextPainter {
         ctx.fillText(line.text, 0, 0);
       }
     }
+    return budget;
   }
 }
 

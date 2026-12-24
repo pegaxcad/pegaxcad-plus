@@ -442,7 +442,7 @@ impl<'a> Model<'a> {
             Kind::Other => !FILLERS.contains(&e.type_name()),
             k => k == Kind::Ole2Frame || e.is_paper(),
         };
-        self.doc.unread + self.doc.entities.iter().filter(|e| !e.is_derived() && lost(e)).count()
+        self.doc.unread + self.doc.entities.iter().filter(|e| !e.is_derived() && !e.is_deleted() && lost(e)).count()
     }
 
     // ------------------------------------------------------------------ adlar
@@ -463,7 +463,7 @@ impl<'a> Model<'a> {
 }
 
 fn ignored(e: &EntRef) -> bool {
-    e.is_paper() || e.is_derived() || e.kind() == Kind::Other && e.type_name() == FILLERS[0]
+    e.is_paper() || e.is_derived() || e.is_deleted() || e.kind() == Kind::Other && e.type_name() == FILLERS[0]
 }
 
 fn new_layer(name: &str) -> Layer {
