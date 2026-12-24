@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Arazi düzenleme ve simülasyon</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0D1014}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.sec{font:600 11px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8C96A1;margin:8px 0 4px}
+.ctl{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid #252C35;border-radius:8px;background:#14181E}
+.ctl label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#C2CBD4}
+.ctl input[type=range]{width:100%;accent-color:#F5A524}
+.ctl select{height:26px;border:1px solid #2C343E;border-radius:5px;background:#0D1014;color:#E6EDF3;font:12px 'JetBrains Mono',monospace;padding:0 6px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #20262E;font-size:12px}
+.kv span:first-child{color:#8C96A1}
+.btn{height:30px;padding:0 12px;border:1px solid #2C343E;border-radius:6px;background:transparent;color:#D5DDE5;font:500 12px Inter,sans-serif;cursor:pointer}
+.msg{padding:7px 10px;margin-bottom:5px;border-radius:6px;font-size:12px;line-height:1.4}
+.pt{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font:11px 'JetBrains Mono',monospace;color:#D5DDE5}
+.pt th{font:600 10px Inter,sans-serif;color:#8C96A1;text-align:right;padding:5px 4px;border-bottom:1px solid #2C343E}
+.pt td{padding:5px 4px;border-bottom:1px solid #20262E;text-align:right}
+.pt tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="width:100%;min-height:1000px;display:flex;flex-direction:column;background:#0D1014;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:46px;padding:4px 14px;background:#14181E;border-bottom:1px solid #252C35">
+<div style="width:22px;height:22px;border-radius:5px;background:#F5A524;color:#0D1014;display:grid;place-items:center;font-weight:700;font-size:11px">P</div>
+<div style="font-size:13px;font-weight:600">PegaXCad+ · Arazi düzenleme</div>
+<div style="font-size:12px;color:#8C96A1">PROJE1_SINCAN › Terasman</div>
+<div style="display:flex;gap:4px;margin-left:12px" role="tablist">
+<sc-if value="{{isPlan}}" hint-placeholder-val="{{ true }}"><button class="btn" role="tab" aria-selected="true" style="background:#F5A524;color:#0D1014;border-color:#F5A524">Plan ve kesit</button><button class="btn" role="tab" aria-selected="false" onClick="{{tabSim}}">3B simülasyon</button></sc-if>
+<sc-if value="{{isSim}}" hint-placeholder-val="{{ false }}"><button class="btn" role="tab" aria-selected="false" onClick="{{tabPlan}}">Plan ve kesit</button><button class="btn" role="tab" aria-selected="true" style="background:#F5A524;color:#0D1014;border-color:#F5A524">3B simülasyon</button></sc-if>
+</div>
+<span style="display:flex;align-items:center;gap:6px;font-size:11px;color:#3FB950;border:1px solid #23462B;border-radius:999px;padding:3px 10px"><span style="width:7px;height:7px;border-radius:50%;background:#3FB950"></span>Tek model · simülasyon hesaptan üretilir</span>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn" onClick="{{saveAlt}}">Alternatif olarak kaydet</button><button class="btn" style="border:0;background:#F5A524;color:#0D1014;font-weight:600">Çizime işle</button></div>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+<aside aria-label="Platformlar" style="flex:0 0 270px;padding:8px 14px 16px;background:#11151A;border-right:1px solid #252C35;display:flex;flex-direction:column;gap:7px">
+<div class="sec">Platform kotları</div>
+<div class="ctl">
+<sc-for list="{{pads}}" as="p" hint-placeholder-count="3">
+<label for="{{p.id}}">{{p.n}} <b class="mono">{{p.zT}} m</b></label><input id="{{p.id}}" type="range" min="96" max="116" step="0.05" value="{{p.z}}" onChange="{{p.set}}">
+<label for="{{p.idd}}" style="color:#8C96A1;margin-bottom:6px">Akış yönü<select id="{{p.idd}}" value="{{p.dir}}" onChange="{{p.setDir}}"><option value="G">Güneye</option><option value="K">Kuzeye</option><option value="D">Doğuya</option><option value="B">Batıya</option></select></label>
+</sc-for>
+<div style="font-size:11px;color:#8C96A1;line-height:1.5">Platformları planda tutup taşıyabilirsin.</div>
+<button class="btn" onClick="{{balance}}" style="margin-top:4px;border-color:#2E5A6E;color:#8FDDF5">Kazı ve dolguyu dengele</button>
+</div>
+<div class="sec">Drenaj ve şevler</div>
+<div class="ctl">
+<label for="sd">Platform drenaj eğimi <b class="mono">{{sdT}}</b></label><input id="sd" type="range" min="0" max="3" step="0.1" value="{{sdv}}" onChange="{{setSd}}">
+<label for="nc">Yarma (yatay : düşey)<select id="nc" value="{{nc}}" onChange="{{setNc}}"><option value="0.5">0.5 : 1</option><option value="1">1 : 1</option><option value="1.5">1.5 : 1</option></select></label>
+<label for="nf">Dolgu (yatay : düşey)<select id="nf" value="{{nf}}" onChange="{{setNf}}"><option value="1.5">1.5 : 1</option><option value="2">2 : 1</option><option value="3">3 : 1</option></select></label>
+</div>
+<sc-if value="{{isPlan}}" hint-placeholder-val="{{ true }}">
+<div class="sec">Kesit</div>
+<div class="ctl"><label for="ya">A–A konumu (y) <b class="mono">{{yaT}} m</b></label><input id="ya" type="range" min="1" max="109" step="0.5" value="{{ya}}" onChange="{{setYa}}"></div>
+</sc-if>
+<sc-if value="{{isSim}}" hint-placeholder-val="{{ false }}">
+<div class="sec">Saha kaynakları</div>
+<div class="ctl">
+<label for="ne">Ekskavatör <b class="mono">{{nExT}}</b></label><input id="ne" type="range" min="1" max="6" step="1" value="{{nEx}}" onChange="{{setNEx}}">
+<label for="rt">Birim verim <b class="mono">{{rateT}}</b></label><input id="rt" type="range" min="40" max="200" step="10" value="{{rate}}" onChange="{{setRate}}">
+<label for="hr">Çalışma <b class="mono">{{hoursT}}</b></label><input id="hr" type="range" min="6" max="12" step="1" value="{{hours}}" onChange="{{setHours}}">
+<div class="kv"><span>Günlük üretim</span><span class="mono">{{prodT}}</span></div>
+<label for="cp">Kamyon kapasitesi (gevşek) <b class="mono">{{capT}}</b></label><input id="cp" type="range" min="8" max="25" step="1" value="{{cap}}" onChange="{{setCap}}">
+<div class="kv"><span>Gerekli kamyon</span><span class="mono">{{trucks}} adet</span></div>
+<div class="kv"><span>Kamyon çevrimi</span><span class="mono">{{cycT}}</span></div>
+</div>
+<div class="sec">Görünüm</div>
+<div class="ctl"><label for="ro">Döndür <b class="mono">{{rotT}}</b></label><input id="ro" type="range" min="-60" max="60" step="5" value="{{rot}}" onChange="{{setRot}}"></div>
+</sc-if>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;background:#0A0C10">
+<sc-if value="{{isPlan}}" hint-placeholder-val="{{ true }}">
+<div style="position:relative;width:100%;aspect-ratio:800 / 550">
+<canvas ref="{{setCv}}" width="{{cw}}" height="{{ch}}" style="position:absolute;inset:0;width:100%;height:100%;image-rendering:auto" aria-hidden="true"></canvas>
+<svg viewBox="0 0 800 550" onPointerMove="{{move}}" onPointerUp="{{stop}}" onPointerLeave="{{stop}}" style="position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:{{cur}}" role="img" aria-label="Plan: zemin eş yükselti eğrileri, tasarım eş yükselti eğrileri, platformlar, kazı ve dolgu derinliği">
+<path d="{{gc}}" fill="none" stroke="#4A6C8A" stroke-width=".8" stroke-dasharray="3 3"></path>
+<path d="{{dc}}" fill="none" stroke="#AEB8C3" stroke-width=".7" opacity=".75"></path>
+<rect x="25" y="25" width="750" height="500" fill="none" stroke="#8A96A3" stroke-width="1.4" stroke-dasharray="10 4"></rect>
+<text x="29" y="19" fill="#8A96A3" font-family="Inter" font-size="10" font-weight="600">PARSEL SINIRI 150 × 100 m</text>
+<sc-for list="{{hArr}}" as="h" hint-placeholder-count="3"><path d="{{h.d}}" fill="none" stroke="{{h.c}}" stroke-width="{{h.w}}" stroke-linecap="round" opacity=".6" pointer-events="none"></path><path d="{{h.h}}" fill="{{h.c}}" pointer-events="none"></path></sc-for>
+<rect x="{{gX}}" y="{{gY}}" width="16" height="10" transform="translate(-8 -5)" fill="#FF6B4A"></rect>
+<text x="{{gX}}" y="{{gY}}" dy="18" text-anchor="middle" fill="#FF8A6B" stroke="#0A0C10" stroke-width="3" paint-order="stroke" font-family="Inter" font-size="10" font-weight="600">Şantiye girişi</text>
+<sc-for list="{{pads}}" as="p" hint-placeholder-count="3">
+<rect x="{{p.x}}" y="{{p.y}}" width="{{p.w}}" height="{{p.h}}" fill="rgba(150,156,164,.35)" stroke="#E6EDF3" stroke-width="1.6" style="cursor:move" onPointerDown="{{p.start}}"></rect>
+<text x="{{p.lx}}" y="{{p.ly}}" text-anchor="middle" fill="#E6EDF3" font-family="Inter" font-size="11" font-weight="700" pointer-events="none" stroke="#0A0C10" stroke-width="3" paint-order="stroke">{{p.n}}</text>
+<text x="{{p.lx}}" y="{{p.ly2}}" text-anchor="middle" fill="#F5C26B" font-family="JetBrains Mono" font-size="10" pointer-events="none" stroke="#0A0C10" stroke-width="3" paint-order="stroke">+{{p.zT}}</text>
+</sc-for>
+<sc-for list="{{pads}}" as="p" hint-placeholder-count="3"><path d="{{p.arrow}}" fill="none" stroke="#7EE2A0" stroke-width="1.6" pointer-events="none"></path></sc-for>
+<path d="M0 {{secY}}H800" stroke="#E6EDF3" stroke-width=".9" stroke-dasharray="8 4"></path>
+<path d="M0 {{secY}}H800" stroke="transparent" stroke-width="14" style="cursor:ns-resize" onPointerDown="{{startSec}}"></path>
+<circle cx="12" cy="{{secY}}" r="9" fill="#E6EDF3" style="cursor:ns-resize" onPointerDown="{{startSec}}"></circle>
+<text x="12" y="{{secY}}" dy="4" text-anchor="middle" fill="#0A0C10" font-family="Inter" font-size="10" font-weight="700" pointer-events="none">A</text>
+<g font-family="Inter" font-size="10"><text x="560" y="40" fill="#8C96A1">— — zemin eğrileri · — tasarım eğrileri (1 m)</text><rect x="560" y="4" width="236" height="20" rx="5" fill="#14181E" stroke="#2C343E"></rect>
+<rect x="568" y="9" width="10" height="10" fill="rgba(245,165,36,.8)"></rect><text x="582" y="18" fill="#C2CBD4">Kazı</text>
+<rect x="612" y="9" width="10" height="10" fill="rgba(40,110,235,.8)"></rect><text x="626" y="18" fill="#C2CBD4">Dolgu</text>
+<rect x="662" y="9" width="10" height="10" fill="#FF3B6B"></rect><text x="676" y="18" fill="#C2CBD4">İstinat / sınır</text></g>
+</svg>
+</div>
+<div style="display:flex;gap:14px;align-items:baseline;font-size:12px;padding:6px 12px 0;border-top:1px solid #252C35;background:#11151A"><b style="font-weight:600">A–A kesiti</b><span class="mono" style="color:#8C96A1">y = {{yaT}} m · düşey 1.4× abartılı</span></div>
+<svg viewBox="0 0 800 170" style="width:100%;height:auto;display:block;background:#11151A" role="img" aria-label="A–A kesiti">
+<g stroke="#20262E" stroke-width="1"><path d="M0 141H800M0 106H800M0 71H800M0 36H800"></path></g>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="4" y="138">98</text><text x="4" y="103">103</text><text x="4" y="68">108</text><text x="4" y="33">113</text></g>
+<path d="M25 10V165M775 10V165" stroke="#8A96A3" stroke-width=".8" stroke-dasharray="6 4"></path>
+<path d="{{cutP}}" fill="rgba(245,165,36,.45)"></path>
+<path d="{{fillP}}" fill="rgba(40,110,235,.5)"></path>
+<path d="{{sg}}" fill="none" stroke="#C2CBD4" stroke-width="1.3" stroke-dasharray="4 3"></path>
+<path d="{{sd}}" fill="none" stroke="#E6EDF3" stroke-width="1.8"></path>
+<path d="{{wallP}}" stroke="#FF3B6B" stroke-width="4"></path>
+</svg>
+</sc-if>
+
+<sc-if value="{{isSim}}" hint-placeholder-val="{{ false }}">
+<canvas ref="{{setCv3}}" width="900" height="520" style="width:100%;height:auto;display:block;background:#0A0C10" role="img" aria-label="3B simülasyon: zemin, platformlar, kazı ve dolgu aşamaları"></canvas>
+<div style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;padding:10px 14px;border-top:1px solid #252C35;background:#11151A">
+<button class="btn" onClick="{{play}}" style="border:0;background:#F5A524;color:#0D1014;font-weight:600;min-width:84px">{{playT}}</button>
+<label for="tt" style="font-size:12px;color:#8C96A1">Zaman</label>
+<input id="tt" type="range" min="0" max="1" step="0.01" value="{{tv}}" onChange="{{setT}}" style="flex:1;min-width:200px;accent-color:#F5A524">
+<span class="mono" style="font-size:12px">Gün {{nowT}} / {{TT}} · %{{pctT}}</span>
+</div>
+<svg viewBox="0 0 640 180" style="width:100%;height:auto;display:block;background:#11151A;border-top:1px solid #252C35" role="img" aria-label="Birikimli kazı ve dolgu hacmi zaman grafiği">
+<path d="M40 150H600M40 30V150" stroke="#2C343E" stroke-width="1"></path>
+<path d="{{mc}}" fill="none" stroke="#F5A524" stroke-width="2"></path>
+<path d="{{mf}}" fill="none" stroke="#4C8DFF" stroke-width="2"></path>
+<path d="M{{nowX}} 26V150" stroke="#E6EDF3" stroke-width="1" stroke-dasharray="4 3"></path>
+<sc-for list="{{dayTicks}}" as="d" hint-placeholder-count="4"><text x="{{d.x}}" y="166" text-anchor="middle" fill="#6B7580" font-family="JetBrains Mono" font-size="9">{{d.t}}</text></sc-for>
+<text x="600" y="176" text-anchor="end" fill="#6B7580" font-family="Inter" font-size="9">gün</text>
+<g font-family="Inter" font-size="10"><text x="48" y="22" fill="#F5A524">— kazı {{VcS}} m³</text><text x="170" y="22" fill="#4C8DFF">— serme ve sıkıştırma {{VfS}} m³</text></g>
+</svg>
+</sc-if>
+</main>
+
+<aside aria-label="Sonuçlar" style="flex:0 0 320px;padding:8px 14px 16px;background:#11151A;border-left:1px solid #252C35">
+<div class="sec">Kontroller · anlık</div>
+<sc-for list="{{errs}}" as="m" hint-placeholder-count="0"><div class="msg" style="border:1px solid #6B2A1C;background:#24120C;color:#FF8A6B">{{m.t}}</div></sc-for>
+<sc-for list="{{warns}}" as="m" hint-placeholder-count="0"><div class="msg" style="border:1px solid #6B4E16;background:#221A0C;color:#F5C26B">{{m.t}}</div></sc-for>
+<sc-for list="{{oks}}" as="m" hint-placeholder-count="2"><div class="msg" style="border:1px solid #23462B;background:#0F1F14;color:#7EE2A0">{{m.t}}</div></sc-for>
+<div class="sec" style="margin-top:10px">Toprak işleri</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<div style="padding:10px;border-radius:7px;background:#1F1808;border:1px solid #5C4410"><div style="font-size:11px;color:#F5C26B">Kazı</div><div class="mono" style="font-size:15px;margin-top:2px">{{Vc}} m³</div><div style="font-size:10px;color:#8C96A1">{{Ac}} m²</div></div>
+<div style="padding:10px;border-radius:7px;background:#0C1630;border:1px solid #22407F"><div style="font-size:11px;color:#9DB8FF">Dolgu</div><div class="mono" style="font-size:15px;margin-top:2px">{{Vf}} m³</div><div style="font-size:10px;color:#8C96A1">{{Af}} m²</div></div>
+</div>
+<div class="kv" style="margin-top:6px"><span>Fark</span><span class="mono">{{net}} m³ · {{netTag}}</span></div>
+<sc-if value="{{isSim}}" hint-placeholder-val="{{ false }}">
+<div class="kv"><span>Kazılan / serilen (şu an)</span><span class="mono">{{VeT}} / {{VpT}} m³</span></div>
+<div class="kv"><span>Kazı kademe kotu</span><span class="mono">{{LcT}}</span></div>
+<div class="kv"><span>Dolgu kademe kotu</span><span class="mono">{{LfT}}</span></div>
+</sc-if>
+<div class="sec" style="margin-top:10px">Platformlar</div>
+<table class="pt">
+<thead><tr><th scope="col" style="width:34%;text-align:left">Platform</th><th scope="col" style="width:22%">Kot</th><th scope="col" style="width:22%">Kazı m³</th><th scope="col" style="width:22%">Dolgu m³</th></tr></thead>
+<tbody><sc-for list="{{pads}}" as="p" hint-placeholder-count="3"><tr><td style="text-align:left;font-family:Inter,sans-serif">{{p.n}}</td><td>{{p.zT}}</td><td>{{p.cut}}</td><td>{{p.fill}}</td></tr></sc-for></tbody>
+</table>
+<div class="sec" style="margin-top:12px">Taşıma planı · en az m³·m</div>
+<table class="pt">
+<thead><tr><th scope="col" style="width:30%;text-align:left">Nereden</th><th scope="col" style="width:34%;text-align:left">Nereye</th><th scope="col" style="width:18%">m³</th><th scope="col" style="width:18%">Mesafe</th></tr></thead>
+<tbody><sc-for list="{{hRows}}" as="h" hint-placeholder-count="3"><tr><td style="text-align:left;font-family:Inter,sans-serif">{{h.f}}</td><td style="text-align:left;font-family:Inter,sans-serif">{{h.t}}</td><td>{{h.v}}</td><td>{{h.d}}</td></tr></sc-for></tbody>
+</table>
+<div class="kv" style="margin-top:4px"><span>Ortalama iç taşıma</span><span class="mono">{{avgT}}</span></div>
+<div class="kv"><span>Kamyon seferi (iç / saha dışı)</span><span class="mono">{{tripsIn}} / {{tripsEx}}</span></div>
+<sc-if value="{{hasAlts}}" hint-placeholder-val="{{ false }}">
+<div class="sec" style="margin-top:12px">Alternatifler</div>
+<sc-for list="{{alts}}" as="a" hint-placeholder-count="1">
+<div style="padding:8px 10px;margin-bottom:6px;border:1px solid #2C343E;border-radius:7px;font-size:11px;line-height:1.6">
+<div style="display:flex;justify-content:space-between;align-items:center"><b style="font-size:12px">{{a.n}}</b><button class="btn" style="height:24px;padding:0 8px;font-size:11px" onClick="{{a.load}}">Yükle</button></div>
+<div class="mono" style="color:#8C96A1">{{a.z}}</div>
+<div class="mono">Kazı {{a.c}} · Dolgu {{a.f}} · Fark {{a.net}} m³</div>
+<div class="mono" style="color:#C2CBD4">İstinat {{a.w}} · Süre {{a.d}} gün</div>
+</div>
+</sc-for>
+</sc-if>
+<div style="margin-top:10px;font-size:11px;line-height:1.5;color:#8C96A1">Yöntem: her platformdan yarma ve dolgu şev konileri; tasarım yüzeyi = zemin, dolgu konisinin altına inemez, yarma konisinin üstüne çıkamaz. Koniler çakışırsa istinat duvarı. Hacim {{prec}}. Simülasyon: kademeli kazı ve serme, birim verim yerinde hacim, 3B görünüm düşeyde 2× abartılı. Taşıma: platform bazında kazı/dolgu ağırlık merkezleri arasında en düşük maliyetli akış; fazla malzeme şantiye girişinden çıkar. Sefer sayısında kabarma 1.25; çevrim = 6 dk yükleme/boşaltma + 15 km/s ile gidiş-dönüş.</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+var ARZ = (function () {
+  var W = 160, H = 110, PB = [5, 5, 155, 105];
+  function ground(x, y) { return 100 + 0.08 * y + 0.03 * x + 0.8 * Math.sin(x / 25) * Math.cos(y / 30); }
+  function dRect(x, y, r) {
+    var dx = x < r[0] ? r[0] - x : (x > r[2] ? x - r[2] : 0), dy = y < r[1] ? r[1] - y : (y > r[3] ? y - r[3] : 0);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  var DIRS = { G: [0, -1], K: [0, 1], D: [1, 0], B: [-1, 0] };
+  // pad surface: centre elevation, falling at P.sd toward the pad's drainage direction; value at the nearest point of the pad
+  function padZ(p, x, y, P) {
+    var qx = Math.max(p.r[0], Math.min(p.r[2], x)), qy = Math.max(p.r[1], Math.min(p.r[3], y)), u = DIRS[p.dir || 'G'];
+    var cx = (p.r[0] + p.r[2]) / 2, cy = (p.r[1] + p.r[3]) / 2;
+    return p.z - (P.sd || 0) * ((qx - cx) * u[0] + (qy - cy) * u[1]);
+  }
+  // design surface at a point: fill cones from below, cut cones from above
+  function design(x, y, P) {
+    var C = 1e9, F = -1e9, iC = -1, iF = -1, dC = 0, dF = 0;
+    for (var i = 0; i < P.pads.length; i++) {
+      var p = P.pads[i], d = dRect(x, y, p.r), zb = padZ(p, x, y, P), c = zb + d / P.nc, f = zb - d / P.nf;
+      if (c < C) { C = c; iC = i; dC = d; }
+      if (f > F) { F = f; iF = i; dF = d; }
+    }
+    var g = ground(x, y);
+    if (F <= C) return { z: Math.min(Math.max(g, F), C), g: g, wall: 0 };
+    return { z: dC < dF ? C : F, g: g, wall: F - C, mid: Math.abs(dC - dF) };
+  }
+  function grid(P, c) {
+    var nx = Math.round(W / c), ny = Math.round(H / c), G = new Float32Array(nx * ny), Z = new Float32Array(nx * ny), WL = new Uint8Array(nx * ny), OUT = new Uint8Array(nx * ny);
+    var Vc = 0, Vf = 0, wallH = 0, wallCells = 0, outA = 0, outMax = 0, Ac = 0, Af = 0;
+    var per = P.pads.map(function () { return { c: 0, f: 0, cx: 0, cy: 0, fx: 0, fy: 0 }; });
+    for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) {
+      var x = (i + 0.5) * c, y = (j + 0.5) * c, d = design(x, y, P), k = j * nx + i;
+      G[k] = d.g; Z[k] = d.z;
+      var dz = d.z - d.g, a = c * c;
+      if (dz > 0) { Vf += dz * a; Af += a; } else if (dz < 0) { Vc -= dz * a; Ac += a; }
+      if (d.wall > 0) { WL[k] = 1; wallH = Math.max(wallH, d.wall); if (d.mid < c) wallCells++; }
+      if (Math.abs(dz) > 0.01 && (x < PB[0] || x > PB[2] || y < PB[1] || y > PB[3])) { OUT[k] = 1; outA += a; outMax = Math.max(outMax, Math.abs(dz)); }
+      // nearest pad attribution
+      var best = 0, bd = 1e9;
+      for (var q = 0; q < P.pads.length; q++) { var dd = dRect(x, y, P.pads[q].r); if (dd < bd) { bd = dd; best = q; } }
+      if (dz > 0) { per[best].f += dz * a; per[best].fx += x * dz * a; per[best].fy += y * dz * a; } else if (dz < 0) { per[best].c -= dz * a; per[best].cx -= x * dz * a; per[best].cy -= y * dz * a; }
+    }
+    var overlap = [];
+    for (var u = 0; u < P.pads.length; u++) for (var v = u + 1; v < P.pads.length; v++) {
+      var A = P.pads[u].r, B = P.pads[v].r;
+      if (A[0] < B[2] && B[0] < A[2] && A[1] < B[3] && B[1] < A[3]) overlap.push([u, v]);
+    }
+    return { nx: nx, ny: ny, c: c, G: G, Z: Z, WL: WL, OUT: OUT, Vc: Vc, Vf: Vf, Ac: Ac, Af: Af, wallH: wallH, wallL: wallCells * c, outA: outA, outMax: outMax, per: per, overlap: overlap };
+  }
+  // construction state at volume moved Vm (lift method): cut lowered from top, fill raised from bottom
+  function stage(R, Vm) {
+    var n = R.G.length, a = R.c * R.c, Ve = Math.min(Vm, R.Vc), Vp = Math.min(Vm, R.Vf);
+    function cutVol(L) { var s = 0; for (var k = 0; k < n; k++) if (R.Z[k] < R.G[k]) s += Math.max(0, R.G[k] - Math.max(R.Z[k], L)); return s * a; }
+    function fillVol(L) { var s = 0; for (var k = 0; k < n; k++) if (R.Z[k] > R.G[k]) s += Math.max(0, Math.min(R.Z[k], L) - R.G[k]); return s * a; }
+    var lo = 80, hi = 140, Lc = hi, Lf = lo;
+    if (Ve > 0) { for (var i = 0; i < 40; i++) { var m = (lo + hi) / 2; if (cutVol(m) > Ve) lo = m; else hi = m; } Lc = hi; }
+    lo = 80; hi = 140;
+    if (Vp > 0) { for (var i2 = 0; i2 < 40; i2++) { var m2 = (lo + hi) / 2; if (fillVol(m2) < Vp) lo = m2; else hi = m2; } Lf = lo; }
+    var S = new Float32Array(n);
+    for (var k = 0; k < n; k++) {
+      var g = R.G[k], z = R.Z[k];
+      S[k] = z < g ? Math.max(z, Math.min(g, Lc)) : (z > g ? Math.min(z, Math.max(g, Lf)) : g);
+    }
+    return { S: S, Lc: Lc, Lf: Lf, Ve: Ve, Vp: Vp };
+  }
+  var GATE = [80, 5];
+  function haul(R) {
+    var src = [], snk = [];
+    R.per.forEach(function (p, i) {
+      if (p.c > 0.5) src.push({ i: i, v: p.c, x: p.cx / p.c, y: p.cy / p.c });
+      if (p.f > 0.5) snk.push({ i: i, v: p.f, x: p.fx / p.f, y: p.fy / p.f });
+    });
+    var tc = src.reduce(function (a, b) { return a + b.v; }, 0), tf = snk.reduce(function (a, b) { return a + b.v; }, 0);
+    // nodes: 0 S, 1..ns sources, then sinks, then EXPORT, IMPORT, T
+    var ns = src.length, nk = snk.length, EX = 1 + ns + nk, IM = EX + 1, T = IM + 1, N = T + 1, E = [];
+    function add(u, v, cap, cost) { E.push({ u: u, v: v, cap: cap, cost: cost, f: 0 }); E.push({ u: v, v: u, cap: 0, cost: -cost, f: 0 }); }
+    var BIG = 1e6;
+    src.forEach(function (a, i) {
+      add(0, 1 + i, a.v, 0);
+      snk.forEach(function (b, j) { add(1 + i, 1 + ns + j, BIG, Math.hypot(a.x - b.x, a.y - b.y)); });
+      add(1 + i, EX, BIG, Math.hypot(a.x - GATE[0], a.y - GATE[1]) + 5000);
+    });
+    add(0, IM, BIG, 0);
+    snk.forEach(function (b, j) { add(1 + ns + j, T, b.v, 0); add(IM, 1 + ns + j, BIG, Math.hypot(b.x - GATE[0], b.y - GATE[1]) + 5000); });
+    add(EX, T, Math.max(0, tc - tf), 0);
+    var need = Math.max(tc, tf), sent = 0;
+    while (sent < need - 1e-6) {
+      var dist = new Array(N).fill(Infinity), pe = new Array(N).fill(-1); dist[0] = 0;
+      for (var it = 0; it < N; it++) { var ch = false; E.forEach(function (e, k) { if (e.cap - e.f > 1e-9 && dist[e.u] + e.cost < dist[e.v] - 1e-9) { dist[e.v] = dist[e.u] + e.cost; pe[e.v] = k; ch = true; } }); if (!ch) break; }
+      if (!isFinite(dist[T])) break;
+      var push = Infinity, v = T; while (v !== 0) { var e = E[pe[v]]; push = Math.min(push, e.cap - e.f); v = e.u; }
+      v = T; while (v !== 0) { var k2 = pe[v]; E[k2].f += push; E[k2 ^ 1].f -= push; v = E[k2].u; }
+      sent += push;
+    }
+    var moves = [];
+    E.forEach(function (e, k) {
+      if (k % 2 || e.f < 0.5) return;
+      if (e.u >= 1 && e.u <= ns && e.v >= 1 + ns && e.v < EX) { var a = src[e.u - 1], b = snk[e.v - 1 - ns]; moves.push({ from: a.i, to: b.i, v: e.f, d: Math.hypot(a.x - b.x, a.y - b.y), ax: a.x, ay: a.y, bx: b.x, by: b.y, kind: 'ic' }); }
+      if (e.u >= 1 && e.u <= ns && e.v === EX) { var a2 = src[e.u - 1]; moves.push({ from: a2.i, to: -1, v: e.f, d: Math.hypot(a2.x - GATE[0], a2.y - GATE[1]), ax: a2.x, ay: a2.y, bx: GATE[0], by: GATE[1], kind: 'dok' }); }
+      if (e.u === IM && e.v >= 1 + ns && e.v < EX) { var b2 = snk[e.v - 1 - ns]; moves.push({ from: -1, to: b2.i, v: e.f, d: Math.hypot(b2.x - GATE[0], b2.y - GATE[1]), ax: GATE[0], ay: GATE[1], bx: b2.x, by: b2.y, kind: 'odunc' }); }
+    });
+    var inner = moves.filter(function (m) { return m.kind === 'ic'; }), vin = inner.reduce(function (a, b) { return a + b.v; }, 0);
+    var avg = vin > 0 ? inner.reduce(function (a, b) { return a + b.v * b.d; }, 0) / vin : 0;
+    return { moves: moves, vin: vin, avg: avg, gate: GATE };
+  }
+  return { ground: ground, design: design, grid: grid, stage: stage, haul: haul, padZ: padZ, W: W, H: H, PB: PB, dRect: dRect };
+})();
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = {
+      pads: [{ n: 'P1 · Blok A', r: [15, 12, 55, 37], z: 102.0, dir: 'G' }, { n: 'P2 · Blok B', r: [70, 42, 110, 67], z: 108.5, dir: 'G' }, { n: 'P3 · Otopark', r: [112, 75, 147, 97], z: 110.5, dir: 'G' }],
+      sd: 0.01, cap: 15,
+      nc: 1, nf: 1.5, ya: 50, drag: null, view: 'plan', t: 0, nEx: 1, rate: 80, hours: 8, rot: 25, alts: [], playing: false
+    };
+    var gc = '';
+    for (var lev = 100; lev <= 114; lev += 1) {
+      for (var j = 0; j < 55; j++) for (var i = 0; i < 80; i++) {
+        var c = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]], pts = [];
+        for (var e = 0; e < 4; e++) { var a = c[e], b = c[(e + 1) % 4], za = ARZ.ground(a[0] * 2, a[1] * 2), zb = ARZ.ground(b[0] * 2, b[1] * 2); if ((za - lev) * (zb - lev) < 0) { var tt = (lev - za) / (zb - za); pts.push([(a[0] + (b[0] - a[0]) * tt) * 2, (a[1] + (b[1] - a[1]) * tt) * 2]); } }
+        if (pts.length >= 2) gc += 'M' + (pts[0][0] * 5).toFixed(1) + ' ' + (550 - pts[0][1] * 5).toFixed(1) + 'L' + (pts[1][0] * 5).toFixed(1) + ' ' + (550 - pts[1][1] * 5).toFixed(1);
+      }
+    }
+    this.gc = gc;
+    this.cv = null; this.cv3 = null; this.timer = null;
+  }
+  componentDidMount() { this.paint(); }
+  componentDidUpdate() { this.paint(); }
+  componentWillUnmount() { if (this.timer) clearInterval(this.timer); }
+  model(cell) {
+    var s = this.state, key = JSON.stringify([s.pads, s.nc, s.nf, s.sd, cell]);
+    this._m = this._m || {};
+    if (this._m[cell] && this._m[cell].k === key) return this._m[cell].R;
+    var R = ARZ.grid(s, cell); R.haul = ARZ.haul(R); this._m[cell] = { k: key, R: R }; return R;
+  }
+  paint() {
+    var s = this.state;
+    if (s.view === 'plan' && this.cv) {
+      var R = this.model(s.drag ? 1 : 0.5), ctx = this.cv.getContext('2d'); if (!ctx) return;
+      var img = ctx.createImageData(R.nx, R.ny), d = img.data;
+      for (var j = 0; j < R.ny; j++) for (var i = 0; i < R.nx; i++) {
+        var k = j * R.nx + i, o = ((R.ny - 1 - j) * R.nx + i) * 4, dz = R.Z[k] - R.G[k], a = Math.min(1, Math.abs(dz) / 2.5);
+        if (R.WL[k]) { d[o] = 255; d[o + 1] = 59; d[o + 2] = 107; d[o + 3] = 230; }
+        else if (R.OUT[k]) { d[o] = 255; d[o + 1] = 90; d[o + 2] = 90; d[o + 3] = 200; }
+        else if (dz < -0.005) { d[o] = 245; d[o + 1] = 165; d[o + 2] = 36; d[o + 3] = 40 + a * 190; }
+        else if (dz > 0.005) { d[o] = 40; d[o + 1] = 110; d[o + 2] = 235; d[o + 3] = 40 + a * 190; }
+        else d[o + 3] = 0;
+      }
+      ctx.putImageData(img, 0, 0);
+    }
+    if (s.view === 'sim' && this.cv3) this.paint3d();
+  }
+  paint3d() {
+    var s = this.state, R = this.model(2), T = this.days(R), st = ARZ.stage(R, this.prod() * s.t * T), S = st.S;
+    var cv = this.cv3, ctx = cv.getContext('2d'); if (!ctx) return;
+    var Wc = cv.width, Hc = cv.height; ctx.clearRect(0, 0, Wc, Hc);
+    var th = s.rot * Math.PI / 180, cs = Math.cos(th), sn = Math.sin(th), sc = 5.2, kz = 2.0, cx = Wc / 2, cy = Hc / 2 + 30;
+    function P(x, y, z) { var rx = (x - 80) * cs - (y - 55) * sn, ry = (x - 80) * sn + (y - 55) * cs; return [cx + rx * sc, cy - ry * sc * 0.55 - (z - 105) * sc * kz, ry]; }
+    var nx = R.nx, ny = R.ny, cells = [];
+    function zAt(i, j) { i = Math.max(0, Math.min(nx - 1, i)); j = Math.max(0, Math.min(ny - 1, j)); return S[j * nx + i]; }
+    for (var j = 0; j < ny; j++) for (var i = 0; i < nx; i++) { var c = P((i + 0.5) * 2, (j + 0.5) * 2, 0); cells.push([c[2], i, j]); }
+    cells.sort(function (a, b) { return b[0] - a[0]; });
+    var pads = s.pads;
+    for (var q = 0; q < cells.length; q++) {
+      var i2 = cells[q][1], j2 = cells[q][2], k = j2 * nx + i2, x0 = i2 * 2, y0 = j2 * 2;
+      var z00 = (zAt(i2 - 1, j2 - 1) + zAt(i2, j2 - 1) + zAt(i2 - 1, j2) + zAt(i2, j2)) / 4, z10 = (zAt(i2, j2 - 1) + zAt(i2 + 1, j2 - 1) + zAt(i2, j2) + zAt(i2 + 1, j2)) / 4;
+      var z11 = (zAt(i2, j2) + zAt(i2 + 1, j2) + zAt(i2, j2 + 1) + zAt(i2 + 1, j2 + 1)) / 4, z01 = (zAt(i2 - 1, j2) + zAt(i2, j2) + zAt(i2 - 1, j2 + 1) + zAt(i2, j2 + 1)) / 4;
+      var a = P(x0, y0, z00), b = P(x0 + 2, y0, z10), c2 = P(x0 + 2, y0 + 2, z11), d = P(x0, y0 + 2, z01);
+      var gx = (z10 + z11 - z00 - z01) / 4, gy = (z01 + z11 - z00 - z10) / 4, nlen = Math.hypot(gx, gy, 1), sh = 0.55 + 0.45 * Math.max(0, (-gx * 0.5 - gy * 0.6 + 0.8) / nlen);
+      var g = R.G[k], z = R.Z[k], cur = S[k], col;
+      var onPad = false; for (var p = 0; p < pads.length; p++) { var r = pads[p].r; if (x0 + 1 >= r[0] && x0 + 1 <= r[2] && y0 + 1 >= r[1] && y0 + 1 <= r[3]) onPad = true; }
+      if (z < g - 0.01) col = cur <= z + 0.01 ? (onPad ? [150, 156, 164] : [176, 120, 70]) : (cur < g - 0.01 ? [245, 165, 36] : [70, 92, 62]);
+      else if (z > g + 0.01) col = cur >= z - 0.01 ? (onPad ? [150, 156, 164] : [96, 128, 186]) : (cur > g + 0.01 ? [76, 141, 255] : [70, 92, 62]);
+      else col = onPad ? [150, 156, 164] : [70, 92, 62];
+      ctx.fillStyle = 'rgb(' + Math.round(col[0] * sh) + ',' + Math.round(col[1] * sh) + ',' + Math.round(col[2] * sh) + ')';
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.lineTo(c2[0], c2[1]); ctx.lineTo(d[0], d[1]); ctx.closePath(); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(230,237,243,.8)'; ctx.lineWidth = 1.2;
+    pads.forEach(function (p2) { var r = p2.r, pts = [[r[0], r[1]], [r[2], r[1]], [r[2], r[3]], [r[0], r[3]]]; ctx.beginPath(); pts.forEach(function (pp, ii) { var v = P(pp[0], pp[1], ARZ.padZ(p2, pp[0], pp[1], s)); if (ii) ctx.lineTo(v[0], v[1]); else ctx.moveTo(v[0], v[1]); }); ctx.closePath(); ctx.stroke(); });
+    var HR = this.model(0.5).haul, vmax = Math.max.apply(null, HR.moves.map(function (m) { return m.v; }).concat([1]));
+    HR.moves.forEach(function (m) {
+      if (m.v < 20) return;
+      var a = P(m.ax, m.ay, ARZ.ground(m.ax, m.ay) + 3), b = P(m.bx, m.by, ARZ.ground(m.bx, m.by) + 3), w = 1.5 + 5 * m.v / vmax;
+      ctx.strokeStyle = m.kind === 'ic' ? 'rgba(255,255,255,.9)' : 'rgba(255,107,74,.9)'; ctx.lineWidth = w;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.quadraticCurveTo((a[0] + b[0]) / 2, Math.min(a[1], b[1]) - 25, b[0], b[1]); ctx.stroke();
+      var ang = Math.atan2(b[1] - (Math.min(a[1], b[1]) - 25), b[0] - (a[0] + b[0]) / 2);
+      ctx.fillStyle = ctx.strokeStyle; ctx.beginPath(); ctx.moveTo(b[0], b[1]); ctx.lineTo(b[0] - 12 * Math.cos(ang - 0.4), b[1] - 12 * Math.sin(ang - 0.4)); ctx.lineTo(b[0] - 12 * Math.cos(ang + 0.4), b[1] - 12 * Math.sin(ang + 0.4)); ctx.closePath(); ctx.fill();
+    });
+  }
+  prod() { var s = this.state; return s.nEx * s.rate * s.hours; }
+  days(R) { return Math.max(R.Vc, R.Vf) / this.prod(); }
+  renderVals() {
+    var s = this.state, self = this, R = this.model(s.drag ? 1 : 0.5);
+    function fmt(v, d) { var p = Math.abs(v).toFixed(d).split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' '); return (v < 0 ? '−' : '') + p.join('.'); }
+    function num(v) { return parseFloat(v); }
+    function X(x) { return (x * 5).toFixed(1); }
+    function Y(y) { return (550 - y * 5).toFixed(1); }
+    // design contours (1 m) from current model
+    var dc = '', nx = R.nx, ny = R.ny, c = R.c, stepI = c < 1 ? 2 : 1;
+    for (var lev = 98; lev <= 116; lev += 1) {
+      for (var j = 0; j < ny - stepI; j += stepI) for (var i = 0; i < nx - stepI; i += stepI) {
+        var cc = [[i, j], [i + stepI, j], [i + stepI, j + stepI], [i, j + stepI]], pts = [];
+        for (var e = 0; e < 4; e++) { var a = cc[e], b = cc[(e + 1) % 4], za = R.Z[a[1] * nx + a[0]], zb = R.Z[b[1] * nx + b[0]]; if ((za - lev) * (zb - lev) < 0) { var tt = (lev - za) / (zb - za); pts.push([((a[0] + (b[0] - a[0]) * tt) + 0.5) * c, ((a[1] + (b[1] - a[1]) * tt) + 0.5) * c]); } }
+        if (pts.length >= 2) dc += 'M' + X(pts[0][0]) + ' ' + Y(pts[0][1]) + 'L' + X(pts[1][0]) + ' ' + Y(pts[1][1]);
+      }
+    }
+    var pads = s.pads.map(function (p, i) {
+      var start = function (e) { var sv = e.currentTarget.ownerSVGElement, o = self.pt(sv, e); if (!o) return; self.setState({ drag: { t: 'pad', i: i, ox: o.x - p.r[0], oy: o.y - p.r[1] } }); };
+      return { n: p.n, x: X(p.r[0]), y: Y(p.r[3]), w: (p.r[2] - p.r[0]) * 5, h: (p.r[3] - p.r[1]) * 5, lx: X((p.r[0] + p.r[2]) / 2), ly: Y((p.r[1] + p.r[3]) / 2), ly2: (parseFloat(Y((p.r[1] + p.r[3]) / 2)) + 14).toFixed(1),
+        zT: p.z.toFixed(2), z: p.z, area: fmt((p.r[2] - p.r[0]) * (p.r[3] - p.r[1]), 0), cut: fmt(R.per[i].c, 0), fill: fmt(R.per[i].f, 0), start: start,
+        set: function (ev) { var pp = self.state.pads.slice(); pp[i] = Object.assign({}, pp[i], { z: num(ev.target.value) }); self.setState({ pads: pp }); },
+        setDir: function (ev) { var pp = self.state.pads.slice(); pp[i] = Object.assign({}, pp[i], { dir: ev.target.value }); self.setState({ pads: pp }); },
+        dir: p.dir, id: 'pz' + i, idd: 'pd' + i,
+        arrow: (function () { var u = { G: [0, -1], K: [0, 1], D: [1, 0], B: [-1, 0] }[p.dir], cx = (p.r[0] + p.r[2]) / 2, cy = (p.r[1] + p.r[3]) / 2 - 7, L = 6, ex = cx + u[0] * L, ey = cy + u[1] * L, nx = -u[1], ny = u[0];
+          return 'M' + X(cx - u[0] * L) + ' ' + Y(cy - u[1] * L) + 'L' + X(ex) + ' ' + Y(ey) + 'M' + X(ex - u[0] * 2 + nx * 1.5) + ' ' + Y(ey - u[1] * 2 + ny * 1.5) + 'L' + X(ex) + ' ' + Y(ey) + 'L' + X(ex - u[0] * 2 - nx * 1.5) + ' ' + Y(ey - u[1] * 2 - ny * 1.5); })() };
+    });
+    // section along y = ya
+    function SZ(z) { return (155 - (z - 96) * 7).toFixed(1); }
+    var sg = '', sd = '', cutP = '', fillP = '', prevS = null, walls = [];
+    for (var x = 0; x <= 160.001; x += 0.5) {
+      var d = ARZ.design(x, s.ya, s);
+      sg += (x ? 'L' : 'M') + X(x) + ' ' + SZ(d.g); sd += (x ? 'L' : 'M') + X(x) + ' ' + SZ(d.z);
+      if (prevS) {
+        var dz0 = prevS.z - prevS.g, dz1 = d.z - d.g, q = 'M' + X(x - 0.5) + ' ' + SZ(prevS.g) + 'L' + X(x) + ' ' + SZ(d.g) + 'L' + X(x) + ' ' + SZ(d.z) + 'L' + X(x - 0.5) + ' ' + SZ(prevS.z) + 'Z';
+        if (dz0 + dz1 < -0.002) cutP += q; else if (dz0 + dz1 > 0.002) fillP += q;
+      }
+      if (d.wall > 0 && d.mid < 0.5) walls.push({ x: X(x), y1: SZ(d.z + d.wall / 2), y2: SZ(d.z - d.wall / 2) });
+      prevS = d;
+    }
+    var wallP = walls.map(function (w) { return 'M' + w.x + ' ' + w.y1 + 'V' + w.y2; }).join('');
+    // checks
+    var errs = [], warns = [], oks = [];
+    R.overlap.forEach(function (o) { errs.push(s.pads[o[0]].n + ' ile ' + s.pads[o[1]].n + ' üst üste biniyor'); });
+    if (R.wallH > 0.005) warns.push('Platformlar arası şevler sığmıyor: istinat duvarı gerekli · ≈ ' + fmt(R.wallL, 0) + ' m boy, en fazla ' + R.wallH.toFixed(2) + ' m yükseklik');
+    else oks.push('Platformlar arası şevler sığıyor, istinat gerekmiyor');
+    if (R.outA > 0) errs.push('Şevler parsel sınırını aşıyor: ' + fmt(R.outA, 0) + ' m² alan, en fazla ' + R.outMax.toFixed(2) + ' m kot farkı');
+    else oks.push('Bütün şevler parsel sınırı içinde');
+    if (s.sd < 0.005) warns.push('Platform drenaj eğimi %' + (s.sd * 100).toFixed(1) + ': %0.5 altında, göllenme riski'); else oks.push('Platform drenaj eğimi %' + (s.sd * 100).toFixed(1));
+    var net = R.Vc - R.Vf;
+    // simulation
+    var R2 = this.model(2), T = this.days(R2), P = this.prod(), now = s.t * T;
+    var mc = '', mf = '', cw = 560;
+    var XT = function (t) { return (40 + t / T * cw).toFixed(1); }, YV = function (v) { return (150 - v / Math.max(R2.Vc, R2.Vf) * 120).toFixed(1); };
+    mc = 'M' + XT(0) + ' ' + YV(0) + 'L' + XT(R2.Vc / P) + ' ' + YV(R2.Vc) + 'L' + XT(T) + ' ' + YV(R2.Vc);
+    mf = 'M' + XT(0) + ' ' + YV(0) + 'L' + XT(R2.Vf / P) + ' ' + YV(R2.Vf) + 'L' + XT(T) + ' ' + YV(R2.Vf);
+    var st = s.view === 'sim' ? ARZ.stage(R2, P * now) : { Ve: 0, Vp: 0, Lc: 0, Lf: 0 };
+    var alts = s.alts.map(function (a, i) {
+      return { n: a.n, z: a.pads.map(function (p) { return p.z.toFixed(2); }).join(' / '), c: fmt(a.Vc, 0), f: fmt(a.Vf, 0), net: fmt(a.Vc - a.Vf, 0), w: a.wallH > 0.005 ? a.wallH.toFixed(2) + ' m' : 'yok', d: a.days.toFixed(1),
+        load: function () { self.setState({ pads: JSON.parse(JSON.stringify(a.pads)) }); } };
+    });
+    var HL = (s.drag ? this.model(1) : R).haul, names = s.pads.map(function (p) { return p.n.split(' · ')[0]; });
+    var hv = HL.moves.filter(function (m) { return m.v >= 0.5; }), hmax = Math.max.apply(null, hv.map(function (m) { return m.v; }).concat([1]));
+    var hArr = hv.filter(function (m) { return m.from !== m.to; }).map(function (m) {
+      var dx = m.bx - m.ax, dy = m.by - m.ay, l = Math.hypot(dx, dy) || 1, ux = dx / l, uy = dy / l, ex = m.bx - ux * 3, ey = m.by - uy * 3;
+      return { d: 'M' + X(m.ax) + ' ' + Y(m.ay) + 'L' + X(ex) + ' ' + Y(ey), h: 'M' + X(ex + ux * 3) + ' ' + Y(ey + uy * 3) + 'L' + X(ex - uy * 2.2) + ' ' + Y(ey + ux * 2.2) + 'L' + X(ex + uy * 2.2) + ' ' + Y(ey - ux * 2.2) + 'Z', w: (1.5 + 6 * m.v / hmax).toFixed(1), c: m.kind === 'ic' ? '#FFFFFF' : '#FF6B4A' };
+    });
+    var hRows = hv.map(function (m) { return { f: m.from < 0 ? 'Ödünç (saha dışı)' : names[m.from], t: m.to < 0 ? 'Döküm (saha dışı)' : names[m.to], v: fmt(m.v, 0), d: m.from === m.to ? 'yerinde' : fmt(m.d, 0) + ' m' }; });
+    var vex = hv.filter(function (m) { return m.kind !== 'ic'; }).reduce(function (a, b) { return a + b.v; }, 0);
+    var KAB = 1.25, tripsIn = Math.ceil(HL.vin * KAB / s.cap), tripsEx = Math.ceil(vex * KAB / s.cap);
+    var cyc = 6 + 2 * Math.max(HL.avg, 30) / 250, trucks = Math.max(1, Math.ceil(s.nEx * s.rate * KAB / (s.cap * 60 / cyc)));
+    var reduce = typeof window !== 'undefined' && window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+    return {
+      isPlan: s.view === 'plan', isSim: s.view === 'sim',
+      tabPlan: function () { self.setState({ view: 'plan' }); }, tabSim: function () { self.setState({ view: 'sim' }); },
+      tpStyle: s.view === 'plan' ? 'background:#F5A524;color:#0D1014;border-color:#F5A524' : '', tsStyle: s.view === 'sim' ? 'background:#F5A524;color:#0D1014;border-color:#F5A524' : '',
+      setCv: function (el) { self.cv = el; }, setCv3: function (el) { self.cv3 = el; },
+      cw: R.nx, ch: R.ny,
+      pads: pads, gc: this.gc, dc: dc, ya: s.ya, yaT: s.ya.toFixed(1), secY: Y(s.ya),
+      nc: s.nc, nf: s.nf,
+      setNc: function (e) { self.setState({ nc: num(e.target.value) }); }, setNf: function (e) { self.setState({ nf: num(e.target.value) }); },
+      setYa: function (e) { self.setState({ ya: num(e.target.value) }); },
+      startSec: function () { self.setState({ drag: { t: 'sec' } }); },
+      move: function (e) {
+        var dg = self.state.drag; if (!dg) return; var o = self.pt(e.currentTarget, e); if (!o) return;
+        if (dg.t === 'sec') { self.setState({ ya: Math.max(1, Math.min(109, Math.round(o.y * 2) / 2)) }); return; }
+        var pp = self.state.pads.slice(), p = pp[dg.i], w = p.r[2] - p.r[0], h = p.r[3] - p.r[1];
+        var x0 = Math.max(5, Math.min(155 - w, Math.round(o.x - dg.ox))), y0 = Math.max(5, Math.min(105 - h, Math.round(o.y - dg.oy)));
+        pp[dg.i] = Object.assign({}, p, { r: [x0, y0, x0 + w, y0 + h] }); self.setState({ pads: pp });
+      },
+      stop: function () { if (self.state.drag) self.setState({ drag: null }); },
+      cur: s.drag ? 'grabbing' : 'default',
+      balance: function () {
+        var base = self.state.pads, lo = -6, hi = 6, cell = 1;
+        for (var it = 0; it < 30; it++) { var m = (lo + hi) / 2, RR = ARZ.grid(Object.assign({}, self.state, { pads: base.map(function (p) { return Object.assign({}, p, { z: p.z + m }); }) }), cell); if (RR.Vc - RR.Vf > 0) lo = m; else hi = m; }
+        var off = Math.round(lo * 100) / 100;
+        self.setState({ pads: base.map(function (p) { return Object.assign({}, p, { z: Math.round((p.z + off) * 100) / 100 }); }) });
+      },
+      saveAlt: function () {
+        var RR = self.model(0.5), n = String.fromCharCode(65 + self.state.alts.length);
+        self.setState({ alts: self.state.alts.concat([{ n: 'Alternatif ' + n, pads: JSON.parse(JSON.stringify(self.state.pads)), Vc: RR.Vc, Vf: RR.Vf, wallH: RR.wallH, days: self.days(RR) }]) });
+      },
+      alts: alts, hasAlts: alts.length > 0,
+      sg: sg, sd: sd, cutP: cutP, fillP: fillP, wallP: wallP,
+      Vc: fmt(R.Vc, 1), Vf: fmt(R.Vf, 1), net: fmt(net, 1), netTag: net >= 0 ? 'fazla kazı (döküm)' : 'eksik (ödünç malzeme)', Ac: fmt(R.Ac, 0), Af: fmt(R.Af, 0), prec: R.c < 1 ? '0.50 m ağ' : '1.00 m ağ (sürüklerken)',
+      errs: errs.map(function (t) { return { t: t }; }), warns: warns.map(function (t) { return { t: t }; }), oks: oks.map(function (t) { return { t: t }; }),
+      nEx: s.nEx, rate: s.rate, hours: s.hours, rot: s.rot, tv: s.t,
+      setNEx: function (e) { self.setState({ nEx: num(e.target.value) }); }, setRate: function (e) { self.setState({ rate: num(e.target.value) }); }, setHours: function (e) { self.setState({ hours: num(e.target.value) }); },
+      setRot: function (e) { self.setState({ rot: num(e.target.value) }); }, setT: function (e) { self.setState({ t: num(e.target.value), playing: false }); if (self.timer) { clearInterval(self.timer); self.timer = null; } },
+      play: function () {
+        if (self.timer) { clearInterval(self.timer); self.timer = null; self.setState({ playing: false }); return; }
+        if (reduce) { self.setState({ t: 1 }); return; }
+        var t0 = self.state.t >= 1 ? 0 : self.state.t; self.setState({ t: t0, playing: true });
+        self.timer = setInterval(function () { var nt = Math.min(1, self.state.t + 0.01); self.setState({ t: nt }); if (nt >= 1) { clearInterval(self.timer); self.timer = null; self.setState({ playing: false }); } }, 60);
+      },
+      playT: s.playing ? 'Durdur' : 'Oynat',
+      nExT: s.nEx + ' adet', rateT: s.rate + ' m³/saat', hoursT: s.hours + ' saat/gün', prodT: fmt(P, 0) + ' m³/gün', rotT: s.rot + '°',
+      TT: T.toFixed(1), nowT: now.toFixed(1), pctT: (s.t * 100).toFixed(0),
+      VeT: fmt(st.Ve, 0), VpT: fmt(st.Vp, 0), LcT: st.Ve > 0 && st.Ve < R2.Vc ? st.Lc.toFixed(2) + ' m' : '—', LfT: st.Vp > 0 && st.Vp < R2.Vf ? st.Lf.toFixed(2) + ' m' : '—',
+      mc: mc, mf: mf, nowX: XT(now), dayTicks: (function () { var o = []; var step = T > 20 ? 5 : (T > 8 ? 2 : 1); for (var dd = 0; dd <= T + 1e-9; dd += step) o.push({ x: XT(dd), t: dd + '' }); return o; })(),
+      VcS: fmt(R2.Vc, 0), VfS: fmt(R2.Vf, 0),
+      sdv: s.sd * 100, sdT: '%' + (s.sd * 100).toFixed(1), setSd: function (e) { self.setState({ sd: num(e.target.value) / 100 }); },
+      cap: s.cap, capT: s.cap + ' m³', setCap: function (e) { self.setState({ cap: num(e.target.value) }); },
+      hArr: hArr, hRows: hRows, avgT: fmt(HL.avg, 0) + ' m', tripsIn: fmt(tripsIn, 0), tripsEx: fmt(tripsEx, 0), trucks: trucks, cycT: cyc.toFixed(1) + ' dk',
+      gX: X(HL.gate[0]), gY: Y(HL.gate[1])
+    };
+  }
+  pt(svg, e) { if (!svg || !svg.createSVGPoint) return null; var P = svg.createSVGPoint(); P.x = e.clientX; P.y = e.clientY; var m = svg.getScreenCTM(); if (!m) return null; var o = P.matrixTransform(m.inverse()); return { x: o.x / 5, y: (550 - o.y) / 5 }; }
+}
+
+</script>
+</body>
+</html>

@@ -1,0 +1,389 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Yol modülü</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0D1014}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.sec{font:600 11px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8C96A1;margin:8px 0 4px}
+.ctl{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid #252C35;border-radius:8px;background:#14181E}
+.ctl label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#C2CBD4}
+.ctl input[type=range]{width:100%;accent-color:#F5A524}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #20262E;font-size:12px}
+.kv span:first-child{color:#8C96A1}
+.btn{height:30px;padding:0 12px;border:1px solid #2C343E;border-radius:6px;background:transparent;color:#D5DDE5;font:500 12px Inter,sans-serif;cursor:pointer}
+.ph{display:flex;gap:14px;align-items:baseline;font-size:12px;padding:6px 12px 0}
+.msg{padding:7px 10px;margin-bottom:5px;border-radius:6px;font-size:12px;line-height:1.4}
+</style>
+</helmet>
+<div style="width:100%;min-height:1000px;display:flex;flex-direction:column;background:#0D1014;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:46px;padding:4px 14px;background:#14181E;border-bottom:1px solid #252C35">
+<div style="width:22px;height:22px;border-radius:5px;background:#F5A524;color:#0D1014;display:grid;place-items:center;font-weight:700;font-size:11px">P</div>
+<div style="font-size:13px;font-weight:600">PegaXCad+ · Yol</div>
+<div style="font-size:12px;color:#8C96A1">PROJE1_SINCAN › Bağlantı yolu Y-1</div>
+<span style="display:flex;align-items:center;gap:6px;font-size:11px;color:#3FB950;border:1px solid #23462B;border-radius:999px;padding:3px 10px"><span style="width:7px;height:7px;border-radius:50%;background:#3FB950"></span>Dinamik · tek model</span>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn">En kesit paftaları</button><button class="btn">Aplikasyon tablosu</button><button class="btn" style="border:0;background:#F5A524;color:#0D1014;font-weight:600">Çizime işle</button></div>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+<aside aria-label="Tasarım parametreleri" style="flex:0 0 270px;padding:10px 14px 16px;background:#11151A;border-right:1px solid #252C35;display:flex;flex-direction:column;gap:8px">
+<div class="sec">Tasarım kriteri</div>
+<div class="ctl"><label for="v">Tasarım hızı<select id="v" value="{{V}}" onChange="{{setV}}" style="height:28px;border:1px solid #2C343E;border-radius:5px;background:#0D1014;color:#E6EDF3;font:12px 'JetBrains Mono',monospace;padding:0 6px"><option value="50">50 km/s</option><option value="60">60 km/s</option><option value="70">70 km/s</option><option value="80">80 km/s</option><option value="90">90 km/s</option></select></label>
+<div style="font-size:11px;color:#8C96A1;line-height:1.5">e<sub>maks</sub> %8 · boyuna eğim sınırı %6 · AASHTO sürtünme ve K değerleri</div></div>
+<div class="sec">Yatay geometri</div>
+<div class="ctl"><label for="r">Kurb yarıçapı R <b class="mono">{{RT}}</b></label><input id="r" type="range" min="150" max="800" step="10" value="{{R}}" onChange="{{setR}}">
+<label for="ls">Klotoid boyu Ls <b class="mono">{{LsT}}</b></label><input id="ls" type="range" min="0" max="200" step="5" value="{{Ls}}" onChange="{{setLs}}">
+<div style="font-size:11px;color:#8C96A1;line-height:1.5">PI noktasını planda sürükleyerek güzergahı değiştir.</div></div>
+<div class="sec">Düşey geometri</div>
+<div class="ctl"><label for="z">PVI kırmızı kotu <b class="mono">{{zT}}</b></label><input id="z" type="range" min="925" max="960" step="0.1" value="{{zpvi}}" onChange="{{setZ}}">
+<label for="lv">Düşey kurb boyu L <b class="mono">{{LvT}}</b></label><input id="lv" type="range" min="40" max="500" step="10" value="{{Lv}}" onChange="{{setLv}}">
+<button class="btn" onClick="{{balance}}" style="margin-top:4px;border-color:#2E5A6E;color:#8FDDF5">Kazı ve dolguyu dengele</button></div>
+<div class="sec">Tip kesit</div>
+<div style="padding:10px 12px;border:1px solid #252C35;border-radius:8px;background:#14181E;font-size:12px;line-height:1.6;color:#C2CBD4">2 × 3.50 m şerit + 2 × 1.00 m banket<br>Bombe %2.5 · dever klotoid boyunca<br>Yarma şevi 1 : 1 · dolgu şevi 1.5 : 1</div>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;background:#0A0C10">
+<svg viewBox="0 0 860 350" onPointerMove="{{movePlan}}" onPointerUp="{{stop}}" onPointerLeave="{{stop}}" style="width:100%;height:auto;display:block;touch-action:none;cursor:{{cur}}" role="img" aria-label="Plan: eş yükselti eğrileri, güzergah, koridor kazı ve dolgu alanları, PI noktası">
+<path d="{{cMinor}}" fill="none" stroke="#22364A" stroke-width=".7"></path>
+<path d="{{cMajor}}" fill="none" stroke="#3A5F80" stroke-width="1.1"></path>
+<path d="{{cutQ}}" fill="rgba(245,165,36,.28)"></path>
+<path d="{{fillQ}}" fill="rgba(30,91,216,.35)"></path>
+<path d="{{dayL}}" fill="none" stroke="#8C6A2E" stroke-width=".8"></path>
+<path d="{{dayR}}" fill="none" stroke="#8C6A2E" stroke-width=".8"></path>
+<path d="{{edgeL}}" fill="none" stroke="#9AA4AF" stroke-width=".9"></path>
+<path d="{{edgeR}}" fill="none" stroke="#9AA4AF" stroke-width=".9"></path>
+<path d="{{tanL}}" fill="none" stroke="#5E6873" stroke-width=".9" stroke-dasharray="6 4"></path>
+<path d="{{segT}}" fill="none" stroke="#E6EDF3" stroke-width="1.8"></path>
+<path d="{{segS}}" fill="none" stroke="#F5A524" stroke-width="2.4"></path>
+<path d="{{segC}}" fill="none" stroke="#4CC9F0" stroke-width="2.4"></path>
+<path d="{{ticks}}" stroke="#E6EDF3" stroke-width="1"></path>
+<g fill="#E6EDF3" font-family="JetBrains Mono" font-size="9" text-anchor="middle" stroke="#0A0C10" stroke-width="3" paint-order="stroke"><text x="{{aX}}" y="{{aY}}" dy="18">0+000</text><text x="{{k5x}}" y="{{k5y}}">0+500</text><text x="{{k10x}}" y="{{k10y}}">1+000</text></g>
+<g fill="#0A0C10" stroke="#F5A524" stroke-width="1.4"><circle cx="{{tsx}}" cy="{{tsy}}" r="3.5"></circle><circle cx="{{stx}}" cy="{{sty}}" r="3.5"></circle></g>
+<g fill="#0A0C10" stroke="#4CC9F0" stroke-width="1.4"><circle cx="{{scx}}" cy="{{scy}}" r="3.5"></circle><circle cx="{{csx}}" cy="{{csy}}" r="3.5"></circle></g>
+<g fill="#C2CBD4" font-family="Inter" font-size="9" font-weight="600" text-anchor="middle" stroke="#0A0C10" stroke-width="3" paint-order="stroke"><text x="{{tsx}}" y="{{tsly}}">TS</text><text x="{{scx}}" y="{{scly}}">SC</text><text x="{{csx}}" y="{{csly}}">CS</text><text x="{{stx}}" y="{{stly}}">ST</text></g>
+<circle cx="{{piX}}" cy="{{piY}}" r="9" fill="rgba(245,165,36,.2)" stroke="#F5A524" stroke-width="2" style="cursor:move" onPointerDown="{{startPI}}"></circle>
+<text x="{{piX}}" y="{{piTy}}" text-anchor="middle" fill="#F5A524" font-family="Inter" font-size="10" font-weight="700" pointer-events="none">PI</text>
+<g font-family="Inter" font-size="10"><rect x="14" y="12" width="250" height="22" rx="5" fill="#14181E" stroke="#2C343E"></rect>
+<path d="M24 23h16" stroke="#E6EDF3" stroke-width="2"></path><text x="44" y="27" fill="#C2CBD4">Doğru</text>
+<path d="M88 23h16" stroke="#F5A524" stroke-width="2.4"></path><text x="108" y="27" fill="#C2CBD4">Klotoid</text>
+<path d="M156 23h16" stroke="#4CC9F0" stroke-width="2.4"></path><text x="176" y="27" fill="#C2CBD4">Daire</text>
+<rect x="212" y="18" width="10" height="10" fill="rgba(245,165,36,.5)"></rect><rect x="226" y="18" width="10" height="10" fill="rgba(30,91,216,.6)"></rect><text x="240" y="27" fill="#C2CBD4">K/D</text></g>
+<g stroke="#C2CBD4" stroke-width="1.3" fill="none"><path d="M770 330v5h60v-5M800 332v3"></path></g>
+<g fill="#C2CBD4" font-family="JetBrains Mono" font-size="9"><text x="767" y="346">0</text><text x="818" y="346">100 m</text></g>
+</svg>
+
+<div class="ph" style="border-top:1px solid #252C35;background:#11151A"><b style="font-weight:600">Boy profil</b><span style="color:#8C96A1">düşey 10× abartılı · PVI'yı yukarı/aşağı sürükle</span></div>
+<svg viewBox="0 0 860 200" onPointerMove="{{moveProf}}" onPointerUp="{{stop}}" onPointerLeave="{{stop}}" style="width:100%;height:auto;display:block;background:#11151A;touch-action:none;cursor:{{cur}}" role="img" aria-label="Boy profil: zemin, kırmızı kot çizgisi ve düşey kurb">
+<path d="{{kmGrid}}" stroke="#1A2028" stroke-width="1"></path>
+<g stroke="#20262E" stroke-width="1"><path d="M60 157H844M60 129H844M60 101H844M60 73H844M60 45H844M60 17H844"></path></g>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="14" y="160">933</text><text x="14" y="132">938</text><text x="14" y="104">943</text><text x="14" y="76">948</text><text x="14" y="48">953</text><text x="14" y="20">958</text></g>
+<path d="{{pg}}" fill="none" stroke="#9AA4AF" stroke-width="1.3"></path>
+<path d="{{tan}}" fill="none" stroke="#5E6873" stroke-width=".9" stroke-dasharray="6 4"></path>
+<path d="{{pd}}" fill="none" stroke="#FF5A5A" stroke-width="2"></path>
+<path d="{{vc}}" fill="none" stroke="#FFB4B4" stroke-width="3"></path>
+<circle cx="{{pviX}}" cy="{{pviY}}" r="8" fill="rgba(255,90,90,.25)" stroke="#FF5A5A" stroke-width="2" style="cursor:ns-resize" onPointerDown="{{startPVI}}"></circle>
+<g font-family="JetBrains Mono" font-size="10" fill="#FF8A8A" text-anchor="middle" stroke="#11151A" stroke-width="3" paint-order="stroke"><text x="{{g1x}}" y="{{g1y}}">{{g1T}}</text><text x="{{g2x}}" y="{{g2y}}">{{g2T}}</text><text x="{{pviX}}" y="{{pviTy}}">PVI · L {{LvEff}} · K {{KT}}</text></g>
+<g font-family="Inter" font-size="9" fill="#8C96A1"><text x="700" y="194">— zemin</text><text x="760" y="194" fill="#FF8A8A">— kırmızı kot</text></g>
+</svg>
+
+<div class="ph" style="border-top:1px solid #252C35;background:#11151A"><b style="font-weight:600">Dever diyagramı</b><span style="color:#8C96A1">şerit enine eğimi, kenar yükselirse +</span></div>
+<svg viewBox="0 0 860 112" style="width:100%;height:auto;display:block;background:#11151A" role="img" aria-label="Dever diyagramı">
+<path d="{{keyLines}}" stroke="#2C343E" stroke-width="1" stroke-dasharray="3 3"></path>
+<path d="M60 55H844" stroke="#3A434E" stroke-width="1"></path>
+<path d="M60 43.75H844M60 66.25H844" stroke="#20262E" stroke-width="1" stroke-dasharray="4 4"></path>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="14" y="47">+2.5</text><text x="14" y="58">0</text><text x="14" y="69">−2.5</text></g>
+<path d="{{dL}}" fill="none" stroke="#B48CFF" stroke-width="1.8"></path>
+<path d="{{dR}}" fill="none" stroke="#3FB950" stroke-width="1.8"></path>
+<g fill="#8C96A1" font-family="Inter" font-size="9" font-weight="600" text-anchor="middle"><text x="{{tsPx}}" y="108">TS</text><text x="{{scPx}}" y="108">SC</text><text x="{{csPx}}" y="108">CS</text><text x="{{stPx}}" y="108">ST</text></g>
+<text x="{{eTx}}" y="{{eTy}}" text-anchor="middle" fill="#E6EDF3" font-family="JetBrains Mono" font-size="10">e = {{eT}}</text>
+<g font-family="Inter" font-size="9"><text x="700" y="12" fill="#B48CFF">— sol şerit</text><text x="770" y="12" fill="#3FB950">— sağ şerit</text></g>
+</svg>
+
+<div class="ph" style="border-top:1px solid #252C35;background:#11151A"><b style="font-weight:600">Brückner (kütle) diyagramı</b><span style="color:#8C96A1">birikimli kazı − dolgu, katsayılar 1.0</span></div>
+<svg viewBox="0 0 860 150" style="width:100%;height:auto;display:block;background:#11151A" role="img" aria-label="Brückner diyagramı">
+<path d="{{kmGrid}}" stroke="#1A2028" stroke-width="1"></path>
+<path d="M60 75H844" stroke="#3A434E" stroke-width="1"></path>
+<path d="{{bk}}" fill="none" stroke="#F5A524" stroke-width="2"></path>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="14" y="78">0</text><text x="60" y="146">0+000</text><text x="312" y="146">0+500</text><text x="592" y="146">1+000</text></g>
+<g fill="#C2CBD4" font-family="JetBrains Mono" font-size="10"><text x="660" y="20">maks {{bMax}} m³</text><text x="660" y="34">min {{bMin}} m³</text></g>
+</svg>
+</main>
+
+<aside aria-label="Sonuçlar" style="flex:0 0 300px;padding:10px 14px 16px;background:#11151A;border-left:1px solid #252C35">
+<div class="sec">Kontroller · anlık</div>
+<sc-for list="{{errs}}" as="m" hint-placeholder-count="0"><div class="msg" style="border:1px solid #6B2A1C;background:#24120C;color:#FF8A6B">{{m.t}}</div></sc-for>
+<sc-for list="{{warns}}" as="m" hint-placeholder-count="0"><div class="msg" style="border:1px solid #6B4E16;background:#221A0C;color:#F5C26B">{{m.t}}</div></sc-for>
+<sc-for list="{{oks}}" as="m" hint-placeholder-count="3"><div class="msg" style="border:1px solid #23462B;background:#0F1F14;color:#7EE2A0">{{m.t}}</div></sc-for>
+<div class="sec">Yatay geometri</div>
+<div class="kv"><span>Sapma açısı Δ</span><span class="mono">{{DT}}</span></div>
+<div class="kv"><span>Teğet boyu T</span><span class="mono">{{TT}}</span></div>
+<div class="kv"><span>Daire yayı Lc</span><span class="mono">{{LcT}}</span></div>
+<div class="kv"><span>Klotoid parametresi A</span><span class="mono">{{AT}}</span></div>
+<div class="kv"><span>Dever e</span><span class="mono">{{eT2}}</span></div>
+<div class="kv"><span>Toplam uzunluk</span><span class="mono">{{LenT}}</span></div>
+<div class="kv"><span>TS · SC</span><span class="mono">{{kTS}} · {{kSC}}</span></div>
+<div class="kv"><span>CS · ST</span><span class="mono">{{kCS}} · {{kST}}</span></div>
+<div class="sec">Düşey geometri</div>
+<div class="kv"><span>Eğimler</span><span class="mono">{{g1T}} → {{g2T}}</span></div>
+<div class="kv"><span>PVI</span><span class="mono">{{kPVI}} · {{zT}}</span></div>
+<div class="kv"><span>{{vType}} kurbu</span><span class="mono">L {{LvEff}} · K {{KT}}</span></div>
+<div class="sec">Toprak işleri</div>
+<div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px">
+<div style="padding:10px;border-radius:7px;background:#1F1808;border:1px solid #5C4410"><div style="font-size:11px;color:#F5C26B">Kazı</div><div class="mono" style="font-size:15px;margin-top:2px">{{Vc}} m³</div></div>
+<div style="padding:10px;border-radius:7px;background:#0C1630;border:1px solid #22407F"><div style="font-size:11px;color:#9DB8FF">Dolgu</div><div class="mono" style="font-size:15px;margin-top:2px">{{Vf}} m³</div></div>
+</div>
+<div class="kv" style="margin-top:6px"><span>Fark</span><span class="mono">{{Vn}} m³ · {{nTag}}</span></div>
+<div style="margin-top:10px;font-size:11px;line-height:1.5;color:#8C96A1">Klotoid: seri açılımı · dever AASHTO yöntem 1 (1/R ile orantılı) · kesitler 20 m'de, alanlar 0.10 m adımla · hacim ortalama alan yöntemi.</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+var YOL = (function () {
+  var A = [0, 0], B = [1250, 60];
+  function ground(x, y) { return 940 + 0.010 * x - 0.012 * y + 5 * Math.sin(x / 140) + 3 * Math.cos((x + 0.6 * y) / 95); }
+  // AASHTO side friction (metric) and sight-distance K values
+  var FTAB = { 50: 0.16, 60: 0.15, 70: 0.14, 80: 0.14, 90: 0.13 };
+  var KCREST = { 50: 7, 60: 11, 70: 17, 80: 26, 90: 39 };
+  var KSAG = { 50: 13, 60: 18, 70: 23, 80: 30, 90: 38 };
+  var EMAX = 0.08, NC = 0.025, GMAX = 0.06, HW = 4.5, NCUT = 1.0, NFILL = 1.5, DS = 20;
+
+  function hesap(P) {
+    var out = { err: [], warn: [], ok: [] };
+    var V = P.V, R = P.R, f = FTAB[V];
+    var u1x = P.pix - A[0], u1y = P.piy - A[1], d1 = Math.hypot(u1x, u1y); u1x /= d1; u1y /= d1;
+    var u2x = B[0] - P.pix, u2y = B[1] - P.piy, d2 = Math.hypot(u2x, u2y); u2x /= d2; u2y /= d2;
+    var cr = u1x * u2y - u1y * u2x, turn = cr >= 0 ? 1 : -1;
+    var D = Math.acos(Math.max(-1, Math.min(1, u1x * u2x + u1y * u2y)));
+    var Ls = P.Ls;
+    if (Ls > 0.95 * R * D) { out.err.push('Klotoidler üst üste biniyor: Ls en fazla ' + (0.95 * R * D).toFixed(0) + ' m olabilir'); Ls = 0.95 * R * D; }
+    var th = Ls / (2 * R);
+    var p = Ls > 0 ? Ls * Ls / (24 * R) - Math.pow(Ls, 4) / (2688 * R * R * R) : 0;
+    var k = Ls > 0 ? Ls / 2 - Math.pow(Ls, 3) / (240 * R * R) : 0;
+    var T = (R + p) * Math.tan(D / 2) + k;
+    if (T > d1 - 20 || T > d2 - 20) out.err.push('Teğet boyu (' + T.toFixed(1) + ' m) PI ile uç noktalar arasına sığmıyor');
+    var n1x = -u1y * turn, n1y = u1x * turn, n2x = -u2y * turn, n2y = u2x * turn;
+    var TS = [P.pix - u1x * T, P.piy - u1y * T], ST = [P.pix + u2x * T, P.piy + u2y * T];
+    var Lc = R * (D - 2 * th);
+    var sTS = Math.hypot(TS[0] - A[0], TS[1] - A[1]), sSC = sTS + Ls, sCS = sSC + Lc, sST = sCS + Ls;
+    var sEnd = sST + Math.hypot(B[0] - ST[0], B[1] - ST[1]);
+    function spl(l) { return [l - Math.pow(l, 5) / (40 * R * R * Ls * Ls), Math.pow(l, 3) / (6 * R * Ls) - Math.pow(l, 7) / (336 * R * R * R * Ls * Ls * Ls)]; }
+    function pos(s) {
+      if (s <= sTS) return [A[0] + u1x * s, A[1] + u1y * s];
+      if (s <= sSC) { var q = spl(s - sTS); return [TS[0] + u1x * q[0] + n1x * q[1], TS[1] + u1y * q[0] + n1y * q[1]]; }
+      if (s <= sCS) {
+        var t = th + (s - sSC) / R, lx = k + R * Math.sin(t), ly = R + p - R * Math.cos(t);
+        return [TS[0] + u1x * lx + n1x * ly, TS[1] + u1y * lx + n1y * ly];
+      }
+      if (s <= sST) { var q2 = spl(sST - s); return [ST[0] - u2x * q2[0] + n2x * q2[1], ST[1] - u2y * q2[0] + n2y * q2[1]]; }
+      return [ST[0] + u2x * (s - sST), ST[1] + u2y * (s - sST)];
+    }
+    function seg(s) { return s < sTS ? 'T' : s < sSC ? 'S' : s < sCS ? 'C' : s < sST ? 'S' : 'T'; }
+    // superelevation (slope away from centreline, per side; + = edge higher)
+    var e = Math.max(NC, Math.min(EMAX, EMAX * (V * V / (127 * (EMAX + f))) / R));
+    function sup(s) {
+      var fr;
+      if (s <= sTS || s >= sST) fr = 0; else if (s >= sSC && s <= sCS) fr = 1; else fr = s < sSC ? (s - sTS) / Math.max(Ls, 1e-9) : (sST - s) / Math.max(Ls, 1e-9);
+      if (Ls === 0) fr = (s > sTS && s < sST) ? 1 : 0;
+      var so = -NC + (e + NC) * fr, si = -Math.max(NC, so);
+      return turn > 0 ? { L: si, R: so } : { L: so, R: si };
+    }
+    // profile
+    var zA = Math.round(ground(A[0], A[1]) * 10) / 10, zB = Math.round(ground(B[0], B[1]) * 10) / 10;
+    var sP = sEnd / 2, zP = P.zpvi, L = P.Lv;
+    var g1 = (zP - zA) / sP, g2 = (zB - zP) / (sEnd - sP);
+    if (L > 2 * Math.min(sP, sEnd - sP) - 20) { out.err.push('Düşey kurb boyu profile sığmıyor'); L = 2 * Math.min(sP, sEnd - sP) - 20; }
+    var sB = sP - L / 2;
+    function prof(s) {
+      if (s <= sB) return zA + g1 * s;
+      if (s >= sP + L / 2) return zP + g2 * (s - sP);
+      var x = s - sB; return zA + g1 * sB + g1 * x + (g2 - g1) / (2 * L) * x * x;
+    }
+    // stations, sections, volumes
+    var st = [];
+    for (var s = 0; s <= sEnd + 1e-6; s += DS) st.push(s);
+    if (sEnd - st[st.length - 1] > 0.5) st.push(sEnd);
+    var secs = st.map(function (s) {
+      var a = pos(Math.max(0, s - 0.5)), b = pos(Math.min(sEnd, s + 0.5)), hx = b[0] - a[0], hy = b[1] - a[1], hl = Math.hypot(hx, hy);
+      var nx = -hy / hl, ny = hx / hl, c = pos(s), zc = prof(s), su = sup(s);
+      function side(sg, slope) {
+        var ex = c[0] + nx * HW * sg, ey = c[1] + ny * HW * sg, ze = zc + slope * HW, gz = ground(ex, ey), cut = gz > ze, n = cut ? NCUT : NFILL;
+        function h(t) { return (cut ? ze + t / n : ze - t / n) - ground(ex + nx * sg * t, ey + ny * sg * t); }
+        var t = 0, prev = h(0);
+        if (Math.abs(prev) > 1e-9) {
+          for (var i = 1; i <= 800; i++) { var tt = i * 0.1, hv = h(tt); if ((hv > 0) !== (prev > 0)) { var lo = tt - 0.1, hi = tt; for (var j = 0; j < 30; j++) { var m = (lo + hi) / 2; if ((h(m) > 0) === (prev > 0)) lo = m; else hi = m; } t = hi; break; } t = tt; }
+        }
+        // area between design and ground on this side
+        var ca = 0, fa = 0, dx = 0.1, off;
+        for (off = dx / 2; off < HW + t; off += dx) {
+          var zd = off <= HW ? zc + slope * off : (cut ? ze + (off - HW) / n : ze - (off - HW) / n);
+          var d = zd - ground(c[0] + nx * off * sg, c[1] + ny * off * sg);
+          if (d > 0) fa += d * dx; else ca -= d * dx;
+        }
+        return { cut: cut, t: t, edge: [ex, ey], day: [ex + nx * sg * t, ey + ny * sg * t], ca: ca, fa: fa, ze: ze, gz: gz };
+      }
+      var l = side(1, su.L), r = side(-1, su.R);
+      return { s: s, c: c, zc: zc, gz: ground(c[0], c[1]), L: l, R: r, ca: l.ca + r.ca, fa: l.fa + r.fa };
+    });
+    var Vc = 0, Vf = 0, M = [0], mmax = 0, mmin = 0;
+    for (var i = 1; i < secs.length; i++) {
+      var dl = secs[i].s - secs[i - 1].s, vc = dl * (secs[i].ca + secs[i - 1].ca) / 2, vf = dl * (secs[i].fa + secs[i - 1].fa) / 2;
+      Vc += vc; Vf += vf; var m = M[i - 1] + vc - vf; M.push(m); mmax = Math.max(mmax, m); mmin = Math.min(mmin, m);
+    }
+    // checks
+    var Rmin = V * V / (127 * (EMAX + f));
+    if (R < Rmin) out.err.push('R = ' + R + ' m, V = ' + V + ' km/s için en az ' + Math.ceil(Rmin) + ' m olmalı'); else out.ok.push('Yarıçap ≥ ' + Math.ceil(Rmin) + ' m (V = ' + V + ')');
+    var Ap = Math.sqrt(R * Ls);
+    if (Ls === 0) out.warn.push('Klotoid yok: dever geçişi için geçiş eğrisi gerekli');
+    else if (Ap < R / 3 || Ap > R) out.warn.push('Klotoid parametresi A = ' + Ap.toFixed(0) + ', R/3 ≤ A ≤ R aralığı dışında'); else out.ok.push('A = ' + Ap.toFixed(0) + ' (R/3 ≤ A ≤ R)');
+    var gm = Math.max(Math.abs(g1), Math.abs(g2));
+    if (gm > GMAX) out.err.push('Boyuna eğim %' + (gm * 100).toFixed(2) + ', proje sınırı %' + (GMAX * 100).toFixed(0)); else out.ok.push('Boyuna eğim ≤ %' + (GMAX * 100).toFixed(0));
+    var Ad = Math.abs(g2 - g1) * 100, crest = g2 < g1, K = Ad > 1e-6 ? L / Ad : Infinity, Kmin = crest ? KCREST[V] : KSAG[V];
+    if (K < Kmin) out.err.push((crest ? 'Tepe' : 'Çukur') + ' kurbu K = ' + K.toFixed(1) + ', en az ' + Kmin + ' (görüş mesafesi)'); else out.ok.push((crest ? 'Tepe' : 'Çukur') + ' kurbu K = ' + (isFinite(K) ? K.toFixed(1) : '∞') + ' ≥ ' + Kmin);
+    out.geo = { D: D, turn: turn, T: T, Ls: Ls, Lc: Lc, p: p, k: k, e: e, A: Ap, Rmin: Rmin, TS: TS, ST: ST, sTS: sTS, sSC: sSC, sCS: sCS, sST: sST, sEnd: sEnd, pSC: pos(sSC), pCS: pos(sCS) };
+    out.pro = { zA: zA, zB: zB, sP: sP, zP: zP, L: L, g1: g1, g2: g2, K: K, Kmin: Kmin, crest: crest };
+    out.pos = pos; out.seg = seg; out.sup = sup; out.prof = prof; out.secs = secs; out.M = M; out.Vc = Vc; out.Vf = Vf; out.mmax = mmax; out.mmin = mmin; out.ground = ground;
+    return out;
+  }
+  function contours() {
+    var x0 = -40, y0 = -60, dx = 10, nx = 137, ny = 57, Z = [];
+    for (var j = 0; j <= ny; j++) { Z.push([]); for (var i = 0; i <= nx; i++) Z[j].push(ground(x0 + i * dx, y0 + j * dx)); }
+    var minor = [], major = [];
+    for (var lev = 920; lev <= 970; lev += 2) {
+      var arr = lev % 10 === 0 ? major : minor;
+      for (var j2 = 0; j2 < ny; j2++) for (var i2 = 0; i2 < nx; i2++) {
+        var c = [[i2, j2], [i2 + 1, j2], [i2 + 1, j2 + 1], [i2, j2 + 1]], pts = [];
+        for (var e = 0; e < 4; e++) {
+          var a = c[e], b = c[(e + 1) % 4], za = Z[a[1]][a[0]], zb = Z[b[1]][b[0]];
+          if ((za - lev) * (zb - lev) < 0) { var t = (lev - za) / (zb - za); pts.push([x0 + (a[0] + (b[0] - a[0]) * t) * dx, y0 + (a[1] + (b[1] - a[1]) * t) * dx]); }
+        }
+        if (pts.length >= 2) arr.push([pts[0], pts[1]]);
+        if (pts.length === 4) arr.push([pts[2], pts[3]]);
+      }
+    }
+    return { minor: minor, major: major };
+  }
+  return { hesap: hesap, contours: contours, A: A, B: B, ground: ground };
+})();
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { V: 80, R: 350, Ls: 90, pix: 620, piy: 330, zpvi: 942.0, Lv: 200, drag: null };
+    function X(x) { return (30 + (x + 20) * 0.6).toFixed(1); }
+    function Y(y) { return (340 - (y + 40) * 0.6).toFixed(1); }
+    var c = YOL.contours();
+    function path(a) { return a.map(function (s) { return 'M' + X(s[0][0]) + ' ' + Y(s[0][1]) + 'L' + X(s[1][0]) + ' ' + Y(s[1][1]); }).join(''); }
+    this.cMinor = path(c.minor); this.cMajor = path(c.major);
+  }
+  renderVals() {
+    var s = this.state, self = this, r = YOL.hesap(s), g = r.geo, pr = r.pro;
+    function X(x) { return (30 + (x + 20) * 0.6).toFixed(1); }
+    function Y(y) { return (340 - (y + 40) * 0.6).toFixed(1); }
+    function PX(t) { return (60 + t * 0.56).toFixed(1); }
+    function PZ(z) { return (185 - (z - 928) * 5.6).toFixed(1); }
+    function DY(v) { return (55 - v * 450).toFixed(1); }
+    function fmt(v, d) { var p = Math.abs(v).toFixed(d).split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' '); return (v < 0 ? '−' : '') + p.join('.'); }
+    function km(t) { var k = Math.floor(t / 1000), m = t - k * 1000, ms = m.toFixed(2); while (ms.length < 6) ms = '0' + ms; return k + '+' + ms; }
+    function pct(v) { return (v >= 0 ? '+' : '−') + '%' + Math.abs(v * 100).toFixed(2); }
+    // centreline by element type
+    var segT = '', segS = '', segC = '', last = null;
+    for (var t = 0; t <= g.sEnd; t += 4) {
+      var p = r.pos(Math.min(t, g.sEnd)), q = r.pos(Math.min(t + 4, g.sEnd)), ty = r.seg(t + 2);
+      var sg = 'M' + X(p[0]) + ' ' + Y(p[1]) + 'L' + X(q[0]) + ' ' + Y(q[1]);
+      if (ty === 'T') segT += sg; else if (ty === 'S') segS += sg; else segC += sg;
+    }
+    var cutQ = '', fillQ = '', edgeL = '', edgeR = '', dayL = '', dayR = '';
+    for (var i = 0; i < r.secs.length; i++) {
+      var a = r.secs[i];
+      edgeL += (i ? 'L' : 'M') + X(a.L.edge[0]) + ' ' + Y(a.L.edge[1]);
+      edgeR += (i ? 'L' : 'M') + X(a.R.edge[0]) + ' ' + Y(a.R.edge[1]);
+      dayL += (i ? 'L' : 'M') + X(a.L.day[0]) + ' ' + Y(a.L.day[1]);
+      dayR += (i ? 'L' : 'M') + X(a.R.day[0]) + ' ' + Y(a.R.day[1]);
+      if (i === 0) continue;
+      var b = r.secs[i - 1];
+      ['L', 'R'].forEach(function (sd) {
+        var q2 = 'M' + X(b[sd].edge[0]) + ' ' + Y(b[sd].edge[1]) + 'L' + X(b[sd].day[0]) + ' ' + Y(b[sd].day[1]) + 'L' + X(a[sd].day[0]) + ' ' + Y(a[sd].day[1]) + 'L' + X(a[sd].edge[0]) + ' ' + Y(a[sd].edge[1]) + 'Z';
+        if (a[sd].cut) cutQ += q2; else fillQ += q2;
+      });
+    }
+    var ticks = '';
+    for (var kk = 100; kk < g.sEnd; kk += 100) {
+      var c0 = r.pos(kk), c1 = r.pos(kk + 0.5), hx = c1[0] - c0[0], hy = c1[1] - c0[1], hl = Math.hypot(hx, hy), nx = -hy / hl * 6, ny = hx / hl * 6;
+      ticks += 'M' + X(c0[0] - nx) + ' ' + Y(c0[1] - ny) + 'L' + X(c0[0] + nx) + ' ' + Y(c0[1] + ny);
+    }
+    function lab(t, dy) { var pp = r.pos(Math.min(t, g.sEnd)); return { x: X(pp[0]), y: (parseFloat(Y(pp[1])) + dy).toFixed(1) }; }
+    var k5 = lab(500, 18), k10 = lab(1000, 18);
+    var mTS = lab(g.sTS, 0), mSC = lab(g.sSC, 0), mCS = lab(g.sCS, 0), mST = lab(g.sST, 0);
+    // profile
+    var pg = '', pd = '';
+    for (var u = 0; u <= g.sEnd; u += 10) { var pp2 = r.pos(u); pg += (u ? 'L' : 'M') + PX(u) + ' ' + PZ(r.ground(pp2[0], pp2[1])); }
+    for (var w = 0; w <= g.sEnd; w += 5) pd += (w ? 'L' : 'M') + PX(w) + ' ' + PZ(r.prof(w));
+    pd += 'L' + PX(g.sEnd) + ' ' + PZ(r.prof(g.sEnd));
+    var vc = '';
+    for (var v2 = pr.sP - pr.L / 2; v2 <= pr.sP + pr.L / 2 + 0.01; v2 += 4) vc += (vc ? 'L' : 'M') + PX(v2) + ' ' + PZ(r.prof(v2));
+    var tan = 'M' + PX(0) + ' ' + PZ(pr.zA) + 'L' + PX(pr.sP) + ' ' + PZ(pr.zP) + 'L' + PX(g.sEnd) + ' ' + PZ(pr.zB);
+    // superelevation diagram
+    var dL = '', dR = '';
+    for (var x2 = 0; x2 <= g.sEnd; x2 += 2) { var su = r.sup(x2); dL += (x2 ? 'L' : 'M') + PX(x2) + ' ' + DY(su.L); dR += (x2 ? 'L' : 'M') + PX(x2) + ' ' + DY(su.R); }
+    var keyLines = [g.sTS, g.sSC, g.sCS, g.sST].map(function (z) { return 'M' + PX(z) + ' 4V106'; }).join('');
+    // Brückner
+    var mabs = Math.max(Math.abs(r.mmax), Math.abs(r.mmin), 1000), sc = 58 / mabs, bk = '';
+    r.secs.forEach(function (a, j) { bk += (j ? 'L' : 'M') + PX(a.s) + ' ' + (75 - r.M[j] * sc).toFixed(1); });
+    var kmGrid = '', kmLab = [];
+    for (var kg = 0; kg <= 1400; kg += 100) kmGrid += 'M' + PX(kg) + ' 0V200';
+    var lists = { err: r.err.map(function (t2) { return { t: t2 }; }), warn: r.warn.map(function (t2) { return { t: t2 }; }), ok: r.ok.map(function (t2) { return { t: t2 }; }) };
+    function svgPt(e) { var sv = e.currentTarget, P = sv.createSVGPoint(); P.x = e.clientX; P.y = e.clientY; var m = sv.getScreenCTM(); return m ? P.matrixTransform(m.inverse()) : null; }
+    function num(v) { return parseFloat(v); }
+    var Dg = g.D * 180 / Math.PI;
+    return {
+      V: s.V, R: s.R, Ls: s.Ls, zpvi: s.zpvi, Lv: s.Lv, RT: s.R + ' m', LsT: s.Ls + ' m', zT: s.zpvi.toFixed(2) + ' m', LvT: s.Lv + ' m',
+      setV: function (e) { self.setState({ V: parseInt(e.target.value, 10) }); },
+      setR: function (e) { self.setState({ R: num(e.target.value) }); },
+      setLs: function (e) { self.setState({ Ls: num(e.target.value) }); },
+      setZ: function (e) { self.setState({ zpvi: num(e.target.value) }); },
+      setLv: function (e) { self.setState({ Lv: num(e.target.value) }); },
+      balance: function () {
+        var lo = 925, hi = 960;
+        for (var it = 0; it < 30; it++) { var m = (lo + hi) / 2, rr = YOL.hesap(Object.assign({}, self.state, { zpvi: m })); if (rr.Vc - rr.Vf > 0) lo = m; else hi = m; }
+        self.setState({ zpvi: Math.round(lo * 100) / 100 });
+      },
+      startPI: function () { self.setState({ drag: 'PI' }); },
+      startPVI: function () { self.setState({ drag: 'PVI' }); },
+      movePlan: function (e) { if (self.state.drag !== 'PI') return; var o = svgPt(e); if (!o) return; var x = (o.x - 30) / 0.6 - 20, y = (340 - o.y) / 0.6 - 40; self.setState({ pix: Math.max(300, Math.min(950, Math.round(x))), piy: Math.max(80, Math.min(450, Math.round(y))) }); },
+      moveProf: function (e) { if (self.state.drag !== 'PVI') return; var o = svgPt(e); if (!o) return; var z = 928 + (185 - o.y) / 5.6; self.setState({ zpvi: Math.max(925, Math.min(960, Math.round(z * 100) / 100)) }); },
+      stop: function () { if (self.state.drag) self.setState({ drag: null }); },
+      cur: s.drag ? 'grabbing' : 'default',
+      cMinor: this.cMinor, cMajor: this.cMajor, segT: segT, segS: segS, segC: segC, cutQ: cutQ, fillQ: fillQ, edgeL: edgeL, edgeR: edgeR, dayL: dayL, dayR: dayR, ticks: ticks,
+      tanL: 'M' + X(YOL.A[0]) + ' ' + Y(YOL.A[1]) + 'L' + X(s.pix) + ' ' + Y(s.piy) + 'L' + X(YOL.B[0]) + ' ' + Y(YOL.B[1]),
+      piX: X(s.pix), piY: Y(s.piy), piTy: (parseFloat(Y(s.piy)) - 12).toFixed(1),
+      aX: X(YOL.A[0]), aY: Y(YOL.A[1]), bX: X(YOL.B[0]), bY: Y(YOL.B[1]),
+      k5x: k5.x, k5y: k5.y, k10x: k10.x, k10y: k10.y,
+      tsx: mTS.x, tsy: mTS.y, scx: mSC.x, scy: mSC.y, csx: mCS.x, csy: mCS.y, stx: mST.x, sty: mST.y,
+      tsly: (parseFloat(mTS.y) - 8).toFixed(1), scly: (parseFloat(mSC.y) - 8).toFixed(1), csly: (parseFloat(mCS.y) - 8).toFixed(1), stly: (parseFloat(mST.y) - 8).toFixed(1),
+      pg: pg, pd: pd, vc: vc, tan: tan, pviX: PX(pr.sP), pviY: PZ(pr.zP), pviTy: (parseFloat(PZ(pr.zP)) + (pr.crest ? -10 : 18)).toFixed(1),
+      g1T: pct(pr.g1), g2T: pct(pr.g2), g1x: PX(pr.sP / 2), g1y: (parseFloat(PZ(pr.zA + pr.g1 * pr.sP / 2)) - 6).toFixed(1), g2x: PX(pr.sP + (g.sEnd - pr.sP) / 2), g2y: (parseFloat(PZ(pr.zP + pr.g2 * (g.sEnd - pr.sP) / 2)) - 6).toFixed(1),
+      dL: dL, dR: dR, keyLines: keyLines, eT: '%' + (g.e * 100).toFixed(1), eY: DY(g.e), eYn: DY(-g.e), eTx: PX((g.sSC + g.sCS) / 2), eTy: (parseFloat(DY(g.e)) - 4).toFixed(1),
+      tsPx: PX(g.sTS), scPx: PX(g.sSC), csPx: PX(g.sCS), stPx: PX(g.sST),
+      bk: bk, bMax: fmt(r.mmax, 0), bMin: fmt(r.mmin, 0), kmGrid: kmGrid,
+      DT: Dg.toFixed(4) + '° · ' + (Dg * 400 / 360).toFixed(4) + 'g', TT: fmt(g.T, 2) + ' m', LcT: fmt(g.Lc, 2) + ' m', AT: g.Ls > 0 ? fmt(g.A, 1) : '—', eT2: '%' + (g.e * 100).toFixed(2), LenT: fmt(g.sEnd, 2) + ' m',
+      kTS: km(g.sTS), kSC: km(g.sSC), kCS: km(g.sCS), kST: km(g.sST), kPVI: km(pr.sP),
+      KT: isFinite(pr.K) ? pr.K.toFixed(1) : '∞', vType: pr.crest ? 'Tepe' : 'Çukur', LvEff: fmt(pr.L, 0) + ' m',
+      Vc: fmt(r.Vc, 0), Vf: fmt(r.Vf, 0), Vn: fmt(r.Vc - r.Vf, 0), nTag: r.Vc >= r.Vf ? 'fazla kazı' : 'eksik kazı (ödünç)',
+      errs: lists.err, warns: lists.warn, oks: lists.ok, hasErr: lists.err.length > 0
+    };
+  }
+}
+
+</script>
+</body>
+</html>

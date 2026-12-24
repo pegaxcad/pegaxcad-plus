@@ -1,0 +1,339 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Altyapı modülü</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0D1014}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.sec{font:600 11px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8C96A1;margin:8px 0 4px}
+.ctl{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border:1px solid #252C35;border-radius:8px;background:#14181E}
+.ctl label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#C2CBD4}
+.ctl input[type=range]{width:100%;accent-color:#F5A524}
+.ctl select{height:26px;border:1px solid #2C343E;border-radius:5px;background:#0D1014;color:#E6EDF3;font:12px 'JetBrains Mono',monospace;padding:0 6px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:5px 0;border-bottom:1px solid #20262E;font-size:12px}
+.kv span:first-child{color:#8C96A1}
+.btn{height:30px;padding:0 12px;border:1px solid #2C343E;border-radius:6px;background:transparent;color:#D5DDE5;font:500 12px Inter,sans-serif;cursor:pointer}
+.msg{padding:7px 10px;margin-bottom:5px;border-radius:6px;font-size:12px;line-height:1.4}
+.pt{width:100%;border-collapse:separate;border-spacing:0;overflow:clip;font:11px 'JetBrains Mono',monospace;color:#D5DDE5}
+.pt th{font:600 10px Inter,sans-serif;color:#8C96A1;text-align:right;padding:6px 8px;border-bottom:1px solid #2C343E;background:#11151A}
+.pt td{padding:5px 8px;border-bottom:1px solid #20262E;text-align:right}
+.pt tbody tr:last-child td{border-bottom:0}
+</style>
+</helmet>
+<div style="width:100%;min-height:1080px;display:flex;flex-direction:column;background:#0D1014;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:46px;padding:4px 14px;background:#14181E;border-bottom:1px solid #252C35">
+<div style="width:22px;height:22px;border-radius:5px;background:#F5A524;color:#0D1014;display:grid;place-items:center;font-weight:700;font-size:11px">P</div>
+<div style="font-size:13px;font-weight:600">PegaXCad+ · Altyapı</div>
+<div style="font-size:12px;color:#8C96A1">PROJE1_SINCAN › Atıksu hattı K-1 (cazibeli)</div>
+<span style="display:flex;align-items:center;gap:6px;font-size:11px;color:#3FB950;border:1px solid #23462B;border-radius:999px;padding:3px 10px"><span style="width:7px;height:7px;border-radius:50%;background:#3FB950"></span>Dinamik · tasarım + hidrolik + metraj tek modelde</span>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn">Boy kesit paftası</button><button class="btn">Mukayese (artan/azalan)</button><button class="btn" style="border:0;background:#F5A524;color:#0D1014;font-weight:600">Çizime işle</button></div>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+<aside aria-label="Proje kriterleri" style="flex:0 0 270px;padding:8px 14px 16px;background:#11151A;border-right:1px solid #252C35;display:flex;flex-direction:column;gap:7px">
+<div class="sec">Boru</div>
+<div class="ctl">
+<label for="d">Çap (iç)<select id="d" value="{{D}}" onChange="{{setD}}"><option value="200">Ø200</option><option value="250">Ø250</option><option value="300">Ø300</option><option value="400">Ø400</option><option value="500">Ø500</option></select></label>
+<label for="n">Manning n<select id="n" value="{{n}}" onChange="{{setN}}"><option value="0.01">0.010 · PE koruge</option><option value="0.013">0.013 · beton</option></select></label>
+<div style="font-size:11px;color:#8C96A1">Dış çap ≈ {{DoT}} mm (varsayım 1.13 × iç)</div>
+</div>
+<div class="sec">Debi</div>
+<div class="ctl">
+<label for="q0">Memba girişi <b class="mono">{{q0T}}</b></label><input id="q0" type="range" min="0" max="30" step="1" value="{{q0}}" onChange="{{setQ0}}">
+<label for="qu">Her 100 m'de eklenen <b class="mono">{{quT}}</b></label><input id="qu" type="range" min="0" max="15" step="0.5" value="{{qu}}" onChange="{{setQu}}">
+</div>
+<div class="sec">Proje kriterleri</div>
+<div class="ctl">
+<label for="cv">En az örtü <b class="mono">{{coverT}}</b></label><input id="cv" type="range" min="0.8" max="2.5" step="0.05" value="{{cover}}" onChange="{{setCover}}">
+<label for="sm">Otomatik kotlamada en az eğim <b class="mono">{{sminT}}</b></label><input id="sm" type="range" min="0.2" max="2" step="0.05" value="{{smin}}" onChange="{{setSmin}}">
+<label for="vn">En küçük hız <b class="mono">{{vminT}}</b></label><input id="vn" type="range" min="0.3" max="1" step="0.05" value="{{vmin}}" onChange="{{setVmin}}">
+<label for="vx">En büyük hız <b class="mono">{{vmaxT}}</b></label><input id="vx" type="range" min="2" max="5" step="0.1" value="{{vmax}}" onChange="{{setVmax}}">
+<label for="hd">En büyük doluluk h/D <b class="mono">{{hdT}}</b></label><input id="hd" type="range" min="0.4" max="0.8" step="0.05" value="{{hdmax}}" onChange="{{setHd}}">
+<label for="ik">İksa sınırı (hendek derinliği) <b class="mono">{{iksaT}}</b></label><input id="ik" type="range" min="1" max="2" step="0.05" value="{{iksa}}" onChange="{{setIksa}}">
+<div style="font-size:11px;color:#8C96A1;line-height:1.5">Varsayılan değerler örnektir; idarenin şartnamesine göre ayarlanır.</div>
+</div>
+<button class="btn" onClick="{{auto}}" style="border-color:#2E5A6E;color:#8FDDF5">Otomatik kotla (elle kotları sıfırla)</button>
+</aside>
+
+<main style="flex:999 1 560px;min-width:0;display:flex;flex-direction:column;background:#0A0C10">
+<svg viewBox="0 0 860 345" onPointerMove="{{movePlan}}" onPointerUp="{{stop}}" onPointerLeave="{{stop}}" style="width:100%;height:auto;display:block;touch-action:none;cursor:{{cur}}" role="img" aria-label="Plan: eş yükselti eğrileri, sokak, atıksu hattı, bacalar ve mevcut içme suyu hattı">
+<path d="{{cMi}}" fill="none" stroke="#1C2C3B" stroke-width=".7"></path>
+<path d="{{cMa}}" fill="none" stroke="#33546F" stroke-width="1.1"></path>
+<path d="{{street}}" fill="none" stroke="#1E252E" stroke-width="22" stroke-linejoin="round" stroke-linecap="round"></path>
+<path d="{{wm}}" fill="none" stroke="#4C8DFF" stroke-width="2" stroke-dasharray="10 4"></path>
+<text x="{{wmx}}" y="{{wmy}}" fill="#8FB4FF" font-family="Inter" font-size="10" font-weight="600" stroke="#0A0C10" stroke-width="3" paint-order="stroke">Mevcut içme suyu Ø150</text>
+<path d="{{pOk}}" fill="none" stroke="#F5A524" stroke-width="3"></path>
+<path d="{{pWarn}}" fill="none" stroke="#FFD23F" stroke-width="3.5"></path>
+<path d="{{pErr}}" fill="none" stroke="#FF5A5A" stroke-width="4"></path>
+<path d="{{arrows}}" fill="#0A0C10"></path>
+<sc-for list="{{mhs}}" as="m" hint-placeholder-count="7">
+<circle cx="{{m.x}}" cy="{{m.y}}" r="7" fill="#0A0C10" stroke="#E6EDF3" stroke-width="2" style="cursor:move" onPointerDown="{{m.start}}"></circle>
+<text x="{{m.x}}" y="{{m.ly}}" text-anchor="middle" fill="#E6EDF3" font-family="Inter" font-size="10" font-weight="700" stroke="#0A0C10" stroke-width="3" paint-order="stroke" pointer-events="none">{{m.name}}</text>
+</sc-for>
+<g font-family="Inter" font-size="10"><rect x="12" y="10" width="300" height="22" rx="5" fill="#14181E" stroke="#2C343E"></rect>
+<path d="M22 21h16" stroke="#F5A524" stroke-width="3"></path><text x="42" y="25" fill="#C2CBD4">Uygun</text>
+<path d="M84 21h16" stroke="#FFD23F" stroke-width="3"></path><text x="104" y="25" fill="#C2CBD4">Uyarı</text>
+<path d="M144 21h16" stroke="#FF5A5A" stroke-width="3"></path><text x="164" y="25" fill="#C2CBD4">Hata</text>
+<text x="200" y="25" fill="#8C96A1">bacaları sürükle</text></g>
+<g stroke="#C2CBD4" stroke-width="1.3" fill="none"><path d="M760 322v5h85v-5M802.5 324v3"></path></g>
+<g fill="#C2CBD4" font-family="JetBrains Mono" font-size="9"><text x="757" y="338">0</text><text x="830" y="338">50 m</text></g>
+</svg>
+
+<div style="display:flex;gap:14px;align-items:baseline;font-size:12px;padding:6px 12px 0;border-top:1px solid #252C35;background:#11151A"><b style="font-weight:600">Boy kesit</b><span style="color:#8C96A1">düşey ≈ 7.7× abartılı · baca akar kotunu yukarı/aşağı sürükle</span></div>
+<svg viewBox="0 0 860 205" onPointerMove="{{moveProf}}" onPointerUp="{{stop}}" onPointerLeave="{{stop}}" style="width:100%;height:auto;display:block;background:#11151A;touch-action:none;cursor:{{cur}}" role="img" aria-label="Boy kesit: zemin, boru, su yüzü, bacalar">
+<g stroke="#20262E" stroke-width="1"><path d="M50 164H850M50 99H850M50 34H850"></path></g>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="8" y="167">950</text><text x="8" y="102">955</text><text x="8" y="37">960</text></g>
+<path d="{{gl}}" fill="none" stroke="#C2CBD4" stroke-width="1.4"></path>
+<sc-for list="{{mhs}}" as="m" hint-placeholder-count="7">
+<rect x="{{m.prx}}" y="{{m.pg}}" width="6" height="{{m.ph}}" fill="#1E252E" stroke="#8C96A1" stroke-width=".8"></rect>
+<text x="{{m.px}}" y="{{m.pty}}" text-anchor="middle" fill="#E6EDF3" font-family="Inter" font-size="9" font-weight="700">{{m.name}} · {{m.dep}} m</text>
+</sc-for>
+<path d="{{pipeB}}" fill="rgba(245,165,36,.25)" stroke="#F5A524" stroke-width="1"></path>
+<path d="{{ws}}" fill="none" stroke="#4CC9F0" stroke-width="1.4"></path>
+<sc-for list="{{crossP}}" as="c" hint-placeholder-count="1">
+<circle cx="{{c.x}}" cy="{{c.y}}" r="4" fill="#4C8DFF"></circle>
+<text x="{{c.x}}" y="{{c.ty}}" dx="8" fill="#8FB4FF" font-family="JetBrains Mono" font-size="9">içme suyu · açıklık {{c.clr}} m</text>
+</sc-for>
+<sc-for list="{{mhs}}" as="m" hint-placeholder-count="6">
+<sc-if value="{{m.handle}}" hint-placeholder-val="{{ true }}"><circle cx="{{m.px}}" cy="{{m.py}}" r="6" fill="rgba(245,165,36,.3)" stroke="#F5A524" stroke-width="1.6" style="cursor:ns-resize" onPointerDown="{{m.startP}}"></circle></sc-if>
+</sc-for>
+<g font-family="Inter" font-size="9"><text x="620" y="200" fill="#C2CBD4">— zemin</text><text x="670" y="200" fill="#F5A524">▬ boru</text><text x="715" y="200" fill="#4CC9F0">— su yüzü (Manning)</text></g>
+</svg>
+
+<div style="padding:10px 12px 14px;border-top:1px solid #252C35;overflow-x:auto">
+<table class="pt" style="min-width:680px">
+<thead><tr><th scope="col" style="width:12%;text-align:left">Hat</th><th scope="col" style="width:10%">L (m)</th><th scope="col" style="width:10%">S (‰)</th><th scope="col" style="width:11%">Q (l/s)</th><th scope="col" style="width:11%">V (m/s)</th><th scope="col" style="width:9%">h/D</th><th scope="col" style="width:13%">En az örtü (m)</th><th scope="col" style="width:24%;text-align:left">Durum</th></tr></thead>
+<tbody>
+<sc-for list="{{rows}}" as="p" hint-placeholder-count="6"><tr><td style="text-align:left">{{p.name}}</td><td>{{p.L}}</td><td>{{p.S}}</td><td>{{p.q}}</td><td>{{p.V}}</td><td>{{p.hD}}</td><td>{{p.cov}}</td><td style="text-align:left;font-family:Inter,sans-serif;color:{{p.stc}}">{{p.st}}</td></tr></sc-for>
+</tbody>
+</table>
+</div>
+</main>
+
+<aside aria-label="Kontroller ve metraj" style="flex:0 0 300px;padding:8px 14px 16px;background:#11151A;border-left:1px solid #252C35">
+<div class="sec">Kontroller · anlık</div>
+<sc-if value="{{allOk}}" hint-placeholder-val="{{ true }}"><div class="msg" style="border:1px solid #23462B;background:#0F1F14;color:#7EE2A0">Bütün hatlar kriterlere uygun.</div></sc-if>
+<sc-for list="{{errs}}" as="m" hint-placeholder-count="0"><div class="msg" style="border:1px solid #6B2A1C;background:#24120C;color:#FF8A6B">{{m.t}}</div></sc-for>
+<sc-for list="{{warns}}" as="m" hint-placeholder-count="0"><div class="msg" style="border:1px solid #6B4E16;background:#221A0C;color:#F5C26B">{{m.t}}</div></sc-for>
+<div class="sec" style="margin-top:12px">Metraj · anlık</div>
+<div class="kv"><span>Boru</span><span class="mono">{{boru}} m</span></div>
+<div class="kv"><span>Baca</span><span class="mono">{{bacaN}} adet · Σ {{bacaD}} m</span></div>
+<div class="kv"><span>Hendek kazısı</span><span class="mono">{{kazi}} m³</span></div>
+<div class="kv" style="padding-left:12px"><span>Toprak (0–2.50 m)</span><span class="mono">{{toprak}} m³</span></div>
+<div class="kv" style="padding-left:12px"><span>Yumuşak kaya (2.50 m altı)</span><span class="mono">{{kaya}} m³</span></div>
+<div class="kv"><span>Kum yatak (10 cm alt, 30 cm üst)</span><span class="mono">{{kum}} m³</span></div>
+<div class="kv"><span>Geri dolgu</span><span class="mono">{{dolgu}} m³</span></div>
+<div class="kv"><span>İksa (iki yüz)</span><span class="mono">{{iksaA}} m²</span></div>
+<div class="kv"><span>Asfalt kırma ve yama</span><span class="mono">{{asfalt}} m²</span></div>
+<sc-if value="{{hasOv}}" hint-placeholder-val="{{ false }}"><div class="msg" style="margin-top:10px;border:1px solid #2E5A6E;background:#10232B;color:#8FDDF5">Elle değiştirilmiş baca kotları var; mansaptaki hatlar bunlara göre yeniden hesaplandı.</div></sc-if>
+<div style="margin-top:10px;font-size:11px;line-height:1.5;color:#8C96A1">Hidrolik: dairesel kesitte kısmi dolu Manning çözümü. Hendek tabanı genişliği max(0.80, Dd + 0.60) m, düşey cidarlı. Hacimler 1 m aralıkla yamuk kuralıyla. Baca düşüsü 2 cm.</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1080}}'>
+var ALT = (function () {
+  function ground(x, y) { return 960 - 0.018 * x + 0.8 * Math.sin(x / 45) + 0.01 * y; }
+  var WM = { a: [200, -50], b: [262, 110], cover: 1.2, D: 0.15 }; // existing water main
+  // partially full circular pipe, Manning
+  function manning(Q, D, S, n) {
+    var Af = Math.PI * D * D / 4, Qf = (1 / n) * Af * Math.pow(D / 4, 2 / 3) * Math.sqrt(S);
+    function q(th) { var A = D * D / 8 * (th - Math.sin(th)), P = D * th / 2; return (1 / n) * A * Math.pow(A / P, 2 / 3) * Math.sqrt(S); }
+    var thMax = 5.278; // h/D ≈ 0.938, maximum discharge
+    if (Q > q(thMax)) return { Qf: Qf, over: true };
+    var lo = 1e-6, hi = thMax;
+    for (var i = 0; i < 60; i++) { var m = (lo + hi) / 2; if (q(m) < Q) lo = m; else hi = m; }
+    var th = (lo + hi) / 2, A = D * D / 8 * (th - Math.sin(th));
+    return { Qf: Qf, Vf: Qf / Af, hD: (1 - Math.cos(th / 2)) / 2, V: Q / A, over: false };
+  }
+  function segInt(p1, p2, p3, p4) {
+    var d = (p2[0] - p1[0]) * (p4[1] - p3[1]) - (p2[1] - p1[1]) * (p4[0] - p3[0]);
+    if (Math.abs(d) < 1e-12) return null;
+    var t = ((p3[0] - p1[0]) * (p4[1] - p3[1]) - (p3[1] - p1[1]) * (p4[0] - p3[0])) / d;
+    var u = ((p3[0] - p1[0]) * (p2[1] - p1[1]) - (p3[1] - p1[1]) * (p2[0] - p1[0])) / d;
+    return (t >= 0 && t <= 1 && u >= 0 && u <= 1) ? t : null;
+  }
+  function hesap(P) {
+    var M = P.mh, nM = M.length, D = P.D / 1000, Do = D * 1.13, wall = (Do - D) / 2, drop = 0.02;
+    var gz = M.map(function (m) { return ground(m[0], m[1]); });
+    var L = [], ch = [0];
+    for (var i = 0; i < nM - 1; i++) { L.push(Math.hypot(M[i + 1][0] - M[i][0], M[i + 1][1] - M[i][1])); ch.push(ch[i] + L[i]); }
+    var invOut = [], invIn = [null];
+    var Dt = Do - wall;
+    invOut[0] = P.ov[0] != null ? P.ov[0] : gz[0] - P.cover - Dt;
+    for (var j = 0; j < nM - 1; j++) {
+      var dn = Math.min(invOut[j] - P.smin * L[j], gz[j + 1] - P.cover - Dt);
+      for (var ss = 1; ss < L[j]; ss += 1) {
+        var ff = ss / L[j], gx = ground(M[j][0] + (M[j + 1][0] - M[j][0]) * ff, M[j][1] + (M[j + 1][1] - M[j][1]) * ff);
+        dn = Math.min(dn, invOut[j] + (gx - P.cover - Dt - invOut[j]) / ff);
+      }
+      var tw = segInt(M[j], M[j + 1], WM.a, WM.b);
+      if (tw != null && tw > 0) {
+        var gw = ground(M[j][0] + (M[j + 1][0] - M[j][0]) * tw, M[j][1] + (M[j + 1][1] - M[j][1]) * tw);
+        dn = Math.min(dn, invOut[j] + (gw - WM.cover - WM.D - 0.30 - Dt - invOut[j]) / tw);
+      }
+      invIn[j + 1] = dn;
+      invOut[j + 1] = (j + 1 < nM - 1) ? (P.ov[j + 1] != null ? P.ov[j + 1] : dn - drop) : dn;
+    }
+    var pipes = [], err = [], warn = [], cum = 0, n = P.n;
+    var Q = { kazi: 0, toprak: 0, kaya: 0, kum: 0, dolgu: 0, iksa: 0, asfalt: 0, boru: 0 };
+    for (var k = 0; k < nM - 1; k++) {
+      var up = invOut[k], dw = invIn[k + 1], S = (up - dw) / L[k];
+      cum += L[k];
+      var q = (P.q0 + P.qu * cum / 100) / 1000;
+      var h = S > 0 ? manning(q, D, S, n) : null;
+      var minCov = 1e9, maxDep = 0;
+      var nseg = Math.max(1, Math.ceil(L[k])), ds = L[k] / nseg, B = Math.max(0.8, Do + 0.6);
+      for (var si = 0; si <= nseg; si++) {
+        var f = si / nseg, x = M[k][0] + (M[k + 1][0] - M[k][0]) * f, y = M[k][1] + (M[k + 1][1] - M[k][1]) * f;
+        var g = ground(x, y), inv = up + (dw - up) * f, cov = g - (inv + Do - wall), H = g - (inv - wall - 0.10);
+        minCov = Math.min(minCov, cov); maxDep = Math.max(maxDep, H);
+        var wgt = (si === 0 || si === nseg) ? ds / 2 : ds; // trapezoid rule
+        Q.kazi += B * H * wgt; Q.toprak += B * Math.min(H, 2.5) * wgt; Q.kaya += B * Math.max(H - 2.5, 0) * wgt;
+        if (H > P.iksa) Q.iksa += 2 * H * wgt;
+      }
+      var Bk = Math.max(0.8, Do + 0.6), kumA = Bk * (0.10 + Do + 0.30) - Math.PI * Do * Do / 4;
+      Q.kum += kumA * L[k]; Q.boru += L[k]; Q.asfalt += (Bk + 0.5) * L[k];
+      var name = 'B' + (k + 1) + '–B' + (k + 2), st = 'ok', notes = [];
+      if (S <= 0) { st = 'err'; notes.push('ters eğim'); err.push(name + ': ters eğim (S = ' + (S * 1000).toFixed(1) + ' ‰)'); }
+      else if (h.over) { st = 'err'; notes.push('kapasite'); err.push(name + ': kapasite yetersiz (Q > ' + (h.Qf * 1000 * 1.076).toFixed(1) + ' l/s)'); }
+      else {
+        if (h.V < P.vmin) { st = st === 'err' ? st : 'warn'; notes.push('düşük hız'); warn.push(name + ': hız ' + h.V.toFixed(2) + ' m/s < ' + P.vmin.toFixed(2) + ' (çökelme riski)'); }
+        if (h.V > P.vmax) { st = 'err'; notes.push('yüksek hız'); err.push(name + ': hız ' + h.V.toFixed(2) + ' m/s > ' + P.vmax.toFixed(1)); }
+        if (h.hD > P.hdmax) { st = 'err'; notes.push('doluluk'); err.push(name + ': doluluk h/D = ' + h.hD.toFixed(2) + ' > ' + P.hdmax.toFixed(2)); }
+      }
+      if (minCov < P.cover - 0.005) { st = 'err'; notes.push('örtü'); err.push(name + ': örtü ' + minCov.toFixed(2) + ' m < ' + P.cover.toFixed(2)); }
+      // crossing with existing water main
+      var t = segInt(M[k], M[k + 1], WM.a, WM.b), cross = null;
+      if (t != null) {
+        var cx = M[k][0] + (M[k + 1][0] - M[k][0]) * t, cy = M[k][1] + (M[k + 1][1] - M[k][1]) * t, gc = ground(cx, cy);
+        var wBot = gc - WM.cover - WM.D, sTop = up + (dw - up) * t + Do - wall, clr = wBot - sTop;
+        cross = { x: cx, y: cy, s: ch[k] + L[k] * t, wTop: gc - WM.cover, wBot: wBot, clr: clr };
+        if (clr < 0.30) { st = 'err'; notes.push('çakışma'); err.push(name + ': içme suyu hattının altından geçiş açıklığı ' + clr.toFixed(2) + ' m < 0.30 m'); }
+      }
+      pipes.push({ name: name, L: L[k], S: S, q: q, h: h, minCov: minCov, maxDep: maxDep, st: st, notes: notes, cross: cross, up: up, dw: dw });
+    }
+    Q.dolgu = Q.kazi - Q.kum - Math.PI * Do * Do / 4 * Q.boru;
+    for (var b = 0; b < nM; b++) { if (b > 0 && b < nM - 1 && invOut[b] > invIn[b] + 1e-9) err.push('B' + (b + 1) + ': çıkış akar kotu girişten yüksek'); }
+    var depth = M.map(function (m, i2) { return gz[i2] - Math.min(invOut[i2], invIn[i2] == null ? 1e9 : invIn[i2]); });
+    if (Math.max.apply(null, depth) > P.dmax) warn.push('En derin baca ' + Math.max.apply(null, depth).toFixed(2) + ' m > ' + P.dmax.toFixed(1) + ' m: derin kazı');
+    return { gz: gz, L: L, ch: ch, invOut: invOut, invIn: invIn, pipes: pipes, err: err, warn: warn, Q: Q, depth: depth, Do: Do, wall: wall, WM: WM };
+  }
+  function contours() {
+    var x0 = -20, y0 = -70, dx = 5, nx = 102, ny = 40, Z = [], out = [];
+    for (var j = 0; j <= ny; j++) { Z.push([]); for (var i = 0; i <= nx; i++) Z[j].push(ground(x0 + i * dx, y0 + j * dx)); }
+    for (var lev = 948; lev <= 962; lev += 1) for (var j2 = 0; j2 < ny; j2++) for (var i2 = 0; i2 < nx; i2++) {
+      var c = [[i2, j2], [i2 + 1, j2], [i2 + 1, j2 + 1], [i2, j2 + 1]], pts = [];
+      for (var e = 0; e < 4; e++) { var a = c[e], bb = c[(e + 1) % 4], za = Z[a[1]][a[0]], zb = Z[bb[1]][bb[0]]; if ((za - lev) * (zb - lev) < 0) { var tt = (lev - za) / (zb - za); pts.push([x0 + (a[0] + (bb[0] - a[0]) * tt) * dx, y0 + (a[1] + (bb[1] - a[1]) * tt) * dx]); } }
+      if (pts.length >= 2) out.push([pts[0], pts[1], lev]);
+      if (pts.length === 4) out.push([pts[2], pts[3], lev]);
+    }
+    return out;
+  }
+  return { hesap: hesap, manning: manning, ground: ground, contours: contours, WM: WM };
+})();
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mh: [[20, 40], [95, 55], [170, 52], [240, 30], [315, 20], [390, 35], [460, 30]], D: 300, n: 0.013, cover: 1.5, smin: 0.005, q0: 5, qu: 4, vmin: 0.5, vmax: 3.0, hdmax: 0.5, iksa: 1.5, dmax: 5, ov: {}, drag: null };
+    function X(x) { return (20 + (x + 10) * 1.7).toFixed(1); }
+    function Y(y) { return (330 - (y + 60) * 1.7).toFixed(1); }
+    var mi = '', ma = '';
+    ALT.contours().forEach(function (c) { var sg = 'M' + X(c[0][0]) + ' ' + Y(c[0][1]) + 'L' + X(c[1][0]) + ' ' + Y(c[1][1]); if (c[2] % 5 === 0) ma += sg; else mi += sg; });
+    this.cMi = mi; this.cMa = ma;
+  }
+  renderVals() {
+    var s = this.state, self = this, r = ALT.hesap(s);
+    function X(x) { return (20 + (x + 10) * 1.7).toFixed(1); }
+    function Y(y) { return (330 - (y + 60) * 1.7).toFixed(1); }
+    function PX(c) { return (50 + c * 1.68).toFixed(1); }
+    function PZ(z) { return (190 - (z - 948) * 13).toFixed(1); }
+    function fmt(v, d) { var p = Math.abs(v).toFixed(d).split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' '); return (v < 0 ? '−' : '') + p.join('.'); }
+    function num(v) { return parseFloat(v); }
+    var M = s.mh, col = { ok: '#7EE2A0', warn: '#FFD23F', err: '#FF8A6B' };
+    var street = 'M' + M.map(function (m) { return X(m[0]) + ' ' + Y(m[1]); }).join(' L');
+    var pOk = '', pWarn = '', pErr = '', arrows = '';
+    r.pipes.forEach(function (p, k) {
+      var a = M[k], b = M[k + 1], sg = 'M' + X(a[0]) + ' ' + Y(a[1]) + 'L' + X(b[0]) + ' ' + Y(b[1]);
+      if (p.st === 'err') pErr += sg; else if (p.st === 'warn') pWarn += sg; else pOk += sg;
+      var mx = (a[0] + b[0]) / 2, my = (a[1] + b[1]) / 2, dx = b[0] - a[0], dy = b[1] - a[1], l = Math.hypot(dx, dy), ux = dx / l, uy = dy / l;
+      var tip = [mx + ux * 4, my + uy * 4], l1 = [mx - ux * 3 - uy * 3, my - uy * 3 + ux * 3], l2 = [mx - ux * 3 + uy * 3, my - uy * 3 - ux * 3];
+      arrows += 'M' + X(tip[0]) + ' ' + Y(tip[1]) + 'L' + X(l1[0]) + ' ' + Y(l1[1]) + 'L' + X(l2[0]) + ' ' + Y(l2[1]) + 'Z';
+    });
+    var mhs = M.map(function (m, i) {
+      var start = (function (idx) { return function () { self.setState({ drag: { t: 'mh', i: idx } }); }; })(i);
+      var startP = (function (idx) { return function () { self.setState({ drag: { t: 'inv', i: idx } }); }; })(i);
+      var inv = r.invOut[i], c = r.ch[i];
+      return { x: X(m[0]), y: Y(m[1]), ly: (parseFloat(Y(m[1])) - 12).toFixed(1), name: 'B' + (i + 1), start: start, startP: startP,
+        px: PX(c), pg: PZ(r.gz[i]), pi: PZ(Math.min(inv, r.invIn[i] == null ? 1e9 : r.invIn[i])), ph: (parseFloat(PZ(Math.min(inv, r.invIn[i] == null ? 1e9 : r.invIn[i]))) - parseFloat(PZ(r.gz[i]))).toFixed(1),
+        prx: (parseFloat(PX(c)) - 3).toFixed(1), py: PZ(inv), pty: (parseFloat(PZ(r.gz[i])) - 6).toFixed(1), dep: r.depth[i].toFixed(2),
+        handle: i < M.length - 1, ovr: s.ov[i] != null };
+    });
+    // profile
+    var gl = '', pipeB = '', ws = '', crossP = [];
+    r.pipes.forEach(function (p, k) {
+      var a = M[k], b = M[k + 1], n = Math.ceil(p.L / 2);
+      for (var j = 0; j <= n; j++) { var f = j / n, c = r.ch[k] + p.L * f; gl += (gl ? 'L' : 'M') + PX(c) + ' ' + PZ(ALT.ground(a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f)); }
+      var c0 = r.ch[k], c1 = r.ch[k + 1], d = s.D / 1000;
+      pipeB += 'M' + PX(c0) + ' ' + PZ(p.up) + 'L' + PX(c1) + ' ' + PZ(p.dw) + 'L' + PX(c1) + ' ' + PZ(p.dw + d) + 'L' + PX(c0) + ' ' + PZ(p.up + d) + 'Z';
+      if (p.h && !p.h.over && p.S > 0) ws += 'M' + PX(c0) + ' ' + PZ(p.up + p.h.hD * d) + 'L' + PX(c1) + ' ' + PZ(p.dw + p.h.hD * d);
+      if (p.cross) crossP.push({ x: PX(p.cross.s), y: PZ(p.cross.wTop), h: (parseFloat(PZ(p.cross.wBot)) - parseFloat(PZ(p.cross.wTop))).toFixed(1), ty: (parseFloat(PZ(p.cross.wBot)) + 34).toFixed(1), clr: p.cross.clr.toFixed(2), bad: p.cross.clr < 0.30 });
+    });
+    var rows = r.pipes.map(function (p) {
+      var h = p.h;
+      return { name: p.name, L: p.L.toFixed(1), S: (p.S * 1000).toFixed(2), q: (p.q * 1000).toFixed(1),
+        V: h && !h.over ? h.V.toFixed(2) : '—', hD: h && !h.over ? h.hD.toFixed(2) : '—', cov: p.minCov.toFixed(2),
+        st: p.st === 'ok' ? 'Uygun' : p.notes.join(', '), stc: col[p.st] };
+    });
+    var wm = r.WM;
+    function svgPt(e) { var sv = e.currentTarget, P = sv.createSVGPoint(); P.x = e.clientX; P.y = e.clientY; var m = sv.getScreenCTM(); return m ? P.matrixTransform(m.inverse()) : null; }
+    var Qm = r.Q;
+    return {
+      D: s.D, n: s.n, cover: s.cover, smin: s.smin * 100, q0: s.q0, qu: s.qu, vmin: s.vmin, vmax: s.vmax, hdmax: s.hdmax, iksa: s.iksa,
+      coverT: s.cover.toFixed(2) + ' m', sminT: '%' + (s.smin * 100).toFixed(2), q0T: s.q0 + ' l/s', quT: s.qu + ' l/s', vminT: s.vmin.toFixed(2) + ' m/s', vmaxT: s.vmax.toFixed(1) + ' m/s', hdT: s.hdmax.toFixed(2), iksaT: s.iksa.toFixed(2) + ' m',
+      setD: function (e) { self.setState({ D: parseInt(e.target.value, 10) }); },
+      setN: function (e) { self.setState({ n: num(e.target.value) }); },
+      setCover: function (e) { self.setState({ cover: num(e.target.value) }); },
+      setSmin: function (e) { self.setState({ smin: num(e.target.value) / 100 }); },
+      setQ0: function (e) { self.setState({ q0: num(e.target.value) }); },
+      setQu: function (e) { self.setState({ qu: num(e.target.value) }); },
+      setVmin: function (e) { self.setState({ vmin: num(e.target.value) }); },
+      setVmax: function (e) { self.setState({ vmax: num(e.target.value) }); },
+      setHd: function (e) { self.setState({ hdmax: num(e.target.value) }); },
+      setIksa: function (e) { self.setState({ iksa: num(e.target.value) }); },
+      auto: function () { self.setState({ ov: {} }); },
+      hasOv: Object.keys(s.ov).length > 0,
+      movePlan: function (e) {
+        var d = self.state.drag; if (!d || d.t !== 'mh') return; var o = svgPt(e); if (!o) return;
+        var x = Math.max(-5, Math.min(470, (o.x - 20) / 1.7 - 10)), y = Math.max(-55, Math.min(110, (330 - o.y) / 1.7 - 60));
+        var mh = self.state.mh.slice(); mh[d.i] = [Math.round(x * 10) / 10, Math.round(y * 10) / 10]; self.setState({ mh: mh });
+      },
+      moveProf: function (e) {
+        var d = self.state.drag; if (!d || d.t !== 'inv') return; var o = svgPt(e); if (!o) return;
+        var z = 948 + (190 - o.y) / 13, ov = Object.assign({}, self.state.ov); ov[d.i] = Math.round(z * 100) / 100; self.setState({ ov: ov });
+      },
+      stop: function () { if (self.state.drag) self.setState({ drag: null }); },
+      cur: s.drag ? 'grabbing' : 'default',
+      cMi: this.cMi, cMa: this.cMa, street: street, pOk: pOk, pWarn: pWarn, pErr: pErr, arrows: arrows,
+      wm: 'M' + X(wm.a[0]) + ' ' + Y(wm.a[1]) + 'L' + X(wm.b[0]) + ' ' + Y(wm.b[1]), wmx: X(wm.b[0] - 6), wmy: Y(wm.b[1] - 6),
+      mhs: mhs, gl: gl, pipeB: pipeB, ws: ws, crossP: crossP,
+      rows: rows, errs: r.err.map(function (t) { return { t: t }; }), warns: r.warn.map(function (t) { return { t: t }; }), allOk: r.err.length === 0 && r.warn.length === 0,
+      kazi: fmt(Qm.kazi, 1), toprak: fmt(Qm.toprak, 1), kaya: fmt(Qm.kaya, 1), kum: fmt(Qm.kum, 1), dolgu: fmt(Qm.dolgu, 1), iksaA: fmt(Qm.iksa, 1), asfalt: fmt(Qm.asfalt, 1), boru: fmt(Qm.boru, 2),
+      bacaN: M.length, bacaD: fmt(r.depth.reduce(function (a, b) { return a + b; }, 0), 2), DoT: (r.Do * 1000).toFixed(0)
+    };
+  }
+}
+
+</script>
+</body>
+</html>

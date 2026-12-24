@@ -1,0 +1,321 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<title>Kazı planı modülü</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500&amp;display=swap">
+<style>
+body{margin:0;background:#0D1014}
+a{color:#4CC9F0}a:hover{color:#8FDDF5}
+.mono{font-family:'JetBrains Mono',monospace}
+.sec{font:600 11px Inter,sans-serif;letter-spacing:.06em;text-transform:uppercase;color:#8C96A1;margin:6px 0 2px}
+.ctl{display:flex;flex-direction:column;gap:5px;padding:10px 12px;border:1px solid #252C35;border-radius:8px;background:#14181E}
+.ctl label{display:flex;justify-content:space-between;align-items:center;font-size:12px;color:#C2CBD4}
+.ctl input[type=range]{width:100%;accent-color:#F5A524}
+.ctl select{height:28px;border:1px solid #2C343E;border-radius:5px;background:#0D1014;color:#E6EDF3;font:12px 'JetBrains Mono',monospace;padding:0 6px}
+.kv{display:flex;justify-content:space-between;gap:10px;padding:6px 0;border-bottom:1px solid #20262E;font-size:12px}
+.kv span:first-child{color:#8C96A1}
+.btn{height:30px;padding:0 12px;border:1px solid #2C343E;border-radius:6px;background:transparent;color:#D5DDE5;font:500 12px Inter,sans-serif;cursor:pointer}
+.bar{height:8px;border-radius:2px}
+</style>
+</helmet>
+<div style="width:100%;min-height:1000px;display:flex;flex-direction:column;background:#0D1014;color:#E6EDF3;font-family:Inter,sans-serif">
+
+<header style="display:flex;flex-wrap:wrap;align-items:center;gap:12px;min-height:46px;padding:4px 14px;background:#14181E;border-bottom:1px solid #252C35">
+<div style="width:22px;height:22px;border-radius:5px;background:#F5A524;color:#0D1014;display:grid;place-items:center;font-weight:700;font-size:11px">P</div>
+<div style="font-size:13px;font-weight:600">PegaXCad+ · Kazı planı</div>
+<div style="font-size:12px;color:#8C96A1">PROJE1_SINCAN › Blok A temel kazısı</div>
+<span style="display:flex;align-items:center;gap:6px;font-size:11px;color:#3FB950;border:1px solid #23462B;border-radius:999px;padding:3px 10px"><span style="width:7px;height:7px;border-radius:50%;background:#3FB950"></span>Dinamik · her değişiklik anında hesaplanır</span>
+<div style="margin-left:auto;display:flex;gap:8px"><button class="btn">Kesit seti üret</button><button class="btn">Rapor</button><button class="btn" style="border:0;background:#F5A524;color:#0D1014;font-weight:600">Çizime işle</button></div>
+</header>
+
+<div style="flex:1;display:flex;flex-wrap:wrap">
+<aside aria-label="Kazı parametreleri" style="flex:0 0 290px;padding:12px 14px 16px;background:#11151A;border-right:1px solid #252C35;display:flex;flex-direction:column;gap:9px">
+<div style="padding:9px 12px;border:1px solid #2E5A6E;background:#10232B;border-radius:8px;font-size:12px;line-height:1.5"><b style="font-weight:600;color:#8FDDF5">Kaynak: statik proje · temel planı</b><br><span style="color:#8C96A1">Radye temel 24.00 × 16.00 m</span></div>
+<div class="sec">Temel ve taban</div>
+<div class="ctl"><label for="ta">Temel alt kotu <b class="mono">{{taT}} m</b></label><input id="ta" type="range" min="919.5" max="923" step="0.05" value="{{ta}}" onChange="{{setTA}}"></div>
+<div class="ctl"><label for="gb">Grobeton <b class="mono">{{gbT}} m</b></label><input id="gb" type="range" min="0" max="0.2" step="0.05" value="{{gb}}" onChange="{{setGB}}"></div>
+<div class="ctl"><label for="bo">Çalışma boşluğu <b class="mono">{{boT}} m</b></label><input id="bo" type="range" min="0" max="2" step="0.1" value="{{bo}}" onChange="{{setBO}}"></div>
+<div class="kv"><span>Kazı taban kotu</span><span class="mono" style="color:#F5A524">{{zbT}} m</span></div>
+
+<div class="sec">Şev profili · tabandan dışa</div>
+<div class="ctl">
+<svg viewBox="0 0 240 108" style="width:100%;height:auto;display:block;background:#0D1014;border-radius:5px" role="img" aria-label="Şev profili önizlemesi">
+<path d="M10 96H230" stroke="#5E6873" stroke-width="1"></path>
+<text x="12" y="106" fill="#8C96A1" font-family="JetBrains Mono" font-size="8">kazı tabanı</text>
+<path d="{{prof}}" fill="none" stroke="#F5A524" stroke-width="2.2"></path>
+<sc-if value="{{berm}}" hint-placeholder-val="{{ true }}"><text x="{{pBx}}" y="{{pBy}}" text-anchor="middle" fill="#F5C26B" font-family="JetBrains Mono" font-size="8">berm {{wT}} m</text></sc-if>
+<text x="230" y="14" text-anchor="end" fill="#8C96A1" font-family="Inter" font-size="8">ilk 5 m yükseklik</text>
+</svg>
+<label for="n1">1. şev (yatay : düşey)<select id="n1" value="{{n1}}" onChange="{{setN1}}"><option value="0.5">0.5 : 1</option><option value="1">1 : 1</option><option value="1.5">1.5 : 1</option><option value="2">2 : 1</option></select></label>
+<label for="bm" style="justify-content:flex-start;gap:8px"><input id="bm" type="checkbox" checked="{{berm}}" onChange="{{setBerm}}">Berm kullan</label>
+<sc-if value="{{berm}}" hint-placeholder-val="{{ true }}">
+<label for="h1">Berm yüksekliği (tabandan) <b class="mono">{{h1T}} m</b></label><input id="h1" type="range" min="1" max="5" step="0.5" value="{{h1}}" onChange="{{setH1}}">
+<label for="bw">Berm genişliği <b class="mono">{{wT}} m</b></label><input id="bw" type="range" min="0.5" max="3" step="0.5" value="{{w}}" onChange="{{setW}}">
+<label for="n2">2. şev (yatay : düşey)<select id="n2" value="{{n2}}" onChange="{{setN2}}"><option value="0.5">0.5 : 1</option><option value="1">1 : 1</option><option value="1.5">1.5 : 1</option><option value="2">2 : 1</option></select></label>
+</sc-if>
+</div>
+
+<div class="sec">Kesitler</div>
+<div class="ctl"><label for="ya">A–A konumu (y) <b class="mono">{{yaT}} m</b></label><input id="ya" type="range" min="-2" max="32" step="0.5" value="{{ya}}" onChange="{{setYA}}">
+<label for="xb">B–B konumu (x) <b class="mono">{{xbT}} m</b></label><input id="xb" type="range" min="-2" max="42" step="0.5" value="{{xb}}" onChange="{{setXB}}"></div>
+<div style="font-size:11px;line-height:1.5;color:#8C96A1">Kesit hatlarını planda tutup sürükleyebilirsin; kesitler sürüklerken güncellenir.</div>
+</aside>
+
+<main style="flex:999 1 520px;min-width:0;display:flex;flex-direction:column;background:#0A0C10">
+<div style="padding:6px 12px 0">
+<svg viewBox="0 0 640 470" onPointerMove="{{move}}" onPointerUp="{{stop}}" onPointerLeave="{{stop}}" style="width:100%;height:auto;max-height:540px;display:block;touch-action:none;cursor:{{dragging}}" role="img" aria-label="Kazı planı: parsel, temel, kazı tabanı, berm, şev taraması ve sürüklenebilir kesit hatları">
+<path d="{{cont}}" fill="none" stroke="#1C2C3B" stroke-width=".8"></path>
+<path d="{{contMaj}}" fill="none" stroke="#2D4A63" stroke-width="1.2"></path>
+<g fill="#4A6C8A" font-family="JetBrains Mono" font-size="10"><text x="138.8" y="24">923</text><text x="398.8" y="24">924</text></g>
+<rect x="40" y="40" width="520" height="390" fill="none" stroke="#8A96A3" stroke-width="1.4" stroke-dasharray="10 4"></rect>
+<text x="44" y="34" fill="#8A96A3" font-family="Inter" font-size="10" font-weight="600" stroke="#0A0C10" stroke-width="3" paint-order="stroke">PARSEL SINIRI 40 × 30 m</text>
+<path d="{{dl}}" fill="rgba(245,165,36,.07)" stroke="#F5A524" stroke-width="1.6"></path>
+<path d="{{hatch}}" fill="none" stroke="#B57A1C" stroke-width=".9"></path>
+<path d="{{b1}}" fill="none" stroke="#F5C26B" stroke-width="1"></path>
+<path d="{{b2}}" fill="none" stroke="#F5C26B" stroke-width="1"></path>
+<rect x="{{bx}}" y="{{by}}" width="{{bw}}" height="{{bh}}" fill="rgba(76,201,240,.06)" stroke="#4CC9F0" stroke-width="1.3"></rect>
+<rect x="92" y="131" width="312" height="208" fill="none" stroke="#C2CBD4" stroke-width="1.2" stroke-dasharray="4 3"></rect>
+<text x="248" y="190" text-anchor="middle" fill="#C2CBD4" font-family="Inter" font-size="11" font-weight="600">TEMEL 24.00 × 16.00</text>
+<path d="{{outP}}" fill="none" stroke="#FF6B4A" stroke-width="4" stroke-linecap="round"></path>
+<path d="{{aLine}}" stroke="#E6EDF3" stroke-width=".9" stroke-dasharray="8 4"></path>
+<path d="{{aLine}}" stroke="transparent" stroke-width="16" style="cursor:ns-resize" onPointerDown="{{startA}}"></path>
+<circle cx="14" cy="{{aY}}" r="10" fill="#E6EDF3" style="cursor:ns-resize" onPointerDown="{{startA}}"></circle>
+<text x="14" y="{{aTy}}" text-anchor="middle" fill="#0A0C10" font-family="Inter" font-size="11" font-weight="700" pointer-events="none">A</text>
+<path d="{{bLine}}" stroke="#8FDDF5" stroke-width=".9" stroke-dasharray="8 4"></path>
+<path d="{{bLine}}" stroke="transparent" stroke-width="16" style="cursor:ew-resize" onPointerDown="{{startB}}"></path>
+<circle cx="{{bX}}" cy="458" r="10" fill="#8FDDF5" style="cursor:ew-resize" onPointerDown="{{startB}}"></circle>
+<text x="{{bX}}" y="462" text-anchor="middle" fill="#0A0C10" font-family="Inter" font-size="11" font-weight="700" pointer-events="none">B</text>
+<g stroke="#C2CBD4" stroke-width="1.3" fill="none"><path d="M560 452v5h65v-5M592.5 454v3"></path></g>
+<g fill="#C2CBD4" font-family="JetBrains Mono" font-size="9"><text x="557" y="467">0</text><text x="616" y="467">5 m</text></g>
+</svg>
+</div>
+<section aria-label="A–A kesiti" style="padding:6px 12px 4px;border-top:1px solid #252C35;background:#11151A">
+<div style="display:flex;gap:14px;font-size:12px"><b style="font-weight:600">A–A kesiti</b><span class="mono" style="color:#8C96A1">y = {{yaT}} m</span><span style="margin-left:auto;color:#8C96A1">Ölçek yatay = düşey</span></div>
+<svg viewBox="0 0 640 126" style="width:100%;height:auto;display:block" role="img" aria-label="A–A kesiti">
+<g stroke="#20262E" stroke-width="1"><path d="M40 20.5H600M40 46.5H600M40 72.5H600M40 98.5H600"></path></g>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="4" y="23.5">926</text><text x="4" y="49.5">924</text><text x="4" y="75.5">922</text><text x="4" y="101.5">920</text></g>
+<path d="M40 12V122M560 12V122" stroke="#8A96A3" stroke-width=".8" stroke-dasharray="6 4"></path>
+<path d="{{saC}}" fill="rgba(245,165,36,.35)"></path>
+<path d="{{saG}}" fill="none" stroke="#E6EDF3" stroke-width="1.5"></path>
+<path d="{{saD}}" fill="none" stroke="#F5A524" stroke-width="1.8"></path>
+</svg>
+</section>
+<section aria-label="B–B kesiti" style="padding:6px 12px 10px;border-top:1px solid #252C35;background:#11151A">
+<div style="display:flex;gap:14px;font-size:12px"><b style="font-weight:600;color:#8FDDF5">B–B kesiti</b><span class="mono" style="color:#8C96A1">x = {{xbT}} m</span></div>
+<svg viewBox="0 0 640 126" style="width:100%;height:auto;display:block" role="img" aria-label="B–B kesiti">
+<g stroke="#20262E" stroke-width="1"><path d="M40 20.5H520M40 46.5H520M40 72.5H520M40 98.5H520"></path></g>
+<g fill="#6B7580" font-family="JetBrains Mono" font-size="9"><text x="4" y="23.5">926</text><text x="4" y="49.5">924</text><text x="4" y="75.5">922</text><text x="4" y="101.5">920</text></g>
+<path d="M79 12V122M469 12V122" stroke="#8A96A3" stroke-width=".8" stroke-dasharray="6 4"></path>
+<path d="{{sbC}}" fill="rgba(245,165,36,.35)"></path>
+<path d="{{sbG}}" fill="none" stroke="#E6EDF3" stroke-width="1.5"></path>
+<path d="{{sbD}}" fill="none" stroke="#F5A524" stroke-width="1.8"></path>
+<text x="530" y="60" fill="#8C96A1" font-family="Inter" font-size="9">güney → kuzey</text>
+</svg>
+</section>
+</main>
+
+<aside aria-label="Sonuçlar" style="flex:0 0 310px;padding:14px 16px;background:#11151A;border-left:1px solid #252C35;display:flex;flex-direction:column;gap:12px">
+<div class="sec" style="margin:0">Sonuçlar · anlık</div>
+<div style="padding:14px;border-radius:8px;background:#1F1808;border:1px solid #5C4410"><div style="font-size:11px;color:#F5C26B">Toplam kazı (yerinde)</div><div class="mono" style="font-size:24px;font-weight:500;margin-top:4px">{{V}} m³</div></div>
+<div>
+<div class="kv"><span>Kazı taban alanı</span><span class="mono">{{Ab}} m²</span></div>
+<div class="kv"><span>Kazı üst alanı</span><span class="mono">{{A}} m²</span></div>
+<div class="kv"><span>Kazı derinliği</span><span class="mono">{{dmin}} – {{dmax}} m</span></div>
+<sc-if value="{{berm}}" hint-placeholder-val="{{ true }}"><div class="kv"><span>Berm uzunluğu</span><span class="mono">{{bermLen}} m</span></div></sc-if>
+</div>
+<div>
+<div class="sec">Kazı sınıfı · sondaj SK-1</div>
+<div class="kv"><span>Bitkisel toprak (0–0.30 m)</span><span class="mono">{{Vb}} m³</span></div>
+<div class="kv"><span>Toprak (0.30–2.50 m)</span><span class="mono">{{Vt}} m³</span></div>
+<div class="kv"><span>Yumuşak kaya (2.50 m altı)</span><span class="mono">{{Vk}} m³</span></div>
+<div style="display:flex;gap:2px;margin-top:8px"><div class="bar" style="flex:{{pb}};background:#6B8E23"></div><div class="bar" style="flex:{{pt}};background:#C08552"></div><div class="bar" style="flex:{{pk}};background:#8C96A1"></div></div>
+<div class="kv" style="margin-top:8px"><span>Taşınacak (kabarmalı)</span><span class="mono">{{Vtr}} m³</span></div>
+<div style="font-size:11px;color:#8C96A1;line-height:1.5">Kabarma varsayılan: toprak 1.25, kaya 1.50.</div>
+</div>
+<div>
+<div class="sec">Kontroller</div>
+<sc-if value="{{noWarn}}" hint-placeholder-val="{{ true }}"><div style="padding:10px 12px;border:1px solid #23462B;background:#0F1F14;border-radius:8px;font-size:12px;color:#7EE2A0">Şevler parsel sınırı içinde kalıyor.</div></sc-if>
+<sc-for list="{{warns}}" as="w" hint-placeholder-count="1"><div style="padding:10px 12px;margin-bottom:6px;border:1px solid #6B2A1C;background:#24120C;border-radius:8px;font-size:12px"><div style="color:#FF8A6B;font-weight:600">{{w.text}}</div><div style="color:#C2CBD4;margin-top:2px">{{w.sub}}</div></div></sc-for>
+</div>
+<div style="font-size:11px;line-height:1.5;color:#8C96A1;padding-top:10px;border-top:1px solid #20262E">Hacim: kazı yüzeyi ile zemin arasında 0.20 m ağ ile prizma toplamı. Şevin zemine değdiği nokta her taban noktası için ayrı çözülür; berm yatay kabul edilir.</div>
+</aside>
+</div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1440,"height":1000}}'>
+function kaziHesap(P) {
+  var GX = 0.05, GY = -0.02;
+  function g(x, y) { return 924 + GX * (x - 20) + GY * (y - 15); }
+  var zb = P.temelAlt - P.grobeton, b = P.bosluk;
+  var n1 = P.n1, n2 = P.berm ? P.n2 : P.n1, h1 = P.berm ? P.h1 : 1e9, w = P.berm ? P.w : 0;
+  var t1 = n1 * h1, t2 = t1 + w;
+  // profile: height above kazı tabanı at horizontal distance d from taban edge
+  function F(d) { return d <= t1 ? d / n1 : (d <= t2 ? h1 : h1 + (d - t2) / n2); }
+  var x0 = 4 - b, x1 = 28 + b, y0 = 7 - b, y1 = 23 + b;
+  function dist(x, y) {
+    var dx = x < x0 ? x0 - x : (x > x1 ? x - x1 : 0);
+    var dy = y < y0 ? y0 - y : (y > y1 ? y - y1 : 0);
+    return Math.sqrt(dx * dx + dy * dy);
+  }
+  function zd(x, y) { return zb + F(dist(x, y)); }
+  // first t where design profile meets ground along outward normal
+  function tOut(px, py, nx, ny) {
+    function h(t) { return zb + F(t) - g(px + nx * t, py + ny * t); }
+    if (h(0) >= 0) return 0;
+    var a = 0, step = 0.1;
+    for (var k = 1; k < 1000; k++) {
+      var t = k * step;
+      if (h(t) >= 0) { var lo = a, hi = t; for (var j = 0; j < 40; j++) { var m = (lo + hi) / 2; if (h(m) >= 0) hi = m; else lo = m; } return hi; }
+      a = t;
+    }
+    return a;
+  }
+  var base = [], nrm = [], dl = [], tt = [];
+  function put(px, py, nx, ny) { var t = tOut(px, py, nx, ny); base.push([px, py]); nrm.push([nx, ny]); tt.push(t); dl.push([px + nx * t, py + ny * t]); }
+  function edge(ax, ay, bx, by, nx, ny) {
+    var L = Math.hypot(bx - ax, by - ay), k = Math.max(1, Math.round(L / 0.5));
+    for (var i = 0; i < k; i++) put(ax + (bx - ax) * i / k, ay + (by - ay) * i / k, nx, ny);
+  }
+  function arc(cx, cy, a0) { for (var k = 0; k < 9; k++) { var a = (a0 + k * 10) * Math.PI / 180; put(cx, cy, Math.cos(a), Math.sin(a)); } }
+  edge(x0, y0, x1, y0, 0, -1); arc(x1, y0, -90);
+  edge(x1, y0, x1, y1, 1, 0); arc(x1, y1, 0);
+  edge(x1, y1, x0, y1, 0, 1); arc(x0, y1, 90);
+  edge(x0, y1, x0, y0, -1, 0); arc(x0, y0, 180);
+  var minx = 1e9, maxx = -1e9, miny = 1e9, maxy = -1e9;
+  dl.forEach(function (p) { minx = Math.min(minx, p[0]); maxx = Math.max(maxx, p[0]); miny = Math.min(miny, p[1]); maxy = Math.max(maxy, p[1]); });
+  var c = 0.2, ca = c * c, V = 0, Vb = 0, Vt = 0, Vk = 0, A = 0;
+  for (var x = minx + c / 2; x < maxx; x += c) {
+    for (var y = miny + c / 2; y < maxy; y += c) {
+      var dep = g(x, y) - zd(x, y);
+      if (dep <= 0) continue;
+      A += ca; V += dep * ca;
+      Vb += Math.min(dep, 0.3) * ca;
+      Vt += Math.min(Math.max(dep - 0.3, 0), 2.2) * ca;
+      Vk += Math.max(dep - 2.5, 0) * ca;
+    }
+  }
+  function side(name, test, over, along) {
+    var mx = 0, lo = 1e9, hi = -1e9;
+    dl.forEach(function (p) { if (test(p)) { mx = Math.max(mx, over(p)); lo = Math.min(lo, along(p)); hi = Math.max(hi, along(p)); } });
+    return mx > 0.005 ? { name: name, over: mx, len: Math.max(hi - lo, 0) } : null;
+  }
+  var warn = [
+    side('Batı', function (p) { return p[0] < 0; }, function (p) { return -p[0]; }, function (p) { return p[1]; }),
+    side('Doğu', function (p) { return p[0] > 40; }, function (p) { return p[0] - 40; }, function (p) { return p[1]; }),
+    side('Güney', function (p) { return p[1] < 0; }, function (p) { return -p[1]; }, function (p) { return p[0]; }),
+    side('Kuzey', function (p) { return p[1] > 30; }, function (p) { return p[1] - 30; }, function (p) { return p[0]; })
+  ].filter(Boolean);
+  var corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]];
+  var dmax = Math.max.apply(null, corners.map(function (p) { return g(p[0], p[1]) - zb; }));
+  var dmin = Math.min.apply(null, corners.map(function (p) { return g(p[0], p[1]) - zb; }));
+  var bermLen = 0;
+  if (P.berm) for (var i = 0; i < base.length; i++) { if (tt[i] > t1 && tt[(i + 1) % base.length] > t1) { var p = base[i], q = base[(i + 1) % base.length], np = nrm[i], nq = nrm[(i + 1) % base.length]; bermLen += Math.hypot(q[0] + nq[0] * t1 - p[0] - np[0] * t1, q[1] + nq[1] * t1 - p[1] - np[1] * t1); } }
+  var secA = [], secB = [];
+  for (var sx = -3; sx <= 43.001; sx += 0.2) { var ga = g(sx, P.ya); secA.push([sx, ga, Math.min(ga, zd(sx, P.ya))]); }
+  for (var sy = -3; sy <= 33.001; sy += 0.2) { var gb = g(P.xb, sy); secB.push([sy, gb, Math.min(gb, zd(P.xb, sy))]); }
+  return { zb: zb, x0: x0, x1: x1, y0: y0, y1: y1, t1: t1, t2: t2, base: base, nrm: nrm, tt: tt, dl: dl, V: V, Vb: Vb, Vt: Vt, Vk: Vk, A: A, Ab: (x1 - x0) * (y1 - y0), warn: warn, dmax: dmax, dmin: dmin, secA: secA, secB: secB, bermLen: bermLen };
+}
+
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { temelAlt: 921.2, grobeton: 0.1, bosluk: 1.0, n1: 1, berm: true, h1: 2.5, w: 1.5, n2: 1.5, ya: 15, xb: 16, drag: null };
+  }
+  renderVals() {
+    var s = this.state, self = this, r = kaziHesap(s);
+    function X(x) { return (40 + x * 13).toFixed(1); }
+    function Y(y) { return (430 - y * 13).toFixed(1); }
+    function SY(z) { return (14 + (926.5 - z) * 13).toFixed(1); }
+    function BX(y) { return (40 + (y + 3) * 13).toFixed(1); }
+    function fmt(v, d) { var p = Math.abs(v).toFixed(d).split('.'); p[0] = p[0].replace(/\B(?=(\d{3})+(?!\d))/g, ' '); return (v < 0 ? '−' : '') + p.join('.'); }
+    function num(v) { return parseFloat(v); }
+    var L = r.base.length;
+    var dl = 'M' + r.dl.map(function (p) { return X(p[0]) + ' ' + Y(p[1]); }).join(' L') + 'Z';
+    var hatch = '', b1 = '', b2 = '';
+    function pt(i, t) { return [r.base[i][0] + r.nrm[i][0] * t, r.base[i][1] + r.nrm[i][1] * t]; }
+    for (var i = 0; i < L; i++) {
+      var t = r.tt[i];
+      if (i % 2 === 0 && t > 0.05) {
+        var f = (i % 4 === 0) ? 1 : 0.5, e1 = Math.min(t, r.t1);
+        var a = pt(i, 0), b = pt(i, e1 * f);
+        hatch += 'M' + X(a[0]) + ' ' + Y(a[1]) + 'L' + X(b[0]) + ' ' + Y(b[1]);
+        if (s.berm && t > r.t2) { var c = pt(i, r.t2), d = pt(i, r.t2 + (t - r.t2) * f); hatch += 'M' + X(c[0]) + ' ' + Y(c[1]) + 'L' + X(d[0]) + ' ' + Y(d[1]); }
+      }
+      var j = (i + 1) % L;
+      if (s.berm && r.tt[i] > r.t1 && r.tt[j] > r.t1) { var p = pt(i, r.t1), q = pt(j, r.t1); b1 += 'M' + X(p[0]) + ' ' + Y(p[1]) + 'L' + X(q[0]) + ' ' + Y(q[1]); }
+      if (s.berm && r.tt[i] > r.t2 && r.tt[j] > r.t2) { var p2 = pt(i, r.t2), q2 = pt(j, r.t2); b2 += 'M' + X(p2[0]) + ' ' + Y(p2[1]) + 'L' + X(q2[0]) + ' ' + Y(q2[1]); }
+    }
+    var outP = '';
+    function out(p) { return p[0] < 0 || p[0] > 40 || p[1] < 0 || p[1] > 30; }
+    for (var k = 0; k < L; k++) { var u = r.dl[k], v = r.dl[(k + 1) % L]; if (out(u) && out(v)) outP += 'M' + X(u[0]) + ' ' + Y(u[1]) + 'L' + X(v[0]) + ' ' + Y(v[1]); }
+    var cont = '', contMaj = '';
+    for (var z = 922.5; z <= 925.51; z += 0.5) {
+      var xa = 20 + (z - 924 + 0.02 * (-3 - 15)) / 0.05, xc = 20 + (z - 924 + 0.02 * (33 - 15)) / 0.05;
+      var seg = 'M' + X(xa) + ' ' + Y(-3) + 'L' + X(xc) + ' ' + Y(33);
+      if (Math.abs(z - Math.round(z)) < 1e-6) contMaj += seg; else cont += seg;
+    }
+    function secPaths(sec, MX) {
+      var G = 'M' + sec.map(function (p) { return MX(p[0]) + ' ' + SY(p[1]); }).join(' L');
+      var D = 'M' + sec.map(function (p) { return MX(p[0]) + ' ' + SY(p[2]); }).join(' L');
+      var cut = sec.filter(function (p) { return p[1] - p[2] > 1e-6; });
+      var C = cut.length ? 'M' + cut.map(function (p) { return MX(p[0]) + ' ' + SY(p[1]); }).concat(cut.slice().reverse().map(function (p) { return MX(p[0]) + ' ' + SY(p[2]); })).join(' L') + 'Z' : '';
+      return [G, D, C];
+    }
+    var SA = secPaths(r.secA, X), SB = secPaths(r.secB, BX);
+    // profile preview (14 px/m, origin 18,96)
+    var H = 5, pp = [[0, 0]];
+    if (s.berm && s.h1 < H) { pp.push([s.n1 * s.h1, s.h1]); pp.push([s.n1 * s.h1 + s.w, s.h1]); pp.push([s.n1 * s.h1 + s.w + s.n2 * (H - s.h1), H]); }
+    else pp.push([s.n1 * H, H]);
+    var sc = Math.min(14, 196 / pp[pp.length - 1][0]);
+    function PX(x) { return (18 + x * sc).toFixed(1); }
+    function PY(y) { return (96 - y * sc).toFixed(1); }
+    var prof = 'M' + pp.map(function (p) { return PX(p[0]) + ' ' + PY(p[1]); }).join(' L');
+    var Vtr = (r.Vb + r.Vt) * 1.25 + r.Vk * 1.5;
+    var warns = r.warn.map(function (w) { return { text: w.name + ' şevi parsel sınırını ' + fmt(w.over, 2) + ' m aşıyor', sub: 'Etkilenen sınır ≈ ' + fmt(w.len, 1) + ' m · iksa veya istinat önerilir' }; });
+    function toM(e) {
+      var svg = e.currentTarget, P = svg.createSVGPoint(); P.x = e.clientX; P.y = e.clientY;
+      var m = svg.getScreenCTM(); if (!m) return null; var o = P.matrixTransform(m.inverse());
+      return { x: (o.x - 40) / 13, y: (430 - o.y) / 13 };
+    }
+    function clamp(v, a, b) { return Math.max(a, Math.min(b, Math.round(v * 10) / 10)); }
+    return {
+      ta: s.temelAlt, gb: s.grobeton, bo: s.bosluk, n1: s.n1, n2: s.n2, h1: s.h1, w: s.w, berm: s.berm, ya: s.ya, xb: s.xb,
+      taT: s.temelAlt.toFixed(2), gbT: s.grobeton.toFixed(2), boT: s.bosluk.toFixed(2), zbT: r.zb.toFixed(2),
+      h1T: s.h1.toFixed(2), wT: s.w.toFixed(2), yaT: s.ya.toFixed(1), xbT: s.xb.toFixed(1), n1T: s.n1, n2T: s.n2,
+      setTA: function (e) { self.setState({ temelAlt: num(e.target.value) }); },
+      setGB: function (e) { self.setState({ grobeton: num(e.target.value) }); },
+      setBO: function (e) { self.setState({ bosluk: num(e.target.value) }); },
+      setN1: function (e) { self.setState({ n1: num(e.target.value) }); },
+      setN2: function (e) { self.setState({ n2: num(e.target.value) }); },
+      setH1: function (e) { self.setState({ h1: num(e.target.value) }); },
+      setW: function (e) { self.setState({ w: num(e.target.value) }); },
+      setBerm: function (e) { self.setState({ berm: e.target.checked }); },
+      setYA: function (e) { self.setState({ ya: num(e.target.value) }); },
+      setXB: function (e) { self.setState({ xb: num(e.target.value) }); },
+      startA: function () { self.setState({ drag: 'A' }); },
+      startB: function () { self.setState({ drag: 'B' }); },
+      move: function (e) { if (!self.state.drag) return; var m = toM(e); if (!m) return; if (self.state.drag === 'A') self.setState({ ya: clamp(m.y, -2, 32) }); else self.setState({ xb: clamp(m.x, -2, 42) }); },
+      stop: function () { if (self.state.drag) self.setState({ drag: null }); },
+      dl: dl, hatch: hatch, b1: b1, b2: b2, outP: outP, cont: cont, contMaj: contMaj,
+      bx: X(r.x0), by: Y(r.y1), bw: (r.x1 - r.x0) * 13, bh: (r.y1 - r.y0) * 13,
+      aY: Y(s.ya), aLine: 'M' + X(-3) + ' ' + Y(s.ya) + 'H' + X(43), aTy: (parseFloat(Y(s.ya)) + 4).toFixed(1),
+      bX: X(s.xb), bLine: 'M' + X(s.xb) + ' ' + Y(33) + 'V' + Y(-3), bTx: (parseFloat(X(s.xb)) - 4).toFixed(1),
+      saG: SA[0], saD: SA[1], saC: SA[2], sbG: SB[0], sbD: SB[1], sbC: SB[2],
+      prof: prof, pH1y: PY(s.h1), pBx: PX(s.n1 * s.h1 + s.w / 2), pBy: (parseFloat(PY(s.h1)) - 5).toFixed(1),
+      V: fmt(r.V, 1), Vb: fmt(r.Vb, 1), Vt: fmt(r.Vt, 1), Vk: fmt(r.Vk, 1), Vtr: fmt(Vtr, 1),
+      pb: (r.Vb / r.V * 100).toFixed(0), pt: (r.Vt / r.V * 100).toFixed(0), pk: (r.Vk / r.V * 100).toFixed(0),
+      A: fmt(r.A, 1), Ab: fmt(r.Ab, 1), dmax: r.dmax.toFixed(2), dmin: r.dmin.toFixed(2), bermLen: fmt(r.bermLen, 1),
+      warns: warns, noWarn: warns.length === 0, dragging: s.drag ? 'grabbing' : 'default'
+    };
+  }
+}
+
+</script>
+</body>
+</html>
