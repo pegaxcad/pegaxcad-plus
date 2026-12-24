@@ -46,12 +46,14 @@ fn a_crashed_window_is_recovered_and_a_living_one_is_left_alone() {
 
     let mut second = Recovery::new(slots.clone());
     let id = first.list()[0].id.clone();
+    assert!(first.list()[0].own);
     assert!(second.list().is_empty());
     assert!(second.open(&id).is_err() && second.discard(&id).is_err());
     assert_eq!(first.list().len(), 1);
 
     drop(first); // çökme
     let found = second.list();
+    assert!(!found[0].own);
     assert_eq!((found.len(), &found[0].id, &found[0].file, found[0].newer), (1, &id, &None, false));
     assert_eq!(found[0].drawing, drawing.to_string_lossy());
     let r = second.open(&id).unwrap();

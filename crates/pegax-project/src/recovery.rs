@@ -28,6 +28,8 @@ pub struct Found {
     pub drawing: String,
     /// proje dosyası kopyadan sonra yeniden yazılmış: üstüne kaydetmek yeni çalışmayı siler
     pub newer: bool,
+    /// bu pencerenin kendi kopyası
+    pub own: bool,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -145,7 +147,14 @@ impl Recovery {
                     return None;
                 }
                 let (meta, project) = self.read(&id).ok()?;
-                Some(Found { newer: meta.newer(), id, saved: meta.saved, file: meta.file, drawing: project.drawing.path })
+                Some(Found {
+                    newer: meta.newer(),
+                    own: self.owns(&id),
+                    id,
+                    saved: meta.saved,
+                    file: meta.file,
+                    drawing: project.drawing.path,
+                })
             })
             .collect();
         out.sort_by(|a, b| b.saved.cmp(&a.saved).then_with(|| a.id.cmp(&b.id)));

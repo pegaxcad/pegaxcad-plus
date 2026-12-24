@@ -30,6 +30,9 @@ impl Open {
 /// Bu pencerenin kurtarma yuvası.
 struct Slot(Arc<Mutex<Recovery>>);
 
+/// Programın açılması istenen dosya: çift tıklama, "birlikte aç" ya da komut satırı.
+struct Startup(Mutex<Option<PathBuf>>);
+
 /// Arayüzün çevirdiği hata: kod + ayrıntı.
 #[derive(Debug, Serialize)]
 struct CommandError {
@@ -88,6 +91,12 @@ struct Saved {
 /// Uzun iş arayüzü durdurmasın.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, CommandError> + Send + 'static) -> Result<T, CommandError> {
     tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CommandError { code: "internal", detail: e.to_string() })?
+}
+
+/// Programla birlikte açılacak dosya; yalnız ilk soruşta verilir (arayüz yeniden yüklenirse dosya yeniden açılmaz).
+#[tauri::command]
+fn startup_file(state: tauri::State<'_, Startup>) -> Option<PathBuf> {
+    state.0.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
 /// Çizimi okur; ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
@@ -307,15 +316,19 @@ async fn locate(epsg: i32, east: f64, north: f64) -> Result<Option<Place>, Comma
 }
 
 fn main() {
+    let file = std::env::args_os().nth(1).filter(|a| !a.is_empty()).map(PathBuf::from);
+    let file = file.map(|f| std::path::absolute(&f).unwrap_or(f));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .manage(Open::default())
+        .manage(Startup(Mutex::new(file)))
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?.join("kurtarma");
             app.manage(Slot(Arc::new(Mutex::new(Recovery::new(folder)))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
+            startup_file,
             open_drawing,
             save_drawing,
             drawing_notes,

@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { decode, type Drawing } from "../drawing/wire";
-import { formatCount, t, type MessageKey } from "../i18n";
+import { formatCount, formatTime, t, type MessageKey } from "../i18n";
 
 const LANDXML = ["xml", "landxml"];
 const DRAWINGS = ["dxf", "dwg", "ncz", ...LANDXML];
@@ -24,7 +24,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null };
 /** `pegax_project::recovery::Found` */
-export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean };
+export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 export const recoveryList = () => invoke<Found[]>("recovery_list");
 /** Kopyayı üstlenir; açma tamamlanamazsa `recoveryRelease`. */
 export const recoveryOpen = (id: string) =>
@@ -33,6 +33,11 @@ export const recoveryRelease = () => invoke<void>("recovery_release");
 export const recoveryDiscard = (id: string) => invoke<void>("recovery_discard", { id });
 export const recoveryWrite = (file: string | null, work: WorkState) => invoke<void>("recovery_write", { file, work });
 export const recoveryClear = () => invoke<void>("recovery_clear");
+/** `path` açılırken: kurtarma kopyası mı, kayıtlı hali mi? */
+export const confirmRecover = (name: string, f: Found) =>
+  confirm(`${t("recoverText", name, formatTime(f.saved))}${f.newer ? ` ${t("recoveryNewer")}` : ""}`, { title: t("recovery"), kind: "warning", okLabel: t("recoveryOpen"), cancelLabel: t("recoverNot") });
+/** Programın birlikte açılması istenen dosya; bir kez verilir. */
+export const startupFile = () => invoke<string | null>("startup_file");
 export const confirmDelete = (name: string) =>
   confirm(t("recoveryDeleteText", name), { title: t("recovery"), kind: "warning", okLabel: t("recoveryDelete"), cancelLabel: t("unsavedKeep") });
 /** Güzergâhı alınacak dosya. */

@@ -39,7 +39,7 @@ Bitkisel toprak (`topsoil`): kazı ve dolgu sıyrılmış zeminden, sıyırma ş
 ### Proje dosyası
 `pegax_terrain::Settings` olduğu gibi yazılır: yeni ayar alanı `#[serde(default)]` ile eklenir ve `crates/pegax-project/tests/proje.rs` örneğine konur; anlamı değişen alan `VERSION`'ı artırır ve eski dosyanın okunması korunur. Arayüzde `formOf`, `settingsOf`'un tersidir; ikisi birlikte değişir. Yüzey kaynağı dosyada katman adıyla bağlanır.
 
-Otomatik kayıt (`pegax_project::recovery`, arayüzde `ui/autosave.ts`): kaydedilmemiş çalışma, değişiklikten en geç 3 sn sonra uygulamanın veri klasöründeki kurtarma kopyasına yazılır; kullanıcının `.pegax` dosyasına kendiliğinden yazılmaz. Kopya kaydedince ya da bırakınca silinir. Yaşayan pencerenin kopyasını dosya kilidi korur; kilitsiz kopya açılışta önerilir.
+Otomatik kayıt (`pegax_project::recovery`, arayüzde `ui/autosave.ts`): kaydedilmemiş çalışma, değişiklikten en geç 3 sn sonra uygulamanın veri klasöründeki kurtarma kopyasına yazılır; kullanıcının `.pegax` dosyasına kendiliğinden yazılmaz. Kopya kaydedince ya da bırakınca silinir. Yaşayan pencerenin kopyasını dosya kilidi korur; kilitsiz kopya açılışta ve kendi dosyası açılırken önerilir. Çift tıklanan `.pegax` programa ilk argüman olarak gelir (`startup_file`); her dosya kendi penceresinde açılır.
 
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.

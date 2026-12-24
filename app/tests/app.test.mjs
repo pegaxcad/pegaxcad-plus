@@ -44,7 +44,7 @@ try {
   await page.exposeFunction("arazi", ask);
   await page.exposeFunction("landxmlYaz", (args) => ask({ ...args, cmd: "save", path: projectFile(args.path) }));
   // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
-  const projectFile = (path) => join(dirname(bin), path.split("\\").pop());
+  const projectFile = (path) => join(dirname(bin), path.split(/[\\/]/).pop());
   await page.exposeFunction("proje", async (cmd, args) => {
     const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
     return cmd === "projectSave" ? args.path : r;
@@ -86,6 +86,11 @@ try {
           if (cmd === "plugin:window|destroy") return void (window.kapandi = true);
           if (cmd === "plugin:dialog|message") return (window.soruldu = (window.soruldu ?? 0) + 1), window.cevap;
           if (cmd === "plugin:dialog|open") return (window.acmaBasligi = args.options.title), args.options.title ? window.cizimYeri : window.sonraki;
+          if (cmd === "startup_file") {
+            const path = sessionStorage.getItem("baslangic");
+            sessionStorage.removeItem("baslangic");
+            return path;
+          }
           if (cmd === "project_save") return window.proje("projectSave", args);
           if (cmd === "project_restore") return window.proje("projectRestore", args);
           if (cmd.startsWith("recovery_")) {
@@ -912,6 +917,31 @@ try {
     // kurtarılan çalışma sürer, aynı kopya güncellenir
     await page.getByRole("button", { name: "Tümünü aç" }).click();
     await until((c) => c.length === 1 && Object.values(c[0].layers).every((v) => v), "süren çalışma");
+    // aynı dosya yeniden açılınca, az önce bırakılan kendi çalışması önerilmez
+    await answer({ cevap: "Kaydetmeden devam et", sonraki: "C:\\x\\genel.pegax" });
+    const asked = await page.evaluate(() => window.soruldu);
+    await page.getByRole("button", { name: "Aç", exact: true }).click();
+    await until((c) => !c.length, "bırakılan");
+    assert.equal(await page.evaluate(() => window.soruldu), asked + 1);
+    assert.equal(await mark.count(), 0);
+    await page.getByRole("button", { name: "Tümünü aç" }).click();
+    await until((c) => c.length === 1, "çift tıklamadan önce");
+
+    // çift tıklama: çöken çalışma sorulur. Kayıtlı hali açılınca kopya durur, kurtarılınca çalışma gelir
+    const doubleClick = async () => {
+      await page.evaluate(() => sessionStorage.setItem("baslangic", "c:/X/genel.pegax"));
+      await page.reload();
+    };
+    await doubleClick();
+    await header(`genel.pegax — ${file}`);
+    assert.equal(await page.evaluate(() => window.soruldu), 1);
+    assert.equal(await mark.count(), 0);
+    assert.equal(copies().length, 1);
+    await page.addInitScript(() => (window.cevap ??= "Kurtar"));
+    await doubleClick();
+    await page.getByRole("status").getByText(/^Çalışma henüz projeye kaydedilmedi/).waitFor();
+    assert.ok(await mark.isVisible());
+    assert.equal(await page.locator("aside li input:not(:checked)").count(), 0);
     // sorulup bırakılınca, pencere kapanmadan kopya silinir
     await answer({ cevap: "Kaydetmeden devam et" });
     await page.evaluate(() => window.dinleyen({ event: "tauri://close-requested", id: 1 }));

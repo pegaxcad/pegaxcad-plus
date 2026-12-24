@@ -4,8 +4,8 @@ import type { Drawing } from "../drawing/wire";
 import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
 import {
-  confirmDiscard, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, type Crs, type Found, type Message, type TerrainSettings,
+  confirmDiscard, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
+  projectSave, recoveryList, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, type Crs, type Found, type Message, type TerrainSettings,
 } from "./api";
 import { useAutosave } from "./autosave";
 import { Canvas, type CanvasHandle } from "./Canvas";
@@ -19,6 +19,9 @@ const DEFAULT_CRS = 5254;
 const UNSAVED = { work: "-", state: "-" };
 /** Kullanıcının son seçtiği sistem; projenin sistemi bunu değiştirmez. */
 const defaultCrs = () => Number(localStorage.getItem("koordinatSistemi")) || DEFAULT_CRS;
+
+/** Aynı dosyanın yolları: Windows'ta harf büyüklüğü ve ayraç ayırmaz. */
+const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
 
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -78,17 +81,21 @@ export function App() {
     return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null };
   };
 
-  /** Dosya seçtirip açar ya da `copy` kurtarma kopyasını açar. */
-  const openFile = useCallback(async (copy?: Found) => {
+  /** Dosya seçtirip açar; `path` verilirse onu, `copy` verilirse kurtarma kopyasını açar. */
+  const openFile = useCallback(async ({ path: given, copy }: { path?: string; copy?: Found } = {}) => {
     if (busy.current) return;
     busy.current = true;
     let name = "";
     let adopted = false;
     try {
       if (latest.current.dirty && !(await confirmDiscard())) return;
-      const picked = copy ? (copy.file ?? copy.drawing) : await pickFile();
+      const picked = copy ? (copy.file ?? copy.drawing) : (given ?? (await pickFile()));
       if (!picked) return;
       name = fileName(picked);
+      // çöken çalışma, dosya başlangıç ekranı görülmeden açılınca da önerilir; şimdi bırakılan çalışma önerilmez
+      const same = (f: Found) => pathKey(f.file ?? f.drawing) === pathKey(picked) && !(f.own && latest.current.path);
+      const left = copy ? undefined : (await recoveryList().catch(() => [])).find(same);
+      if (left && (await confirmRecover(name, left))) copy = left;
       setWorking(t("loading", name));
       setMessage(null);
       const recovered = copy && (await recoveryOpen(copy.id));
@@ -159,6 +166,8 @@ export function App() {
       setWorking("");
     }
   }, []);
+
+  useEffect(() => void startupFile().then((path) => (path ? openFile({ path }) : undefined), () => {}), []);
 
   // pencere kapanırken kaydedilmemiş çalışma sorulur
   useEffect(() => {
@@ -265,7 +274,7 @@ export function App() {
               <h1>{t("emptyTitle")}</h1>
               <p>{t("emptyHint")}</p>
               <button className="primary" onClick={() => void openFile()}>{t("open")}</button>
-              <Recovery onOpen={(f) => void openFile(f)} onMessage={setMessage} />
+              <Recovery onOpen={(copy) => void openFile({ copy })} onMessage={setMessage} />
             </div>
           )}
           {drawing && !drawing.view && <p className="notice">{t("emptyDrawing")}</p>}

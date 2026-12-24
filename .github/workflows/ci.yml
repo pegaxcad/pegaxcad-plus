@@ -86,6 +86,20 @@ jobs:
       - run: cargo test -p pegax-project --locked --no-fail-fast
       - run: npx tauri build --bundles msi
         working-directory: app
+      # kurulan programı .pegax dosyası çift tıklanınca başlatır mı?
+      - shell: pwsh
+        run: |
+          $msi = (Get-ChildItem target/release/bundle/msi/*.msi)[0].FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v kur.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content kur.log -Tail 40; throw "kurulum: $($p.ExitCode)" }
+          $file = Join-Path $env:RUNNER_TEMP "çift tık deneme.pegax"
+          Set-Content $file "{}"
+          Invoke-Item $file
+          Start-Sleep 10
+          $run = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*çift tık deneme.pegax*" -and $_.Name -like "*pegaxcad*" }
+          $run | Format-List Name, CommandLine
+          if (-not $run) { cmd /c "assoc .pegax & ftype PegaXCadPlus.Project"; throw "program dosyayla açılmadı" }
+          Stop-Process -Id $run.ProcessId
       - uses: actions/upload-artifact@v4
         with:
           name: PegaXCad-msi
