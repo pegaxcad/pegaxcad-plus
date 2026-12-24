@@ -45,6 +45,8 @@ interface Props {
   dock: HTMLElement | null;
   onMessage(m: Message): void;
   onOverlay(d: Drawing): void;
+  /** hesap bitti: üç boyutlu görünüm yenilensin */
+  onUpdate(): void;
   /** projeden gelen çalışma */
   initial: TerrainSettings | null;
   /** Çalışma değişti: ayarların JSON'u; dokunulmamışsa boş, alanlardan biri geçersizse null. */
@@ -172,7 +174,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onMessage, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onUpdate, onMessage, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -477,6 +479,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         c.built = !!r.surface;
         setReport(r);
         setError("");
+        onUpdate();
         void ask();
         if (cut) {
           const s = await terrainSections();

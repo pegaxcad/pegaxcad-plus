@@ -35,6 +35,24 @@
   --contour: #2d4a63;
   --contour-minor: #1f3142;
   --contour-text: #4a6c8a;
+  /* üç boyutlu görünüm: tasarımdaki 3B simülasyonun renkleri */
+  --solid-ground: #465c3e;
+  --solid-road: #969ca4;
+  --solid-cut: #b07846;
+  --solid-fill: #6080ba;
+  --solid-reference: #4cc9f0;
+  --solid-sewer: #b5713a;
+  --solid-storm: #3fb950;
+  --solid-water: #4c8dff;
+  --solid-manhole: #c2cbd4;
+  --height-0: #2b3a2c;
+  --height-1: #4f6b45;
+  --height-2: #86a56c;
+  --height-3: #d3e0b4;
+  --slope-0: #3a4350;
+  --slope-1: #6d5c3c;
+  --slope-2: #b27d2c;
+  --slope-3: #ffc04d;
   /* yazı tipleri */
   --font: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;

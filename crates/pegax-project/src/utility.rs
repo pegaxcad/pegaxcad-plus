@@ -13,6 +13,7 @@ use pegax_model::Entity;
 use pegax_pipe::flow::{Rain, Sewage};
 use pegax_pipe::gravity::{self, Flags, Manhole, Reach, Rules};
 use pegax_pipe::pressure::{self, Law, Link};
+use pegax_terrain::scene::{Mesh, Part};
 use pegax_terrain::Terrain;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -991,6 +992,57 @@ impl Work {
         }
         Ok(answer)
     }
+}
+
+/// Üç boyutlu görünümdeki boru çapı en az bu kadardır, m: ince boru uzaktan da seçilsin.
+const SEEN: f64 = 0.1;
+/// Bacanın dış yarıçapı, m.
+const SHAFT: f64 = 0.6;
+
+/// Çözülebilen şebekelerin boruları ve bacaları. Kotlar akar kotudur; borunun ekseni yarıçap kadar yukarıdadır.
+pub(crate) fn solids(land: &mut Land, terrain: &Terrain, settings: &Settings) -> Vec<Mesh> {
+    let mut out = vec![];
+    let mut shafts = Mesh::new(Part::Manhole);
+    let line = |el: &El, up: f64, down: f64| {
+        let n = if let El::Arc(a) = el { ((a.sweep.abs() / 0.1).ceil() as usize).max(2) } else { 1 };
+        let at = |i: usize| {
+            let (t, p) = (i as f64 / n as f64, el.at(i as f64 / n as f64));
+            [p[0], p[1], up + (down - up) * t]
+        };
+        (0..=n).map(at).collect::<Vec<_>>()
+    };
+    for (net, g, part) in [(Net::Sewer, &settings.sewer, Part::Sewer), (Net::Storm, &settings.storm, Part::Storm)] {
+        if g.layer.is_empty() {
+            continue;
+        }
+        let Ok(Gravitated::Done(s)) = gravitate(land, terrain, net, g) else { continue };
+        let mut m = Mesh::new(part);
+        for (k, p) in s.pipes.iter().enumerate() {
+            let [a, b] = if p.back { [p.down, p.up] } else { [p.up, p.down] }.map(|z| z + p.d / 2.0);
+            m.tube(&line(&s.base.layout.spans[k].el, a, b), (p.d / 2.0).max(SEEN), 12);
+        }
+        for ((p, n), z) in s.base.layout.nodes.iter().zip(&s.nodes).zip(s.inverts()) {
+            if z < n.ground {
+                shafts.tube(&[[p[0], p[1], z], [p[0], p[1], n.ground]], SHAFT, 16);
+            }
+        }
+        out.push(m);
+    }
+    if !settings.water.layer.is_empty() {
+        if let Ok(Watered::Done(s)) = press(land, terrain, &settings.water) {
+            let mut m = Mesh::new(Part::Water);
+            for (p, span) in s.pipes.iter().zip(&s.base.layout.spans) {
+                let Link::Pipe { d, .. } = p.link else { continue };
+                // boru üstü örtü kadar derindedir
+                let [a, b] = [span.a, span.b].map(|i| s.base.ground[i].unwrap_or(f64::NAN) - settings.water.cover - d / 2.0);
+                m.tube(&line(&span.el, a, b), (d / 2.0).max(SEEN), 12);
+            }
+            out.push(m);
+        }
+    }
+    out.push(shafts);
+    out.retain(|m| !m.index.is_empty());
+    out
 }
 
 fn gravity_plan(s: &Solved, plan: &mut Plan) {

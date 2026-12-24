@@ -1,6 +1,9 @@
 //! Açık çizim: düzenleyici, arazi çalışması ve dosyanın kendisi birlikte. Masaüstü kabuğu ve arayüz testi bunu kullanır.
 
-use crate::{Origin, Project, Restored, Stamp};
+use crate::cadastre::Land;
+use crate::utility::solids;
+use crate::{Origin, Project, Restored, Stamp, UtilitySettings};
+use pegax_cadastre::polygon::Arcs;
 use pegax_edit::{Editor, Fault, Request};
 use pegax_model::{wire, Drawing};
 use pegax_terrain::Terrain;
@@ -79,6 +82,18 @@ impl Work {
                 d
             }
         }
+    }
+    /// Üç boyutlu görünüm ([`pegax_terrain::scene::Scene::encode`]); yüzey kurulmadıysa boş. `visible` katmanlar araziye serilir,
+    /// `utility` verilirse borular da eklenir.
+    pub fn scene(&self, visible: Option<&[bool]>, utility: Option<&UtilitySettings>) -> Vec<u8> {
+        let drawing = visible.map(|_| self.drawing());
+        let terrain = self.terrain();
+        let Some(mut s) = terrain.scene(drawing.as_deref().zip(visible)) else { return vec![] };
+        if let Some(u) = utility {
+            let e = self.editor();
+            s.meshes.extend(solids(&mut Land { editor: &e, arcs: Arcs::default() }, terrain, u));
+        }
+        s.encode()
     }
     /// Projeye girecek hali.
     pub fn origin(&self) -> Origin {

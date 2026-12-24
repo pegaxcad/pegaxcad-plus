@@ -22,6 +22,7 @@ import { JunctionPanel, type JunctionHandle } from "./JunctionPanel";
 import { PLOT_DEFAULTS, PlotPanel, type PlotHandle } from "./PlotPanel";
 import { SurveyPanel, type SurveyTab } from "./SurveyPanel";
 import { Recovery } from "./Recovery";
+import { SolidView, type SolidHandle } from "./SolidView";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
 /** TUREF / TM30 */
@@ -54,8 +55,12 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid">("");
   const [terrain, setTerrain] = useState(false);
+  /** arazi hesabının numarası */
+  const [solved, setSolved] = useState(0);
+  const [stage, setStage] = useState<HTMLDivElement | null>(null);
+  const solidView = useRef<SolidHandle>(null);
   /** çizme ve seçme kipi: başka panel açık değilken de */
   const editing = tool === "edit" || (!tool && !terrain);
   /** seçili çizim aracı, geçerli katman, kipler */
@@ -291,11 +296,21 @@ export function App() {
       } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void (e.shiftKey ? saveFile() : saveProject(e.altKey));
-      } else if (e.key === "Home" && !(e.target instanceof HTMLInputElement)) canvas.current?.zoomAll();
+      } else if (e.key === "Home" && !(e.target instanceof HTMLInputElement)) zoomAll();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [openFile, saveFile, saveProject]);
+
+  const zoomAll = () => (solidView.current ? solidView.current.fit() : canvas.current?.zoomAll());
+  /** Üç boyutlu görünümde imlecin altındaki yüzey noktası. */
+  const showPoint = useCallback((p: [number, number, number] | null) => {
+    east.current!.value = p ? formatCoord(p[0]) : "–";
+    north.current!.value = p ? formatCoord(p[1]) : "–";
+    height.current!.value = p ? formatNumber(p[2], 2) : "–";
+    cursor.current.at = p && { x: p[0], y: p[1] };
+    void updatePlace();
+  }, []);
 
   const showCursor = useCallback((p: { x: number; y: number } | null) => {
     east.current!.value = p ? formatCoord(p.x) : "–";
@@ -367,6 +382,12 @@ export function App() {
     setTerrain(true);
     terrainPanel.current?.show(road ? "road" : "surface");
   };
+  const openSolid = () => {
+    if (tool === "solid") return setTool("");
+    setTool("solid");
+    // yüzey, arazi paneli ilk açıldığında kurulur
+    if (!brief.ground) setTerrain(true);
+  };
   const pick = (k: Tool) => {
     if (!editing) setTool("edit");
     editPanel.current?.choose(k);
@@ -403,7 +424,8 @@ export function App() {
       act("editDelete", "delete", "e erase delete", { keys: "Del" }),
     ] },
     { title: t("menuView"), items: [
-      command(t("zoomAll"), () => canvas.current?.zoomAll(), { hint: t("zoomAllTitle"), keys: "Home", names: "z zoom" }),
+      command(t("zoomAll"), zoomAll, { hint: t("zoomAllTitle"), keys: "Home", names: "z zoom" }),
+      command(t("solid"), openSolid, { hint: t("solidTitle"), on: tool === "solid", names: "3b 3d solid uc boyut" }),
       null,
       command(t("modeSnap"), () => setMode({ snap: !modes.snap }), { keys: "F3", on: modes.snap, names: "osnap" }),
       command(t("modeOrtho"), () => setMode({ ortho: !modes.ortho }), { keys: "F8", on: modes.ortho }),
@@ -476,7 +498,7 @@ export function App() {
         {drawing && <Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain}
           modules={(["survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} />}
         <div className="center">
-        <div className="stage">
+        <div className="stage" ref={setStage}>
           <Canvas ref={canvas} drawing={drawing} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} grid={modes.grid} onCursor={showCursor} onRenderer={setRenderer}
             onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : tool === "plot" ? plotPanel.current?.click(p) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
             onFinish={() => (editing ? editPanel.current?.finish() : !tool && terrainPanel.current?.finish())} />
@@ -504,15 +526,16 @@ export function App() {
         <div ref={setDock} className="dock" hidden={!terrain} />
         {drawing && (
           <div className="sheets" role="group" aria-label={t("sheets")}>
-            <button aria-pressed={!plotOn} onClick={() => plotOn && close()}>{t("model")}</button>
+            <button aria-pressed={!plotOn && tool !== "solid"} onClick={() => (plotOn || tool === "solid") && close()}>{t("model")}</button>
             {(modules.plot || plotOn) && <button aria-pressed={plotOn} onClick={() => setTool("plot")}>{t("sheetTab", String((modules.plot ?? PLOT_DEFAULTS).scale))}</button>}
             {!modules.plot && !plotOn && <button aria-label={t("sheetNew")} title={t("sheetNew")} onClick={() => setTool("plot")}>+</button>}
+            <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
           </div>
         )}
         <CommandLine log={log} input={commandInput} measure={measure} onSubmit={runCommand} />
         </div>
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onMessage={setMessage}
+        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onMessage={setMessage}
           initial={initial} onWork={setWork} />}
         {drawing && <EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} modes={modes} onModes={setMode} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} run={runEdit}
@@ -534,6 +557,8 @@ export function App() {
           onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} />}
         {drawing && <JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.junction}
           onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} />}
+        {drawing && tool === "solid" && <SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
+          onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} />}
       </main>
       <footer data-renderer={renderer}>
         {mode("snap", t("modeSnap"), t("modeSnapTitle"))}

@@ -309,6 +309,17 @@ async fn terrain_road(state: tauri::State<'_, Open>) -> Result<Response, Command
     blocking(move || Ok(Response::new(work.terrain().road()))).await
 }
 
+/// Üç boyutlu görünüm ([`pegax_project::Work::scene`]).
+#[tauri::command]
+async fn scene(
+    visible: Option<Vec<bool>>,
+    utility: Option<pegax_project::UtilitySettings>,
+    state: tauri::State<'_, Open>,
+) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.scene(visible.as_deref(), utility.as_ref())))).await
+}
+
 /// Yolu (`road`) ya da zemini ve eşyükseltileri yeni bir dosyaya yazar ([`pegax_project::export`]).
 #[tauri::command]
 async fn terrain_save(path: PathBuf, road: bool, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
@@ -417,6 +428,7 @@ fn main() {
             terrain_pick,
             terrain_sections,
             terrain_road,
+            scene,
             terrain_save
         ])
         .run(tauri::generate_context!())

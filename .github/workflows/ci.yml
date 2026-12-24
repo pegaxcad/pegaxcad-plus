@@ -57,6 +57,8 @@ jobs:
         working-directory: app
       - run: npm test
         working-directory: app
+      - run: npm run test:3b
+        working-directory: app
       - run: npm test
         working-directory: app
         env: { DOSYA: sample_AC1032.dwg, KATMAN: "0" }

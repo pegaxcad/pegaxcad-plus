@@ -17,6 +17,7 @@
 mod edit;
 pub mod road;
 mod save;
+pub mod scene;
 pub mod section;
 
 pub use edit::{Edit, Pick, Tool};
@@ -395,6 +396,7 @@ struct Nodes {
     along: NodeId,
     across: NodeId,
     cross_area: NodeId,
+    reference: NodeId,
     road: NodeId,
     station: NodeId,
     design: NodeId,
@@ -507,6 +509,7 @@ impl Work {
             along,
             across,
             cross_area,
+            reference,
             road,
             station,
             design,
@@ -654,6 +657,22 @@ impl Terrain {
         let works = get!(w.graph.get(w.n.works), Works).clone()?;
         let ground = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
         Some(RoadWorks { design, works, ground })
+    }
+    /// Üç boyutlu görünüm: zemin, yol, karşılaştırma ve `drawing`'in `visible` katmanları araziye serilmiş. Yüzey yoksa `None`.
+    pub fn scene(&self, drawing: Option<(&Drawing, &[bool])>) -> Option<scene::Scene> {
+        let w = lock(&self.work);
+        let ground = get!(w.graph.get(w.n.ground), Ground).clone()?;
+        let reference = get!(w.graph.get(w.n.reference), Ground).clone();
+        let level = *get!(w.graph.get(w.n.level), Level);
+        let boundary = get!(w.graph.get(w.n.boundary), Section).path.clone();
+        let design = get!(w.graph.get(w.n.design), Design).clone();
+        drop(w);
+        let other = match (&reference, level) {
+            (Some(r), _) => Some(scene::Other::Surface(&r.tin)),
+            (None, Some(z)) => Some(scene::Other::Level(z, &boundary)),
+            _ => None,
+        };
+        Some(scene::scene(&ground.tin, other, design.as_deref().and_then(|d| d.as_ref().ok()), drawing))
     }
     /// Kesit hattının boy ve en kesiti.
     pub fn charts(&self) -> [Option<Arc<Chart>>; 2] {

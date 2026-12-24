@@ -1,5 +1,6 @@
 import { invoke } from "@tauri-apps/api/core";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
+import { decodeScene } from "../drawing/scene";
 import { decode, type Drawing } from "../drawing/wire";
 import { NOTHING, type Hidden } from "../render/plan";
 import { formatCount, formatTime, t, type MessageKey } from "../i18n";
@@ -201,6 +202,8 @@ export interface TerrainReport {
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport>("terrain_update", { settings });
 export const terrainOverlay = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("terrain_overlay"));
+/** Üç boyutlu görünüm: `visible` katmanlar araziye serilir, `utility` verilirse borular eklenir. Yüzey yoksa null. */
+export const solidScene = async (visible: boolean[] | null, utility: UtilitySettings | null) => decodeScene(await invoke<ArrayBuffer>("scene", { visible, utility }));
 /** Kurulmuş zeminin verilen yerlerdeki kotu; dışında null. */
 export const terrainHeights = (points: P2[]) => invoke<(number | null)[]>("terrain_heights", { points });
 export const terrainAt = (x: number, y: number) => invoke<{ z: number; slope: number | null; aspect: number | null } | null>("terrain_at", { x, y });

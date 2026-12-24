@@ -18,7 +18,7 @@ export const shown = (v, digits) => {
 /** Menüdeki yeri. */
 const MENU = {
   Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…"],
-  Görünüm: ["Tümünü göster"],
+  Görünüm: ["Tümünü göster", "3B görünüm"],
   Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak"],
 };
 /** Menüden bir iş. */
@@ -158,6 +158,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
             return window.arazi({ cmd: "update", settings: args.settings });
           }
           const buffer = async (cmd, more) => Uint8Array.from(atob(await window.araziTampon(cmd, more)), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "scene") return buffer("scene", args);
           if (cmd === "edit") {
             const r = await window.arazi({ cmd: "edit", request: args.request });
             if (r?.code === "edit") throw r;

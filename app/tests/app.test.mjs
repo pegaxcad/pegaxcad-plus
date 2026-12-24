@@ -25,6 +25,15 @@ try {
   const drawn = async (kind, more) => (await page.locator(kind ? `footer[data-renderer="${kind}"]` : "footer[data-renderer^=Web]").waitFor(more), footer.getAttribute("data-renderer"));
   const shot = (n) => shots && page.screenshot({ path: join(shots, `${engine}-${n}.png`) });
   /** Tuvalin (yazısız) zeminden farklı piksel sayısı. */
+  /** Beklenen görüntü gelene kadar (en çok ~3 sn) boyalı nokta sayısı: yavaş makinede ekran, düzenlemenin yanıtından geç gelir. */
+  const inkOf = async (good) => {
+    let n = await ink();
+    for (let k = 0; k < 30 && !good(n); k++) {
+      await page.waitForTimeout(100);
+      n = await ink();
+    }
+    return n;
+  };
   const ink = async () => {
     // koordinat kareleri, kuzey oku ve ölçek çizimin parçası değildir
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
@@ -1023,10 +1032,10 @@ try {
     assert.equal(await count(), String(total));
     await page.keyboard.press("Delete");
     await settled(++n);
-    assert.equal(await ink(), 0, "silinenler görünüyor");
+    assert.equal(await inkOf((v) => v === 0), 0, "silinenler görünüyor");
     await page.keyboard.press("Control+z");
     await settled(++n);
-    assert.ok(Math.abs((await ink()) - before) < before / 50, "geri alma");
+    assert.ok(Math.abs((await inkOf((v) => Math.abs(v - before) < before / 50)) - before) < before / 50, "geri alma");
     await answer({ kayitYolu: "C:\\x\\yeni.pegax" });
     await choose("Projeyi kaydet");
     await page.getByRole("button", { name: "Kapat", exact: true }).click();
@@ -1044,10 +1053,10 @@ try {
     await page.waitForFunction(() => document.querySelector(".edit").dataset.count !== "0");
     await page.keyboard.press("Delete");
     await settled(1);
-    assert.equal(await ink(), 0, "dosyadan gelen nesneler silinmedi");
+    assert.equal(await inkOf((v) => v === 0), 0, "dosyadan gelen nesneler silinmedi");
     await page.keyboard.press("Control+z");
     await settled(2);
-    assert.equal(await ink(), whole, "geri alınca aynı görüntü gelmeli");
+    assert.equal(await inkOf((v) => v === whole), whole, "geri alınca aynı görüntü gelmeli");
     await answer({ sonraki: "C:\\x\\yeni.pegax" });
     await choose("Aç…");
     await page.waitForFunction(() => document.querySelector("header .file").innerText === "yeni.pegax");
