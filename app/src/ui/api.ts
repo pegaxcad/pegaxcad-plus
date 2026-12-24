@@ -20,10 +20,12 @@ export const confirmDiscard = () => confirm(t("unsavedText"), { title: t("unsave
 export type Project = { crs: number; terrainOpen: boolean };
 export const projectOpen = (path: string) => invoke<{ project: Project; drawing: string | null; wanted: string; blank: boolean }>("project_open", { path });
 /** `pegax_project::Restored` */
-export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; missing: string[]; changed: boolean; /** çizim değiştiği için uygulanamayan silme sayısı */ skipped: number };
+export type Restored = { visible: boolean[]; terrain: TerrainSettings | null; modules: Modules; missing: string[]; changed: boolean; /** çizim değiştiği için uygulanamayan silme sayısı */ skipped: number };
 export const projectRestore = (project: Project) => invoke<Restored>("project_restore", { project });
 /** `pegax_project::State` */
-export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null };
+export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
+/** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
+export type Modules = { plot?: PlotSettings };
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 export const recoveryList = () => invoke<Found[]>("recovery_list");
@@ -267,6 +269,33 @@ export async function terrainRoad(): Promise<Road | null> {
   };
 }
 
+/** `pegax_project::Task` */
+const task = <T>(module: string, rest: object) => invoke<T>("task", { task: { module, ...rest } });
+/** Çıktıyı sistemin görüntüleyicisinde açar. */
+export const showOutput = (path: string) => invoke<void>("show_output", { path });
+
+export type Paper = "A0" | "A1" | "A2" | "A3" | "A4";
+/** `pegax_plot::Settings` */
+export interface PlotSettings {
+  paper: Paper; landscape: boolean;
+  /** 1/ölçek */
+  scale: number; profileScale: number; profileHeight: number; crossScale: number;
+  split: "one" | "grid" | "strip";
+  /** tek paftanın ortası; null: çizimin ortası */
+  center: P2 | null;
+  grid: boolean; pointLabels: boolean; black: boolean; terrain: boolean; key: boolean;
+  /** çizimde kalınlığı yazılmamış çizgi, mm */
+  lineWidth: number;
+  project: string; title: string; owner: string; drawn: string; checked: string; approved: string; date: string;
+}
+export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettings; words: Record<string, string>; visible: readonly boolean[] };
+/** `pegax_project::Output` */
+export type PlotOutput = { pages: number; sheets: { name: string; corners: P2[] }[]; fit: number | null; large: number };
+/** `path` yoksa yalnız paftaların yeri ve sayısı. */
+export const plot = (job: PlotJob, path: string | null = null) => task<PlotOutput>("plot", { job, path });
+export const pickPdfPath = (path: string, suffix: string) =>
+  save({ defaultPath: `${(path || t("untitled")).replace(/\.[^.\\/]*$/, "")}-${suffix}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
+
 export const terrainSave = (path: string, road = false) => invoke<Saved>("terrain_save", { path, road });
 export const saveDrawing = (path: string) => invoke<Saved>("save_drawing", { path });
 
@@ -280,7 +309,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

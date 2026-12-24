@@ -29,7 +29,13 @@ fn state(z: f64) -> State {
     let ground = json!({ "kind": "triangles", "layer": 1 });
     let settings =
         json!({ "ground": ground, "edits": [{ "source": ground, "tool": "setZ", "x": 465436.8261234567, "y": 5e-324, "z": z }] });
-    State { crs: 2320, visible: vec![false, true], terrain_open: true, terrain: Some(serde_json::from_value(settings).unwrap()) }
+    State {
+        crs: 2320,
+        visible: vec![false, true],
+        terrain_open: true,
+        terrain: Some(serde_json::from_value(settings).unwrap()),
+        modules: Default::default(),
+    }
 }
 fn files(dir: &Path) -> usize {
     std::fs::read_dir(dir).map_or(0, |d| d.count())

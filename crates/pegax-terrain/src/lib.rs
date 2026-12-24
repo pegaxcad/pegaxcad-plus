@@ -578,6 +578,18 @@ impl Work {
     }
 }
 
+/// Kurulmuş yolun sonuçları ([`Terrain::works`]).
+pub struct RoadWorks {
+    design: Arc<Result<RoadDesign, Vec<Problem>>>,
+    pub works: Arc<Works>,
+    pub ground: Arc<Tin>,
+}
+impl RoadWorks {
+    pub fn design(&self) -> &RoadDesign {
+        self.design.as_ref().as_ref().expect("kurulmuş yol")
+    }
+}
+
 /// Açık çizimin arazi çalışması. Uzun hesap sürerken [`at`](Self::at) beklemez.
 pub struct Terrain {
     choices: Mutex<Vec<Choice>>,
@@ -627,6 +639,19 @@ impl Terrain {
     pub fn road(&self) -> Vec<u8> {
         let w = lock(&self.work);
         road::encode(get!(w.graph.get(w.n.works), Works).as_deref(), get!(w.graph.get(w.n.road_cross), Cross).as_deref())
+    }
+    /// Kurulmuş yol: tasarım, kübaj ve zemin.
+    pub fn works(&self) -> Option<RoadWorks> {
+        let w = lock(&self.work);
+        let design = get!(w.graph.get(w.n.design), Design).clone().filter(|d| d.is_ok())?;
+        let works = get!(w.graph.get(w.n.works), Works).clone()?;
+        let ground = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
+        Some(RoadWorks { design, works, ground })
+    }
+    /// Kesit hattının boy ve en kesiti.
+    pub fn charts(&self) -> [Option<Arc<Chart>>; 2] {
+        let w = lock(&self.work);
+        [w.n.along, w.n.across].map(|n| get!(w.graph.get(n), Chart).clone())
     }
     /// Yolun planı, kaydedilebilir yeni bir belge olarak; yol yoksa `None`.
     pub fn road_document(&self) -> Option<Document> {

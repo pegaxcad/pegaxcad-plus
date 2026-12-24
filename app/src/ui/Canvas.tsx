@@ -10,17 +10,19 @@ import { TextPainter } from "../render/texts";
 export interface Sketch {
   shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** ARGB değil CSS */ fill?: string }[];
   /** `square`: tutamak */
-  marks: { at: readonly [number, number]; color: string; square?: boolean; label?: string }[];
+  marks: { at: readonly [number, number]; color: string; square?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean }[];
 }
 
 export interface CanvasHandle {
   zoomAll(): void;
-  /** `layer`: 0 arazi, 1 çizim araçları. */
-  sketch(s: Sketch, layer?: 0 | 1): void;
+  /** `layer`: 0 arazi, 1 çizim araçları, 2 öteki paneller. */
+  sketch(s: Sketch, layer?: 0 | 1 | 2): void;
   /** Bir CSS pikselinin dünyadaki boyu, m. */
   pixel(): number;
   /** Nokta görünmüyorsa görünümü ona taşır. */
   reveal(p: readonly [number, number]): void;
+  /** Noktaların hepsi görünecek kadar uzaklaşır ya da yaklaşır. */
+  frame(points: readonly (readonly [number, number])[]): void;
 }
 
 /** Bu kadar pikselden az oynayan basış tıklamadır, kaydırma değil. */
@@ -58,7 +60,7 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
   const press = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const [failed, setFailed] = useState(false);
   // çizim durumu React dışında: kaydırma/yakınlaştırma yeniden render etmez
-  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, additions, hidden, overlay, visible, selecting, sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch] });
+  const s = useRef({ view: { x: 0, y: 0, scale: 1, width: 1, height: 1 } as View, frame: 0, renderer: null as Renderer | null, texts: null as TextPainter | null, overlayTexts: null as TextPainter | null, drawing, additions, hidden, overlay, visible, selecting, sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch] });
   s.current.selecting = selecting;
   s.current.visible = visible;
 
@@ -93,6 +95,14 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
       redraw();
     },
     pixel: () => 1 / s.current.view.scale,
+    frame(points) {
+      if (!points.length) return;
+      const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
+      const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+      const pad = Math.max(x1 - x0, y1 - y0) < 1e-3 ? 10 : 0;
+      s.current.view = fit(s.current.view, { x0: x0 - pad, y0: y0 - pad, x1: x1 + pad, y1: y1 + pad });
+      redraw();
+    },
     reveal([x, y]) {
       const v = s.current.view;
       if (Math.abs(x - v.x) * v.scale * 2 < v.width && Math.abs(y - v.y) * v.scale * 2 < v.height) return;
@@ -296,6 +306,13 @@ function drawSketch(canvas: HTMLCanvasElement, v: View, sketches: readonly Sketc
     for (const m of s.marks) {
       ctx.strokeStyle = m.color;
       const [x, y] = at(m.at);
+      if (m.plain) {
+        ctx.fillStyle = m.color;
+        ctx.textAlign = "center";
+        ctx.fillText(m.label ?? "", x, y + 4);
+        ctx.textAlign = "start";
+        continue;
+      }
       ctx.beginPath();
       if (m.square) ctx.rect(x - 4, y - 4, 8, 8);
       else ctx.arc(x, y, 6, 0, 2 * Math.PI);

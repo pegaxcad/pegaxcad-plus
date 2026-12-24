@@ -5,19 +5,20 @@ import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
 import {
   change, confirmDiscard, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryList, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type Message, type TerrainSettings,
+  projectSave, recoveryList, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type Message, type Modules, type TerrainSettings,
 } from "./api";
 import { useAutosave } from "./autosave";
 import { Canvas, type CanvasHandle } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
 import { EditPanel, type EditHandle } from "./EditPanel";
+import { PlotPanel, type PlotHandle } from "./PlotPanel";
 import { Recovery } from "./Recovery";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
 /** TUREF / TM30 */
 const DEFAULT_CRS = 5254;
 /** Kurtarılan çalışma hiçbir kayıtlı duruma eşit değildir. */
-const UNSAVED = { work: "-", state: "-", edit: -1 };
+const UNSAVED = { work: "-", state: "-", edit: -1, modules: "-" };
 /** Kullanıcının son seçtiği sistem; projenin sistemi bunu değiştirmez. */
 const defaultCrs = () => Number(localStorage.getItem("koordinatSistemi")) || DEFAULT_CRS;
 
@@ -31,7 +32,11 @@ export function App() {
   const [visible, setVisible] = useState<boolean[]>([]);
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
-  const [editing, setEditing] = useState(false);
+  /** sağdaki araç paneli; aynı anda biri açıktır */
+  const [tool, setTool] = useState<"" | "edit" | "plot">("");
+  const editing = tool === "edit";
+  const plotPanel = useRef<PlotHandle>(null);
+  const [modules, setModules] = useState<Modules>({});
   const editPanel = useRef<EditHandle>(null);
   /** açık proje dosyası; yalnız çizim açıksa boş */
   const [project, setProject] = useState("");
@@ -40,7 +45,7 @@ export function App() {
   /** şimdiki arazi çalışması (`TerrainPanel.onWork`) */
   const [work, setWork] = useState<string | null>("");
   /** son kaydedilen ya da açılan durum */
-  const [saved, setSaved] = useState<{ work: string | null; state: string; edit: number }>({ work: "", state: "", edit: 0 });
+  const [saved, setSaved] = useState<{ work: string | null; state: string; edit: number; modules: string }>({ work: "", state: "", edit: 0, modules: "{}" });
   /** süren işin iletisi */
   const [working, setWorking] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
@@ -72,19 +77,19 @@ export function App() {
 
   const state = JSON.stringify([epsg, visible]);
   // proje açılmadıkça katman ve sistem değişikliği sorulmaz: yalnız çizime bakan kullanıcı uyarı görmesin
-  const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || (!!project && state !== saved.state));
-  const latest = useRef({ dirty, path, project, epsg, visible, terrain, work, drawing, revision: 0, saved });
-  latest.current = { dirty, path, project, epsg, visible, terrain, work, drawing, revision: edit.revision, saved };
+  const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || JSON.stringify(modules) !== saved.modules || (!!project && state !== saved.state));
+  const latest = useRef({ dirty, path, project, epsg, visible, terrain, work, drawing, revision: 0, saved, modules });
+  latest.current = { dirty, path, project, epsg, visible, terrain, work, drawing, revision: edit.revision, saved, modules };
   const autosave = useAutosave(
     dirty,
-    work === null ? null : JSON.stringify([path, project, state, work, terrain, edit.revision]),
+    work === null ? null : JSON.stringify([path, project, state, work, terrain, edit.revision, modules]),
     () => ({ project: latest.current.project, work: workState() }),
     (e) => setMessage({ kind: "error", title: t("recoveryFailed"), text: errorText(e) }),
   );
   /** Kaydedilecek durum; `work` geçerliyken. */
   const workState = () => {
-    const { epsg, visible, terrain, work } = latest.current;
-    return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null };
+    const { epsg, visible, terrain, work, modules } = latest.current;
+    return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null, modules };
   };
 
   /** Düzenlemeden sonraki hali ekrana getirir. */
@@ -135,6 +140,7 @@ export function App() {
       const crs = found?.project.crs ?? defaultCrs();
       const open = found ? found.project.terrainOpen : latest.current.terrain;
       const work = workOf(restored?.terrain ?? null);
+      const modules = restored?.modules ?? {};
       setOverlay(null);
       setOpened((n) => n + 1);
       setDrawing(d);
@@ -142,14 +148,15 @@ export function App() {
       setEdit(NO_EDIT);
       setVisible(visible);
       if (edited?.revision) await showEdit(edited);
-      if (blank) setEditing(true);
+      if (blank) setTool("edit");
       setPath(path);
       setProject(recovered ? (recovered.file ?? "") : found ? picked : "");
       setInitial(restored?.terrain ?? null);
       setWork(work);
+      setModules(modules);
       setTerrain(open);
       applyCrs(crs);
-      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited?.revision ?? 0 });
+      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited?.revision ?? 0, modules: JSON.stringify(modules) });
       if (copy) autosave.adopt();
       adopted = false;
       const notes = copy ? [t("recoveredText")] : [];
@@ -172,7 +179,7 @@ export function App() {
 
   /** `other`: açık proje olsa da yeri sorulur; sonraki kayıtlar yeni dosyaya gider. */
   const saveProject = useCallback(async (other = false) => {
-    const { path, project, epsg, visible, work, drawing, revision } = latest.current;
+    const { path, project, epsg, visible, work, drawing, revision, modules } = latest.current;
     if (busy.current || !drawing) return;
     busy.current = true;
     let name = "";
@@ -185,7 +192,7 @@ export function App() {
       setMessage(null);
       const written = await projectSave(target, workState());
       setProject(written);
-      setSaved({ work, state: JSON.stringify([epsg, visible]), edit: revision });
+      setSaved({ work, state: JSON.stringify([epsg, visible]), edit: revision, modules: JSON.stringify(modules) });
       if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
@@ -294,8 +301,9 @@ export function App() {
         {project && <button onClick={() => void saveProject(true)} title={t("projectSaveAsTitle")} disabled={!!working}>{t("projectSaveAs")}</button>}
         <button onClick={saveFile} title={t("saveTitle")} disabled={!drawing || !!working}>{t("save")}</button>
         <button onClick={() => canvas.current?.zoomAll()} title={t("zoomAllTitle")} disabled={!drawing}>{t("zoomAll")}</button>
-        <button onClick={() => setEditing(!editing)} title={t("editTitle")} aria-pressed={editing} disabled={!drawing}>{t("edit")}</button>
+        <button onClick={() => setTool(editing ? "" : "edit")} title={t("editTitle")} aria-pressed={editing} disabled={!drawing}>{t("edit")}</button>
         <button onClick={() => setTerrain(!terrain)} title={t("terrainTitle")} aria-pressed={terrain} disabled={!drawing}>{t("terrain")}</button>
+        <button onClick={() => setTool(tool === "plot" ? "" : "plot")} title={t("plotTitle")} aria-pressed={tool === "plot"} disabled={!drawing}>{t("plot")}</button>
         <span className="file">
           {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
           {working || (!drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path))}
@@ -306,8 +314,8 @@ export function App() {
         <div className="center">
         <div className="stage">
           <Canvas ref={canvas} drawing={drawing} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer}
-            onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
-            onFinish={() => (editing ? editPanel : terrainPanel).current?.finish()} />
+            onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : tool === "plot" ? plotPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
+            onFinish={() => (editing ? editPanel.current?.finish() : !tool && terrainPanel.current?.finish())} />
           {!drawing && !working && (
             <div className="empty">
               <h1>{t("emptyTitle")}</h1>
@@ -330,9 +338,11 @@ export function App() {
         <div ref={setDock} className="dock" hidden={!terrain} />
         </div>
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} passive={editing} onArm={() => setEditing(false)} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onMessage={setMessage}
+        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} passive={!!tool} onArm={() => setTool("")} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onMessage={setMessage}
           initial={initial} onWork={setWork} />}
         {drawing && <EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} canUndo={edit.canUndo} canRedo={edit.canRedo} run={runEdit} />}
+        {drawing && <PlotPanel key={`p${opened}`} ref={plotPanel} open={tool === "plot"} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
+          onChange={(plot) => setModules((m) => ({ ...m, plot }))} revision={edit.revision} results={overlay} onMessage={setMessage} />}
       </main>
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>

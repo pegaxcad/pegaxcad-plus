@@ -4,6 +4,7 @@
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`,
 //! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
+//! `{"cmd":"task","task":{…}}` (`pegax_project::Task`),
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
 //! `{"cmd":"recoveryWrite","file":null,"work":{…}}`, `recoveryList`, `recoveryOpen`, `recoveryDiscard` (`id`), `recoveryRelease`, `recoveryClear`,
@@ -42,6 +43,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("saveDrawing") => match w.save(q["path"].as_str().ok_or("path")?.as_ref()) {
                 Ok(s) => json!({ "written": s.written, "dropped": s.dropped, "outlined": s.outlined }),
                 Err(e) => json!({ "code": "save_io", "detail": format!("{e:?}") }),
+            },
+            Some("task") => match w.run(serde_json::from_value(q["task"].take())?) {
+                Ok(v) => v,
+                Err(e) => json!({ "code": e.code, "detail": e.detail }),
             },
             Some("choices") => serde_json::to_value(w.current_terrain().choices())?,
             Some("update") => serde_json::to_value(w.current_terrain().update(&serde_json::from_value(q["settings"].take())?))?,

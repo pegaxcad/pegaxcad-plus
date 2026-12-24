@@ -1,0 +1,310 @@
+//! Vektör PDF 1.7 yazıcısı. Ölçüler sayfada milimetre, sol alt köşeden.
+
+use crate::font::Font;
+use std::collections::BTreeMap;
+use std::io::Write;
+
+const MM: f64 = 72.0 / 25.4;
+pub type P = [f64; 2];
+
+#[derive(Default)]
+pub struct Pdf {
+    pub font: Font,
+    /// kullanılan harfler
+    used: BTreeMap<u16, char>,
+    pages: Vec<([f64; 2], Vec<u8>)>,
+}
+
+/// Yazı; `h` büyük harf yüksekliği, mm. `ax`: 0 sol, 0,5 orta, 1 sağ; `ay`: 0 taban, 0,5 orta, 1 üst. Açı derece.
+#[derive(Clone, Copy, Debug)]
+pub struct Label {
+    pub h: f64,
+    pub rot: f64,
+    pub ax: f64,
+    pub ay: f64,
+}
+impl Label {
+    pub const fn new(h: f64) -> Label {
+        Label { h, rot: 0.0, ax: 0.0, ay: 0.0 }
+    }
+    pub const fn at(self, ax: f64, ay: f64) -> Label {
+        Label { ax, ay, ..self }
+    }
+    pub const fn turn(self, rot: f64) -> Label {
+        Label { rot, ..self }
+    }
+}
+
+/// Çizilen sayfa.
+pub struct Page<'a> {
+    pub size: [f64; 2],
+    font: &'a Font,
+    used: &'a mut BTreeMap<u16, char>,
+    out: Vec<u8>,
+    width: f64,
+    stroke: u32,
+    fill: u32,
+}
+
+/// Sayı: en çok `N` ondalık, gereksiz sıfırsız.
+fn num(out: &mut Vec<u8>, v: f64, digits: usize) {
+    let at = out.len();
+    let _ = write!(out, "{v:.digits$}");
+    if digits > 0 {
+        while out.last() == Some(&b'0') {
+            out.pop();
+        }
+        if out.last() == Some(&b'.') {
+            out.pop();
+        }
+    }
+    if &out[at..] == b"-0" {
+        out.remove(at);
+    }
+    out.push(b' ');
+}
+
+impl<'a> Page<'a> {
+    pub fn font(&self) -> &'a Font {
+        self.font
+    }
+    fn nums(&mut self, v: &[f64], digits: usize) {
+        v.iter().for_each(|v| num(&mut self.out, *v, digits));
+    }
+    fn op(&mut self, s: &str) {
+        self.out.extend(s.as_bytes());
+        self.out.push(b'\n');
+    }
+    fn color(&mut self, rgb: u32, op: &str) {
+        self.nums(&[16, 8, 0].map(|s| (rgb >> s & 0xff) as f64 / 255.0), 3);
+        self.op(op);
+    }
+    /// Sonraki çizgilerin rengi (0xRRGGBB) ve kalınlığı, mm.
+    pub fn pen(&mut self, rgb: u32, width: f64) {
+        if self.stroke != rgb {
+            self.stroke = rgb;
+            self.color(rgb, "RG");
+        }
+        if self.width != width {
+            self.width = width;
+            self.nums(&[width], 3);
+            self.op("w");
+        }
+    }
+    pub fn ink(&mut self, rgb: u32) {
+        if self.fill != rgb {
+            self.fill = rgb;
+            self.color(rgb, "rg");
+        }
+    }
+    pub fn dash(&mut self, pattern: &[f64]) {
+        self.out.push(b'[');
+        self.nums(pattern, 2);
+        self.op("] 0 d");
+    }
+    fn trace(&mut self, p: &[P]) {
+        for (i, q) in p.iter().enumerate() {
+            self.nums(q, 3);
+            self.op(if i == 0 { "m" } else { "l" });
+        }
+    }
+    pub fn line(&mut self, p: &[P]) {
+        if p.len() > 1 {
+            self.trace(p);
+            self.op("S");
+        }
+    }
+    pub fn area(&mut self, p: &[P]) {
+        self.trace(p);
+        self.op("h f");
+    }
+    /// Kapalı şekil; `[x0, y0, x1, y1]`.
+    pub fn rect(&mut self, [x0, y0, x1, y1]: [f64; 4], fill: bool) {
+        self.nums(&[x0, y0, x1 - x0, y1 - y0], 3);
+        self.op(if fill { "re f" } else { "re S" });
+    }
+    /// Üçgenler tek yolda: ortak kenarlarda dikiş görünmez.
+    pub fn triangles(&mut self, t: impl Iterator<Item = [P; 3]>) {
+        let mut n = 0;
+        for [a, mut b, mut c] in t {
+            let turn = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]);
+            if turn < 0.0 {
+                std::mem::swap(&mut b, &mut c);
+            }
+            self.trace(&[a, b, c]);
+            self.op("h");
+            n += 1;
+            if n % 2000 == 0 {
+                self.op("f");
+            }
+        }
+        if n % 2000 != 0 {
+            self.op("f");
+        }
+    }
+    /// `f`'nin çizdikleri dikdörtgenin dışına taşmaz.
+    pub fn clipped(&mut self, [x0, y0, x1, y1]: [f64; 4], f: impl FnOnce(&mut Self)) {
+        let state = (self.width, self.stroke, self.fill);
+        self.op("q");
+        self.nums(&[x0, y0, x1 - x0, y1 - y0], 3);
+        self.op("re W n");
+        f(self);
+        self.op("Q");
+        (self.width, self.stroke, self.fill) = state;
+    }
+    /// Büyük harf yüksekliği `h` olan yazının genişliği, mm.
+    pub fn text_width(&self, s: &str, h: f64) -> f64 {
+        self.font.width(s) * h / self.font.cap
+    }
+    pub fn text(&mut self, p: P, s: &str, l: Label) {
+        let w = self.text_width(s, l.h);
+        let (sin, cos) = turn(l.rot);
+        let (dx, dy) = (-l.ax * w, -l.ay * l.h);
+        self.glyphs([p[0] + dx * cos - dy * sin, p[1] + dx * sin + dy * cos], [cos, sin, -sin, cos], l.h / self.font.cap, s);
+    }
+    /// Sığmazsa küçültülen yazı.
+    pub fn fit(&mut self, p: P, s: &str, l: Label, width: f64) {
+        let w = self.text_width(s, l.h);
+        self.text(p, s, Label { h: if w > width { l.h * width / w } else { l.h }, ..l });
+    }
+    /// Tabanının başı `p`'de, harf eksenleri `m` ile çevrilmiş yazı; `em` mm.
+    pub fn glyphs(&mut self, p: P, m: [f64; 4], em: f64, s: &str) {
+        if s.trim().is_empty() {
+            return;
+        }
+        self.op("BT");
+        self.nums(&m.map(|v| v * em), 5);
+        self.nums(&p, 3);
+        self.op("Tm");
+        self.out.push(b'<');
+        for c in s.chars().filter(|c| !c.is_control()) {
+            let g = self.font.glyph(c);
+            self.used.entry(g).or_insert(c);
+            let _ = write!(self.out, "{g:04X}");
+        }
+        self.op("> Tj ET");
+    }
+}
+
+/// Derecenin sinüsü ve kosinüsü; dik açılarda tam.
+pub fn turn(deg: f64) -> (f64, f64) {
+    match deg.rem_euclid(360.0) {
+        0.0 => (0.0, 1.0),
+        90.0 => (1.0, 0.0),
+        180.0 => (0.0, -1.0),
+        270.0 => (-1.0, 0.0),
+        d => (pegax_geom::math::sin(d.to_radians()), pegax_geom::math::cos(d.to_radians())),
+    }
+}
+
+impl Pdf {
+    /// `size` mm.
+    pub fn page(&mut self, size: [f64; 2], draw: impl FnOnce(&mut Page)) {
+        let mut p = Page { size, font: &self.font, used: &mut self.used, out: vec![], width: -1.0, stroke: 0, fill: 0 };
+        p.nums(&[MM, 0.0, 0.0, MM, 0.0, 0.0], 6);
+        p.op("cm 1 J 1 j /F 1 Tf");
+        draw(&mut p);
+        self.pages.push((size, p.out));
+    }
+    pub fn pages(&self) -> usize {
+        self.pages.len()
+    }
+    pub fn finish(self, title: &str) -> Vec<u8> {
+        // 1 katalog, 2 sayfalar, 3 bilgi, 4 yazı tipi, 5 harf tipi, 6 tanımı, 7 dosyası, 8 metin eşlemesi, 9… sayfa ve içeriği
+        let (font, used) = (&self.font, &self.used);
+        let mut w = Writer { out: b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec(), at: vec![] };
+        w.object("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None /DisplayDocTitle true >> >>");
+        let kids: Vec<_> = (0..self.pages.len()).map(|i| format!("{} 0 R", 9 + 2 * i)).collect();
+        w.object(&format!("<< /Type /Pages /Count {} /Kids [{}] >>", kids.len(), kids.join(" ")));
+        let utf16 = |s: &str| s.encode_utf16().map(|u| format!("{u:04X}")).collect::<String>();
+        w.object(&format!("<< /Title <FEFF{}> /Producer (PegaXCad+) >>", utf16(title)));
+        w.object("<< /Type /Font /Subtype /Type0 /BaseFont /PEGAXC+LiberationSans /Encoding /Identity-H /DescendantFonts [5 0 R] /ToUnicode 8 0 R >>");
+        let widths: String = used.keys().map(|g| format!("{g} [{:.0}] ", font.advance(*g) * 1000.0)).collect();
+        w.object(&format!(
+            "<< /Type /Font /Subtype /CIDFontType2 /BaseFont /PEGAXC+LiberationSans /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> \
+             /FontDescriptor 6 0 R /CIDToGIDMap /Identity /DW 1000 /W [{widths}] >>"
+        ));
+        let k = |v: f64| (v * 1000.0).round();
+        w.object(&format!(
+            "<< /Type /FontDescriptor /FontName /PEGAXC+LiberationSans /Flags 4 /FontBBox [{} {} {} {}] /ItalicAngle 0 /Ascent {} /Descent {} \
+             /CapHeight {} /StemV 80 /FontFile2 7 0 R >>",
+            k(font.bbox[0]),
+            k(font.bbox[1]),
+            k(font.bbox[2]),
+            k(font.bbox[3]),
+            k(font.ascent),
+            k(font.descent),
+            k(font.cap)
+        ));
+        let file = font.subset(used.keys().copied());
+        w.stream(&format!("/Length1 {}", file.len()), &file);
+        let mut map = String::from(
+            "/CIDInit /ProcSet findresource begin 12 dict begin begincmap /CMapName /PEGAXC def /CMapType 2 def\n\
+             1 begincodespacerange <0000> <FFFF> endcodespacerange\n",
+        );
+        for part in used.iter().collect::<Vec<_>>().chunks(100) {
+            map += &format!("{} beginbfchar\n", part.len());
+            for (g, c) in part {
+                map += &format!("<{g:04X}> <{}>\n", utf16(&c.to_string()));
+            }
+            map += "endbfchar\n";
+        }
+        map += "endcmap CMapName currentdict /CMap defineresource pop end end\n";
+        w.stream("", map.as_bytes());
+        for (i, (size, content)) in self.pages.iter().enumerate() {
+            let [pw, ph] = size.map(|v| (v * MM * 1000.0).round() / 1000.0);
+            w.object(&format!(
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >> >> /Contents {} 0 R >>",
+                10 + 2 * i
+            ));
+            w.stream("", content);
+        }
+        w.finish()
+    }
+}
+
+struct Writer {
+    out: Vec<u8>,
+    at: Vec<usize>,
+}
+impl Writer {
+    fn begin(&mut self) {
+        self.at.push(self.out.len());
+        let _ = writeln!(self.out, "{} 0 obj", self.at.len());
+    }
+    fn object(&mut self, body: &str) {
+        self.begin();
+        let _ = writeln!(self.out, "{body}\nendobj");
+    }
+    fn stream(&mut self, keys: &str, data: &[u8]) {
+        let z = miniz_oxide::deflate::compress_to_vec_zlib(data, 6);
+        self.begin();
+        let _ = writeln!(self.out, "<< {keys} /Filter /FlateDecode /Length {} >>\nstream", z.len());
+        self.out.extend(z);
+        self.out.extend(b"\nendstream\nendobj\n");
+    }
+    fn finish(mut self) -> Vec<u8> {
+        let start = self.out.len();
+        let n = self.at.len() + 1;
+        let _ = write!(self.out, "xref\n0 {n}\n0000000000 65535 f \n");
+        for a in &self.at {
+            let _ = writeln!(self.out, "{a:010} 00000 n ");
+        }
+        let _ = write!(self.out, "trailer\n<< /Size {n} /Root 1 0 R /Info 3 0 R >>\nstartxref\n{start}\n%%EOF\n");
+        self.out
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn numbers_are_short() {
+        for (v, s) in [(1.0, "1 "), (0.5, "0.5 "), (-0.0001, "0 "), (100.0, "100 "), (12.3456, "12.346 "), (-3.25, "-3.25 ")] {
+            let mut o = vec![];
+            num(&mut o, v, 3);
+            assert_eq!(std::str::from_utf8(&o).unwrap(), s);
+        }
+    }
+}

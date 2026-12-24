@@ -1,0 +1,165 @@
+import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
+import { formatCount, formatNumber, locale, t, type MessageKey } from "../i18n";
+import { errorText, fileName, pickPdfPath, plot, showOutput, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings } from "./api";
+import type { CanvasHandle } from "./Canvas";
+import { Check, Choice, Num, Text } from "./form";
+
+/** `pegax_plot::Settings::default` */
+export const PLOT_DEFAULTS: PlotSettings = {
+  paper: "A3", landscape: true, scale: 1000, split: "one", center: null, grid: true, pointLabels: false, black: false, terrain: true, key: true, lineWidth: 0.13,
+  profileScale: 1000, profileHeight: 100, crossScale: 200, project: "", title: "", owner: "", drawn: "", checked: "", approved: "", date: "",
+};
+const PAPERS: readonly Paper[] = ["A0", "A1", "A2", "A3", "A4"];
+const SCALES = [100, 200, 250, 500, 1000, 2000, 5000, 10000, 25000];
+const VIEWS = ["plan", "profile", "cross"] as const;
+const SPLITS = ["one", "grid", "strip"] as const;
+/** antet */
+const TITLES = ["project", "title", "owner", "drawn", "checked", "approved"] as const;
+/** `pegax_plot::Words`; anahtarı `plotWord…` */
+const WORDS = [
+  "project", "title", "owner", "drawn", "checked", "approved", "date", "scale", "system", "sheet", "key", "north", "profile", "cross", "horizontal", "vertical",
+  "station", "ground", "design", "formation", "difference", "grade", "curves", "offset", "cut", "fill", "strip",
+] as const;
+const COLOR = "#ff7a59";
+
+const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
+const word = (k: string) => t(`plotWord${capital(k)}` as MessageKey);
+const today = () => new Date().toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
+
+export interface PlotHandle {
+  /** Tek paftanın ortası. */
+  click(p: { x: number; y: number }): void;
+}
+interface Props {
+  ref: Ref<PlotHandle>;
+  open: boolean;
+  canvas: RefObject<CanvasHandle | null>;
+  /** açık dosya; çıktının adı ondan önerilir */
+  path: string;
+  /** koordinat sisteminin adı */
+  system: string;
+  visible: readonly boolean[];
+  settings: PlotSettings | undefined;
+  onChange(s: PlotSettings): void;
+  /** değişince önizleme yenilenir: düzenleme numarası ve arazi sonucu */
+  revision: number;
+  results: unknown;
+  onMessage(m: Message | null): void;
+}
+
+export function PlotPanel({ ref, open, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage }: Props) {
+  const s = given ?? PLOT_DEFAULTS;
+  const [view, setView] = useState<PlotJob["view"]>("plan");
+  const [found, setFound] = useState<PlotOutput | null>(null);
+  const [fault, setFault] = useState("");
+  /** sığdırınca görünüm paftaya açılır */
+  const reframe = useRef(false);
+  const [writing, setWriting] = useState(false);
+  const [show, setShow] = useState(localStorage.getItem("ciktiyiAc") !== "0");
+  const set = (c: Partial<PlotSettings>) => onChange({ ...s, ...c });
+
+  const words = { ...Object.fromEntries(WORDS.map((k) => [k, word(k)])), decimal: formatNumber(0.5, 1)[1], systemName: system };
+  const job: PlotJob = { view, settings: { ...s, date: s.date || today() }, words, visible };
+  const key = JSON.stringify(job);
+
+  // önizleme: paftaların yeri ve sayısı
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    const timer = setTimeout(() => {
+      plot(job).then(
+        (r) => live && (setFound(r), setFault("")),
+        (e) => live && (setFound(null), setFault(errorText(e))),
+      );
+    }, 120);
+    return () => {
+      live = false;
+      clearTimeout(timer);
+    };
+  }, [open, key, revision, results]);
+  useEffect(() => {
+    const sheets = (open && found?.sheets) || [];
+    const middle = (c: PlotOutput["sheets"][number]["corners"]) => [(c[0][0] + c[2][0]) / 2, (c[0][1] + c[2][1]) / 2] as const;
+    canvas.current?.sketch({
+      shapes: sheets.map((x) => ({ points: x.corners, closed: true, color: COLOR })),
+      marks: sheets.length > 1 ? sheets.map((x) => ({ at: middle(x.corners), color: COLOR, label: x.name, plain: true })) : [],
+    }, 2);
+    if (reframe.current && sheets.length) {
+      reframe.current = false;
+      canvas.current?.frame(sheets.flatMap((x) => x.corners));
+    }
+  }, [open, found]);
+
+  useImperativeHandle(ref, () => ({
+    click: (p) => view === "plan" && s.split === "one" && set({ center: [p.x, p.y] }),
+  }));
+
+  const write = async () => {
+    let name = "";
+    try {
+      const target = await pickPdfPath(path, t(`plotSuffix${capital(view)}` as MessageKey));
+      if (!target) return;
+      name = fileName(target);
+      setWriting(true);
+      onMessage(null);
+      const r = await plot(job, target);
+      const text = [t("plotWritten", formatCount(r.pages))];
+      if (r.large) text.push(t("plotLarge", formatCount(r.large)));
+      onMessage({ kind: "done", title: t("saved", name), text: text.join(" ") });
+      if (show) await showOutput(target);
+    } catch (e) {
+      onMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
+    } finally {
+      setWriting(false);
+    }
+  };
+
+  const scale = (k: "scale" | "profileScale" | "profileHeight" | "crossScale") => (
+    <Num label={t(`plot${capital(k)}` as MessageKey)} value={s[k]} min={1} max={1e6} list={SCALES} onChange={(v) => v && set({ [k]: v })} />
+  );
+  return (
+    <aside className="terrain plot" hidden={!open} aria-label={t("plot")}>
+      <div className="tabs" role="group" aria-label={t("plotView")}>
+        {VIEWS.map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{t(`plot${capital(v)}` as MessageKey)}</button>)}
+      </div>
+      <div className="pair">
+        <Choice label={t("plotPaper")} value={s.paper} options={PAPERS.map((p) => [p, p] as const)} onChange={(paper) => set({ paper })} />
+        <Choice label={t("plotDirection")} value={s.landscape ? "1" : "0"} options={[["1", t("plotLandscape")], ["0", t("plotPortrait")]]} onChange={(v) => set({ landscape: v === "1" })} />
+      </div>
+      {view === "plan" && (
+        <>
+          <div className="pair">
+            {scale("scale")}
+            <Num label={t("plotLineWidth")} title={t("plotLineWidthTitle")} value={s.lineWidth} min={0} max={5} onChange={(v) => v !== null && set({ lineWidth: v })} />
+          </div>
+          <Choice label={t("plotSplit")} value={s.split} options={SPLITS.map((v) => [v, t(`plotSplit${capital(v)}` as MessageKey)] as const)} onChange={(split) => set({ split })} />
+          {s.split === "one" && <p className="hint">{t("plotCenterHint")}</p>}
+          <div className="tools">
+            <button disabled={!found?.fit} onClick={() => {
+              reframe.current = true;
+              if (s.scale === found!.fit && !s.center) setFound({ ...found! });
+              set({ scale: found!.fit!, center: null });
+            }}>{t("plotFit")}</button>
+            {s.split === "one" && <button disabled={!s.center} onClick={() => set({ center: null })}>{t("plotCenter")}</button>}
+          </div>
+          <Check label={t("plotGrid")} value={s.grid} onChange={(grid) => set({ grid })} />
+          <Check label={t("plotPointLabels")} value={s.pointLabels} onChange={(pointLabels) => set({ pointLabels })} />
+          <Check label={t("plotTerrain")} title={t("plotTerrainTitle")} value={s.terrain} onChange={(terrain) => set({ terrain })} />
+          <Check label={t("plotBlack")} value={s.black} onChange={(black) => set({ black })} />
+          {s.split !== "one" && <Check label={t("plotKey")} value={s.key} onChange={(key) => set({ key })} />}
+        </>
+      )}
+      {view === "profile" && <div className="pair">{scale("profileScale")}{scale("profileHeight")}</div>}
+      {view === "cross" && scale("crossScale")}
+      {view !== "plan" && <p className="hint">{t("plotSectionHint")}</p>}
+      {fault ? <p className="warn" role="status">{fault}</p> : found && <p role="status">{t("plotPages", formatCount(found.pages))}{found.large > 0 && ` ${t("plotLarge", formatCount(found.large))}`}</p>}
+      <h2>{t("plotTitles")}</h2>
+      {TITLES.map((k) => <Text key={k} label={word(k)} value={s[k]} onChange={(v) => set({ [k]: v })} />)}
+      <Text label={word("date")} value={s.date} placeholder={today()} onChange={(date) => set({ date })} />
+      <div className="tools">
+        <button className="primary" disabled={writing || !found} onClick={() => void write()}>{t("plotWrite")}</button>
+      </div>
+      <Check label={t("plotShow")} title={t("plotShowTitle")} value={show} onChange={(v) => (setShow(v), localStorage.setItem("ciktiyiAc", v ? "1" : "0"))} />
+    </aside>
+  );
+}

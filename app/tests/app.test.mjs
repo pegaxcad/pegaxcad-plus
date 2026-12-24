@@ -12,6 +12,7 @@ import { basename, dirname, join } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { preview } from "vite";
+import { modules } from "./moduller.mjs";
 
 const root = join(import.meta.dirname, "../..");
 const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
@@ -49,6 +50,8 @@ try {
     const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
     return cmd === "projectSave" ? args.path : r;
   });
+  // modüllerin yazdığı dosyalar da geçici klasöre gider
+  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }) } }));
   /** Diskteki kurtarma kopyaları. */
   const copies = () => {
     const dir = join(dirname(bin), "kurtarma");
@@ -142,6 +145,12 @@ try {
           if (cmd === "edit") {
             const r = await window.arazi({ cmd: "edit", request: args.request });
             if (r?.code === "edit") throw r;
+            return r;
+          }
+          if (cmd === "show_output") return void (window.gosterilen = args.path);
+          if (cmd === "task") {
+            const r = await window.gorev(args.task);
+            if (r?.code) throw r;
             return r;
           }
           if (cmd === "edit_view") {
@@ -1148,6 +1157,7 @@ try {
     await page.getByRole("button", { name: "Çizim", exact: true }).click();
     await edit.waitFor({ state: "hidden" });
   }
+  await modules({ page, file, ask, projectFile, shot });
   // otomatik kayıt ve kurtarma: sayfa yeniden yüklenince çalışma ancak diskteki kopyadan geri gelir
   {
     const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);

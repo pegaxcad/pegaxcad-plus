@@ -3,7 +3,7 @@
 
 use pegax_edit::Request;
 use pegax_project::recovery::{Found, Recovered, Recovery};
-use pegax_project::{Opened, Project, Restored, State, Work};
+use pegax_project::{Opened, Project, Restored, State, Task, TaskError, Work};
 use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Tool};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -72,6 +72,12 @@ impl From<pegax_project::SaveError> for CommandError {
     }
 }
 
+impl From<TaskError> for CommandError {
+    fn from(TaskError { code, detail }: TaskError) -> Self {
+        CommandError { code, detail }
+    }
+}
+
 impl From<pegax_io::SaveError> for CommandError {
     fn from(e: pegax_io::SaveError) -> Self {
         match e {
@@ -133,6 +139,31 @@ async fn edit(request: Request, state: tauri::State<'_, Open>) -> Result<serde_j
 async fn edit_view(redraw: bool, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let work = state.get()?;
     blocking(move || Ok(Response::new(work.view(redraw)))).await
+}
+
+/// Modüllerin işleri (`pegax_project::Task`): pafta, ölçü, kadastro, altyapı.
+#[tauri::command]
+async fn task(task: Task, state: tauri::State<'_, Open>) -> Result<serde_json::Value, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(work.run(task)?)).await
+}
+
+/// Yazılan çıktıyı sistemin görüntüleyicisinde açar (yazdırma oradan). Yalnız belge ve metin: komut olabilecek dosya açılmaz.
+#[tauri::command]
+fn show_output(path: PathBuf) -> Result<(), CommandError> {
+    let error = |detail: String| CommandError { code: "show", detail };
+    let known = path.extension().is_some_and(|e| ["pdf", "txt", "csv"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+    if !known || !path.is_absolute() || !path.is_file() {
+        return Err(error(path.to_string_lossy().into_owned()));
+    }
+    let mut command = if cfg!(windows) {
+        let mut c = std::process::Command::new("rundll32");
+        c.arg("url.dll,FileProtocolHandler");
+        c
+    } else {
+        std::process::Command::new(if cfg!(target_os = "macos") { "open" } else { "xdg-open" })
+    };
+    command.arg(&path).spawn().map(drop).map_err(|e| error(e.to_string()))
 }
 
 /// Açık çizimi uzantısına göre DWG 2000 ya da Netcad NCZ olarak kaydeder.
@@ -356,6 +387,8 @@ fn main() {
             save_drawing,
             edit,
             edit_view,
+            task,
+            show_output,
             drawing_notes,
             landxml_routes,
             project_open,

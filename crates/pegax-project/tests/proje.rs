@@ -35,7 +35,19 @@ fn origin(names: &[&str]) -> Origin {
     Origin { path: gone(), stamp: Stamp::of(b"a"), layers, changes: Default::default() }
 }
 fn state(settings: serde_json::Value, visible: Vec<bool>) -> State {
-    State { crs: 5254, visible, terrain_open: true, terrain: Some(serde_json::from_value(settings).unwrap()) }
+    State { crs: 5254, visible, terrain_open: true, terrain: Some(serde_json::from_value(settings).unwrap()), modules: modules() }
+}
+/// Öteki çalışmaların bütün alanları dolu ayarları.
+fn modules() -> Modules {
+    let plot = json!({
+        "paper": "A1", "landscape": false, "scale": 500.0, "split": "grid", "center": [1.0 / 3.0, 2.5], "grid": false, "pointLabels": true,
+        "black": true, "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0,
+        "project": "İş", "title": "Vaziyet", "owner": "İdare", "drawn": "A", "checked": "B", "approved": "C", "date": "1.2.2026"
+    });
+    let m: Modules = serde_json::from_value(json!({ "plot": plot })).unwrap();
+    // örnekte unutulan alan kalmasın
+    assert_eq!(serde_json::to_value(&m).unwrap(), json!({ "plot": plot }));
+    m
 }
 /// Bütün alanları dolu ayarlar; sayılar kısa ondalıkla yazılamayanlar.
 fn full(layer: u32) -> serde_json::Value {
@@ -76,7 +88,10 @@ fn every_setting_survives() {
     let p = open(&file).unwrap();
     assert_eq!((p.drawing, PathBuf::from(p.wanted), p.project.crs, p.project.terrain_open), (None, gone(), 5254, true));
     let r = p.project.restore(&o);
-    assert_eq!(r, Restored { visible: vec![false, true], terrain: Some(s), missing: vec![], changed: false, skipped: 0 });
+    assert_eq!(
+        r,
+        Restored { visible: vec![false, true], terrain: Some(s), modules: modules(), missing: vec![], changed: false, skipped: 0 }
+    );
 }
 
 /// Gerçek çizim, düzeltme ve yol: yeniden açılınca hesap aynı sonucu verir.
@@ -113,7 +128,12 @@ fn work_continues_with_the_same_results() {
     assert_eq!(t.update(&r.terrain.unwrap()), before);
 
     // yalnız proje taşınır: çizim kayıttaki yerinde bulunur
-    let file = save(&moved.0.join("proje/iş.pegax"), &o, State { crs: 1, visible: vec![], terrain_open: false, terrain: None }).unwrap();
+    let file = save(
+        &moved.0.join("proje/iş.pegax"),
+        &o,
+        State { crs: 1, visible: vec![], terrain_open: false, terrain: None, modules: Default::default() },
+    )
+    .unwrap();
     let alone = folder("yalniz");
     let target = alone.0.join("proje/derin.pegax");
     std::fs::copy(file, &target).unwrap();

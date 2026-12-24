@@ -46,6 +46,11 @@ Otomatik kayıt (`pegax_project::recovery`, arayüzde `ui/autosave.ts`): kaydedi
 ### Çizim ve düzenleme
 `pegax_edit::Editor` belgeyi tutar; her değişiklik tek geri alınabilir adımdır (`commit(silinenler, eklenenler)`): eski nesne `DELETED` olur, yenisi sona eklenir, kimlikler değişmez. Değişiklik üreten her modül (pafta dışındakiler) nesnelerini böyle ekler. `Revision` son adımın kimliğidir; geri alınca eskisine döner. Ekrana bütün çizim değil yalnız eklenenler ve gizlenecek aralıklar (`Hidden`) gider; `REBUILD` aşılınca (`stale`) tampon baştan kurulur. Proje, düzenlemeleri çizim dosyasına göre saklar (`Project::edits`); bu yüzden düzenlenmiş çizim kendi dosyasının üstüne kaydedilmez. Araçların durumu ve önizlemesi TS'dedir (`ui/EditPanel.tsx`, `ui/draft.ts`), kalıcı geometri Rust'ta. `pegax_project::Work` çizimi, araziyi ve dosyayı birlikte tutar; masaüstü kabuğu ve arayüz testi aynı `Work`'ü kullanır. Süre: `cargo run --release -p pegax-edit --example sure`.
 
+### Pafta ve modüller
+`pegax-plot` kâğıt ölçüsünde (mm) çizer; PDF yazıcısı da oradadır, yazı tipi (Liberation Sans, OFL) alt kümesi gömülür. Yazı yerleşimi `text.rs`, `TextLayout.kt`'nin ve `textLayout.ts`'in karşılığıdır, birlikte değişir. Paftaya basılan sözcükler arayüzden gelir (`Words`). Denetim: `crates/pegax-plot/tests/pafta.rs` sayfanın içeriğini açıp ölçeği ve yerleri mm olarak geri okur. Komut satırından: `cargo run --release -p pegax-project --example pafta`.
+
+Yol ve arazi dışındaki modüllerin tek kapısı `pegax_project::Task`'tır (arayüzde `api.ts` › `task`); ayarları proje dosyasında `Modules`'tadır (yeni alan `proje.rs` örneğine de konur), panelleri `App.tsx`'te `tool` ile seçilir ve ortak alanları `ui/form.tsx`'tedir. Arayüz testleri `app/tests/moduller.mjs`'dedir.
+
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
@@ -59,6 +64,7 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 - DWG okuyucu ve yazıcı **ACadSharp (MIT)** uyarlamasıdır: `third_party/ACadSharp-LICENSE.txt` ve atıf korunur, kurulum paketine girer.
 - Geoit atfı `third_party/GEOIT-ATIF.txt` kurulum paketine girer. TG-20'nin ticari dağıtım izni satıştan önce doğrulanır (KAYNAK.md).
 - GPL lisanslı koda (LibreDWG vb.) **bakılmaz**, kod alınmaz.
+- PDF'e gömülen Liberation Sans SIL OFL 1.1'dir: `third_party/LiberationSans-OFL.txt` kurulum paketine girer.
 - `pegax-geom/src/math.rs` fdlibm (Sun) uyarlamasıdır; izin notu korunur.
 
 ## Düzen
@@ -76,6 +82,7 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
 | `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), geometri kuralları ve yatay–düşey uyum (`check`), görüş mesafesi (`sight`) |
+| `crates/pegax-plot` | ölçekli pafta ve PDF: plan (tek, bölünmüş, yol boyunca), boy ve en kesit (`plan`, `section`), antet (`sheet`), PDF yazıcısı ve yazı tipi |
 | `crates/pegax-project` | proje dosyası (`.pegax`, JSON): çizimin yeri ve özeti, katmanlar, sistem, arazi ve yol ayarları; kurtarma kopyası (`recovery`) |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
@@ -96,4 +103,4 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**) → 16 çizim ve düzenleme (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**) → 16 çizim ve düzenleme (**bitti**) → 17 pafta ve PDF çıktısı (**bitti**)

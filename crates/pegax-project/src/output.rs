@@ -1,0 +1,171 @@
+//! Pafta ve PDF çıktısı: açık çizim, arazi sonuçları ve yol `pegax-plot`'un girdisine çevrilir.
+
+use crate::Work;
+use pegax_calc::earthwork::cross_section;
+use pegax_calc::station::multiples;
+use pegax_plot::pdf::Pdf;
+use pegax_plot::section::{Bend, Cross, Profile};
+use pegax_plot::{plan, section, Fault, Layered, Settings, Words};
+use pegax_terrain::RoadWorks;
+use serde::{Deserialize, Serialize};
+use std::path::Path;
+
+#[derive(Clone, Copy, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum View {
+    Plan,
+    Profile,
+    Cross,
+}
+
+/// Çıktı isteği.
+#[derive(Clone, Debug, Deserialize)]
+pub struct Job {
+    pub view: View,
+    pub settings: Settings,
+    pub words: Words,
+    /// katmanların görünürlüğü, çizimin sırasında
+    #[serde(default)]
+    pub visible: Vec<bool>,
+}
+
+/// Planda paftanın yeri.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Place {
+    pub name: String,
+    pub corners: [[f64; 2]; 4],
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Output {
+    pub pages: usize,
+    /// plan paftaları
+    pub sheets: Vec<Place>,
+    /// çizimin tek paftaya sığdığı ölçek
+    pub fit: Option<f64>,
+    /// kâğıda sığmayan en kesit sayısı
+    pub large: usize,
+}
+
+impl Work {
+    /// Çıktıyı kurar; `write` değilse yalnız paftaların yerini ve sayısını bulur.
+    pub fn plot(&self, job: &Job, write: bool) -> Result<(Vec<u8>, Output), Fault> {
+        let (s, w) = (&job.settings, &job.words);
+        if !s.valid() {
+            return Err(Fault::Invalid);
+        }
+        let mut pdf = Pdf::default();
+        let terrain = self.current_terrain();
+        let road = terrain.works();
+        let mut out = Output::default();
+        match job.view {
+            View::Plan => {
+                let d = self.drawing();
+                let contours = terrain.overlay();
+                let plan = s.terrain.then(|| terrain.road_document()).flatten().map(|d| pegax_model::tessellate(&d, Default::default()));
+                let mut parts = vec![Layered { drawing: &d, visible: &job.visible }];
+                if s.terrain {
+                    parts.insert(0, Layered { drawing: &contours, visible: &[] });
+                    parts.extend(plan.iter().map(|d| Layered { drawing: d, visible: &[] }));
+                }
+                let axis: Vec<_> = road.iter().flat_map(|r| r.works.lines[0].iter().map(|p| [p[0], p[1]])).collect();
+                let list = plan::sheets(s, &parts, &axis)?;
+                out.fit = plan::bounds(&parts).map(|b| plan::fitting(s, b));
+                out.pages = list.len() + (s.key && list.len() > 1) as usize;
+                out.sheets = list.iter().map(|s| Place { name: s.name.clone(), corners: s.corners() }).collect();
+                if write {
+                    plan::draw(&mut pdf, s, w, &parts, &list);
+                }
+            }
+            View::Profile => {
+                let regions = road.as_ref().map(|r| r.design().regions()).unwrap_or_default();
+                let data = match &road {
+                    Some(r) => road_profile(r),
+                    None => {
+                        let c = terrain.charts()[0].clone().ok_or(Fault::Empty)?;
+                        let line = |z: &[f64]| c.d.iter().zip(z).map(|(d, z)| [*d, *z]).collect();
+                        let step = s.profile_scale / 100.0;
+                        let end = c.d.last().copied().unwrap_or(0.0);
+                        let mut stations: Vec<f64> = (0..=((end / step) as usize).min(100_000)).map(|i| i as f64 * step).collect();
+                        stations.extend(&c.breaks);
+                        stations.sort_by(f64::total_cmp);
+                        Profile { ground: line(&c.z), design: line(&c.reference), stations, ..Default::default() }
+                    }
+                };
+                // bölümler yolun başından ölçülür
+                let start = road.as_ref().map_or(0.0, |r| r.design().start);
+                let shown = |q: f64| match regions.iter().find(|r| q - start <= r.to + 1e-6).or(regions.last()) {
+                    Some(r) => w.km(r.shown(q - start)),
+                    None => w.num(q, 2),
+                };
+                out.pages = section::pages(s, &data)?.len();
+                if write {
+                    section::profile(&mut pdf, s, w, &data, &shown)?;
+                }
+            }
+            View::Cross => {
+                let list = match &road {
+                    Some(r) => road_sections(r, w),
+                    None => {
+                        let c = terrain.charts()[1].clone().ok_or(Fault::Empty)?;
+                        let line = |z: &[f64]| c.d.iter().zip(z).map(|(d, z)| [*d, *z]).collect();
+                        let a = pegax_terrain::section::area(&c).unwrap_or_default();
+                        vec![Cross { ground: line(&c.z), design: line(&c.reference), areas: [a.cut, a.fill, 0.0], ..Default::default() }]
+                    }
+                };
+                // sayfa sayısı yerleşimden çıkar
+                out.large = section::cross(&mut pdf, s, w, &list);
+                out.pages = pdf.pages();
+            }
+        }
+        let title = [&s.project, &s.title].into_iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" — ");
+        Ok((if write { pdf.finish(&title) } else { vec![] }, out))
+    }
+
+    pub fn plot_to(&self, job: &Job, path: &Path) -> Result<Output, PlotError> {
+        let (bytes, out) = self.plot(job, true).map_err(PlotError::Plot)?;
+        pegax_io::replace(path, |f| std::io::Write::write_all(f, &bytes)).map_err(PlotError::Io)?;
+        Ok(out)
+    }
+}
+
+#[derive(Debug)]
+pub enum PlotError {
+    Plot(Fault),
+    Io(std::io::Error),
+}
+
+fn road_profile(r: &RoadWorks) -> Profile {
+    let (d, w) = (r.design(), &r.works);
+    let line = |k: usize| w.profile.iter().map(|p| [p[0] + d.start, p[k]]).collect();
+    // çizelgede önce yuvarlak istasyonlar yer tutar
+    let mut stations: Vec<f64> = multiples(&d.regions(), d.used.interval).map(|m| m.1 + d.start).collect();
+    stations.extend(d.alignment.main_points().iter().map(|s| s + d.start));
+    stations.sort_by(f64::total_cmp);
+    let bends = d.alignment.curves.iter().map(|c| c.shifted(d.start));
+    let bends =
+        bends.map(|c| Bend { ts: c.ts, sc: c.sc, cs: c.cs, st: c.st, r: c.r, r2: c.r2, ls: c.ls, ls2: c.ls2, dir: c.dir }).collect();
+    let pvis = d.profile.pvis.iter().map(|p| [p.s + d.start, p.z, p.l.unwrap_or(0.0)]).collect();
+    Profile { ground: line(1), design: line(2), stations, pvis, bends }
+}
+
+fn road_sections(r: &RoadWorks, w: &Words) -> Vec<Cross> {
+    let d = r.design();
+    let regions = d.regions();
+    let one = |row: &pegax_calc::earthwork::Row| {
+        let c = cross_section(d, &r.ground, row.s);
+        let at = row.s;
+        // eşitlik yerinde iki istasyon da yazılır
+        let mut names: Vec<String> =
+            regions.iter().filter(|r| at >= r.from - 1e-6 && at <= r.to + 1e-6).map(|r| w.km(r.shown(at))).collect();
+        names.dedup();
+        Cross {
+            name: names.join(" = "),
+            ground: c.ground,
+            design: c.design,
+            stripped: c.stripped,
+            areas: [c.area.cut, c.area.fill, c.area.strip],
+        }
+    };
+    r.works.table.rows.iter().map(one).collect()
+}

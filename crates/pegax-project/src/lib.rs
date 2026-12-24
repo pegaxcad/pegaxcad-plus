@@ -3,10 +3,14 @@
 //! Yüzey kaynakları çalışırken katman sırasıyla, dosyada katman adıyla bağlanır: çizim başka bir programda değişince katmanların
 //! sırası kayar, adı kalır.
 
+mod output;
 pub mod recovery;
+mod task;
 mod work;
 
+pub use output::{Job, Output, View};
 pub use pegax_edit::Changes;
+pub use task::{Task, TaskError};
 pub use work::{SaveError, Work};
 
 use pegax_model::{Document, Drawing};
@@ -100,6 +104,15 @@ struct Terrain {
     layers: BTreeMap<u32, String>,
 }
 
+/// Öteki çalışmaların ayarları; dokunulmamışsa yok.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Modules {
+    /// pafta ve çıktı
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plot: Option<pegax_plot::Settings>,
+}
+
 /// Dosyanın içeriği.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +131,8 @@ pub struct Project {
     /// arazi ve yol çalışması; yoksa dokunulmamış
     #[serde(default)]
     terrain: Option<Terrain>,
+    #[serde(default)]
+    pub modules: Modules,
     /// çizimin düzenlemeleri
     #[serde(default, skip_serializing_if = "Changes::is_empty")]
     edits: Changes,
@@ -132,6 +147,8 @@ pub struct State {
     pub visible: Vec<bool>,
     pub terrain_open: bool,
     pub terrain: Option<Settings>,
+    #[serde(default)]
+    pub modules: Modules,
 }
 
 /// Projenin açık çizime uygulanmışı.
@@ -139,6 +156,7 @@ pub struct State {
 pub struct Restored {
     pub visible: Vec<bool>,
     pub terrain: Option<Settings>,
+    pub modules: Modules,
     /// çalışmanın dayandığı, çizimde artık bulunmayan katmanlar; onlara bağlı ayarlar düşer
     pub missing: Vec<String>,
     /// çizim, proje kaydedildikten sonra değişmiş
@@ -203,6 +221,7 @@ impl Project {
             layers: origin.layers.iter().zip(&state.visible).map(|(l, v)| (l.0.clone(), *v)).collect(),
             terrain_open: state.terrain_open,
             terrain,
+            modules: state.modules,
             edits: origin.changes.clone(),
         }
     }
@@ -248,6 +267,7 @@ impl Project {
         Restored {
             visible: origin.layers.iter().map(|(n, v)| self.layers.get(n).copied().unwrap_or(*v)).collect(),
             terrain,
+            modules: self.modules.clone(),
             missing: missing.into_iter().collect(),
             changed: self.drawing.stamp != origin.stamp,
             skipped: 0,

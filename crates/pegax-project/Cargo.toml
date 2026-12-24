@@ -12,13 +12,12 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pegax-calc.workspace = true
 pegax-edit.workspace = true
 pegax-io.workspace = true
 pegax-landxml.workspace = true
 pegax-model.workspace = true
+pegax-plot.workspace = true
 pegax-terrain.workspace = true
 serde.workspace = true
 serde_json.workspace = true
-
-[dev-dependencies]
-pegax-calc.workspace = true

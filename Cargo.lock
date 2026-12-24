@@ -2194,6 +2194,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pegax-plot"
+version = "0.1.0"
+dependencies = [
+ "miniz_oxide 0.9.1",
+ "pegax-geom",
+ "pegax-model",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pegax-project"
 version = "0.1.0"
 dependencies = [
@@ -2202,6 +2213,7 @@ dependencies = [
  "pegax-io",
  "pegax-landxml",
  "pegax-model",
+ "pegax-plot",
  "pegax-terrain",
  "serde",
  "serde_json",

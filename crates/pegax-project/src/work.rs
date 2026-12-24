@@ -5,7 +5,7 @@ use pegax_edit::{Editor, Fault, Request};
 use pegax_model::{wire, Drawing};
 use pegax_terrain::Terrain;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 pub struct Work {
     editor: Mutex<Editor>,
@@ -15,6 +15,8 @@ pub struct Work {
     /// dosyası olmayan yeni çizimde boş
     path: PathBuf,
     stamp: Stamp,
+    /// çizimin şimdiki halinin ekran geometrisi, düzenleme numarasıyla
+    drawn: Mutex<Option<(u64, Arc<Drawing>)>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -35,7 +37,7 @@ impl Work {
         let (editor, mut drawing) = Editor::new(doc);
         let terrain = Terrain::new(editor.doc(), &mut drawing);
         let bytes = wire::encode(&drawing);
-        (Work { editor: Mutex::new(editor), terrain, based: Mutex::new(0), path, stamp }, bytes)
+        (Work { editor: Mutex::new(editor), terrain, based: Mutex::new(0), path, stamp, drawn: Mutex::new(None) }, bytes)
     }
     /// Kendi içinde kilitlenir: `Work::edit` ile aynı iş parçacığında iç içe kullanılmaz.
     pub fn editor(&self) -> MutexGuard<'_, Editor> {
@@ -63,6 +65,20 @@ impl Work {
             self.terrain.rebase(e.doc(), &mut d);
         }
         &self.terrain
+    }
+    /// Çizimin şimdiki hali (çıktı ve ölçümler için); düzenleme olmadıkça bir kez üretilir.
+    pub fn drawing(&self) -> Arc<Drawing> {
+        let e = self.editor();
+        let mut drawn = lock(&self.drawn);
+        match &*drawn {
+            Some((n, d)) if *n == e.revision() => d.clone(),
+            _ => {
+                let options = pegax_model::tessellate::Options { line_types: true, ..Default::default() };
+                let d = Arc::new(pegax_model::tessellate(e.doc(), options));
+                *drawn = Some((e.revision(), d.clone()));
+                d
+            }
+        }
     }
     /// Projeye girecek hali.
     pub fn origin(&self) -> Origin {
