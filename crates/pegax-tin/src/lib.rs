@@ -232,7 +232,7 @@ impl TinModel {
     /// Üçgen düzleminin eğimi (dz/dx, dz/dy); dikey üçgende `None`.
     pub fn gradient(&self, k: usize) -> Option<[f64; 2]> {
         let [nx, ny, nz] = self.normal(k);
-        (nz.abs() >= 1e-12).then(|| [-nx / nz, -ny / nz])
+        (nz.abs() >= 1e-12).then_some([-nx / nz, -ny / nz])
     }
     /// Eğim (%) ve bakı (yüzeyin aşağı baktığı yön; grad, kuzeyden saat yönünde). Dikey üçgende NaN.
     pub fn slope_at(&self, k: usize) -> [f64; 2] {

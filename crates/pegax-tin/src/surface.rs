@@ -284,7 +284,7 @@ fn gradient(s: &Surface, t: usize) -> Option<[f64; 2]> {
     let (ux, uy, uz) = (s.x[b] - s.x[a], s.y[b] - s.y[a], s.z[b] - s.z[a]);
     let (wx, wy, wz) = (s.x[c] - s.x[a], s.y[c] - s.y[a], s.z[c] - s.z[a]);
     let nz = ux * wy - uy * wx;
-    (nz.abs() >= 1e-12).then(|| [-(uy * wz - uz * wy) / nz, -(uz * wx - ux * wz) / nz])
+    (nz.abs() >= 1e-12).then_some([-(uy * wz - uz * wy) / nz, -(uz * wx - ux * wz) / nz])
 }
 
 /// Köşelerin komşuları. Sıra Java `HashSet` sırasıdır: komşu kotları o sırayla toplanır, son bit sıraya bağlıdır.
