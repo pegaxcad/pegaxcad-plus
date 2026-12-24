@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { formatNumber, formatPlain, t } from "../i18n";
 import type { Section } from "./api";
 
@@ -19,21 +19,48 @@ function ticks(lo: number, hi: number, count: number): { step: number; values: n
 }
 const digits = (step: number) => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
 
+/** `x`'teki değer (doğrusal); çizginin dışında ya da boşluğunda NaN. */
+function valueAt(d: Float64Array, v: Float64Array, x: number): number {
+  let [lo, hi] = [0, d.length - 1];
+  if (!v.length || !(x >= d[0] && x <= d[hi])) return NaN;
+  while (hi - lo > 1) {
+    const mid = (lo + hi) >> 1;
+    if (d[mid] <= x) lo = mid;
+    else hi = mid;
+  }
+  if (x === d[lo]) return v[lo];
+  if (x === d[hi]) return v[hi];
+  return v[lo] + ((v[hi] - v[lo]) * (x - d[lo])) / (d[hi] - d[lo]);
+}
+
 interface Props {
   title: string;
   section: Section;
+  /** çizgilerin adları; verilmezse zemin ve karşılaştırma */
+  labels?: string[];
+  /** Kot dışında bir büyüklük: birimi yazılır, düşey ölçek yazılmaz. */
+  unit?: string;
+  /** başlıktaki ek düğme */
+  extra?: ReactNode;
   /** seçili en kesit yeri */
   station?: number | null;
   onPick?(d: number): void;
+  /** Sürüklenen noktalar (kırmızı çizginin some noktaları). */
+  points?: { d: number; z: number }[];
+  onPoint?(i: number, d: number, z: number): void;
   /** İmlecin hat üzerindeki uzaklığı; planda gösterilir. */
   onHover(d: number | null): void;
 }
 
-export function SectionChart({ title, section, station, onPick, onHover }: Props) {
+export function SectionChart({ title, section, labels, unit, extra, station, onPick, points, onPoint, onHover }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
+  /** sürüklenen nokta; ölçek sürükleme boyunca sabit kalır */
+  const [drag, setDrag] = useState<{ i: number; range: [number, number] } | null>(null);
   const { d, z, reference, breaks } = section;
+  const rd = section.referenceD ?? d;
+  const [first, second] = labels ?? [t("terrainGround"), t("terrainDesign")];
 
   useEffect(() => {
     const el = svg.current;
@@ -45,17 +72,19 @@ export function SectionChart({ title, section, station, onPick, onHover }: Props
 
   const frame = useMemo(() => {
     let [lo, hi] = [Infinity, -Infinity];
+    for (const p of points ?? []) if (p.d >= d[0] && p.d <= d[d.length - 1]) [lo, hi] = [Math.min(lo, p.z), Math.max(hi, p.z)];
     for (const v of [z, reference]) for (const h of v) if (h === h) [lo, hi] = [Math.min(lo, h), Math.max(hi, h)];
     const seen = lo <= hi;
     // düz hatta da okunur bir aralık kalır
     const pad = Math.max((hi - lo) * 0.06, 0.05);
-    const [z0, z1] = seen ? [lo - pad, hi + pad] : [0, 1];
-    const [d0, d1] = [d[0], d[d.length - 1]];
+    const range: [number, number] = drag?.range ?? (seen ? [lo - pad, hi + pad] : [0, 1]);
+    const [z0, z1] = range;
+    const [d0, d1] = [d[0], Math.max(d[d.length - 1], d[0] + 1e-6)];
     const kx = (width - LEFT - RIGHT) / (d1 - d0);
     const kz = (HEIGHT - TOP - BOTTOM) / (z1 - z0);
     const x = (v: number) => LEFT + (v - d0) * kx;
     const y = (v: number) => TOP + (z1 - v) * kz;
-    const line = (v: Float64Array) => {
+    const line = (d: Float64Array, v: Float64Array) => {
       let out = "";
       let pen = "M";
       for (let i = 0; i < v.length; i++) {
@@ -67,33 +96,26 @@ export function SectionChart({ title, section, station, onPick, onHover }: Props
       }
       return out;
     };
-    return { seen, x, y, kx, kz, d0, d1, ground: line(z), design: line(reference), xs: ticks(d0, d1, width / 90), ys: ticks(z0, z1, 4) };
-  }, [section, width]);
+    return { seen, range, x, y, kx, kz, d0, d1, z1, ground: line(d, z), design: line(rd, reference), xs: ticks(d0, d1, width / 90), ys: ticks(z0, z1, 4) };
+  }, [section, width, points, drag]);
 
   const at = (e: React.PointerEvent) => {
     const px = e.clientX - svg.current!.getBoundingClientRect().left;
     return Math.min(frame.d1, Math.max(frame.d0, frame.d0 + (px - LEFT) / frame.kx));
   };
-  /** Uzaklığa en yakın örnek. */
-  const nearest = (v: number) => {
-    let [lo, hi] = [0, d.length - 1];
-    while (hi - lo > 1) {
-      const mid = (lo + hi) >> 1;
-      if (d[mid] <= v) lo = mid;
-      else hi = mid;
-    }
-    return v - d[lo] < d[hi] - v ? lo : hi;
-  };
   const move = (v: number | null) => {
     setHover(v);
     onHover(v);
   };
-  const i = hover === null ? -1 : nearest(hover);
-  const value = (v: Float64Array) => (i >= 0 && v[i] === v[i] ? ` ${formatNumber(v[i], 3)}` : "");
+  const value = (d: Float64Array, v: Float64Array) => {
+    const h = hover === null ? NaN : valueAt(d, v, hover);
+    return h === h ? ` ${unit ? `${formatNumber(h, 0)} ${unit}` : formatNumber(h, 3)}` : "";
+  };
   const copy = () => {
     const cell = (v: number) => (v === v ? formatPlain(v, 3) : "");
-    const head = [t("terrainDistance"), t("terrainGround"), ...(reference.length ? [t("terrainDesign")] : [])];
-    const rows = Array.from(d, (v, k) => [v, z[k], ...(reference.length ? [reference[k]] : [])].map(cell));
+    const head = [t("terrainDistance"), first, ...(reference.length ? [second] : [])];
+    const at = section.referenceD ? [...new Set([...d, ...rd])].sort((a, b) => a - b) : Array.from(d);
+    const rows = at.map((v, k) => [v, ...(section.referenceD ? [valueAt(d, z, v), valueAt(rd, reference, v)] : [z[k], ...(reference.length ? [reference[k]] : [])])].map(cell));
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
 
@@ -101,22 +123,31 @@ export function SectionChart({ title, section, station, onPick, onHover }: Props
     <section className="section" aria-label={title}>
       <header>
         <strong>{title}</strong>
-        {frame.seen && <span>{t("terrainExaggeration", formatNumber(frame.kz / frame.kx, frame.kz / frame.kx < 10 ? 1 : 0))}</span>}
+        {frame.seen && !unit && <span>{t("terrainExaggeration", formatNumber(frame.kz / frame.kx, frame.kz / frame.kx < 10 ? 1 : 0))}</span>}
+        <span className="end">{extra}</span>
         <button onClick={copy} title={t("terrainCopyTitle")}>{t("terrainCopy")}</button>
       </header>
       <header>
-        <span className="key" style={{ "--key": "var(--ground)" } as React.CSSProperties}>{t("terrainGround")}{value(z)}</span>
-        {reference.length > 0 && <span className="key" style={{ "--key": "var(--design)" } as React.CSSProperties}>{t("terrainDesign")}{value(reference)}</span>}
-        {i >= 0 && <span>{formatNumber(d[i], 2)} m</span>}
+        <span className="key" style={{ "--key": "var(--ground)" } as React.CSSProperties}>{first}{value(d, z)}</span>
+        {reference.length > 0 && <span className="key" style={{ "--key": "var(--design)" } as React.CSSProperties}>{second}{value(rd, reference)}</span>}
+        {hover !== null && <span>{formatNumber(hover, 2)} m</span>}
       </header>
       <svg
         ref={svg}
         role="img"
         aria-label={title}
         style={{ cursor: onPick ? "pointer" : "crosshair" }}
-        onPointerMove={(e) => move(at(e))}
+        onPointerMove={(e) => {
+          const s = at(e);
+          move(s);
+          if (drag) onPoint?.(drag.i, s, frame.z1 - (e.clientY - svg.current!.getBoundingClientRect().top - TOP) / frame.kz);
+        }}
+        onPointerUp={(e) => {
+          if (drag) setDrag(null);
+          else if (e.button === 0) onPick?.(at(e));
+        }}
+        onPointerCancel={() => setDrag(null)}
         onPointerLeave={() => move(null)}
-        onClick={(e) => onPick?.(at(e as unknown as React.PointerEvent))}
       >
         {frame.ys.values.map((v) => (
           <g key={v}>
@@ -131,7 +162,15 @@ export function SectionChart({ title, section, station, onPick, onHover }: Props
         {station != null && <line className="station" x1={frame.x(station)} x2={frame.x(station)} y1={TOP} y2={HEIGHT - BOTTOM} />}
         <path d={frame.design} stroke="var(--design)" />
         <path d={frame.ground} stroke="var(--ground)" />
-        {i >= 0 && <line className="hair" x1={frame.x(d[i])} x2={frame.x(d[i])} y1={TOP} y2={HEIGHT - BOTTOM} />}
+        {hover !== null && <line className="hair" x1={frame.x(hover)} x2={frame.x(hover)} y1={TOP} y2={HEIGHT - BOTTOM} />}
+        {points?.map((p, i) => p.d >= frame.d0 - 1e-6 && p.d <= frame.d1 + 1e-6 && (
+          <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              svg.current!.setPointerCapture(e.pointerId);
+              setDrag({ i, range: frame.range });
+            }} />
+        ))}
         {!frame.seen && <text x={width / 2} y={HEIGHT / 2} textAnchor="middle">{t("terrainOutside")}</text>}
       </svg>
     </section>

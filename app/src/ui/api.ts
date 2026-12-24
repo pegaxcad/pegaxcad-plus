@@ -42,6 +42,40 @@ export interface TerrainSettings {
   edits: Edit[];
   /** boş hat: kesit yok; station null: en kesit yok */
   section: { path: [number, number][]; station: number | null; half: number };
+  road: RoadSettings | null;
+}
+
+/** Yolun sayı ayarları; null: el kitabının önerisi (`RoadReport.used`). */
+export const ROAD_NUMBERS = [
+  "speed", "emax", "median", "lanes", "shoulder", "crossfall", "pavement", "ditchDepth", "ditchWidth", "ditchSlope", "cutSlope", "fillSlope",
+  "interval", "compaction",
+] as const;
+export type RoadNumber = (typeof ROAD_NUMBERS)[number];
+/** `pegax_calc::road::Road` */
+export type RoadSettings = Record<RoadNumber | "station", number | null> & {
+  pis: { x: number; y: number; r: number | null; ls: number | null }[];
+  pvis: { s: number; z: number; l: number | null }[];
+  class: string;
+  topo: string;
+  superelevation: boolean;
+  widening: boolean;
+  curveCorrection: boolean;
+};
+/** `pegax_terrain::road::RoadReport` */
+export interface RoadReport {
+  used: Record<RoadNumber | "maxGrade", number>;
+  problems: { kind: string; at?: number; missing?: number }[];
+  length: number;
+  curves: { at: number; r: number; ls: number; delta: number; dir: number; t: number; external: number; ts: number; sc: number; cs: number; st: number }[];
+  pvis: { s: number; z: number; l: number }[];
+  issues: { s0: number; s1: number; severity: "info" | "warning" | "error"; rule: string; values: (number | null)[]; reference: string }[];
+  cut: number;
+  fill: number;
+  balance: number;
+  sections: number;
+  open: number;
+  missing: number;
+  cross: { s: number; cut: number; fill: number; ends: ("cut" | "fill" | "open")[] } | null;
 }
 /** `pegax_terrain::Tool` */
 export type EditTool = "flip" | "removeVertex" | "setZ" | "removeTriangle";
@@ -61,6 +95,8 @@ export interface TerrainReport {
   skippedEdits: number[];
   sectionsChanged: boolean;
   crossArea: { cut: number; fill: number } | null;
+  road: RoadReport | null;
+  roadChanged: boolean;
 }
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport>("terrain_update", { settings });
@@ -70,7 +106,7 @@ export const terrainAt = (x: number, y: number) => invoke<{ z: number; slope: nu
 export const terrainPick = (tool: EditTool, x: number, y: number, max: number) => invoke<Pick | null>("terrain_pick", { tool, x, y, max });
 
 /** Kesit: yatay uzaklığa karşı kot. Yüzey dışında NaN; `reference` karşılaştırma yoksa boş. */
-export interface Section { d: Float64Array; z: Float64Array; reference: Float64Array; breaks: Float64Array }
+export interface Section { d: Float64Array; z: Float64Array; reference: Float64Array; breaks: Float64Array; /** `reference`'ın uzaklıkları; yoksa `d` */ referenceD?: Float64Array }
 /** Boy ve en kesit (`pegax_terrain::section::encode`); olmayan null. */
 export async function terrainSections(): Promise<[along: Section | null, across: Section | null]> {
   const v = new Float64Array(await invoke<ArrayBuffer>("terrain_sections"));
@@ -85,7 +121,52 @@ export async function terrainSections(): Promise<[along: Section | null, across:
 }
 
 type Saved = { written: number; dropped: number; outlined: number };
-export const terrainSave = (path: string) => invoke<Saved>("terrain_save", { path });
+/** Kübaj satırı: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle. */
+export type RoadRow = [s: number, ground: number, z: number, cut: number, fill: number, cutVolume: number, fillVolume: number, mass: number];
+export interface Road {
+  axis: [number, number][];
+  /** sol ve sağ kenar */
+  edges: [number, number][][];
+  /** şev uçları; açık yerlerde bölünmüş */
+  toes: [number, number][][];
+  profile: Section;
+  rows: RoadRow[];
+  mass: Section;
+  cross: Section | null;
+}
+/** Yol (`pegax_terrain::road::encode`); yoksa null. */
+export async function terrainRoad(): Promise<Road | null> {
+  const v = new Float64Array(await invoke<ArrayBuffer>("terrain_road"));
+  let at = 0;
+  const next = () => {
+    const n = v[at++];
+    return v.subarray(at, (at += n));
+  };
+  const none = new Float64Array(0);
+  const pairs = (a: Float64Array) => Array.from({ length: a.length / 2 }, (_, i): [number, number] => [a[2 * i], a[2 * i + 1]]);
+  const [axis, left, right, toeL, toeR] = [next(), next(), next(), next(), next()].map(pairs);
+  const [d, z, reference, table, ground, design] = [next(), next(), next(), next(), next(), next()];
+  if (!axis.length) return null;
+  const toes: [number, number][][] = [];
+  for (const toe of [toeL, toeR]) {
+    let part: [number, number][] = [];
+    for (const p of toe) {
+      if (p[0] === p[0]) part.push(p);
+      else if (part.length) (toes.push(part), (part = []));
+    }
+    toes.push(part);
+  }
+  const rows = Array.from({ length: table.length / 8 }, (_, i) => Array.from(table.subarray(8 * i, 8 * i + 8)) as RoadRow);
+  const column = (a: Float64Array, k: number) => Float64Array.from({ length: a.length / 2 }, (_, i) => a[2 * i + k]);
+  return {
+    axis, edges: [left, right], toes, rows,
+    profile: { d, z, reference, breaks: none },
+    mass: { d: Float64Array.from(rows, (r) => r[0]), z: Float64Array.from(rows, (r) => r[7]), reference: none, breaks: none },
+    cross: design.length ? { d: column(ground, 0), z: column(ground, 1), referenceD: column(design, 0), reference: column(design, 1), breaks: none } : null,
+  };
+}
+
+export const terrainSave = (path: string, road = false) => invoke<Saved>("terrain_save", { path, road });
 export const saveDrawing = (path: string) => invoke<Saved>("save_drawing", { path });
 
 /** Uygulamanın alt köşesindeki ileti. */

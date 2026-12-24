@@ -135,12 +135,20 @@ async fn terrain_sections(state: tauri::State<'_, Open>) -> Result<Response, Com
     blocking(move || Ok(Response::new(work.terrain.sections()))).await
 }
 
-/// Zemini ve eşyükseltileri yeni bir çizim dosyasına yazar.
+/// Yolun planı, boy kesiti, kübajı ve seçili en kesiti (`pegax_terrain::road::encode`).
 #[tauri::command]
-async fn terrain_save(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
+async fn terrain_road(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.terrain.road()))).await
+}
+
+/// Yolu (`road`) ya da zemini ve eşyükseltileri yeni bir çizim dosyasına yazar.
+#[tauri::command]
+async fn terrain_save(path: PathBuf, road: bool, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
     let work = state.get()?;
     blocking(move || {
-        let doc = work.terrain.document().ok_or(CommandError { code: "internal", detail: "yüzey yok".into() })?;
+        let doc = if road { work.terrain.road_document() } else { work.terrain.document() };
+        let doc = doc.ok_or(CommandError { code: "internal", detail: "yüzey yok".into() })?;
         let s = pegax_io::save(&path, &doc)?;
         Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
     })
@@ -206,6 +214,7 @@ fn main() {
             terrain_at,
             terrain_pick,
             terrain_sections,
+            terrain_road,
             terrain_save
         ])
         .run(tauri::generate_context!())

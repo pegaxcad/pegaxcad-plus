@@ -51,6 +51,7 @@ try {
     ([engine, file]) => {
       localStorage.setItem("cizici", engine);
       window.sonraki = `C:\\Projeler\\${file}`;
+      Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       window.__TAURI_INTERNALS__ = {
         invoke: async (cmd, args) => {
           if (cmd === "plugin:dialog|open") return window.sonraki;
@@ -73,8 +74,8 @@ try {
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
           if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
           if (cmd === "terrain_pick") return window.arazi({ cmd: "pick", ...args });
-          if (cmd === "terrain_save") return (window.kaydedilen = args.path), { written: 3000, dropped: 0, outlined: 0 };
-          if (cmd === "terrain_overlay" || cmd === "terrain_sections")
+          if (cmd === "terrain_save") return (window.kaydedilen = args.path), (window.yolKaydi = args.road), { written: 3000, dropped: 0, outlined: 0 };
+          if (cmd === "terrain_overlay" || cmd === "terrain_sections" || cmd === "terrain_road")
             return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
           if (cmd === "terrain_update") {
             (window.ayarlar ??= []).push(args.settings);
@@ -352,6 +353,114 @@ try {
     assert.match(await page.evaluate(() => window.onerilen), /-yuzey\.(dwg|ncz)$/);
     assert.equal(await page.evaluate(() => window.kaydedilen), "C:\\x\\zemin.dwg");
     await page.getByRole("button", { name: "Kapat", exact: true }).click();
+    assert.equal(await page.evaluate(() => window.yolKaydi), false);
+    // yol: some noktaları, tablo, boy kesitte sürükleme, en kesit, kütle, denetim, kopyalama, kayıt
+    {
+      await panel.getByRole("tab", { name: "Yol" }).click();
+      await panel.getByRole("button", { name: "Güzergâh çiz" }).click();
+      for (const [x, y] of [[-40, -8], [0, 8], [40, -4]]) await page.mouse.click(near[0] + x, near[1] + y);
+      await page.keyboard.press("Enter");
+      const roadLine = page.getByRole("region", { name: "Boy kesit" });
+      const roadCross = page.getByRole("region", { name: /^En kesit, 0\+/ });
+      const sent = () => page.evaluate(() => window.ayarlar.at(-1).road);
+      await panel.getByText("Yol boyu").or(panel.getByText(/^S\d.*(sığmıyor|aynı yerde)/)).first().waitFor();
+      await ready();
+      assert.equal((await sent()).pis.length, 3);
+      // sığan bir yarıçap; sınır rapordan
+      const roadOf = async () => (await ask({ cmd: "update", settings: await page.evaluate(() => window.ayarlar.at(-1)) })).road;
+      await panel.getByLabel("S2 R (m)").fill(String(Math.max(1, Math.round(20 / k))));
+      await panel.getByLabel("S2 Klotoid (m)").fill("0");
+      await ready();
+      await roadLine.waitFor();
+      await roadCross.waitFor();
+      let road = await roadOf();
+      assert.deepEqual(road.problems, []);
+      const row = (name) => panel.locator(`dt:text-is("${name}") + dd`).first().innerText();
+      const shown = (v, digits, unit) => `${v.toLocaleString("tr", { minimumFractionDigits: digits, maximumFractionDigits: digits })} ${unit}`;
+      assert.equal(await row("Yol boyu"), shown(road.length, 2, "m"));
+      assert.equal(await row("Kazı"), shown(road.cut, 1, "m³"));
+      assert.equal(await row("Dolgu"), shown(road.fill, 1, "m³"));
+      assert.equal(await panel.locator(".issues li").count(), road.issues.length);
+      const last = panel.locator(".issues li button").last();
+      await last.scrollIntoViewIfNeeded();
+      const seen = await last.boundingBox();
+      const holder = await panel.boundingBox();
+      assert.ok(seen.height > 20 && seen.y >= holder.y && seen.y + seen.height <= holder.y + holder.height + 1, "bulgular görünmüyor");
+      assert.ok(await panel.locator(".issues").evaluate((e) => e.clientHeight >= e.scrollHeight), "bulgular kırpılmış");
+      await shot("denetim");
+      assert.ok(road.issues.some((q) => q.rule === "radiusSmall"), "küçük yarıçap bulunmadı");
+      assert.equal(await panel.getByText(/\{\d\}|undefined|NaN/).count(), 0, "eksik metin");
+      await panel.getByRole("button", { name: "Nokta ekle" }).click();
+      await ready();
+      assert.equal((await sent()).pvis.length, 3);
+      // ortadaki kırmızı çizgi noktası yukarı sürüklenince dolgu artar
+      const dot = await roadLine.locator("circle").nth(1).boundingBox();
+      const [dx, dy] = [dot.x + dot.width / 2, dot.y + dot.height / 2];
+      const before = (await sent()).pvis[1];
+      await page.mouse.move(dx, dy);
+      await page.mouse.down();
+      await page.mouse.move(dx + 20, dy - 30, { steps: 4 });
+      await page.mouse.up();
+      await ready();
+      const after = (await sent()).pvis[1];
+      assert.ok(after.z > before.z && after.s > before.s, `sürükleme: ${JSON.stringify([before, after])}`);
+      const raised = await roadOf();
+      assert.ok(raised.fill > road.fill, `dolgu artmadı: ${road.fill} → ${raised.fill}`);
+      road = raised;
+      // sürüklemenin bırakılışı en kesit yerini değiştirmez; tıklama değiştirir
+      const place = panel.getByLabel("Gösterilen kesit (m)");
+      const where = async () => Number((await place.inputValue()).replace(",", "."));
+      const line = await roadLine.locator("svg").boundingBox();
+      await page.mouse.click(line.x + line.width * 0.25, line.y + line.height - 30);
+      await ready();
+      const picked = await where();
+      assert.ok(picked > road.length * 0.1 && picked < road.length * 0.35, `kesit yeri ${picked} / ${road.length}`);
+      await panel.getByRole("button", { name: "Sonraki kesit" }).click();
+      await ready();
+      assert.ok((await where()) > picked);
+      assert.ok((await roadCross.locator("path").nth(1).getAttribute("d")).length > 20, "en kesit zemini boş");
+      await shot("yol");
+      await panel.getByRole("button", { name: "Kübajı kopyala" }).click();
+      const table = (await page.evaluate(() => window.pano)).split("\n").map((l) => l.split("\t"));
+      assert.equal(table.length, road.sections + 1);
+      assert.ok(table.every((l) => l.length === 10));
+      const total = Number(table.at(-1)[7].replace(",", "."));
+      assert.ok(Math.abs(total - road.cut) < 0.002, `birikimli kazı ${total} / ${road.cut}`);
+      await roadLine.getByRole("button", { name: "Kütle" }).click();
+      await page.getByRole("region", { name: "Kütle eğrisi" }).locator("path").first().waitFor({ state: "attached" });
+      await shot("kutle");
+      await page.getByRole("button", { name: "Boy kesit" }).click();
+      // some noktası taşıma
+      await panel.getByRole("button", { name: "Some noktası taşı" }).click();
+      const p0 = (await sent()).pis[1];
+      await page.mouse.click(near[0], near[1] + 8);
+      await page.mouse.click(near[0] + 4, near[1] + 14);
+      await ready();
+      const p1 = (await sent()).pis[1];
+      assert.ok(Math.abs(p1.x - p0.x - 4 / k) < 1.5 / k && Math.abs(p1.y - p0.y + 6 / k) < 1.5 / k, `some taşınmadı: ${JSON.stringify([p0, p1])}`);
+      await page.keyboard.press("Escape");
+      // geçersiz sayı işaretlenir ve gönderilmez
+      const count = await page.evaluate(() => window.ayarlar.length);
+      await panel.getByLabel("S2 R (m)").fill("abc");
+      assert.equal(await panel.getByLabel("S2 R (m)").getAttribute("aria-invalid"), "true");
+      assert.equal(await page.evaluate(() => window.ayarlar.length), count);
+      // sığmayan kurp açıklanır
+      await panel.getByLabel("S2 R (m)").fill("100000");
+      await panel.getByText(/^S1 ile S2 arasına kurplar sığmıyor/).waitFor();
+      await panel.getByLabel("S2 R (m)").fill("1");
+      await roadLine.waitFor();
+      await page.evaluate(() => (window.kayitYolu = "C:\\x\\yol.dwg"));
+      await panel.getByRole("button", { name: "Yolu kaydet…" }).click();
+      await page.getByRole("status").getByText("3.000 nesne yazıldı.").waitFor();
+      assert.match(await page.evaluate(() => window.onerilen), /-yol\.(dwg|ncz)$/);
+      assert.equal(await page.evaluate(() => window.yolKaydi), true);
+      await page.getByRole("button", { name: "Kapat", exact: true }).click();
+      await panel.getByRole("button", { name: "Yolu sil" }).click();
+      await roadLine.waitFor({ state: "detached" });
+      await ready();
+      assert.equal(await sent(), null);
+      await panel.getByRole("tab", { name: "Yüzey" }).click();
+    }
     // panel kapanınca bindirme kalkar, açılınca ayarlarıyla geri gelir
     await page.getByRole("button", { name: "Arazi" }).click();
     assert.equal(await ink(), 0, "bindirme kapanmadı");
@@ -392,7 +501,7 @@ try {
 
   assert.deepEqual(problems, []);
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim), koordinat sistemi, hata iletisi, kaydetme`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim, yol), koordinat sistemi, hata iletisi, kaydetme`);
 } finally {
   terrain.kill();
   await browser.close();

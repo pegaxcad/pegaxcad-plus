@@ -63,6 +63,18 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .terrain .tools button { padding: 4px 6px; }
 .terrain .hint { color: var(--muted); }
 
+.terrain .tabs { display: flex; gap: 6px; padding: 10px 12px 4px; }
+.terrain .tabs button { flex: 1; padding: 4px 6px; }
+.terrain .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 12px; }
+.terrain .points { display: grid; grid-template-columns: 1fr 1fr 1fr 24px; gap: 4px; padding: 4px 12px; color: var(--muted); align-items: center; }
+.terrain .points button { padding: 2px 0; }
+.terrain .points .name { grid-column: 1 / -1; margin-top: 4px; }
+.terrain .issues { flex: none; overflow: visible; list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 4px; }
+.terrain .issues button { width: 100%; text-align: left; padding: 4px 8px; white-space: normal; }
+.terrain .issues small { display: block; color: var(--muted); }
+.terrain details { padding: 4px 0; }
+.terrain summary { padding: 2px 12px; color: var(--muted); cursor: pointer; }
+
 .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dock { flex: none; display: flex; }
 .dock[hidden] { display: none; }
@@ -76,6 +88,10 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .section .key::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--key); }
 .section svg { display: block; width: 100%; height: 170px; margin-top: 4px; }
 .section svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.section .end { margin-left: auto; flex: none; }
+.section .end + button { margin-left: 0; }
+.section .end button { padding: 1px 8px; }
+.section .point { fill: var(--panel, #191d22); stroke: var(--design); stroke-width: 2; cursor: grab; }
 .section .grid { stroke: var(--line); }
 .section .break { stroke: var(--line); stroke-dasharray: 3 3; }
 .section .station, .section .hair { stroke: var(--text); }

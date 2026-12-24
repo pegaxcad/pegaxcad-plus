@@ -11,6 +11,7 @@ publish.workspace = true
 workspace = true
 
 [dependencies]
+pegax-calc.workspace = true
 pegax-geom.workspace = true
 pegax-graph.workspace = true
 pegax-model.workspace = true

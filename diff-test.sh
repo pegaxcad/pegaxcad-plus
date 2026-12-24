@@ -16,6 +16,8 @@ set -- "$@" "$cikti"/*.rust.ncz
 veri=kaynak/data
 referans/calistir.sh --koordinat "$cikti/koordinat.txt" $veri/crslib.bin $veri/tg20.bin $veri/egm08.bin
 cargo run --release --quiet -p pegax-diff -- --koordinat "$cikti/koordinat.txt"
+referans/calistir.sh --yol "$cikti/yol.txt"
+cargo run --release --quiet -p pegax-diff -- --yol "$cikti/yol.txt"
 printf '%s\0' "$@" | xargs -0 -P 3 -n 1 referans/calistir.sh "$cikti"
 cargo run --release --quiet -p pegax-diff -- "$cikti" testdata
 # yüzey hesapları: üçgen modelli ve kotlu noktalı çizimler, rastgele nokta kümeleri. NCZ'de iki taraf da hakemin DXF metnini

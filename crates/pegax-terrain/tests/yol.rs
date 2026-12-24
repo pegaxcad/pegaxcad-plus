@@ -1,0 +1,128 @@
+//! Yolun arazi grafındaki yeri, arayüze giden biçimi ve kaydı.
+
+use pegax_calc::alignment::Problem;
+use pegax_terrain::road::ROW;
+use pegax_terrain::*;
+use std::path::{Path, PathBuf};
+
+fn open() -> (Terrain, serde_json::Value) {
+    let path: PathBuf = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/Ucgen_Model.NCZ");
+    let doc = pegax_io::read_file(&path).unwrap();
+    let t = Terrain::new(&doc, &mut pegax_model::tessellate(&doc, Default::default()));
+    let ground = serde_json::to_value(t.choices().iter().find(|c| matches!(c.source, Source::Triangles { .. })).unwrap().source).unwrap();
+    let s = serde_json::json!({ "ground": ground });
+    t.update(&parse(&s));
+    // yüzeyin içinde kalan üç some noktası: ortaya yakın kotlu yerler
+    let b = t.overlay().bounds;
+    let at = |fx: f64, fy: f64| [b.min[0] + (b.max[0] - b.min[0]) * fx, b.min[1] + (b.max[1] - b.min[1]) * fy];
+    let inside = |p: [f64; 2]| t.at(p[0], p[1]).is_some();
+    let mut best: Option<(f64, [[f64; 2]; 2])> = None;
+    for k in 0..400 {
+        let (p, q) = (at((k % 20) as f64 / 20.0, (k / 20) as f64 / 20.0), at(0.5, 0.5));
+        let line = (0..=40).all(|i| inside([p[0] + (q[0] - p[0]) * i as f64 / 40.0, p[1] + (q[1] - p[1]) * i as f64 / 40.0]));
+        let l = (q[0] - p[0]).hypot(q[1] - p[1]);
+        if line && best.is_none_or(|b| l > b.0) {
+            best = Some((l, [p, q]));
+        }
+    }
+    let [p, q] = best.unwrap().1;
+    let mut s = s;
+    s["road"] = serde_json::json!({ "pis": [{ "x": p[0], "y": p[1] }, { "x": q[0], "y": q[1] }], "class": "4", "topo": "mountain" });
+    (t, s)
+}
+fn parse(s: &serde_json::Value) -> Settings {
+    serde_json::from_value(s.clone()).unwrap()
+}
+fn arrays(bytes: &[u8]) -> Vec<Vec<f64>> {
+    let mut v = bytes.chunks_exact(8).map(|b| f64::from_le_bytes(b.try_into().unwrap()));
+    let mut out = vec![];
+    while let Some(n) = v.next() {
+        out.push(v.by_ref().take(n as usize).collect::<Vec<_>>());
+        assert_eq!(out.last().unwrap().len(), n as usize);
+    }
+    out
+}
+
+#[test]
+fn road_follows_the_ground_and_only_its_own_part_changes() {
+    let (t, mut s) = open();
+    let r = t.update(&parse(&s));
+    assert!(r.road_changed && !r.overlay_changed);
+    let road = r.road.unwrap();
+    assert!(road.problems.is_empty() && road.length > 20.0 && road.sections > 2, "{road:?}");
+    // önerilen kırmızı çizgi iki uçta zemindedir
+    let first = s.clone();
+    let pi = |i: usize| (first["road"]["pis"][i]["x"].as_f64().unwrap(), first["road"]["pis"][i]["y"].as_f64().unwrap());
+    for (v, p) in road.pvis.iter().zip([pi(0), pi(1)]) {
+        assert!((v.z - t.at(p.0, p.1).unwrap().z).abs() < 0.0051, "{v:?}");
+    }
+    let a = arrays(&t.road());
+    assert_eq!(a.len(), 11);
+    assert_eq!(a[8].len(), road.sections * ROW);
+    assert!((a[8][a[8].len() - 1] - road.balance).abs() < 1e-9);
+    assert!((a[8].chunks(ROW).map(|r| r[5]).sum::<f64>() - road.cut).abs() < 1e-6);
+    assert!(a[5].len() == a[6].len() && a[6].len() == a[7].len() && a[5].windows(2).all(|w| w[1] >= w[0]));
+    // sol kenar ve şev ucu yürüyüş yönünün solunda, öteki sağında
+    let u = [pi(1).0 - pi(0).0, pi(1).1 - pi(0).1];
+    let left = |p: &[f64]| u[0] * (p[1] - pi(0).1) - u[1] * (p[0] - pi(0).0);
+    for (k, sign) in [(1, 1.0), (2, -1.0), (3, 1.0), (4, -1.0)] {
+        assert!(a[k].chunks(2).filter(|p| !p[0].is_nan()).all(|p| left(p) * sign > 0.0), "{k}");
+    }
+    assert!(a[9].is_empty() && road.cross.is_none());
+
+    // istasyon seçmek yalnız en kesiti hesaplar
+    s["road"]["station"] = (road.length / 2.0).into();
+    let r = t.update(&parse(&s));
+    let cross = r.road.as_ref().unwrap().cross.unwrap();
+    assert!(r.road_changed && cross.cut + cross.fill >= 0.0 && (cross.s - road.length / 2.0).abs() < 1e-9);
+    assert!(!arrays(&t.road())[10].is_empty());
+    assert!(!t.update(&parse(&s)).road_changed);
+    s["quality"] = true.into();
+    assert!(!t.update(&parse(&s)).road_changed);
+
+    // zemin düzeltilince kübaj kendiliğinden değişir
+    let mid = ((pi(0).0 + pi(1).0) / 2.0, (pi(0).1 + pi(1).1) / 2.0);
+    let v = t.pick(Tool::SetZ, mid.0, mid.1, 1e6).unwrap();
+    s["edits"] = serde_json::json!([{ "source": s["ground"], "tool": "setZ", "x": v.x, "y": v.y, "z": v.z + 20.0 }]);
+    let r = t.update(&parse(&s));
+    assert!(r.road_changed && r.road.unwrap().cut > road.cut + 1.0);
+
+    s["road"]["pis"].as_array_mut().unwrap().truncate(1);
+    let r = t.update(&parse(&s));
+    assert_eq!(r.road.unwrap().problems, [Problem::TooShort]);
+    assert!(arrays(&t.road()).iter().all(|a| a.is_empty()) && t.road_document().is_none());
+    s["road"] = serde_json::Value::Null;
+    let r = t.update(&parse(&s));
+    assert!(r.road.is_none() && r.road_changed);
+}
+
+#[test]
+fn saved_road_reads_back() {
+    let (t, s) = open();
+    let r = t.update(&parse(&s)).road.unwrap();
+    let doc = t.road_document().unwrap();
+    let axis = arrays(&t.road()).swap_remove(0);
+    let dir = std::env::temp_dir().join(format!("pegax-yol-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["yol.dwg", "yol.ncz"] {
+        let path = dir.join(name);
+        let saved = pegax_io::save(&path, &doc).unwrap();
+        assert_eq!(saved.dropped, 0, "{name}");
+        let back = pegax_io::read_file(&path).unwrap();
+        let drawn = pegax_model::tessellate(&back, Default::default());
+        let count = |l: &str| drawn.layers.iter().find(|x| x.name.to_uppercase() == l).map_or(0, |x| x.count as usize);
+        assert_eq!((count("YOL_EKSEN"), count("YOL_KENAR"), count("YOL_SOME")), (1, 2, 1), "{name}");
+        assert_eq!(count("YOL_KM"), (r.length / 100.0) as usize + 1, "{name}");
+        assert!(count("YOL_SEV") >= 2, "{name}");
+        assert_eq!(drawn.texts[0].text, "0+000", "{name}");
+        // km yazısı solda
+        let n = axis.len();
+        let (u, p) = ([axis[n - 2] - axis[0], axis[n - 1] - axis[1]], [drawn.texts[0].x, drawn.texts[0].y]);
+        assert!(u[0] * (p[1] - axis[1]) - u[1] * (p[0] - axis[0]) > 0.0, "{name}");
+        // eksen iki uçta yerinde
+        let e = back.entities.iter().find(|e| back.name(e.layer()).is_some_and(|n| n.to_uppercase() == "YOL_EKSEN")).unwrap();
+        let near = |x: f64, y: f64| e.f().windows(2).any(|w| (w[0] - x).abs() < 1e-3 && (w[1] - y).abs() < 1e-3);
+        assert!(near(axis[0], axis[1]) && near(axis[axis.len() - 2], axis[axis.len() - 1]), "{name}");
+    }
+    std::fs::remove_dir_all(dir).unwrap();
+}

@@ -2061,6 +2061,12 @@ dependencies = [
 [[package]]
 name = "pegax-calc"
 version = "0.1.0"
+dependencies = [
+ "pegax-geom",
+ "pegax-tin",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "pegax-crs"
@@ -2074,6 +2080,7 @@ dependencies = [
 name = "pegax-diff"
 version = "0.1.0"
 dependencies = [
+ "pegax-calc",
  "pegax-crs",
  "pegax-dwg",
  "pegax-dxf",
@@ -2160,6 +2167,7 @@ dependencies = [
 name = "pegax-terrain"
 version = "0.1.0"
 dependencies = [
+ "pegax-calc",
  "pegax-geom",
  "pegax-graph",
  "pegax-io",

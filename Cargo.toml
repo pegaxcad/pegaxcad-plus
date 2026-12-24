@@ -22,6 +22,7 @@ pegax-io = { path = "crates/pegax-io" }
 pegax-crs = { path = "crates/pegax-crs" }
 pegax-geoid = { path = "crates/pegax-geoid" }
 pegax-tin = { path = "crates/pegax-tin" }
+pegax-calc = { path = "crates/pegax-calc" }
 pegax-terrain = { path = "crates/pegax-terrain" }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"

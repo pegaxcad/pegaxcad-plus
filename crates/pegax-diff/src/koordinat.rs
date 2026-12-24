@@ -5,14 +5,14 @@ use std::collections::HashMap;
 use std::path::Path;
 
 #[derive(Default)]
-struct Check {
-    values: usize,
-    differences: usize,
+pub(crate) struct Check {
+    pub values: usize,
+    pub differences: usize,
     max: HashMap<String, f64>,
 }
 
 impl Check {
-    fn num(&mut self, line: &str, what: &str, hakem: &str, got: f64) {
+    pub fn num(&mut self, line: &str, what: &str, hakem: &str, got: f64) {
         let want: f64 = hakem.parse().unwrap_or(f64::NAN);
         self.values += 1;
         if want != got && !(want.is_nan() && got.is_nan()) {
@@ -22,13 +22,13 @@ impl Check {
             self.fail(line, what, hakem, &got);
         }
     }
-    fn text(&mut self, line: &str, what: &str, hakem: &str, got: &dyn std::fmt::Display) {
+    pub fn text(&mut self, line: &str, what: &str, hakem: &str, got: &dyn std::fmt::Display) {
         self.values += 1;
         if hakem != got.to_string() {
             self.fail(line, what, hakem, got);
         }
     }
-    fn fail(&mut self, line: &str, what: &str, hakem: &str, got: &dyn std::fmt::Display) {
+    pub fn fail(&mut self, line: &str, what: &str, hakem: &str, got: &dyn std::fmt::Display) {
         self.differences += 1;
         if self.differences <= 25 {
             println!("    {what}: hakem {hakem}, Rust {got}   [{line}]");

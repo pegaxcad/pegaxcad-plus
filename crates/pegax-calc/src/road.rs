@@ -1,0 +1,361 @@
+//! Ayarlardan yol: güzergâh, kırmızı çizgi, dever, genişletme ve tip kesit. Verilmeyen değerler KGM el kitabından önerilir.
+
+use crate::alignment::{Alignment, Pi, Problem};
+use crate::profile::{Profile, Pvi};
+use crate::standard::{self, at, RoadClass, Super, Topo};
+use serde::{Deserialize, Serialize};
+
+/// Yolun ayarları. Genişlikler eksenin bir yanı için, m; eğimler %; şevler yatay / düşey.
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Road {
+    pub pis: Vec<Pi>,
+    /// ikiden azsa zeminin iki ucunu birleştiren tek eğim
+    pub pvis: Vec<Pvi>,
+    pub class: String,
+    pub topo: Topo,
+    /// tasarım hızı, km/sa
+    pub speed: Option<f64>,
+    /// azami dever
+    pub emax: Option<f64>,
+    /// orta refüjün yarısı
+    pub median: Option<f64>,
+    pub lanes: Option<f64>,
+    pub shoulder: Option<f64>,
+    pub crossfall: Option<f64>,
+    /// üstyapı kalınlığı: toprak işi platformda kırmızı çizginin bu kadar altındadır
+    pub pavement: Option<f64>,
+    /// kurpta dever ve genişletme
+    pub superelevation: bool,
+    pub widening: bool,
+    pub ditch_depth: Option<f64>,
+    pub ditch_width: Option<f64>,
+    /// hendeğin yola bakan şevi
+    pub ditch_slope: Option<f64>,
+    pub cut_slope: Option<f64>,
+    pub fill_slope: Option<f64>,
+    /// en kesit aralığı
+    pub interval: Option<f64>,
+    /// 1 m³ dolgu için gereken kazı (yerinde), m³
+    pub compaction: Option<f64>,
+    /// kurpta alan merkezinin eksenden kaçıklığı hacme katılsın
+    pub curve_correction: bool,
+    /// gösterilen en kesit
+    pub station: Option<f64>,
+}
+
+impl Default for Road {
+    fn default() -> Road {
+        Road {
+            pis: vec![],
+            pvis: vec![],
+            class: "2".into(),
+            topo: Topo::Rolling,
+            speed: None,
+            emax: None,
+            median: None,
+            lanes: None,
+            shoulder: None,
+            crossfall: None,
+            pavement: None,
+            superelevation: true,
+            widening: true,
+            ditch_depth: None,
+            ditch_width: None,
+            ditch_slope: None,
+            cut_slope: None,
+            fill_slope: None,
+            interval: None,
+            compaction: None,
+            curve_correction: false,
+            station: None,
+        }
+    }
+}
+
+/// Hesapta kullanılan değerler (arayüzde boş alanın önerisi).
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Used {
+    pub speed: f64,
+    pub emax: f64,
+    pub max_grade: f64,
+    pub median: f64,
+    pub lanes: f64,
+    pub shoulder: f64,
+    pub crossfall: f64,
+    pub pavement: f64,
+    pub ditch_depth: f64,
+    pub ditch_width: f64,
+    pub ditch_slope: f64,
+    pub cut_slope: f64,
+    pub fill_slope: f64,
+    pub interval: f64,
+    pub compaction: f64,
+}
+
+/// Dikeye yakın şev sınırı (şartnamedeki `Slope.safeM`).
+const STEEPEST: f64 = 0.001;
+/// Çizilemeyecek kadar sık kesit istenmesin.
+const MIN_INTERVAL: f64 = 0.1;
+
+impl Used {
+    pub fn new(r: &Road) -> Used {
+        let c = standard::class(&r.class);
+        let t = r.topo as usize;
+        let or = |v: Option<f64>, d: f64| v.filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(d);
+        let pos = |v: Option<f64>, d: f64| v.filter(|v| v.is_finite() && *v > 0.0).unwrap_or(d);
+        let lanes = c.lane[t] * if c.divided { 2.0 } else { 1.0 };
+        let median = match c.platform[t] {
+            _ if !c.divided => 0.0,
+            p if p.is_nan() => 1.0,
+            p => (p / 2.0 - lanes - c.shoulder[t]).max(0.0),
+        };
+        Used {
+            speed: pos(r.speed, c.speeds[t][1]).clamp(20.0, 120.0),
+            emax: pos(r.emax, c.emax).min(12.0),
+            max_grade: c.max_grade[t],
+            median: or(r.median, median),
+            lanes: pos(r.lanes, lanes),
+            shoulder: or(r.shoulder, c.shoulder[t]),
+            crossfall: or(r.crossfall, 2.0),
+            pavement: or(r.pavement, 0.0),
+            ditch_depth: or(r.ditch_depth, 0.5),
+            ditch_width: or(r.ditch_width, 0.5),
+            ditch_slope: or(r.ditch_slope, 1.5).max(STEEPEST),
+            cut_slope: or(r.cut_slope, 1.0).max(STEEPEST),
+            fill_slope: or(r.fill_slope, 1.5).max(STEEPEST),
+            interval: pos(r.interval, 20.0).max(MIN_INTERVAL),
+            compaction: pos(r.compaction, 1.0),
+        }
+    }
+}
+
+/// Bir yandaki tasarım: eğim dışarı doğru (ondalık, + yükselir).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Side {
+    pub slope: f64,
+    pub widening: f64,
+}
+
+/// Kurpun dever geçişi: `runoff` boyunca 0 → tam dever (`full[0]`'da biter), çıkışta tersi.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Bend {
+    dir: f64,
+    e: f64,
+    state: Super,
+    runoff: f64,
+    full: [f64; 2],
+    widening: f64,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Design {
+    pub class: &'static RoadClass,
+    pub used: Used,
+    pub alignment: Alignment,
+    pub profile: Profile,
+    pub(crate) curve_correction: bool,
+    bends: Vec<Bend>,
+    /// (istasyon, sol eğim, sağ eğim); arada doğrusal
+    crossfall: Vec<[f64; 3]>,
+}
+
+fn round_up(v: f64, step: f64) -> f64 {
+    (v / step - 1e-9).ceil() * step
+}
+
+impl Design {
+    /// `ground(eksen) -> [(istasyon, kot)]`: kırmızı çizgi verilmemişse iki ucunun kotu kullanılır.
+    pub fn new(r: &Road, ground: impl Fn(&Alignment) -> Vec<[f64; 2]>) -> Result<Design, Vec<Problem>> {
+        let (class, used) = (standard::class(&r.class), Used::new(r));
+        let v = used.speed;
+        let auto_ls = |r: f64| {
+            // R/3 ≤ A (Denklem 3-21) ⇒ Ls ≥ R/9
+            if r <= at(&standard::RMAX_SPIRAL, v) {
+                round_up(standard::ls_min(v, r).max(r / 9.0), 5.0)
+            } else {
+                0.0
+            }
+        };
+        let alignment = Alignment::new(&r.pis, || round_up(standard::rmin(v, used.emax), 5.0), auto_ls)?;
+        let mut pvis = r.pvis.clone();
+        if pvis.len() < 2 {
+            let g = ground(&alignment);
+            let mut known = g.iter().filter(|p| !p[1].is_nan());
+            let first = known.next().ok_or(vec![Problem::NoGround])?;
+            let last = known.next_back().unwrap_or(first);
+            let level = |s: f64, p: &[f64; 2]| Pvi { s, z: (p[1] * 100.0).round() / 100.0, l: None };
+            pvis = vec![level(0.0, first), level(alignment.length, last)];
+        }
+        let profile = Profile::new(&pvis, |g1, g2| {
+            let k = at(if g2 < g1 { &standard::K_CREST } else { &standard::K_SAG }, v);
+            let a = (g2 - g1).abs() * 100.0;
+            // Tablo 3-18 ve Denklem 3-32
+            if a < 1e-6 {
+                0.0
+            } else {
+                round_up((k * a).max(0.6 * v), 10.0)
+            }
+        })?;
+        let mut d = Design { class, used, alignment, profile, curve_correction: r.curve_correction, bends: vec![], crossfall: vec![] };
+        d.bends = d.alignment.curves.iter().map(|c| bend(c, &used, class, r)).collect();
+        d.crossfall = crossfall(&d.bends, used.crossfall / 100.0);
+        Ok(d)
+    }
+
+    /// İstasyondaki sol ve sağ yan.
+    pub fn sides(&self, s: f64) -> [Side; 2] {
+        let c = &self.crossfall;
+        let i = c.partition_point(|n| n[0] <= s).clamp(1, c.len() - 1);
+        let (a, b) = (&c[i - 1], &c[i]);
+        let f = ((s - a[0]) / (b[0] - a[0]).max(1e-12)).clamp(0.0, 1.0);
+        let mut out = [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0 });
+        for b in &self.bends {
+            let [f0, f1] = b.full;
+            let ramp = |d: f64| if b.runoff > 0.0 { (1.0 - d / b.runoff).clamp(0.0, 1.0) } else { (d <= 0.0) as u8 as f64 };
+            // iç yanda; dever geçişiyle birlikte açılır
+            let w = b.widening * ramp((f0 - s).max(s - f1).max(0.0));
+            let side = &mut out[(b.dir < 0.0) as usize];
+            side.widening = side.widening.max(w);
+        }
+        out
+    }
+
+    /// Platform kenarının eksenden uzaklığı.
+    pub fn half_width(&self, side: &Side) -> f64 {
+        self.used.median + self.used.lanes + side.widening + self.used.shoulder
+    }
+}
+
+fn bend(c: &crate::alignment::Curve, u: &Used, class: &RoadClass, r: &Road) -> Bend {
+    let lanes = if class.divided { 2.0 } else { 1.0 };
+    let (e, state) =
+        if r.superelevation { standard::superelevation(u.speed, c.r, u.emax, u.crossfall) } else { (u.crossfall, Super::Crown) };
+    // rakortman: klotoid boyunca (sığmazsa aliymandan başlar); klotoidsiz kurpta bir kısmı aliymanda (Tablo 3-15)
+    let lr = standard::lr(u.speed, e, lanes, 3.5).max(1.0);
+    let (runoff, inside) = if c.ls > 0.0 { (c.ls.max(lr), 0.0) } else { (lr, (1.0 - standard::lr_on_tangent(u.speed, lanes)) * lr) };
+    let mid = (c.sc + c.cs) / 2.0;
+    let widening = if r.widening { standard::widening(c.r, u.speed, u.lanes * 2.0 / lanes, "WB-12", 2) * lanes } else { 0.0 };
+    Bend {
+        dir: c.dir,
+        e: e / 100.0,
+        state,
+        runoff,
+        full: [(c.sc + inside).min(mid), (c.cs - inside).max(mid)],
+        widening: if widening.is_nan() { 0.0 } else { widening },
+    }
+}
+
+/// Kurplar arasında çatı eğimine dönülür; geçişleri çakışan iki kurp arasında tam deverden tam devere doğrusal dönülür.
+fn crossfall(bends: &[Bend], en: f64) -> Vec<[f64; 3]> {
+    // dış yanın eğimi `q` iken iki yan
+    let node = |b: &Bend, s: f64, q: f64| {
+        let inner = -q.max(en);
+        if b.dir > 0.0 {
+            [s, inner, q]
+        } else {
+            [s, q, inner]
+        }
+    };
+    let bends: Vec<&Bend> = bends.iter().filter(|b| b.state != Super::Crown).collect();
+    // tam deverden `d` uzaklıktaki düğümler: çatı kalkar, iki yan eşitlenir, çatı eğimi
+    let steps = |b: &Bend| {
+        let per = if b.e > 0.0 { b.runoff / b.e } else { 0.0 };
+        [(b.runoff + per * en, -en), (per * (b.e - en).max(0.0), en.min(b.e))]
+    };
+    let mut out: Vec<[f64; 3]> = vec![];
+    for (i, b) in bends.iter().enumerate() {
+        let start = b.full[0] - steps(b)[0].0;
+        let prev_end = i.checked_sub(1).map(|j| bends[j].full[1] + steps(bends[j])[0].0);
+        if prev_end.is_none_or(|e| e <= start) {
+            if let Some(p) = i.checked_sub(1).map(|j| bends[j]) {
+                out.extend(steps(p).iter().rev().map(|(d, q)| node(p, p.full[1] + d, *q)));
+            }
+            out.extend(steps(b).map(|(d, q)| node(b, b.full[0] - d, q)));
+        }
+        out.extend(b.full.map(|s| node(b, s, b.e)));
+    }
+    if let Some(b) = bends.last() {
+        out.extend(steps(b).iter().rev().map(|(d, q)| node(b, b.full[1] + d, *q)));
+    }
+    if out.is_empty() {
+        out = vec![[0.0, -en, -en], [1.0, -en, -en]];
+    }
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    pub(crate) fn design(pis: &[(f64, f64, Option<f64>, Option<f64>)], f: impl Fn(&mut Road)) -> Design {
+        let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3 }).collect();
+        let mut r = Road { pis, pvis: vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 1000.0, z: 110.0, l: None }], ..Default::default() };
+        f(&mut r);
+        Design::new(&r, |_| vec![]).unwrap()
+    }
+
+    #[test]
+    fn suggestions_come_from_the_handbook() {
+        let d = design(&[(0.0, 0.0, None, None), (500.0, 0.0, None, None), (900.0, 300.0, None, None)], |r| r.speed = Some(70.0));
+        let c = d.alignment.curves[0];
+        // Vt 70, %8 → R 170; Ls = max(√(4,8·170), 0,0214·70³/(170·1,2), 170/9) = 35,98 → 40
+        assert_eq!((c.r, c.ls), (170.0, 40.0));
+        assert_eq!((d.used.lanes, d.used.shoulder, d.used.median, d.used.max_grade), (3.5, 1.5, 0.0, 7.0));
+        let b = design(&[(0.0, 0.0, None, None), (500.0, 0.0, None, None)], |r| r.class = "B".into());
+        assert_eq!((b.used.lanes, b.used.shoulder, b.used.median), (7.0, 2.5, 3.0));
+    }
+
+    /// Sol kurpta sağ yan yükselir; geçiş klotoid başında yataydan geçer, eğimler her yerde süreklidir.
+    #[test]
+    fn superelevation_runs_through_the_spiral() {
+        let pis = [
+            (0.0, 0.0, None, None),
+            (500.0, 0.0, Some(200.0), Some(60.0)),
+            (900.0, 400.0, Some(200.0), Some(60.0)),
+            (1400.0, 400.0, None, None),
+        ];
+        let d = design(&pis, |r| r.speed = Some(60.0));
+        let c = &d.alignment.curves;
+        let e = standard::superelevation(60.0, 200.0, 8.0, 2.0).0 / 100.0;
+        let [l, r] = d.sides((c[0].sc + c[0].cs) / 2.0);
+        assert!((l.slope + e).abs() < 1e-12 && (r.slope - e).abs() < 1e-12);
+        assert!(l.widening > 0.0 && r.widening == 0.0);
+        let [l, r] = d.sides(c[0].ts);
+        assert!((l.slope + 0.02).abs() < 1e-12 && r.slope.abs() < 1e-12, "{l:?} {r:?}");
+        let [l, r] = d.sides((c[1].sc + c[1].cs) / 2.0);
+        assert!((l.slope - e).abs() < 1e-12 && (r.slope + e).abs() < 1e-12);
+        assert_eq!(d.sides(0.0).map(|s| s.slope), [-0.02, -0.02]);
+        let mut last = d.sides(0.0);
+        let mut s = 0.0;
+        while s < d.alignment.length {
+            s += 0.1;
+            let now = d.sides(s);
+            for i in 0..2 {
+                assert!((now[i].slope - last[i].slope).abs() < 5e-4, "{s}");
+                assert!((now[i].widening - last[i].widening).abs() < 5e-2, "{s}");
+            }
+            last = now;
+        }
+    }
+
+    /// Art arda ters kurplar: araya çatı eğimi girmeden tam deverden tam devere düzlem olarak dönülür.
+    #[test]
+    fn reverse_curves_rotate_through_level() {
+        let pis = [
+            (0.0, 0.0, None, None),
+            (300.0, 0.0, Some(200.0), Some(60.0)),
+            (480.0, 180.0, Some(200.0), Some(60.0)),
+            (900.0, 180.0, None, None),
+        ];
+        let d = design(&pis, |r| r.speed = Some(60.0));
+        let c = &d.alignment.curves;
+        let mid = (c[0].cs + c[1].sc) / 2.0;
+        assert!(d.sides(mid).iter().all(|s| s.slope.abs() < 1e-9));
+        for i in 0..=100 {
+            let [l, r] = d.sides(c[0].cs + (c[1].sc - c[0].cs) * i as f64 / 100.0);
+            assert!((l.slope + r.slope).abs() < 1e-9);
+        }
+    }
+}

@@ -28,6 +28,9 @@ Netcad ve Civil 3D'ye rakip masaüstü harita / inşaat CAD programı; hedef dü
 ### Yüzey denetimi
 Hakem (`referans/src/Yuzey.kt` ↔ `pegax-diff --yuzey`, `diff-test.sh` koşar) bit bit aynı olmalıdır; iki taraf aynı işlemleri aynı sırayla ve aynı `java.util.Random` dizisiyle yapar, biri değişirse öteki de değişir. Kimi toplam Java `HashMap` gezinme sırasına bağlıdır (`surface::java_order`). Bağımsız denetim: `crates/pegax-tin/tests/bagimsiz.rs` (kesin yüklemlerle Delaunay koşulu, kapalı formülle hacim). Büyük yüzey süresi: `cargo run --release -p pegax-tin --example olcum`.
 
+### Yol denetimi
+Hakem (`referans/src/Yol.kt` ↔ `pegax-diff --yol`, `diff-test.sh` koşar): KGM değerleri ve aynı elemanlara uygulanan geometri kuralları bit bit aynı olmalıdır. Hakemde proje yolu ve kübaj yoktur; onların denetimi `crates/pegax-calc/tests/kubaj.rs`'dedir (kapalı formüller ve en kesit kullanmayan plan ızgarası). En kesitte uzaklık sol eksi, sağ artıdır. Süre: `cargo run --release -p pegax-terrain --example yol_suresi`.
+
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
@@ -46,10 +49,10 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 | `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
 | `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: okuma ve `write/` yazma). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
 | `crates/pegax-tin` | üçgen model: arama, kesit, hacim, eşyükselti, eğim, akış (`analysis`), Delaunay ve kırıklık hattı (`delaunay`), kalite ve düzeltme (`surface`) |
-| `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; düzeltme (`edit`, yerle saklanır), boy ve en kesit (`section`), yüzeyi kaydetme (`save`); arayüzün JSON türleri burada |
+| `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; düzeltme (`edit`, yerle saklanır), boy ve en kesit (`section`), yüzeyi ve yolu kaydetme (`save`), yolun sonuçları (`road`); arayüzün JSON türleri burada |
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
-| `crates/pegax-calc` | iskelet |
+| `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), geometri kuralları (`check`) |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
 | `referans/` | Kotlin hakem çalıştırıcısı, sentetik DXF, DWG ve NCZ üreteçleri |
@@ -69,4 +72,4 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**)

@@ -13,6 +13,7 @@ mod compare;
 mod koordinat;
 mod records;
 mod save;
+mod yol;
 mod yuzey;
 
 use std::fs::File;
@@ -34,6 +35,7 @@ fn main() -> ExitCode {
     if let [flag, file, inputs @ ..] = args.as_slice() {
         let result = match flag.to_str() {
             Some("--koordinat") => Some(koordinat::compare(file)),
+            Some("--yol") => Some(yol::compare(file)),
             Some("--yuzey") => Some(yuzey::compare(file, inputs)),
             _ => None,
         };

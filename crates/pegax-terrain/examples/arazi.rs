@@ -2,6 +2,7 @@
 //!
 //! Kullanım: `arazi <çizim>`; standart girdide satır başına bir istek (JSON), çıktıda satır başına bir yanıt (JSON):
 //! `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
+//! `{"cmd":"road","path":"çıktı.bin"}`,
 //! `{"cmd":"pick","tool":"flip","x":…,"y":…,"max":…}`, `{"cmd":"at","x":…,"y":…}`
 
 use serde_json::{json, Value};
@@ -22,6 +23,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("sections") => {
                 std::fs::write(q["path"].as_str().ok_or("path")?, t.sections())?;
+                json!(true)
+            }
+            Some("road") => {
+                std::fs::write(q["path"].as_str().ok_or("path")?, t.road())?;
                 json!(true)
             }
             Some("pick") => {

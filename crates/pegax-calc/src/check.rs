@@ -1,0 +1,353 @@
+//! Yol geometri kuralları (KGM El Kitabı). Şartname: `RoadCheck.kt`'deki `checkHorizontal` ve `checkVertical`; aynı elemanlarla
+//! hakemle karşılaştırılır (`pegax-diff --yol`). Şartname elemanları ölçülmüş eksenden kestirir, burada tasarımdan bilinirler.
+
+use crate::road::Design;
+use crate::standard::{self as std_, at, RoadClass, Super};
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Severity {
+    Info,
+    Warning,
+    Error,
+}
+
+/// Kural. Arayüzde i18n anahtarı `road_<ad>`; `values` metindeki yerlerin sırasıyladır.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Rule {
+    /// sapma°
+    Break,
+    /// R, asgari R, güvenli hız
+    RadiusSmall,
+    /// boy, asgari
+    CurveShort,
+    /// sapma°, boy, gereken
+    SmallDeflection,
+    /// R, sınır, asgari Ls
+    NoSpiral,
+    /// Ls, sınır
+    SpiralShort,
+    SpiralLong,
+    /// A, alt, üst
+    SpiralParameter,
+    /// genişletme, R
+    Widening,
+    WideningUnknown,
+    /// aliyman, gereken
+    SameDirection,
+    ReverseGap,
+    /// R1, R2
+    RadiusDrop,
+    /// aliyman, R
+    SharpAfterStraight,
+    /// aliyman, sınır
+    LongStraight,
+    /// eğim %, sınır
+    GradeSteep,
+    /// eğim %
+    GradeFlat,
+    /// K, asgari
+    CrestSharp,
+    SagSharp,
+    /// L, asgari
+    CrestShort,
+    SagShort,
+    /// K, gereken
+    NoPassing,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Issue {
+    pub s0: f64,
+    pub s1: f64,
+    pub severity: Severity,
+    pub rule: Rule,
+    pub values: Vec<f64>,
+    /// El Kitabı'ndaki yeri
+    pub reference: &'static str,
+}
+
+/// Yatay eleman.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Horizontal {
+    Tangent,
+    Break {
+        /// derece
+        delta: f64,
+    },
+    Curve {
+        r: f64,
+        ls1: f64,
+        ls2: f64,
+        delta: f64,
+        dir: i32,
+    },
+}
+/// Düşey eleman; eğimler ondalık.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Vertical {
+    Grade(f64),
+    Curve { g1: f64, g2: f64 },
+}
+/// Başı, sonu ve kendisi.
+pub type Span<T> = (f64, f64, T);
+
+/// Kuralların bağlı olduğu yol özellikleri.
+#[derive(Clone, Copy, Debug)]
+pub struct Context<'a> {
+    pub class: &'a RoadClass,
+    pub v: f64,
+    pub emax: f64,
+    pub max_grade: f64,
+    /// şerit genişliği
+    pub lane: f64,
+    pub vehicle: &'a str,
+}
+
+/// Kurpta hesaplanan değerler.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CurveValues {
+    /// dever, %
+    pub e: f64,
+    pub state: Super,
+    /// dever rakortmanı
+    pub lr: f64,
+    pub widening: f64,
+    /// yanal görüş açıklığı
+    pub lateral: f64,
+    pub safe_speed: f64,
+}
+
+pub fn curve_values(c: &Context, r: f64) -> CurveValues {
+    let (e, state) = std_::superelevation(c.v, r, c.emax, 2.0);
+    let lanes = if c.class.divided { 2.0 } else { 1.0 };
+    CurveValues {
+        e,
+        state,
+        lr: std_::lr(c.v, e, lanes, 3.5),
+        widening: std_::widening(r, c.v, c.lane * 2.0, c.vehicle, if c.class.divided { 4 } else { 2 }),
+        lateral: std_::lateral_clearance(r, std_::dgm(c.v, 0.0)),
+        safe_speed: (127.0 * r * (c.emax / 100.0 + at(&std_::FMAX, c.v))).sqrt(),
+    }
+}
+
+pub fn horizontal(c: &Context, h: &[Span<Horizontal>]) -> Vec<Issue> {
+    use {Rule::*, Severity::*};
+    let mut out = vec![];
+    let mut add =
+        |s0, s1, severity, rule, values: &[f64], reference| out.push(Issue { s0, s1, severity, rule, values: values.to_vec(), reference });
+    let v = c.v;
+    let rmin = std_::rmin(v, c.emax);
+    let lanes = if c.class.divided { 2.0 } else { 1.0 };
+    for (i, (s0, s1, e)) in h.iter().enumerate() {
+        let (s0, s1) = (*s0, *s1);
+        let length = s1 - s0;
+        let (r, ls1, ls2, delta, dir) = match *e {
+            Horizontal::Break { delta } => {
+                add(s0, s1, Error, Break, &[delta], "Bölüm 3.2.2");
+                continue;
+            }
+            Horizontal::Tangent => {
+                if length > 20.0 * v {
+                    add(s0, s1, Info, LongStraight, &[length, 20.0 * v], "Bölüm 3.2.1, 3.2.5 madde 7");
+                }
+                continue;
+            }
+            Horizontal::Curve { r, ls1, ls2, delta, dir } => (r, ls1, ls2, delta, dir),
+        };
+        let cv = curve_values(c, r);
+        if r < rmin - 0.5 {
+            add(s0, s1, Error, RadiusSmall, &[r, rmin, cv.safe_speed], "Tablo 3-5, Denklem 3-4");
+        }
+        let lmin = at(&std_::LMIN_CURVE, v);
+        if length < lmin {
+            add(s0, s1, Warning, CurveShort, &[length, lmin], "Tablo 3-6");
+        }
+        if delta < 5.0 {
+            let need = 150.0 + 30.0 * (5.0 - delta);
+            if length < need {
+                add(s0, s1, Warning, SmallDeflection, &[delta, length, need], "Bölüm 3.2.5 madde 5");
+            }
+        }
+        let limit = at(&std_::RMAX_SPIRAL, v);
+        let (ls_min, ls_max) = (std_::ls_min(v, r), std_::ls_max(r));
+        if r <= limit && ls1 < 0.3 * ls_min && ls2 < 0.3 * ls_min {
+            add(s0, s0, Warning, NoSpiral, &[r, limit, ls_min], "Tablo 3-9, Denklem 3-18/3-19");
+        }
+        for ls in [ls1, ls2].into_iter().filter(|l| *l > 0.0) {
+            let a = (r * ls).sqrt();
+            if ls < ls_min * 0.9 {
+                add(s0, s1, Warning, SpiralShort, &[ls, ls_min], "Denklem 3-18, 3-19");
+            }
+            if ls > ls_max * 1.1 {
+                add(s0, s1, Warning, SpiralLong, &[ls, ls_max], "Denklem 3-20");
+            }
+            if a < r / 3.0 * 0.95 || a > r * 1.05 {
+                add(s0, s1, Warning, SpiralParameter, &[a, r / 3.0, r], "Denklem 3-21");
+            }
+        }
+        if cv.widening >= 0.6 {
+            add(s0, s1, Info, Widening, &[cv.widening, r], "Tablo 3-7, 3-8");
+        }
+        if cv.widening.is_nan() {
+            add(s0, s1, Info, WideningUnknown, &[r], "Bölüm 5.2.7.1");
+        }
+        let curve = |p: &&Span<Horizontal>| matches!(p.2, Horizontal::Curve { .. });
+        if let Some(&(p0, p1, Horizontal::Curve { r: pr, ls2: pls2, dir: pdir, .. })) = h[..i].iter().rfind(curve) {
+            let gap = s0 - p1;
+            if pdir == dir && gap < 6.0 * v {
+                add(p1, s0, Warning, SameDirection, &[gap, 6.0 * v], "Bölüm 3.2.1, 3.2.5 madde 10");
+            }
+            if pdir != dir {
+                let p = std_::lr_on_tangent(v, lanes);
+                let part = |ls: f64, lr: f64| if ls > 0.0 { 0.0 } else { p * lr };
+                let need = part(pls2, curve_values(c, pr).lr) + part(ls1, cv.lr);
+                if gap + 0.5 < need {
+                    add(p1, s0, Warning, ReverseGap, &[gap, need], "Tablo 3-15, Denklem 3-22");
+                }
+            }
+            if r < pr && pr.max(r) / pr.min(r) > 1.5 && r < 1.5 * rmin && gap < 6.0 * v {
+                add(p0, s1, Warning, RadiusDrop, &[pr, r], "Bölüm 3.2.5 madde 8, 12");
+            }
+        }
+        if let Some((t0, t1, Horizontal::Tangent)) = i.checked_sub(1).map(|j| h[j]) {
+            if t1 - t0 > 20.0 * v && r < 1.5 * rmin {
+                add(t0, s1, Warning, SharpAfterStraight, &[t1 - t0, r], "Bölüm 3.2.5 madde 3");
+            }
+        }
+    }
+    out
+}
+
+pub fn vertical(c: &Context, elements: &[Span<Vertical>]) -> Vec<Issue> {
+    use {Rule::*, Severity::*};
+    let mut out = vec![];
+    let v = c.v;
+    for &(s0, s1, e) in elements {
+        let length = s1 - s0;
+        let mut add =
+            |severity, rule, values: &[f64], reference| out.push(Issue { s0, s1, severity, rule, values: values.to_vec(), reference });
+        match e {
+            Vertical::Grade(g) => {
+                let gp = g.abs() * 100.0;
+                if gp > c.max_grade + 0.05 {
+                    add(Error, GradeSteep, &[gp, c.max_grade], "Tablo 3-16");
+                }
+                if gp < 0.5 && length >= 60.0 {
+                    add(Warning, GradeFlat, &[gp], "Bölüm 3.3.2.1, 3.3.6 madde 9");
+                }
+            }
+            Vertical::Curve { g1, g2 } => {
+                let crest = g2 < g1;
+                let a = (g2 - g1).abs() * 100.0;
+                let k = if a > 1e-9 { length / a } else { f64::INFINITY };
+                let kmin = at(if crest { &std_::K_CREST } else { &std_::K_SAG }, v);
+                if k < kmin * 0.95 {
+                    let r = if crest { "Tablo 3-18, Denklem 3-30/3-31" } else { "Tablo 3-18, Denklem 3-35/3-36" };
+                    add(Error, if crest { CrestSharp } else { SagSharp }, &[k, kmin], r);
+                }
+                let lmin = 0.6 * v;
+                if length < lmin {
+                    add(Warning, if crest { CrestShort } else { SagShort }, &[length, lmin], "Denklem 3-32");
+                }
+                if crest && !c.class.divided {
+                    let kg = at(&std_::K_CREST_GGM, v);
+                    if !kg.is_nan() && k < kg && k >= kmin * 0.95 {
+                        add(Info, NoPassing, &[k, kg], "Tablo 3-18, Denklem 3-33");
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Tasarımın elemanlarını denetler; bulgular yol boyunca, aynı yerde ağır olan önce.
+pub fn check(d: &Design) -> Vec<Issue> {
+    let (u, a, p) = (&d.used, &d.alignment, &d.profile);
+    let lane = u.lanes / if d.class.divided { 2.0 } else { 1.0 };
+    let c = Context { class: d.class, v: u.speed, emax: u.emax, max_grade: u.max_grade, lane, vehicle: "WB-12" };
+    let mut h: Vec<Span<Horizontal>> = vec![];
+    let mut end = 0.0;
+    let curve = |s: f64| a.curves.iter().find(|c| (c.ts - s).abs() < 1e-6);
+    for s in a.main_points() {
+        if s < end {
+            continue;
+        }
+        if s - end > 0.5 {
+            h.push((end, s, Horizontal::Tangent));
+        }
+        end = s;
+        if let Some(c) = curve(s) {
+            let (delta, dir) = (std_::degrees(c.delta), c.dir as i32);
+            h.push((c.ts, c.st, Horizontal::Curve { r: c.r, ls1: c.ls, ls2: c.ls, delta, dir }));
+            end = c.st;
+        } else if s > 0.0 && s < a.length {
+            let (q, r) = (a.at(s - 1e-6).u, a.at(s + 1e-6).u);
+            let turn = pegax_geom::math::atan2(q[0] * r[1] - q[1] * r[0], q[0] * r[0] + q[1] * r[1]);
+            if turn.abs() > 1e-3 {
+                h.push((s, s, Horizontal::Break { delta: std_::degrees(turn.abs()) }));
+            }
+        }
+    }
+    let mut out = horizontal(&c, &h);
+    // yolun dışında kalan eğimler sayılmaz
+    let mut v: Vec<Span<Vertical>> = vec![];
+    let mut end = 0.0;
+    let grade = |a: f64, b: f64, i: usize| (b - a > 1.0).then(|| (a, b, Vertical::Grade(p.grade(i))));
+    let last = p.pvis.len() - 1;
+    for i in 1..last {
+        let [s0, s1] = p.curve_ends(i);
+        let (g1, g2) = (p.grade(i - 1), p.grade(i));
+        if s1 < 0.0 || s0 > a.length {
+            continue;
+        }
+        v.extend(grade(end, s0, i - 1));
+        // şartnamede %0,5'ten küçük eğim farkı düşey kurp sayılmaz
+        if (g2 - g1).abs() >= 0.005 {
+            v.push((s0, s1, Vertical::Curve { g1, g2 }));
+        }
+        end = s1;
+    }
+    let i = (0..last).rev().find(|i| p.pvis[*i].s < a.length).unwrap_or(0);
+    v.extend(grade(end, a.length, i));
+    out.extend(vertical(&c, &v));
+    out.sort_by(|a, b| a.s0.total_cmp(&b.s0).then(b.severity.cmp(&a.severity)));
+    out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::alignment::Pi;
+    use crate::profile::Pvi;
+    use crate::road::Road;
+
+    fn rules(pis: &[(f64, f64, Option<f64>, Option<f64>)], pvis: &[(f64, f64, Option<f64>)]) -> Vec<Rule> {
+        let r = Road {
+            pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3 }).collect(),
+            pvis: pvis.iter().map(|p| Pvi { s: p.0, z: p.1, l: p.2 }).collect(),
+            speed: Some(70.0),
+            ..Default::default()
+        };
+        check(&Design::new(&r, |_| vec![]).unwrap()).into_iter().map(|i| i.rule).collect()
+    }
+
+    #[test]
+    fn suggested_values_pass_and_bad_ones_are_named() {
+        let mid = |r, ls| [(0.0, 0.0, None, None), (500.0, 0.0, r, ls), (900.0, 300.0, None, None)];
+        let flat = [(0.0, 100.0, None), (900.0, 110.0, None)];
+        assert_eq!(rules(&mid(None, None), &flat), [Rule::Widening]);
+        assert!(rules(&mid(Some(100.0), Some(0.0)), &flat).starts_with(&[Rule::RadiusSmall]));
+        assert!(rules(&mid(Some(200.0), Some(0.0)), &flat).contains(&Rule::NoSpiral));
+        assert_eq!(rules(&mid(Some(0.0), None), &flat), [Rule::Break]);
+        let hill = |l| [(0.0, 100.0, None), (400.0, 128.0, l), (900.0, 103.0, None)];
+        assert_eq!(rules(&mid(None, None), &hill(None)), [Rule::NoPassing, Rule::Widening]);
+        assert!(rules(&mid(None, None), &hill(Some(30.0))).contains(&Rule::CrestSharp));
+        assert!(rules(&mid(None, None), &[(0.0, 100.0, None), (900.0, 200.0, None)]).contains(&Rule::GradeSteep));
+        assert!(rules(&mid(None, None), &[(0.0, 100.0, None), (900.0, 101.0, None)]).contains(&Rule::GradeFlat));
+    }
+}

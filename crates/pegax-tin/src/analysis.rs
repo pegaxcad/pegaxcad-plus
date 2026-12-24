@@ -88,6 +88,88 @@ pub fn profile(t: &Tin, path: &[[f64; 2]], step: f64) -> Profile {
     p
 }
 
+/// `a`–`b` doğru parçasının yüzeyle tam kesiti: (`a`'dan uzaklık, kot). Örnekleme yoktur, noktalar üçgen kenarlarındadır.
+/// Yüzeyin dışında kalan aralık iki noktanın arasına konan NaN kotla ayrılır.
+pub fn ground_line(t: &Tin, a: [f64; 2], b: [f64; 2]) -> Vec<[f64; 2]> {
+    let (o, m) = (t.m.origin, &t.m);
+    let (ax, ay, bx, by) = (a[0] - o[0], a[1] - o[1], b[0] - o[0], b[1] - o[1]);
+    let (dx, dy) = (bx - ax, by - ay);
+    let length = hypot(dx, dy);
+    if length.is_nan() || length <= 0.0 {
+        return vec![];
+    }
+    // parçanın geçtiği hücrelerdeki üçgenler; kenar yuvarlaması için birer hücre payı
+    let mut tris = vec![];
+    let row = |y: f64| (y - t.g0[1]) / t.cell;
+    let rows = |v: f64| v.clamp(-1.0, t.gh as f64) as i32;
+    for cy in rows(row(ay.min(by)).floor()).max(0)..=rows(row(ay.max(by)).floor()).min(t.gh - 1) {
+        let (y0, y1) = (t.g0[1] + (cy as f64 - 0.01) * t.cell, t.g0[1] + (cy as f64 + 1.01) * t.cell);
+        let (mut x0, mut x1) = (ax.min(bx), ax.max(bx));
+        if dy.abs() > 1e-12 {
+            let at = |y: f64| ax + dx * ((y - ay) / dy).clamp(0.0, 1.0);
+            (x0, x1) = (at(y0).min(at(y1)), at(y0).max(at(y1)));
+        }
+        let col = |x: f64| ((x - t.g0[0]) / t.cell).floor().clamp(-1.0, t.gw as f64) as i32;
+        for cx in (col(x0 - 0.01 * t.cell)).max(0)..=col(x1 + 0.01 * t.cell).min(t.gw - 1) {
+            let c = (cy * t.gw + cx) as usize;
+            tris.extend_from_slice(&t.cell_tris[t.cell_start[c] as usize..t.cell_start[c + 1] as usize]);
+        }
+    }
+    tris.sort_unstable();
+    tris.dedup();
+    // her üçgende parçanın içeride kalan aralığı: [f0, f1], uçlardaki kotlar
+    let mut spans: Vec<[f64; 4]> = tris
+        .into_iter()
+        .filter_map(|k| {
+            let c = m.corners(k as usize);
+            let g = m.gradient(k as usize)?;
+            let (mut f0, mut f1) = (0.0f64, 1.0f64);
+            let p = c.map(|v| [m.x[v], m.y[v]]);
+            let turn = (p[1][0] - p[0][0]) * (p[2][1] - p[0][1]) - (p[2][0] - p[0][0]) * (p[1][1] - p[0][1]);
+            for i in 0..3 {
+                let (q, r) = (p[i], p[(i + 1) % 3]);
+                let (ex, ey) = ((r[0] - q[0]) * turn.signum(), (r[1] - q[1]) * turn.signum());
+                // kenarın iç yanına uzaklık, f'ye göre doğrusal
+                let start = ex * (ay - q[1]) - ey * (ax - q[0]);
+                let rate = ex * dy - ey * dx;
+                if rate.abs() <= 1e-12 * hypot(ex, ey) * length {
+                    if start < -1e-9 * hypot(ex, ey) {
+                        return None;
+                    }
+                } else if rate > 0.0 {
+                    f0 = f0.max(-start / rate);
+                } else {
+                    f1 = f1.min(-start / rate);
+                }
+            }
+            let z = |f: f64| m.z[c[0]] + g[0] * (ax + dx * f - p[0][0]) + g[1] * (ay + dy * f - p[0][1]);
+            ((f1 - f0) * length > 1e-9).then(|| [f0, f1, z(f0), z(f1)])
+        })
+        .collect();
+    spans.sort_by(|a, b| a[0].total_cmp(&b[0]));
+    let eps = 1e-6 / length;
+    let mut out: Vec<[f64; 2]> = vec![];
+    let mut end = f64::NEG_INFINITY;
+    for [mut f0, f1, mut z0, z1] in spans {
+        if f1 <= end + eps {
+            continue; // kenar üstünden giden parçada komşu üçgen ya da üst üste binen yüzey
+        }
+        if f0 < end {
+            z0 += (z1 - z0) * (end - f0) / (f1 - f0);
+            f0 = end;
+        }
+        match out.last() {
+            None => out.push([f0 * length, z0]),
+            Some(_) if f0 > end + eps => out.extend([[(end + f0) / 2.0 * length, f64::NAN], [f0 * length, z0]]),
+            Some(l) if (l[1] - z0).abs() > 1e-6 => out.push([f0 * length, z0]),
+            _ => {}
+        }
+        out.push([f1 * length, z1]);
+        end = f1;
+    }
+    out
+}
+
 /// Enkesit: hat üzerinde `s` noktasında hatta dik, sola ve sağa `half` metre.
 pub fn cross_section(t: &Tin, path: &[[f64; 2]], s: f64, half: f64) -> Profile {
     let ([x, y], [ux, uy]) = point_at(path, s);

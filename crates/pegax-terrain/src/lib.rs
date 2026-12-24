@@ -7,12 +7,15 @@
 //! çizim, zemin kaynağı ──► ham yüzey ──► zemin ─┬─► kalite ─────────┐
 //!                          düzeltmeler ──►      ├─► eşyükselti ─────┼─► bindirme (ekran)
 //!                               aralık ─────────┘        üçgenler ──┘
+//! yol ayarları, zemin ──► tasarım ─┬─► kübaj, kurallar
+//!                 istasyon ───────┴─► yolun en kesiti
 //! çizim, karşılaştırma ──► ham yüzey ──► ikinci yüzey ──► hacim, boy ve en kesit ◄── zemin, kesit hattı
 //! ```
 //!
 //! Düzeltmeler kaynağa aittir: aynı kaynak zemin de olsa karşılaştırma da olsa düzeltilmiş haliyle kullanılır.
 
 mod edit;
+pub mod road;
 mod save;
 pub mod section;
 
@@ -20,12 +23,16 @@ pub use edit::{Edit, Pick, Tool};
 pub use section::{CrossArea, Section};
 
 use edit::Replay;
+use pegax_calc::alignment::Problem;
+use pegax_calc::earthwork::CrossSection;
+use pegax_calc::road::{Design as RoadDesign, Road};
 use pegax_graph::{Graph, NodeId};
 use pegax_model::drawing::{DrawLayer, Fill, Runs, TextItem};
 use pegax_model::{Document, Drawing, Kind};
 use pegax_tin::analysis::{self, Contour, Volume};
 use pegax_tin::surface::{self, Quality};
 use pegax_tin::{Tin, TinModel};
+use road::{RoadReport, Works};
 use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
@@ -73,6 +80,8 @@ pub struct Settings {
     /// yapılış sırasıyla düzeltmeler
     pub edits: Vec<SourceEdit>,
     pub section: Section,
+    /// yol; some noktası yoksa hesaplanmaz
+    pub road: Option<Road>,
 }
 
 #[derive(Clone, Debug, PartialEq, Deserialize)]
@@ -152,6 +161,9 @@ pub struct Report {
     pub sections_changed: bool,
     /// en kesit alanı; karşılaştırma ya da ortak kısım yoksa `None`
     pub cross_area: Option<CrossArea>,
+    pub road: Option<RoadReport>,
+    /// yol eskidi; [`Terrain::road`] yeniden alınmalı
+    pub road_changed: bool,
 }
 
 /// İmlecin altındaki yüzey.
@@ -297,6 +309,11 @@ enum Value {
     Section(Section),
     Chart(Option<Arc<Chart>>),
     Area(Option<CrossArea>),
+    /// istasyonsuz ayarlar
+    Road(Option<Box<Road>>),
+    Design(Option<Arc<Result<RoadDesign, Vec<Problem>>>>),
+    Works(Option<Arc<Works>>),
+    Cross(Option<Arc<CrossSection>>),
 }
 
 impl PartialEq for Value {
@@ -324,6 +341,10 @@ impl PartialEq for Value {
             (Section(a), Section(b)) => a == b,
             (Chart(a), Chart(b)) => same(a, b),
             (Area(a), Area(b)) => a == b,
+            (Road(a), Road(b)) => a == b,
+            (Design(a), Design(b)) => same(a, b),
+            (Works(a), Works(b)) => same(a, b),
+            (Cross(a), Cross(b)) => same(a, b),
             _ => false,
         }
     }
@@ -353,6 +374,11 @@ struct Nodes {
     along: NodeId,
     across: NodeId,
     cross_area: NodeId,
+    road: NodeId,
+    station: NodeId,
+    design: NodeId,
+    works: NodeId,
+    road_cross: NodeId,
     ground: NodeId,
     info: NodeId,
     quality: NodeId,
@@ -426,6 +452,22 @@ impl Work {
             let q = get!(v[3], Quality).as_deref();
             Value::Overlay(Some(Arc::new(overlay(get!(v[0], Base).origin, &g.tin, &c.lines, q, *get!(v[4], Flag)))))
         });
+        let road = g.input(Value::Road(None));
+        let station = g.input(Value::Level(None));
+        let design = g.computed(&[ground, road], |v| {
+            let (Some(g), Some(r)) = (get!(v[0], Ground), get!(v[1], Road)) else { return Value::Design(None) };
+            Value::Design(Some(Arc::new(RoadDesign::new(r, |a| road::ground(a, &g.tin)))))
+        });
+        let works = g.computed(&[ground, design], |v| {
+            let (Some(g), Some(Ok(d))) = (get!(v[0], Ground), get!(v[1], Design).as_deref()) else { return Value::Works(None) };
+            Value::Works(Some(Arc::new(Works::new(d, &g.tin))))
+        });
+        let road_cross = g.computed(&[ground, design, station], |v| {
+            let (Some(g), Some(Ok(d)), Some(s)) = (get!(v[0], Ground), get!(v[1], Design).as_deref(), get!(v[2], Level)) else {
+                return Value::Cross(None);
+            };
+            Value::Cross(Some(Arc::new(pegax_calc::earthwork::cross_section(d, &g.tin, s.clamp(0.0, d.alignment.length)))))
+        });
         let n = Nodes {
             ground_spec,
             interval,
@@ -440,6 +482,11 @@ impl Work {
             along,
             across,
             cross_area,
+            road,
+            station,
+            design,
+            works,
+            road_cross,
             ground,
             info,
             quality,
@@ -467,6 +514,8 @@ impl Work {
             (n.check_quality, Value::Flag(s.quality)),
             (n.ground_edits, Value::Edits(edits(s.ground).map(|e| e.1).collect())),
             (n.reference_edits, Value::Edits(edits(source).map(|e| e.1).collect())),
+            (n.road, Value::Road(s.road.as_ref().filter(|r| !r.pis.is_empty()).map(|r| Box::new(Road { station: None, ..r.clone() })))),
+            (n.station, Value::Level(s.road.as_ref().and_then(|r| r.station).filter(|s| s.is_finite()))),
             (n.path, Value::Section(Section { path: s.section.path.clone(), ..Default::default() })),
             (n.cross, Value::Section(if s.section.station.is_some() { s.section.clone() } else { Section::default() })),
         ] {
@@ -501,6 +550,11 @@ impl Work {
             }),
             sections_changed: changed.contains(&n.along) || changed.contains(&n.across),
             cross_area: *get!(g.get(n.cross_area), Area),
+            road: get!(g.get(n.design), Design).as_deref().zip(s.road.as_ref()).map(|(d, r)| {
+                let cross = get!(g.get(n.road_cross), Cross).as_deref();
+                RoadReport::new(r, d, get!(g.get(n.works), Works).as_deref(), cross)
+            }),
+            road_changed: [n.design, n.works, n.road_cross].iter().any(|i| changed.contains(i)),
         }
     }
 }
@@ -540,6 +594,18 @@ impl Terrain {
     pub fn sections(&self) -> Vec<u8> {
         let w = lock(&self.work);
         section::encode([w.n.along, w.n.across].map(|n| get!(w.graph.get(n), Chart).as_deref()))
+    }
+    /// Yolun planı, boy kesiti, kübaj tablosu ve seçili en kesiti, [`road::encode`] biçiminde.
+    pub fn road(&self) -> Vec<u8> {
+        let w = lock(&self.work);
+        road::encode(get!(w.graph.get(w.n.works), Works).as_deref(), get!(w.graph.get(w.n.road_cross), Cross).as_deref())
+    }
+    /// Yolun planı, kaydedilebilir yeni bir belge olarak; yol yoksa `None`.
+    pub fn road_document(&self) -> Option<Document> {
+        let w = lock(&self.work);
+        let design = get!(w.graph.get(w.n.design), Design).clone()?;
+        let works = get!(w.graph.get(w.n.works), Works).clone()?;
+        Some(save::road(design.as_ref().as_ref().ok()?, &works))
     }
     /// Düzeltme aracının `max` uzaklık içinde bulduğu eleman.
     pub fn pick(&self, tool: Tool, x: f64, y: f64, max: f64) -> Option<Pick> {
@@ -697,4 +763,33 @@ fn labels(t: &Tin, contours: &[Contour]) -> Vec<TextItem> {
         })
     };
     contours.iter().filter_map(label).collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// En kesit yeri değişince tasarım ve kübaj yeniden hesaplanmaz.
+    #[test]
+    fn station_does_not_recompute_the_table() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/Ucgen_Model.NCZ");
+        let doc = pegax_io::read_file(&path).unwrap();
+        let t = Terrain::new(&doc, &mut pegax_model::tessellate(&doc, Default::default()));
+        let ground = t.choices().iter().find(|c| matches!(c.source, Source::Triangles { .. })).unwrap().source;
+        let mut s = Settings { ground, ..Default::default() };
+        t.update(&s);
+        let b = t.overlay().bounds;
+        let mid = [(b.min[0] + b.max[0]) / 2.0, (b.min[1] + b.max[1]) / 2.0];
+        let pi = |d: f64| pegax_calc::alignment::Pi { x: mid[0] + d, y: mid[1], ..Default::default() };
+        s.road = Some(Road { pis: vec![pi(-10.0), pi(10.0)], ..Default::default() });
+        let works = |t: &Terrain| {
+            let w = lock(&t.work);
+            get!(w.graph.get(w.n.works), Works).clone().expect("yol yok")
+        };
+        t.update(&s);
+        let first = works(&t);
+        s.road.as_mut().unwrap().station = Some(5.0);
+        assert!(t.update(&s).road.unwrap().cross.is_some());
+        assert!(Arc::ptr_eq(&first, &works(&t)));
+    }
 }
