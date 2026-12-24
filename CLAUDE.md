@@ -51,6 +51,9 @@ Otomatik kayıt (`pegax_project::recovery`, arayüzde `ui/autosave.ts`): kaydedi
 
 Yol ve arazi dışındaki modüllerin tek kapısı `pegax_project::Task`'tır (arayüzde `api.ts` › `task`); ayarları proje dosyasında `Modules`'tadır (yeni alan `proje.rs` örneğine de konur), panelleri `App.tsx`'te `tool` ile seçilir ve ortak alanları `ui/form.tsx`'tedir. Arayüz testleri `app/tests/moduller.mjs`'dedir.
 
+### Ölçü
+`pegax-survey` hesaplar, çizimle bağı `pegax_project::survey`'dedir. Bütün ölçüler tek düzenlenebilir metindir (`book`: `K` bilinen nokta, `D` duruş, `N` nivelman); alet dosyaları (`gsi`: Leica GSI, Sokkia SDR, Nikon RAW, üretici kılavuzlarına göre) ona çevrilir ve projede saklanır. Ağa bilinen, durulan ve birden çok duruştan görülen noktalar girer, gerisi detaydır. Kapanma sınırları BÖHHBÜY md. 27'dendir; uyuşumsuz ölçü Pope'un τ sınamasıyla bulunur. Denetim: `tests/ag.rs` yayımlanmış örneklerle (Ghilani 12.6 ve 16.2), `tests/defter.rs` bilinen koordinatlardan üretilen ölçülerle, `tests/dosya.rs` kılavuz örnekleriyle; `referans/sentetik_gsi.py` örnek dosyayı üretir. Biçimi bilinmeyen alan uydurulmaz.
+
 ### NCZ yazma
 Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata/*.NCZ` dosyalarıdır. `crates/pegax-ncz/tests/netcad.rs` onları okuyup yeniden yazar, kayıtları Netcad'inkilerle bayt bayt karşılaştırır; `diff-test.sh` ayrıca her örneği NCZ'ye yazdırıp hakeme okutur. Örneklerde görülmeyen alanın anlamı uydurulmaz.
 
@@ -83,6 +86,7 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
 | `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), geometri kuralları ve yatay–düşey uyum (`check`), görüş mesafesi (`sight`) |
 | `crates/pegax-plot` | ölçekli pafta ve PDF: plan (tek, bölünmüş, yol boyunca), boy ve en kesit (`plan`, `section`), antet (`sheet`), PDF yazıcısı ve yazı tipi |
+| `crates/pegax-survey` | ölçü: nokta listesi (`points`), defter (`book`), alet dosyaları (`gsi`), en küçük kareler (`lsq`, `net`), hesap (`solve`), poligon (`traverse`), 2B dönüşüm (`transform`) |
 | `crates/pegax-project` | proje dosyası (`.pegax`, JSON): çizimin yeri ve özeti, katmanlar, sistem, arazi ve yol ayarları; kurtarma kopyası (`recovery`) |
 | `crates/pegax-diff` | hakem karşılaştırıcısı |
 | `app/` | arayüz; `app/src-tauri` masaüstü kabuğu |
@@ -103,4 +107,4 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 - Geometri arayüze JSON ile gitmez. `wire.rs` ile `app/src/drawing/wire.ts` birlikte değişir.
 
 ## Aşamalar
-0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**) → 16 çizim ve düzenleme (**bitti**) → 17 pafta ve PDF çıktısı (**bitti**)
+0 iskelet, hakem, DXF, uygulama (**bitti**) → 1 DWG R13–2000 okuma (**bitti**) → 2 DWG 2004–2018 kabı (**bitti**) → 3 DWG 2007 (**bitti**) → 4 DWG R2000 yazma (**bitti**) → 5 NCZ okuma/yazma (**bitti**) → 6 koordinat sistemi + geoit (**bitti**) → 7 TIN (**bitti**) → 8 yol ve kübaj (**bitti**) → 9 proje dosyası (**bitti**) → 10 LandXML (**bitti**) → 11 yumurta eğrisi ve başlangıç km'si (**bitti**) → 12 istasyon eşitliği (**bitti**) → 13 bitkisel toprak sıyırma ve palye (**bitti**) → 14 otomatik kayıt ve kurtarma (**bitti**) → 15 görüş mesafesi, yatay–düşey uyum, azalan istasyon, elle dever; LandXML en kesit, dever ve boru ağı (**bitti**) → 16 çizim ve düzenleme (**bitti**) → 17 pafta ve PDF çıktısı (**bitti**) → 18 ölçü: nokta listeleri, alet dosyaları, dengeleme, poligon, dönüşüm (**bitti**)

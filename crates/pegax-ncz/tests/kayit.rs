@@ -15,7 +15,7 @@ fn dxf(entities: &str) -> Document {
 }
 fn testdata() -> Vec<PathBuf> {
     let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../testdata");
-    std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).collect()
+    std::fs::read_dir(dir).unwrap().map(|e| e.unwrap().path()).filter(|p| p.is_file()).collect()
 }
 /// "a b c" → DXF satırları.
 fn rec(s: &str) -> String {

@@ -27,6 +27,7 @@ pegax-calc = { path = "crates/pegax-calc" }
 pegax-project = { path = "crates/pegax-project" }
 pegax-edit = { path = "crates/pegax-edit" }
 pegax-plot = { path = "crates/pegax-plot" }
+pegax-survey = { path = "crates/pegax-survey" }
 pegax-terrain = { path = "crates/pegax-terrain" }
 serde = { version = "1", features = ["derive"] }
 # float_roundtrip: proje dosyasındaki koordinat bit bit geri gelsin

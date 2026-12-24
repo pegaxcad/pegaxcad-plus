@@ -44,9 +44,16 @@ fn modules() -> Modules {
         "black": true, "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0,
         "project": "İş", "title": "Vaziyet", "owner": "İdare", "drawn": "A", "checked": "B", "approved": "C", "date": "1.2.2026"
     });
-    let m: Modules = serde_json::from_value(json!({ "plot": plot })).unwrap();
+    let survey = json!({
+        "book": "K A 1 2 3\nD A 1.5\n", "angle": "degree", "direction": 7.5, "distance": 2.0, "distancePpm": 3.0, "centering": 1.0 / 3.0,
+        "refraction": 0.142, "scale": -12.3, "route": "A B", "back": "C", "ahead": "D",
+        "format": { "separator": "semicolon", "columns": ["name", "north", "east", "z", "code", "lat", "lon", "height", "skip"], "skip": 2, "decimals": 4 },
+        "geoid": false, "average": false, "pairs": "A 1 2 3 4", "affine": true, "layer": "ÖLÇÜ"
+    });
+    let all = json!({ "plot": plot, "survey": survey });
+    let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
-    assert_eq!(serde_json::to_value(&m).unwrap(), json!({ "plot": plot }));
+    assert_eq!(serde_json::to_value(&m).unwrap(), all);
     m
 }
 /// Bütün alanları dolu ayarlar; sayılar kısa ondalıkla yazılamayanlar.

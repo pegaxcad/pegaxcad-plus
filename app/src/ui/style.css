@@ -91,6 +91,20 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .edit .swatch { width: 34px; height: 100%; padding: 1px; background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; }
 .edit .pair .field { padding: 0; }
 
+.survey { width: 400px; }
+.survey .pair .field, .terrain .tools .field { padding: 0; }
+.terrain .tools .wide { grid-column: 1 / -1; }
+.terrain textarea { font: 12px/1.45 "Cascadia Mono", Consolas, "DejaVu Sans Mono", monospace; color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; padding: 6px; width: 100%; resize: vertical; white-space: pre; }
+.terrain .pre { white-space: pre-wrap; user-select: text; }
+.terrain .grid { flex: none; margin: 4px 12px; overflow: auto; max-height: 260px; border: 1px solid var(--line); border-radius: 4px; }
+.terrain table { border-collapse: collapse; width: 100%; font-size: 12px; font-variant-numeric: tabular-nums; }
+.terrain th { position: sticky; top: 0; background: var(--raised); color: var(--muted); font-weight: 400; text-align: right; }
+.terrain th, .terrain td { padding: 3px 7px; white-space: nowrap; }
+.terrain td { text-align: right; border-top: 1px solid var(--line); user-select: text; }
+.terrain th:first-child, .terrain td:first-child { text-align: left; }
+.terrain th select { padding: 2px; min-width: 76px; }
+.terrain tr.warn td { color: var(--accent); }
+
 .center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .dock { flex: none; display: flex; }
 .dock[hidden] { display: none; }

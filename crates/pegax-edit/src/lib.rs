@@ -376,6 +376,16 @@ impl Editor {
         ids.filter(on).map(|i| i as u32).collect()
     }
 
+    /// Görünen katmanlardaki nesneler, çizim sırasında.
+    pub fn on_layers(&self, visible: &[bool]) -> Vec<u32> {
+        let layer = self.layer_index();
+        let on = |i: &usize| {
+            let e = self.doc.entities.get(*i);
+            !e.is_hidden() && !e.is_paper() && visible.get(layer(e.layer())).copied().unwrap_or(true)
+        };
+        (0..self.doc.entities.len()).filter(on).map(|i| i as u32).collect()
+    }
+
     /// `max` içindeki en yakın nesne; eşitlikte sonra çizilen.
     pub fn pick(&mut self, p: P2, max: f64, visible: &[bool]) -> Option<u32> {
         let mut best: Option<(f64, u32)> = None;

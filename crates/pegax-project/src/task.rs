@@ -2,7 +2,7 @@
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
 use crate::output::{Job, PlotError};
-use crate::Work;
+use crate::{survey, Work};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -12,7 +12,11 @@ use std::path::PathBuf;
 #[serde(tag = "module", rename_all = "camelCase")]
 pub enum Task {
     /// `path` yoksa yalnız paftaların yeri ve sayısı
-    Plot { job: Job, path: Option<PathBuf> },
+    Plot { job: Box<Job>, path: Option<PathBuf> },
+    /// ölçü ve nokta işleri
+    Survey { job: Box<survey::Job> },
+    /// rapor ya da çizelge; yalnız TXT ve CSV
+    Write { path: PathBuf, text: String },
 }
 
 /// Arayüzün çevirdiği hata.
@@ -22,7 +26,20 @@ pub struct TaskError {
     pub detail: String,
 }
 
-fn value(v: impl Serialize) -> Result<Value, TaskError> {
+impl TaskError {
+    pub(crate) fn new(code: &'static str, detail: impl ToString) -> TaskError {
+        TaskError { code, detail: detail.to_string() }
+    }
+}
+/// Düzenleyicinin hatası, arayüzdeki `edit_…` anahtarıyla.
+impl From<pegax_edit::Fault> for TaskError {
+    fn from(f: pegax_edit::Fault) -> TaskError {
+        let name = serde_json::to_value(f).ok().and_then(|v| Some(v.as_str()?.to_owned()));
+        TaskError::new("edit", name.unwrap_or_default())
+    }
+}
+
+pub(crate) fn value(v: impl Serialize) -> Result<Value, TaskError> {
     serde_json::to_value(v).map_err(|e| TaskError { code: "internal", detail: e.to_string() })
 }
 
@@ -34,6 +51,15 @@ impl Work {
                 PlotError::Plot(f) => fault(f),
                 PlotError::Io(e) => TaskError { code: "save_io", detail: e.to_string() },
             })?),
+            Task::Survey { job } => self.survey(*job),
+            Task::Write { path, text } => {
+                let good = path.extension().is_some_and(|e| ["txt", "csv"].iter().any(|k| e.eq_ignore_ascii_case(k)));
+                if !good {
+                    return Err(TaskError::new("save_io", path.display()));
+                }
+                write_text(&path, &text)?;
+                Ok(Value::Null)
+            }
         }
     }
 }
@@ -47,4 +73,11 @@ fn fault(f: Fault) -> TaskError {
         Fault::Invalid => "invalid",
     };
     TaskError { code, detail: String::new() }
+}
+
+/// CSV, Excel'in Türkçe harfleri tanıması için UTF-8 imiyle yazılır; öteki dosyada im, ilk noktanın adını bozar.
+pub(crate) fn write_text(path: &std::path::Path, text: &str) -> Result<(), TaskError> {
+    let mark: &[u8] = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("csv")) { b"\xEF\xBB\xBF" } else { b"" };
+    let bytes = [mark, text.as_bytes()].concat();
+    pegax_io::replace(path, |f| std::io::Write::write_all(f, &bytes)).map_err(|e| TaskError::new("save_io", e))
 }

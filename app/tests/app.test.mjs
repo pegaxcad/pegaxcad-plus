@@ -51,7 +51,7 @@ try {
     return cmd === "projectSave" ? args.path : r;
   });
   // modüllerin yazdığı dosyalar da geçici klasöre gider
-  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }) } }));
+  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job?.path && { job: { ...q.job, path: projectFile(q.job.path) } }) } }));
   /** Diskteki kurtarma kopyaları. */
   const copies = () => {
     const dir = join(dirname(bin), "kurtarma");

@@ -5,6 +5,7 @@
 
 mod output;
 pub mod recovery;
+mod survey;
 mod task;
 mod work;
 
@@ -111,6 +112,9 @@ pub struct Modules {
     /// pafta ve çıktı
     #[serde(skip_serializing_if = "Option::is_none")]
     pub plot: Option<pegax_plot::Settings>,
+    /// ölçü ve nokta işleri
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub survey: Option<pegax_survey::Settings>,
 }
 
 /// Dosyanın içeriği.

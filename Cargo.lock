@@ -2209,12 +2209,26 @@ name = "pegax-project"
 version = "0.1.0"
 dependencies = [
  "pegax-calc",
+ "pegax-crs",
  "pegax-edit",
+ "pegax-geoid",
+ "pegax-geom",
  "pegax-io",
  "pegax-landxml",
  "pegax-model",
  "pegax-plot",
+ "pegax-survey",
  "pegax-terrain",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "pegax-survey"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "pegax-geom",
  "serde",
  "serde_json",
 ]

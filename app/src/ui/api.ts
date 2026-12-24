@@ -25,7 +25,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings };
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 export const recoveryList = () => invoke<Found[]>("recovery_list");
@@ -293,6 +293,56 @@ export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettin
 export type PlotOutput = { pages: number; sheets: { name: string; corners: P2[] }[]; fit: number | null; large: number };
 /** `path` yoksa yalnız paftaların yeri ve sayısı. */
 export const plot = (job: PlotJob, path: string | null = null) => task<PlotOutput>("plot", { job, path });
+/** Rapor ya da liste; `kinds`: ilki önerilen uzantı. */
+export const pickOutput = (path: string, suffix: string, kinds: readonly string[]) =>
+  save({ defaultPath: `${(path || t("untitled")).replace(/\.[^.\\/]*$/, "")}-${suffix}.${kinds[0]}`, filters: kinds.map((k) => ({ name: k.toUpperCase(), extensions: [k] })) });
+/** Yalnız TXT ve CSV. */
+export const writeText = (path: string, text: string) => task<null>("write", { path, text });
+
+/** `pegax_survey::points::Column` */
+export type Column = "skip" | "name" | "east" | "north" | "z" | "code" | "lat" | "lon" | "height";
+export type PointFormat = { separator: "tab" | "semicolon" | "comma" | "space"; columns: Column[]; skip: number; decimals: number };
+/** `pegax_survey::Settings` */
+export interface SurveySettings {
+  /** ölçü defterinin metni (`pegax_survey::book`) */
+  book: string; angle: "gon" | "degree";
+  /** cc; mm; ppm; mm */
+  direction: number; distance: number; distancePpm: number; centering: number; refraction: number;
+  /** ppm */
+  scale: number;
+  route: string; back: string; ahead: string; format?: PointFormat; geoid: boolean; average: boolean; pairs: string; affine: boolean; layer: string;
+}
+export type SurveyPreview = { format: PointFormat; rows: string[][]; count: number; bad: number[]; repeats: { name: string; count: number; spread: number; dz: number }[]; book?: [string, SurveySettings["angle"]] };
+type Quality = { s0: number; dof: number; limit: number | null };
+/** `pegax_survey::Solution` */
+export interface SurveySolution {
+  points: { name: string; kind: "known" | "adjusted" | "detail"; at: P2; z: number | null; code: string; s: P2 | null; ellipse: [number, number, number] | null; sz: number | null }[];
+  residuals: { kind: "direction" | "distance" | "height"; from: string; to: string; value: number; v: number; r: number; tau: number | null; out: boolean }[];
+  plan: Quality | null; height: Quality | null;
+  checks: { station: string; turn: number | null; collimation: number | null; index: number | null; spread: number; worst: string }[];
+  missing: string[]; bad: number[];
+}
+type Close = { value: number; limit: number; ok: boolean };
+export interface Traverse {
+  legs: { name: string; angle: number | null; azimuth: number | null; length: number | null; difference: number | null; at: P2; z: number | null }[];
+  length: number; angle: Close | null; across: Close | null; along: Close | null; height: Close | null;
+}
+export type SurveyFit = { fit: { scale: P2; turn: number; residuals: P2[]; s0: number | null } | null; names: string[]; bad: number[] };
+/** `missing`: geoidi bilinmeyen ya da dönüştürülemeyen */
+export type SurveyDrawn = { added: number; replaced: number; missing: number };
+type SurveyJob =
+  | { do: "read"; path: string; format: PointFormat | null }
+  | { do: "import"; path: string; format: PointFormat | null; crs: number; geoid: boolean; average: boolean; layer: string }
+  | { do: "export"; path: string; format: PointFormat; crs: number; visible: readonly boolean[] }
+  | { do: "known" | "apply"; settings: SurveySettings; visible: readonly boolean[] }
+  | { do: "solve" | "traverse" | "fit"; settings: SurveySettings }
+  | { do: "draw"; settings: SurveySettings; layer: string; route: boolean }
+  | { do: "scale"; settings: SurveySettings; crs: number };
+/** `pegax_project::survey::Job` */
+export const survey = <T>(job: SurveyJob) => task<T>("survey", { job });
+/** Nokta listesi ya da alet dosyası. */
+export const pickSurvey = () => open({ title: t("surveyOpenTitle"), multiple: false, filters: [{ name: t("surveyFiles"), extensions: ["txt", "csv", "ncn", "xyz", "gsi", "sdr", "raw", "dat", "asc", "pnt"] }, { name: t("allFiles"), extensions: ["*"] }] });
+
 export const pickPdfPath = (path: string, suffix: string) =>
   save({ defaultPath: `${(path || t("untitled")).replace(/\.[^.\\/]*$/, "")}-${suffix}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
 
@@ -309,7 +359,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

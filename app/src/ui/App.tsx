@@ -12,6 +12,7 @@ import { Canvas, type CanvasHandle } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
 import { EditPanel, type EditHandle } from "./EditPanel";
 import { PlotPanel, type PlotHandle } from "./PlotPanel";
+import { SurveyPanel } from "./SurveyPanel";
 import { Recovery } from "./Recovery";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
@@ -33,7 +34,7 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey">("");
   const editing = tool === "edit";
   const plotPanel = useRef<PlotHandle>(null);
   const [modules, setModules] = useState<Modules>({});
@@ -105,6 +106,9 @@ export function App() {
     await showEdit(s);
     return s;
   }, []);
+
+  /** Modülün değiştirdiği çizimi ekrana getirir. */
+  const refresh = useCallback(async () => showEdit(await change({ cmd: "state" })), []);
 
   /** Dosya seçtirip açar; `path` verilirse onu, `copy` verilirse kurtarma kopyasını, `blank` ise boş çizimi açar. */
   const openFile = useCallback(async ({ path: given, copy, blank }: { path?: string; copy?: Found; blank?: boolean } = {}) => {
@@ -304,6 +308,7 @@ export function App() {
         <button onClick={() => setTool(editing ? "" : "edit")} title={t("editTitle")} aria-pressed={editing} disabled={!drawing}>{t("edit")}</button>
         <button onClick={() => setTerrain(!terrain)} title={t("terrainTitle")} aria-pressed={terrain} disabled={!drawing}>{t("terrain")}</button>
         <button onClick={() => setTool(tool === "plot" ? "" : "plot")} title={t("plotTitle")} aria-pressed={tool === "plot"} disabled={!drawing}>{t("plot")}</button>
+        <button onClick={() => setTool(tool === "survey" ? "" : "survey")} title={t("surveyTitle")} aria-pressed={tool === "survey"} disabled={!drawing}>{t("survey")}</button>
         <span className="file">
           {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
           {working || (!drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path))}
@@ -343,6 +348,8 @@ export function App() {
         {drawing && <EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} canUndo={edit.canUndo} canRedo={edit.canRedo} run={runEdit} />}
         {drawing && <PlotPanel key={`p${opened}`} ref={plotPanel} open={tool === "plot"} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
           onChange={(plot) => setModules((m) => ({ ...m, plot }))} revision={edit.revision} results={overlay} onMessage={setMessage} />}
+        {drawing && <SurveyPanel key={`s${opened}`} open={tool === "survey"} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}
+          onChange={(survey) => setModules((m) => ({ ...m, survey }))} onDrawn={refresh} onMessage={setMessage} />}
       </main>
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>
