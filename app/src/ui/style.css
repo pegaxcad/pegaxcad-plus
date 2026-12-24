@@ -43,7 +43,7 @@ li .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowr
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 .terrain { width: 290px; border-right: 0; border-left: 1px solid var(--line); overflow-y: auto; padding-bottom: 12px; }
 .terrain[hidden] { display: none; }
-.terrain > label, .terrain > p { padding: 4px 12px; }
+.terrain > label, .terrain > p, .terrain form > label { padding: 4px 12px; }
 .terrain .field { display: grid; gap: 3px; color: var(--muted); }
 .terrain .check { display: flex; align-items: center; gap: 8px; }
 .terrain input[type="checkbox"] { accent-color: var(--accent); }
@@ -58,6 +58,30 @@ button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent);
 .terrain dt { color: var(--muted); }
 .terrain dd { text-align: right; font-variant-numeric: tabular-nums; user-select: text; }
 .terrain dl.old { opacity: 0.5; }
+
+.terrain .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 12px; }
+.terrain .tools button { padding: 4px 6px; }
+.terrain .hint { color: var(--muted); }
+
+.center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.dock { flex: none; display: flex; }
+.dock[hidden] { display: none; }
+.section { flex: 1; min-width: 0; border-top: 1px solid var(--line); padding: 6px 12px 8px; --ground: #c98500; --design: #3987e5; }
+.section + .section { border-left: 1px solid var(--line); flex: 0.6; }
+.section header { padding: 0; border: 0; gap: 14px; color: var(--muted); white-space: nowrap; overflow: hidden; font-variant-numeric: tabular-nums; }
+.section header strong { margin: 0; color: var(--text); }
+.section header button { flex: none; margin-left: auto; padding: 1px 8px; }
+.section header span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.section header strong { flex: none; }
+.section .key::before { content: ""; display: inline-block; width: 14px; height: 2px; margin-right: 6px; vertical-align: middle; background: var(--key); }
+.section svg { display: block; width: 100%; height: 170px; margin-top: 4px; }
+.section svg text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+.section .grid { stroke: var(--line); }
+.section .break { stroke: var(--line); stroke-dasharray: 3 3; }
+.section .station, .section .hair { stroke: var(--text); }
+.section .hair { opacity: 0.6; }
+.section path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.section p { color: var(--muted); padding: 40px 0; text-align: center; }
 
 .stage { position: relative; flex: 1; min-width: 0; }
 .canvas { position: absolute; inset: 0; background: var(--canvas); cursor: crosshair; touch-action: none; overflow: hidden; }

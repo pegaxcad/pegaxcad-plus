@@ -4,18 +4,29 @@
 //! hesaplanır (ör. referans kot değişince hacim; yüzey ve eğriler değil).
 //!
 //! ```text
-//! çizim ─┬───────────► zemin ─┬─► kalite ─────────┐
-//! zemin kaynağı ──────►       ├─► eşyükselti ─────┼─► bindirme (ekran)
-//! aralık ─────────────────────┘        üçgenler ──┘
-//! çizim, karşılaştırma ──► ikinci yüzey ──► hacim ◄── zemin
+//! çizim, zemin kaynağı ──► ham yüzey ──► zemin ─┬─► kalite ─────────┐
+//!                          düzeltmeler ──►      ├─► eşyükselti ─────┼─► bindirme (ekran)
+//!                               aralık ─────────┘        üçgenler ──┘
+//! çizim, karşılaştırma ──► ham yüzey ──► ikinci yüzey ──► hacim, boy ve en kesit ◄── zemin, kesit hattı
 //! ```
+//!
+//! Düzeltmeler kaynağa aittir: aynı kaynak zemin de olsa karşılaştırma da olsa düzeltilmiş haliyle kullanılır.
 
+mod edit;
+mod save;
+pub mod section;
+
+pub use edit::{Edit, Pick, Tool};
+pub use section::{CrossArea, Section};
+
+use edit::Replay;
 use pegax_graph::{Graph, NodeId};
 use pegax_model::drawing::{DrawLayer, Fill, Runs, TextItem};
 use pegax_model::{Document, Drawing, Kind};
 use pegax_tin::analysis::{self, Contour, Volume};
-use pegax_tin::surface::{self, Quality, Surface};
+use pegax_tin::surface::{self, Quality};
 use pegax_tin::{Tin, TinModel};
+use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -59,6 +70,16 @@ pub struct Settings {
     pub reference: Reference,
     pub show_triangles: bool,
     pub quality: bool,
+    /// yapılış sırasıyla düzeltmeler
+    pub edits: Vec<SourceEdit>,
+    pub section: Section,
+}
+
+#[derive(Clone, Debug, PartialEq, Deserialize)]
+pub struct SourceEdit {
+    pub source: Source,
+    #[serde(flatten)]
+    pub edit: Edit,
 }
 
 /// Seçilebilir kaynak.
@@ -125,6 +146,12 @@ pub struct Report {
     pub too_many_contours: bool,
     /// ekrandaki bindirme eskidi; [`Terrain::overlay`] yeniden alınmalı
     pub overlay_changed: bool,
+    /// uygulanamayan düzeltmelerin [`Settings::edits`] içindeki sıraları (yalnız zeminin kaynağı)
+    pub skipped_edits: Vec<usize>,
+    /// kesitler eskidi; [`Terrain::sections`] yeniden alınmalı
+    pub sections_changed: bool,
+    /// en kesit alanı; karşılaştırma ya da ortak kısım yoksa `None`
+    pub cross_area: Option<CrossArea>,
 }
 
 /// İmlecin altındaki yüzey.
@@ -204,7 +231,7 @@ impl Base {
             Source::Triangles { layer } => {
                 let t = self.tin.as_ref()?;
                 let m = if layer.is_none() { t.clone() } else { analysis::subset(t, |l| Some(l) == layer)? };
-                Some(Ground { tin: Arc::new(Tin::new(m)), duplicates: 0, failed_breaklines: 0 })
+                Some(Ground { tin: Arc::new(Tin::new(m)), duplicates: 0, failed_breaklines: 0, skipped: vec![] })
             }
             Source::Points { layer } => {
                 let of = |l: &u32| layer.is_none_or(|k| k == *l);
@@ -218,7 +245,7 @@ impl Base {
                 }
                 let b = surface::build(&p, &breaks, None, spec.max_edge, "");
                 let tin = Arc::new(Tin::new(b.surface?.to_tin()?));
-                Some(Ground { tin, duplicates: b.duplicates, failed_breaklines: b.failed_breaklines })
+                Some(Ground { tin, duplicates: b.duplicates, failed_breaklines: b.failed_breaklines, skipped: vec![] })
             }
         }
     }
@@ -243,6 +270,8 @@ struct Ground {
     tin: Arc<Tin>,
     duplicates: usize,
     failed_breaklines: usize,
+    /// uygulanamayan düzeltmeler (kaynağın düzeltmeleri içindeki sıra)
+    skipped: Vec<usize>,
 }
 
 struct Contours {
@@ -264,6 +293,10 @@ enum Value {
     Contours(Option<Arc<Contours>>),
     Volume(Option<Volume>),
     Overlay(Option<Arc<Drawing>>),
+    Edits(Vec<Edit>),
+    Section(Section),
+    Chart(Option<Arc<Chart>>),
+    Area(Option<CrossArea>),
 }
 
 impl PartialEq for Value {
@@ -287,6 +320,10 @@ impl PartialEq for Value {
             (Contours(a), Contours(b)) => same(a, b),
             (Volume(a), Volume(b)) => a == b,
             (Overlay(a), Overlay(b)) => same(a, b),
+            (Edits(a), Edits(b)) => a == b,
+            (Section(a), Section(b)) => a == b,
+            (Chart(a), Chart(b)) => same(a, b),
+            (Area(a), Area(b)) => a == b,
             _ => false,
         }
     }
@@ -309,6 +346,13 @@ struct Nodes {
     level: NodeId,
     show_triangles: NodeId,
     check_quality: NodeId,
+    ground_edits: NodeId,
+    reference_edits: NodeId,
+    path: NodeId,
+    cross: NodeId,
+    along: NodeId,
+    across: NodeId,
+    cross_area: NodeId,
     ground: NodeId,
     info: NodeId,
     quality: NodeId,
@@ -319,11 +363,14 @@ struct Nodes {
 
 struct Work {
     graph: Graph<Value>,
+    /// çizimin katman adları
+    layers: Vec<String>,
     n: Nodes,
 }
 
 impl Work {
     fn new(base: Arc<Base>) -> Work {
+        let layers = base.layers.clone();
         let mut g = Graph::new();
         let empty = || Value::Spec(Spec { source: Source::None, breaklines: false, max_edge: 0.0 });
         let base = g.input(Value::Base(base));
@@ -335,16 +382,30 @@ impl Work {
         let check_quality = g.input(Value::Flag(false));
 
         let build = |v: &[&Value]| Value::Ground(get!(v[0], Base).surface(get!(v[1], Spec)).map(Arc::new));
-        let ground = g.computed(&[base, ground_spec], build);
-        let reference = g.computed(&[base, reference_spec], build);
+        let ground_edits = g.input(Value::Edits(vec![]));
+        let reference_edits = g.input(Value::Edits(vec![]));
+        let raw_ground = g.computed(&[base, ground_spec], build);
+        let raw_reference = g.computed(&[base, reference_spec], build);
+        let ground = g.computed(&[raw_ground, ground_edits], edited());
+        let reference = g.computed(&[raw_reference, reference_edits], edited());
+
+        // boy kesit yalnız hatta, en kesit yere ve genişliğe de bağlıdır
+        let path = g.input(Value::Section(Section::default()));
+        let cross = g.input(Value::Section(Section::default()));
+        let along = g.computed(&[ground, reference, level, path], |v| {
+            let c = get!(v[0], Ground).as_ref().and_then(|g| section::along(&g.tin, &get!(v[3], Section).path, &design(v[1], v[2])));
+            Value::Chart(c.map(Arc::new))
+        });
+        let across = g.computed(&[ground, reference, level, cross], |v| {
+            let c = get!(v[0], Ground).as_ref().and_then(|g| section::across(&g.tin, get!(v[3], Section), &design(v[1], v[2])));
+            Value::Chart(c.map(Arc::new))
+        });
+        let cross_area = g.computed(&[across], |v| Value::Area(get!(v[0], Chart).as_deref().and_then(section::area)));
         let info = g.computed(&[ground], |v| Value::Info(get!(v[0], Ground).as_deref().map(info)));
         let quality = g.computed(&[ground, check_quality], |v| {
             let t = get!(v[0], Ground).as_ref().filter(|_| *get!(v[1], Flag));
             Value::Quality(t.map(|g| {
-                // köşe ve üçgen sıraları modelinkiyle aynı
-                let m = &g.tin.m;
-                let tri = m.tri.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect();
-                let s = Surface::new(m.x.clone(), m.y.clone(), m.z.clone(), tri, vec![0; m.triangle_count()], vec![]);
+                let s = edit::surface_of(&g.tin.m);
                 Arc::new(surface::inspect(&s, surface::LONG_FACTOR, surface::MIN_ANGLE_DEG))
             }))
         });
@@ -353,12 +414,11 @@ impl Work {
         });
         let volume = g.computed(&[ground, reference, level], |v| {
             let Some(g) = get!(v[0], Ground) else { return Value::Volume(None) };
-            let (r, level) = (get!(v[1], Ground), get!(v[2], Level));
             let max = analysis::MAX_CELLS;
-            Value::Volume(match (r, level) {
-                (Some(r), _) => Some(analysis::volume(&g.tin, |x, y| r.tin.z_at(x, y), None, max)),
-                (None, Some(z)) => Some(analysis::volume(&g.tin, |_, _| *z, None, max)),
-                _ => None,
+            Value::Volume(match design(v[1], v[2]) {
+                Design::Surface(r) => Some(analysis::volume(&g.tin, |x, y| r.z_at(x, y), None, max)),
+                Design::Level(z) => Some(analysis::volume(&g.tin, |_, _| z, None, max)),
+                Design::None => None,
             })
         });
         let overlay = g.computed(&[base, ground, contours, quality, show_triangles], |v| {
@@ -373,6 +433,13 @@ impl Work {
             level,
             show_triangles,
             check_quality,
+            ground_edits,
+            reference_edits,
+            path,
+            cross,
+            along,
+            across,
+            cross_area,
             ground,
             info,
             quality,
@@ -380,7 +447,7 @@ impl Work {
             volume,
             overlay,
         };
-        Work { graph: g, n }
+        Work { graph: g, layers, n }
     }
 
     fn update(&mut self, s: &Settings) -> Report {
@@ -389,6 +456,7 @@ impl Work {
             Reference::Level { z } => (Source::None, Some(z)),
             Reference::Surface { source } => (source, None),
         };
+        let edits = |of: Source| s.edits.iter().enumerate().filter(move |e| e.1.source == of).map(|(i, e)| (i, e.edit));
         let (g, n) = (&mut self.graph, &self.n);
         for (id, v) in [
             (n.ground_spec, Value::Spec(Spec::new(s.ground, s))),
@@ -397,6 +465,10 @@ impl Work {
             (n.level, Value::Level(level)),
             (n.show_triangles, Value::Flag(s.show_triangles)),
             (n.check_quality, Value::Flag(s.quality)),
+            (n.ground_edits, Value::Edits(edits(s.ground).map(|e| e.1).collect())),
+            (n.reference_edits, Value::Edits(edits(source).map(|e| e.1).collect())),
+            (n.path, Value::Section(Section { path: s.section.path.clone(), ..Default::default() })),
+            (n.cross, Value::Section(if s.section.station.is_some() { s.section.clone() } else { Section::default() })),
         ] {
             g.set(id, v).expect("girdi düğümü");
         }
@@ -423,6 +495,12 @@ impl Work {
             interval: c.as_ref().map_or(0.0, |c| c.interval),
             too_many_contours: c.as_ref().is_some_and(|c| c.too_many),
             overlay_changed: changed.contains(&n.overlay),
+            skipped_edits: get!(g.get(n.ground), Ground).as_ref().map_or(vec![], |t| {
+                let index: Vec<usize> = edits(s.ground).map(|e| e.0).collect();
+                t.skipped.iter().map(|i| index[*i]).collect()
+            }),
+            sections_changed: changed.contains(&n.along) || changed.contains(&n.across),
+            cross_area: *get!(g.get(n.cross_area), Area),
         }
     }
 }
@@ -458,12 +536,56 @@ impl Terrain {
         let w = lock(&self.work);
         get!(w.graph.get(w.n.overlay), Overlay).clone().unwrap_or_default()
     }
+    /// Boy ve en kesit, [`section::encode`] biçiminde.
+    pub fn sections(&self) -> Vec<u8> {
+        let w = lock(&self.work);
+        section::encode([w.n.along, w.n.across].map(|n| get!(w.graph.get(n), Chart).as_deref()))
+    }
+    /// Düzeltme aracının `max` uzaklık içinde bulduğu eleman.
+    pub fn pick(&self, tool: Tool, x: f64, y: f64, max: f64) -> Option<Pick> {
+        let t = lock(&self.ground).clone()?;
+        edit::pick(&t, tool, x, y, max)
+    }
+    /// Zemin ve eşyükseltiler, kaydedilebilir yeni bir belge olarak; yüzey yoksa `None`.
+    pub fn document(&self) -> Option<Document> {
+        let w = lock(&self.work);
+        let tin = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
+        let contours = get!(w.graph.get(w.n.contours), Contours).clone()?;
+        let points = matches!(get!(w.graph.get(w.n.ground_spec), Spec).source, Source::Points { .. });
+        let layers = if points { &[] } else { &w.layers[..] };
+        Some(save::document(&tin.m, layers, &contours.lines))
+    }
     pub fn at(&self, x: f64, y: f64) -> Option<Spot> {
         let t = lock(&self.ground).clone()?;
         let k = t.triangle_at(x, y)?;
         let [slope, aspect] = t.m.slope_at(k);
         let flat = slope < 1e-9;
         Some(Spot { z: t.z_at(x, y), slope: Some(slope).filter(|s| !s.is_nan()), aspect: Some(aspect).filter(|a| !a.is_nan() && !flat) })
+    }
+}
+
+/// Ham yüzeye düzeltmeleri uygulayan düğüm işlevi.
+fn edited() -> impl Fn(&[&Value]) -> Value + Send {
+    let replay = Replay::default();
+    move |v| {
+        let raw = get!(v[0], Ground);
+        let edits = get!(v[1], Edits);
+        if edits.is_empty() {
+            return Value::Ground(raw.clone());
+        }
+        Value::Ground(raw.as_ref().and_then(|g| {
+            let e = replay.run(&g.tin, edits)?;
+            Some(Arc::new(Ground { tin: e.tin, duplicates: g.duplicates, failed_breaklines: g.failed_breaklines, skipped: e.skipped }))
+        }))
+    }
+}
+
+/// Karşılaştırma: ikinci yüzey ya da sabit kot.
+fn design<'a>(reference: &'a Value, level: &Value) -> Design<'a> {
+    match (get!(reference, Ground), get!(level, Level)) {
+        (Some(r), _) => Design::Surface(&r.tin),
+        (None, Some(z)) => Design::Level(*z),
+        _ => Design::None,
     }
 }
 

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Drawing } from "../drawing/wire";
 import { formatCoord, formatCount, formatDegrees, t } from "../i18n";
 import { css } from "../render/texts";
-import { crsList, errorText, fileName, locate, openDrawing, pickFile, pickSavePath, saveDrawing, type Crs } from "./api";
+import { crsList, errorText, fileName, locate, openDrawing, pickFile, pickSavePath, savedMessage, saveDrawing, type Crs, type Message } from "./api";
 import { Canvas, type CanvasHandle } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
 import { TerrainPanel, type TerrainHandle } from "./TerrainPanel";
@@ -16,12 +16,14 @@ export function App() {
   const [visible, setVisible] = useState<boolean[]>([]);
   /** süren işin iletisi */
   const [working, setWorking] = useState("");
-  const [message, setMessage] = useState<{ kind: "error" | "done"; title: string; text: string } | null>(null);
+  const [message, setMessage] = useState<Message | null>(null);
   const [renderer, setRenderer] = useState("");
   /** açılan çizim sayısı: her çizimde arazi paneli baştan kurulur */
   const [opened, setOpened] = useState(0);
   const [terrain, setTerrain] = useState(false);
   const [overlay, setOverlay] = useState<Drawing | null>(null);
+  /** kesit grafiklerinin yeri */
+  const [dock, setDock] = useState<HTMLDivElement | null>(null);
   const terrainPanel = useRef<TerrainHandle>(null);
   const canvas = useRef<CanvasHandle>(null);
   const east = useRef<HTMLOutputElement>(null);
@@ -69,11 +71,7 @@ export function App() {
       name = fileName(target);
       setWorking(t("saving", name));
       setMessage(null);
-      const { written, dropped, outlined } = await saveDrawing(target);
-      const text = [t("savedObjects", formatCount(written))];
-      if (dropped) text.push(t("savedDropped", formatCount(dropped)));
-      if (outlined) text.push(t("savedOutlined", formatCount(outlined)));
-      setMessage({ kind: "done", title: t("saved", name), text: text.join(" ") });
+      setMessage(savedMessage(name, await saveDrawing(target)));
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {
@@ -148,8 +146,10 @@ export function App() {
       </header>
       <main>
         {drawing && <Layers drawing={drawing} visible={visible} onChange={setVisible} />}
+        <div className="center">
         <div className="stage">
-          <Canvas ref={canvas} drawing={drawing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer} />
+          <Canvas ref={canvas} drawing={drawing} overlay={terrain ? overlay : null} visible={visible} onCursor={showCursor} onRenderer={setRenderer}
+            onClick={(p) => terrainPanel.current?.click(p)} onFinish={() => terrainPanel.current?.finish()} />
           {!drawing && !working && (
             <div className="empty">
               <h1>{t("emptyTitle")}</h1>
@@ -165,8 +165,10 @@ export function App() {
             </div>
           )}
         </div>
+        <div ref={setDock} className="dock" hidden={!terrain} />
+        </div>
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} onOverlay={setOverlay} />}
+        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onMessage={setMessage} />}
       </main>
       <footer>
         <span className="coord">{t("east")} <output ref={east}>–</output></span>

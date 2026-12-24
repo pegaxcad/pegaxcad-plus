@@ -42,9 +42,9 @@ try {
   page.on("pageerror", (e) => problems.push(String(e)));
   page.on("console", (m) => m.type() === "error" && problems.push(m.text()));
   await page.exposeFunction("arazi", ask);
-  await page.exposeFunction("araziCizim", async () => {
+  await page.exposeFunction("araziTampon", async (cmd) => {
     const path = `${bin}.arazi`;
-    await ask({ cmd: "overlay", path });
+    await ask({ cmd, path });
     return readFileSync(path).toString("base64");
   });
   await page.addInitScript(
@@ -72,7 +72,10 @@ try {
           }
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
           if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
-          if (cmd === "terrain_overlay") return Uint8Array.from(atob(await window.araziCizim()), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "terrain_pick") return window.arazi({ cmd: "pick", ...args });
+          if (cmd === "terrain_save") return (window.kaydedilen = args.path), { written: 3000, dropped: 0, outlined: 0 };
+          if (cmd === "terrain_overlay" || cmd === "terrain_sections")
+            return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
           if (cmd === "terrain_update") {
             (window.ayarlar ??= []).push(args.settings);
             await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
@@ -255,6 +258,100 @@ try {
     }
     const seen = heights.filter((h) => h !== "–").map((h) => Number(h.replace(/[^\d,-]/g, "").replace(",", ".")));
     assert.ok(seen.length && seen.every((z) => z >= report.surface.zMin - 0.001 && z <= report.surface.zMax + 0.001), `imleç kotu: ${heights}`);
+    // düzeltme: imlecin altındaki köşenin kotu; hacim yenilenir, Ctrl+Z geri alır
+    await page.evaluate(() => (window.gecikme = 0));
+    const [m0, m1] = [[stage.x + 100, stage.y + 100], [stage.x + 500, stage.y + 400]];
+    const world = [];
+    for (const m of [m0, m1]) {
+      await page.mouse.move(...m);
+      world.push(await cursor());
+    }
+    const k = (m1[0] - m0[0]) / (world[1][0] - world[0][0]);
+    const screen = (x, y) => [m0[0] + (x - world[0][0]) * k, m0[1] - (y - world[0][1]) * k];
+    const hits = heights.flatMap((h, i) => (h !== "–" ? [i + 1] : []));
+    const on = hits[hits.length >> 1];
+    const near = [stage.x + (stage.width * (on % 10)) / 10, stage.y + (stage.height * on) / 60];
+    const place = [world[0][0] + (near[0] - m0[0]) / k, world[0][1] - (near[1] - m0[1]) / k];
+    const v = await ask({ cmd: "pick", tool: "setZ", x: place[0], y: place[1], max: 1e6 });
+    const tr = (n, d) => n.toLocaleString("tr", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: false });
+    const cut = await row("Kazı");
+    await panel.getByRole("button", { name: "Kot değiştir" }).click();
+    await page.mouse.move(...screen(v.x, v.y));
+    await page.mouse.click(...screen(v.x, v.y));
+    const newZ = panel.getByLabel("Yeni kot (m)");
+    await newZ.waitFor();
+    assert.equal(await newZ.inputValue(), tr(v.z, 3));
+    await newZ.fill(tr(v.z + 10, 3));
+    await page.keyboard.press("Enter");
+    await panel.getByText("1 düzeltme", { exact: true }).waitFor();
+    await page.waitForFunction((old) => ![...document.querySelectorAll(".terrain dd")].some((d) => d.textContent === old), cut);
+    await ready();
+    // yazılan kot mm'ye yuvarlıdır
+    const moved = (await ask({ cmd: "at", x: v.x, y: v.y })).z - v.z;
+    assert.ok(Math.abs(moved - 10) < 6e-4, `kot farkı ${moved}`);
+    await page.keyboard.press("Control+z");
+    await page.waitForFunction((old) => [...document.querySelectorAll(".terrain dd")].some((d) => d.textContent === old), cut);
+    // boşluğa tıklanınca uyarı; dış kenar çevrilemez, listede kalmaz
+    await panel.getByRole("button", { name: "Üçgen sil" }).click();
+    await page.mouse.click(stage.x + 5, stage.y + 5);
+    await panel.getByText("Burada seçilecek köşe, kenar ya da üçgen yok.").waitFor();
+    const outside = [];
+    for (let i = 0; i < 36; i++) {
+      const [x, y] = [v.x + 1e4 * Math.cos(i / 5.73), v.y + 1e4 * Math.sin(i / 5.73)];
+      outside.push(await ask({ cmd: "pick", tool: "flip", x, y, max: 1e6 }));
+    }
+    // bu yakınlıkta imlecin yalnız ona düşeceği, çevrilemeyen uzun kenar; sonra çekirdek arayüzün ayarlarına döner
+    const long = ({ shape: [a, b] }) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+    const settings = await page.evaluate(() => window.ayarlar.at(-1));
+    let outer;
+    for (const o of outside.sort((a, b) => long(b) - long(a))) {
+      const edits = [{ source: settings.ground, tool: "flip", x: o.x, y: o.y, z: null }];
+      if ((await ask({ cmd: "update", settings: { ...settings, edits } })).skippedEdits.length) {
+        outer = o;
+        break;
+      }
+    }
+    assert.ok(outer, "çevrilemeyen kenar yok");
+    await ask({ cmd: "update", settings });
+    await panel.getByRole("button", { name: "Kenar çevir" }).click();
+    await page.mouse.click(...screen(outer.x, outer.y));
+    await panel.getByText(/^Bu düzeltme yapılamıyor/).waitFor();
+    await ready();
+    assert.equal(await panel.getByText("1 düzeltme", { exact: true }).count(), 0);
+    await page.keyboard.press("Escape");
+    // kesit: iki tık + Enter; boy ve en kesit gelir, boy kesite tıklanınca en kesit yeri değişir
+    await panel.getByRole("button", { name: "Kesit hattı çiz" }).click();
+    await page.mouse.click(near[0] - 30, near[1] - 5);
+    await page.mouse.click(near[0] + 30, near[1] + 5);
+    await page.keyboard.press("Enter");
+    const profile = page.getByRole("region", { name: "Boy kesit" });
+    const crossing = page.getByRole("region", { name: /^En kesit, / });
+    await profile.locator("path").first().waitFor({ state: "attached" });
+    await crossing.waitFor();
+    // kesit açılınca çizim yerinde kalır
+    await page.mouse.move(...m0);
+    const still = await cursor();
+    assert.ok(Math.hypot(still[0] - world[0][0], still[1] - world[0][1]) < 0.002, `kesit çizimi kaydırdı: ${world[0]} → ${still}`);
+    const length = Math.hypot(60, 10) / k;
+    const station = panel.getByLabel("En kesit yeri (m)");
+    const value = async () => Number((await station.inputValue()).replace(",", "."));
+    assert.ok(Math.abs((await value()) - length / 2) < 0.02 * length, `en kesit ortada değil: ${await value()} / ${length}`);
+    const chart = await profile.locator("svg").boundingBox();
+    await page.mouse.click(chart.x + chart.width * 0.7, chart.y + 60);
+    assert.ok((await value()) > length * 0.55 && (await value()) < length * 0.8, `grafikten yer: ${await value()} / ${length}`);
+    await profile.getByText(/^Zemin \d/).waitFor();
+    assert.ok((await profile.locator("path").nth(1).getAttribute("d")).length > 50, "zemin çizgisi boş");
+    await ready();
+    await shot("kesit");
+    await panel.getByRole("button", { name: "Hattı sil" }).click();
+    await profile.waitFor({ state: "detached" });
+    // yüzeyi kaydet
+    await page.evaluate(() => (window.kayitYolu = "C:\\x\\zemin.dwg"));
+    await panel.getByRole("button", { name: "Yüzeyi kaydet…" }).click();
+    await page.getByRole("status").getByText("3.000 nesne yazıldı.").waitFor();
+    assert.match(await page.evaluate(() => window.onerilen), /-yuzey\.(dwg|ncz)$/);
+    assert.equal(await page.evaluate(() => window.kaydedilen), "C:\\x\\zemin.dwg");
+    await page.getByRole("button", { name: "Kapat", exact: true }).click();
     // panel kapanınca bindirme kalkar, açılınca ayarlarıyla geri gelir
     await page.getByRole("button", { name: "Arazi" }).click();
     assert.equal(await ink(), 0, "bindirme kapanmadı");
@@ -295,7 +392,7 @@ try {
 
   assert.deepEqual(problems, []);
   const used = await footer.getByText(/WebGPU|WebGL2/).innerText();
-  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak), koordinat sistemi, hata iletisi, kaydetme`);
+  console.log(`✓ arayüz (${engine} → ${used}, ${file}): ${full} piksel; açma, koordinat, yakınlaştırma, kaydırma, katman, arazi (${choices.length} kaynak: düzeltme, kesit, hacim), koordinat sistemi, hata iletisi, kaydetme`);
 } finally {
   terrain.kill();
   await browser.close();

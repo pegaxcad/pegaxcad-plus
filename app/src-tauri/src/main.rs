@@ -1,7 +1,7 @@
 // Sürüm derlemesinde Windows'ta ek konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-use pegax_terrain::{Choice, Report, Settings, Spot, Terrain};
+use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Terrain, Tool};
 use serde::Serialize;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -121,6 +121,32 @@ fn terrain_at(x: f64, y: f64, state: tauri::State<'_, Open>) -> Result<Option<Sp
     Ok(state.get()?.terrain.at(x, y))
 }
 
+/// Düzeltme aracının `max` metre içinde bulduğu köşe, kenar ya da üçgen.
+#[tauri::command]
+async fn terrain_pick(tool: Tool, x: f64, y: f64, max: f64, state: tauri::State<'_, Open>) -> Result<Option<Pick>, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(work.terrain.pick(tool, x, y, max))).await
+}
+
+/// Boy ve en kesit (`pegax_terrain::section::encode`).
+#[tauri::command]
+async fn terrain_sections(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.terrain.sections()))).await
+}
+
+/// Zemini ve eşyükseltileri yeni bir çizim dosyasına yazar.
+#[tauri::command]
+async fn terrain_save(path: PathBuf, state: tauri::State<'_, Open>) -> Result<Saved, CommandError> {
+    let work = state.get()?;
+    blocking(move || {
+        let doc = work.terrain.document().ok_or(CommandError { code: "internal", detail: "yüzey yok".into() })?;
+        let s = pegax_io::save(&path, &doc)?;
+        Ok(Saved { written: s.written, dropped: s.dropped, outlined: s.outlined })
+    })
+    .await
+}
+
 /// Koordinat sistemi listesi: (EPSG, ad, ülke).
 #[tauri::command]
 async fn crs_list() -> Result<Vec<(i32, &'static str, &'static str)>, CommandError> {
@@ -177,7 +203,10 @@ fn main() {
             terrain_choices,
             terrain_update,
             terrain_overlay,
-            terrain_at
+            terrain_at,
+            terrain_pick,
+            terrain_sections,
+            terrain_save
         ])
         .run(tauri::generate_context!())
         .expect("uygulama başlatılamadı");

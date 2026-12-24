@@ -46,7 +46,7 @@ Kotlin'de NCZ yazıcısı yoktur; şartname Netcad'in kendi yazdığı `testdata
 | `crates/pegax-io` | dosya açma (biçimi imzadan tanır, belleğe eşler) ve kaydetme (geçici dosya + yeniden adlandırma) |
 | `crates/pegax-dxf`, `-dwg`, `-ncz` | dosya biçimleri (dwg: R13–2018 okuma, `write/` R2000 yazma; ncz: okuma ve `write/` yazma). DWG, DXF kayıtlarını metne çevirmeden `pegax_dxf::Sink`'e yazar |
 | `crates/pegax-tin` | üçgen model: arama, kesit, hacim, eşyükselti, eğim, akış (`analysis`), Delaunay ve kırıklık hattı (`delaunay`), kalite ve düzeltme (`surface`) |
-| `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; arayüzün JSON türleri burada |
+| `crates/pegax-terrain` | açık çizimin arazi çalışması: ayarlar ve sonuçlar bağımlılık grafında; düzeltme (`edit`, yerle saklanır), boy ve en kesit (`section`), yüzeyi kaydetme (`save`); arayüzün JSON türleri burada |
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
 | `crates/pegax-calc` | iskelet |

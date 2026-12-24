@@ -1,7 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { open, save } from "@tauri-apps/plugin-dialog";
 import { decode, type Drawing } from "../drawing/wire";
-import { t, type MessageKey } from "../i18n";
+import { formatCount, t, type MessageKey } from "../i18n";
 
 export const pickFile = () => open({ multiple: false, filters: [{ name: t("drawingFiles"), extensions: ["dxf", "dwg", "ncz"] }] });
 
@@ -11,12 +11,12 @@ export const openDrawing = async (path: string): Promise<Drawing> => decode(awai
  * Biçimi uzantı belirler (`pegax_io::Format`). Öneri: NCZ çiziminde `<ad>-plus.ncz`, ötekilerde `<ad>-2000.dwg`; asıl
  * dosyanın üstüne yanlışlıkla yazılmasın.
  */
-export const pickSavePath = (path: string) => {
+export const pickSavePath = (path: string, suffix?: string) => {
   const dwg = { name: t("dwg2000"), extensions: ["dwg"] };
   const ncz = { name: t("ncz"), extensions: ["ncz"] };
   const base = path.replace(/\.[^.\\/]*$/, "");
   const netcad = /\.ncz$/i.test(path);
-  return save({ defaultPath: base + (netcad ? "-plus.ncz" : "-2000.dwg"), filters: netcad ? [ncz, dwg] : [dwg, ncz] });
+  return save({ defaultPath: base + (suffix ?? (netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: netcad ? [ncz, dwg] : [dwg, ncz] });
 };
 
 export type Crs = [epsg: number, name: string, country: string];
@@ -39,7 +39,16 @@ export interface TerrainSettings {
   reference: { kind: "none" } | { kind: "level"; z: number } | { kind: "surface"; source: Source };
   showTriangles: boolean;
   quality: boolean;
+  edits: Edit[];
+  /** boş hat: kesit yok; station null: en kesit yok */
+  section: { path: [number, number][]; station: number | null; half: number };
 }
+/** `pegax_terrain::Tool` */
+export type EditTool = "flip" | "removeVertex" | "setZ" | "removeTriangle";
+/** `pegax_terrain::SourceEdit` */
+export interface Edit { source: Source; tool: EditTool; x: number; y: number; z: number | null }
+/** `pegax_terrain::Pick`: aracın bulduğu köşe, kenar ya da üçgen */
+export interface Pick { x: number; y: number; z: number; shape: [number, number][] }
 /** `pegax_terrain::Report` */
 export interface TerrainReport {
   surface: { triangles: number; vertices: number; area: number; zMin: number; zMax: number; slopeAreas: number[]; duplicates: number; failedBreaklines: number } | null;
@@ -49,13 +58,45 @@ export interface TerrainReport {
   interval: number;
   tooManyContours: boolean;
   overlayChanged: boolean;
+  skippedEdits: number[];
+  sectionsChanged: boolean;
+  crossArea: { cut: number; fill: number } | null;
 }
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport>("terrain_update", { settings });
 export const terrainOverlay = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("terrain_overlay"));
 export const terrainAt = (x: number, y: number) => invoke<{ z: number; slope: number | null; aspect: number | null } | null>("terrain_at", { x, y });
 
-export const saveDrawing = (path: string) => invoke<{ written: number; dropped: number; outlined: number }>("save_drawing", { path });
+export const terrainPick = (tool: EditTool, x: number, y: number, max: number) => invoke<Pick | null>("terrain_pick", { tool, x, y, max });
+
+/** Kesit: yatay uzaklığa karşı kot. Yüzey dışında NaN; `reference` karşılaştırma yoksa boş. */
+export interface Section { d: Float64Array; z: Float64Array; reference: Float64Array; breaks: Float64Array }
+/** Boy ve en kesit (`pegax_terrain::section::encode`); olmayan null. */
+export async function terrainSections(): Promise<[along: Section | null, across: Section | null]> {
+  const v = new Float64Array(await invoke<ArrayBuffer>("terrain_sections"));
+  let at = 0;
+  const take = (n: number) => v.subarray(at, (at += n));
+  const read = () => {
+    const [n, compared, breaks] = take(3);
+    const s = { d: take(n), z: take(n), reference: take(n * compared), breaks: take(breaks) };
+    return n ? s : null;
+  };
+  return [read(), read()];
+}
+
+type Saved = { written: number; dropped: number; outlined: number };
+export const terrainSave = (path: string) => invoke<Saved>("terrain_save", { path });
+export const saveDrawing = (path: string) => invoke<Saved>("save_drawing", { path });
+
+/** Uygulamanın alt köşesindeki ileti. */
+export type Message = { kind: "error" | "done"; title: string; text: string };
+
+export function savedMessage(name: string, { written, dropped, outlined }: Saved): Message {
+  const text = [t("savedObjects", formatCount(written))];
+  if (dropped) text.push(t("savedDropped", formatCount(dropped)));
+  if (outlined) text.push(t("savedOutlined", formatCount(outlined)));
+  return { kind: "done", title: t("saved", name), text: text.join(" ") };
+}
 
 const CODES = ["io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "too_many_layers"];
 
