@@ -174,6 +174,11 @@ impl Land<'_> {
         let closed = v.len() > 1 && hypot(last[0] - v[0][0], last[1] - v[0][1]) <= TOL;
         (closed && v.iter().flatten().all(|x| x.is_finite())).then_some(v)
     }
+    /// Kapalı çizginin kirişlere bölünmüş hali.
+    pub fn outline(&mut self, i: u32) -> Option<Vec<P2>> {
+        let v = self.ring(i)?;
+        Some(self.arcs.flatten(&v))
+    }
     /// Katmandaki kapalı çizgiler; içteki dıştakinin adasıdır.
     pub fn closed(&mut self, layer: &str) -> Vec<(u32, Shape, f64)> {
         let mut out: Vec<(u32, Shape, f64)> = vec![];
@@ -237,23 +242,23 @@ impl Land<'_> {
     }
     /// Yazıların yeri ve içeriği.
     pub fn texts(&self, layer: &str) -> Vec<(u32, P2, String)> {
+        self.ids(layer).into_iter().filter_map(|i| self.text(i)).collect()
+    }
+    pub fn text(&self, i: u32) -> Option<(u32, P2, String)> {
         let doc = self.editor.doc();
-        let of = |i: u32| {
-            let e = doc.entities.get(i as usize);
-            if !matches!(e.kind(), Kind::Text | Kind::MText) {
-                return None;
-            }
-            let raw = e.str(0)?;
-            let s = if e.kind() == Kind::MText { pegax_model::mtext::parse(raw).text } else { raw.to_owned() };
-            // yazının ortası; yerleştirme noktası komşu parselde kalabilir
-            let mid = prims::of(doc, i as usize).into_iter().find_map(|p| match p {
-                Prim::Area(b) => Some(pegax_edit::centroid(&b)),
-                _ => None,
-            })?;
-            let s = s.split_whitespace().collect::<Vec<_>>().join("_");
-            (!s.is_empty()).then_some((i, mid, s))
-        };
-        self.ids(layer).into_iter().filter_map(of).collect()
+        let e = doc.entities.get(i as usize);
+        if !matches!(e.kind(), Kind::Text | Kind::MText) {
+            return None;
+        }
+        let raw = e.str(0)?;
+        let s = if e.kind() == Kind::MText { pegax_model::mtext::parse(raw).text } else { raw.to_owned() };
+        // yazının ortası; yerleştirme noktası komşu parselde kalabilir
+        let mid = prims::of(doc, i as usize).into_iter().find_map(|p| match p {
+            Prim::Area(b) => Some(pegax_edit::centroid(&b)),
+            _ => None,
+        })?;
+        let s = s.split_whitespace().collect::<Vec<_>>().join("_");
+        (!s.is_empty()).then_some((i, mid, s))
     }
     fn parcels(&mut self, layer: &str, names: &str, network: bool) -> Result<Vec<Parcel>, TaskError> {
         if layer.trim().is_empty() {

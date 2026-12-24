@@ -37,6 +37,17 @@ export function matrix(l: Look, aspect: number): Float32Array<ArrayBuffer> {
   return m;
 }
 
+/** Yörünge bakışı: bakılan yer (yerel, gerçek kot), uzaklık, kuzeyden saat yönünde bakış yönü ve yataydan aşağı açı (derece). */
+export interface Orbit { to: V3; far: number; turn: number; tilt: number }
+/** `scale`: düşey abartma, `reach`: sahnenin boyu. */
+export function orbitLook(o: Orbit, scale: number, reach: number): Look {
+  const [turn, tilt] = [(o.turn * Math.PI) / 180, (o.tilt * Math.PI) / 180];
+  const to: V3 = [o.to[0], o.to[1], o.to[2] * scale];
+  const flat = Math.cos(tilt) * o.far;
+  const eye: V3 = [to[0] - Math.sin(turn) * flat, to[1] - Math.cos(turn) * flat, to[2] + Math.sin(tilt) * o.far];
+  return { eye, to, fov: Math.PI / 4, near: Math.max(o.far / 200, 0.1), far: o.far + reach * scale };
+}
+
 export type Paint = "height" | "slope" | "plain";
 export interface Show {
   paint: Paint;
@@ -202,7 +213,7 @@ export class SolidRenderer {
         if (!this.visible(m.part, s) || pass(m.part) !== k) continue;
         const line = m.part >= Part.lines;
         gl.uniform1i(this.at("mode"), line ? 2 : m.part === Part.ground ? 1 : 0);
-        gl.uniform4f(this.at("color"), ...(line ? rgb(m.color) : rgbOf(COLOR[m.part])), k === 1 ? THROUGH : 1);
+        gl.uniform4f(this.at("color"), ...(m.color ? rgb(m.color) : rgbOf(COLOR[m.part])), k === 1 ? THROUGH : 1);
         gl.bindVertexArray(m.vao);
         gl.drawElements(line ? gl.LINES : gl.TRIANGLES, m.count, gl.UNSIGNED_INT, 0);
       }

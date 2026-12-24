@@ -53,6 +53,36 @@
   --slope-1: #6d5c3c;
   --slope-2: #b27d2c;
   --slope-3: #ffc04d;
+  /* toprak işi: sonuç kutuları (zemin, çizgi, yazı) */
+  --cut-ground: #1f1808;
+  --cut-line: #5c4410;
+  --cut-text: #f5c26b;
+  --fill-ground: #0c1630;
+  --fill-line: #22407f;
+  --fill-text: #9db8ff;
+  --fine-ground: #0f1f14;
+  --fine-line: #23462b;
+  --fine-text: #7ee2a0;
+  --alert-ground: #24120c;
+  --alert-line: #6b2a1c;
+  --alert-text: #ff8a6b;
+  --care-ground: #221a0c;
+  --care-line: #6b4e16;
+  --source: #10232b;
+  /* kot farkı haritası: dolgu – sıfır – kazı */
+  --map-fill: #1e5bd8;
+  --map-zero: #1a2129;
+  --map-cut: #f59e0b;
+  --map-wall: #ff3b6b;
+  --fill: #4c8dff;
+  --fill-bright: #6f9bff;
+  --parcel: #8a96a3;
+  --slope-hatch: #b57a1c;
+  --design-line: #aeb8c3;
+  --outside: #ff6b4a;
+  --soil-0: #6b8e23;
+  --soil-1: #c08552;
+  --soil-2: #8c96a1;
   /* yazı tipleri */
   --font: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
@@ -68,6 +98,11 @@
   --status: 31px;
   --explorer: 253px; /* 232 + iç boşluk + çizgi */
   --properties: 317px; /* 288 + iç boşluk + çizgi */
+  /* hesap ekranları */
+  --spacebar: 46px;
+  --inputs: 290px;
+  --results: 310px;
+  --results-wide: 330px;
   --field: 28px;
   --button: 30px;
   --radius: 6px;

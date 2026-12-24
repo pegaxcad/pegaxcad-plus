@@ -2,7 +2,7 @@
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
 use crate::output::{Job, PlotError};
-use crate::{cadastre, junction, survey, utility, Work};
+use crate::{cadastre, junction, site, survey, utility, Work};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -21,6 +21,10 @@ pub enum Task {
     Utility { job: Box<utility::Job> },
     /// kavşak
     Junction { job: Box<junction::Job> },
+    /// kübaj, temel kazısı, arazi düzenleme
+    Site { job: Box<site::Job> },
+    /// PDF hesap raporu
+    Report { path: PathBuf, report: Box<pegax_plot::report::Report> },
     /// rapor ya da çizelge; yalnız TXT ve CSV
     Write { path: PathBuf, text: String },
 }
@@ -61,6 +65,12 @@ impl Work {
             Task::Cadastre { job } => self.cadastre(*job),
             Task::Utility { job } => self.utility(*job),
             Task::Junction { job } => self.junction(*job),
+            Task::Site { job } => self.site(*job),
+            Task::Report { path, report } => {
+                let bytes = pegax_plot::report::write(&report);
+                pegax_io::replace(&path, |f| std::io::Write::write_all(f, &bytes)).map_err(|e| TaskError::new("save_io", e))?;
+                Ok(Value::Null)
+            }
             Task::Write { path, text } => {
                 let good = path.extension().is_some_and(|e| ["txt", "csv"].iter().any(|k| e.eq_ignore_ascii_case(k)));
                 if !good {

@@ -3,6 +3,7 @@
 pub mod font;
 pub mod pdf;
 pub mod plan;
+pub mod report;
 pub mod section;
 pub mod sheet;
 pub mod text;

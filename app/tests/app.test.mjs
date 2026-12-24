@@ -1033,18 +1033,6 @@ try {
     await page.keyboard.press("Delete");
     await settled(++n);
     const rest = await inkOf((v) => v === 0);
-    if (rest) {
-      // tuvaller gerçekten dolu mu, yoksa ekrana mı yansımadı
-      const layers = () => page.evaluate(() => [...document.querySelectorAll(".canvas canvas")].map((c) => {
-        const g = c.className && c.getContext("2d");
-        const drawn = g ? g.getImageData(0, 0, c.width, c.height).data.reduce((n, v, i) => n + (i % 4 === 3 && v > 0), 0) : -1;
-        return [c.className, drawn, g?.cizilen?.length];
-      }));
-      console.log("tuvaller", JSON.stringify(await layers()), "sonra", await ink());
-      await page.mouse.move(stage.x + 25, stage.y + 25);
-      await page.waitForTimeout(300);
-      console.log("imleç oynayınca", JSON.stringify(await layers()), await ink());
-    }
     assert.equal(rest, 0, `silinenler görünüyor; seçili ${await count()}`);
     await page.keyboard.press("Control+z");
     await settled(++n);

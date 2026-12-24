@@ -19,6 +19,9 @@ import { Ribbon, type RibbonItem } from "./Ribbon";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
 import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
 import { JunctionPanel, type JunctionHandle } from "./JunctionPanel";
+import { GradingView } from "./GradingView";
+import { PitView } from "./PitView";
+import { VolumeView } from "./VolumeView";
 import { PLOT_DEFAULTS, PlotPanel, type PlotHandle } from "./PlotPanel";
 import { SurveyPanel, type SurveyTab } from "./SurveyPanel";
 import { Recovery } from "./Recovery";
@@ -55,7 +58,7 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading">("");
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -372,13 +375,15 @@ export function App() {
 
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
+  /** tam ekran hesap ekranı açık */
+  const space = tool === "volume" || tool === "pit" || tool === "grading";
   const go = (what: typeof tool) => setTool((v) => (v === what ? "" : what));
   const openSurvey = (tab: SurveyTab) => {
     setSurveyTab({ tab });
     setTool("survey");
   };
-  const openTerrain = (road: boolean) => {
-    if (tool === "edit") setTool("");
+  const openTerrain = (road: boolean, leave = false) => {
+    if (tool === "edit" || leave) setTool("");
     setTerrain(true);
     terrainPanel.current?.show(road ? "road" : "surface");
   };
@@ -398,12 +403,12 @@ export function App() {
     return command(t(key as MessageKey), () => pick(k), { names, keys, hint: t(`${key}Hint` as MessageKey) });
   };
   const act = (key: MessageKey, what: Parameters<EditHandle["act"]>[0], names: string, more: Partial<Command> = {}) => command(t(key), () => editPanel.current?.act(what), { names, ...more });
-  const panel = (key: "plot" | "survey" | "cadastre" | "utility" | "junction", names: string) => command(t(key), () => go(key), { names, hint: t(`${key}Title`), on: tool === key });
+  const panel = (key: "plot" | "survey" | "cadastre" | "utility" | "junction" | "volume" | "pit" | "grading", names: string) => command(t(key), () => go(key), { names, hint: t(`${key}Title`), on: tool === key });
   const about = async () => setMessage({ kind: "done", title: "PegaXCad+", text: t("helpAboutText", await getVersion().catch(() => "")) });
   const tasks: Command[] = [
     command(t("taskImport"), () => openSurvey("points"), { names: "gnss csv txt import" }),
     command(t("taskArea"), () => setTool("cadastre"), { names: "parsel alan listesi" }),
-    command(t("taskVolume"), () => openTerrain(false), { names: "volume kazi dolgu" }),
+    command(t("taskVolume"), () => setTool("volume"), { names: "volume kazi dolgu" }),
     command(t("taskExport"), () => openSurvey("points"), { names: "koordinat ozet export" }),
   ];
   const menus: Menu[] = [
@@ -441,7 +446,7 @@ export function App() {
       null, draw("offset", "o offset otele"), draw("extend", "ex extend"), draw("trim", "tr trim buda"), draw("fillet", "f fillet"), draw("split", "br break bol"), draw("addVertex", "kose"),
       null, act("editExplode", "explode", "x explode"), act("editJoin", "join", "j join"),
     ] },
-    { title: t("menuCalc"), items: [draw("measure", "di dist olc"), draw("area", "aa area"), draw("azimuth", "semt aci"), null, ...tasks] },
+    { title: t("menuCalc"), items: [draw("measure", "di dist olc"), draw("area", "aa area"), draw("azimuth", "semt aci"), null, ...tasks, null, panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
     { title: t("menuModules"), items: [
       command(t("terrain"), () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
       panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"),
@@ -483,7 +488,20 @@ export function App() {
   );
   const close = () => setTool("");
   const plotOn = tool === "plot";
+  /** arazi çalışmasının sınırı ve karşılaştırması: kübajın başlangıç değerleri */
+  const limits = useMemo(() => {
+    const w = work ? (JSON.parse(work) as TerrainSettings) : null;
+    return { boundary: w?.boundary ?? [], compared: !!w && w.reference.kind !== "none" };
+  }, [work]);
   const mode = (k: keyof Modes, name: string, title: string) => <button key={k} aria-pressed={modes[k]} title={title} onClick={() => setMode({ [k]: !modes[k] })}>{name}</button>;
+
+  const notice = message && (
+    <div className={`message ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
+      <div><strong>{message.title}</strong><p>{message.text}</p></div>
+      <button onClick={() => setMessage(null)}>{t("dismiss")}</button>
+    </div>
+  );
+  const calculation = { path: project || path, revision: `${solved}/${edit.revision}`, onClose: close, onDrawn: refresh, onMessage: setMessage, onTerrain: () => openTerrain(false, true) };
 
   return (
     <>
@@ -496,7 +514,7 @@ export function App() {
       <Ribbon disabled={off} tool={editing ? drawTool : ""} layers={layers} layer={layer} onPick={pickRibbon} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
       <main>
         {drawing && <Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain}
-          modules={(["survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} />}
+          modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} />}
         <div className="center">
         <div className="stage" ref={setStage}>
           <Canvas ref={canvas} drawing={drawing} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} grid={modes.grid} onCursor={showCursor} onRenderer={setRenderer}
@@ -515,12 +533,7 @@ export function App() {
             </div>
           )}
           {drawing && path && !drawing.view && !edit.additions?.view && <p className="notice">{t("emptyDrawing")}</p>}
-          {message && (
-            <div className={`message ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
-              <div><strong>{message.title}</strong><p>{message.text}</p></div>
-              <button onClick={() => setMessage(null)}>{t("dismiss")}</button>
-            </div>
-          )}
+          {!space && notice}
         </div>
         <div ref={setProfileDock} className="dock" hidden={tool !== "utility"} />
         <div ref={setDock} className="dock" hidden={!terrain} />
@@ -559,6 +572,10 @@ export function App() {
           onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} />}
         {drawing && tool === "solid" && <SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
           onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} />}
+        {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
+        {drawing && tool === "pit" && <PitView key={`k${opened}`} {...calculation} settings={modules.pit} onChange={changeModule("pit")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} />}
+        {drawing && tool === "grading" && <GradingView key={`g${opened}`} {...calculation} settings={modules.grading} onChange={changeModule("grading")} />}
+        {space && <div className="spacenotice">{notice}</div>}
       </main>
       <footer data-renderer={renderer}>
         {mode("snap", t("modeSnap"), t("modeSnapTitle"))}

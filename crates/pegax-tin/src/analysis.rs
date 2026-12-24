@@ -319,10 +319,18 @@ pub fn contours(t: &Tin, interval: f64, max_segments: usize) -> Vec<Contour> {
     by_level.into_iter().flat_map(|(lv, segs)| chain(lv as f64 * interval, lv % 5 == 0, &segs, m.origin)).collect()
 }
 
-/// Bir seviyenin parçalarını uç uca bağlar.
-fn chain(level: f64, major: bool, segs: &[[f64; 4]], origin: [f64; 2]) -> Vec<Contour> {
+/// Uçları birleştiren anahtar: mm'ye yuvarlanmış yer.
+fn key(p: [f64; 2]) -> i64 {
+    (java_round(p[0] * 1000.0) << 32) ^ (java_round(p[1] * 1000.0) & 0xffff_ffff)
+}
+/// [`chain`]'in atlayıp ayrı çizgi yapacağı, iki ucu aynı milimetreye düşen parça mı.
+pub fn is_speck(s: &[f64; 4]) -> bool {
+    key([s[0], s[1]]) == key([s[2], s[3]])
+}
+
+/// Bir seviyenin parçalarını uç uca (mm) bağlar; parçalar `origin`'e göredir.
+pub fn chain(level: f64, major: bool, segs: &[[f64; 4]], origin: [f64; 2]) -> Vec<Contour> {
     let end = |e: usize| [segs[e / 2][2 * (e % 2)], segs[e / 2][2 * (e % 2) + 1]];
-    let key = |p: [f64; 2]| (java_round(p[0] * 1000.0) << 32) ^ (java_round(p[1] * 1000.0) & 0xffff_ffff);
     // uç noktası → oraya düşen parça uçları (2·parça + uç)
     let mut ends: Vec<(i64, usize)> = (0..2 * segs.len()).map(|e| (key(end(e)), e)).collect();
     ends.sort_unstable();

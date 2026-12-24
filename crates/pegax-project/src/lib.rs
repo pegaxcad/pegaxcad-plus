@@ -7,6 +7,7 @@ mod cadastre;
 mod junction;
 mod output;
 pub mod recovery;
+mod site;
 mod survey;
 mod task;
 mod utility;
@@ -16,6 +17,7 @@ pub use cadastre::Settings as CadastreSettings;
 pub use junction::Settings as JunctionSettings;
 pub use output::{Job, Output, View};
 pub use pegax_edit::Changes;
+pub use site::{GradingSettings, PitSettings, VolumeSettings};
 pub use task::{Task, TaskError};
 pub use utility::Settings as UtilitySettings;
 pub use work::{SaveError, Work};
@@ -130,6 +132,15 @@ pub struct Modules {
     /// kavşak
     #[serde(skip_serializing_if = "Option::is_none")]
     pub junction: Option<JunctionSettings>,
+    /// yüzey kübajı
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub volume: Option<VolumeSettings>,
+    /// temel kazısı
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pit: Option<PitSettings>,
+    /// platformlu arazi düzenleme
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grading: Option<GradingSettings>,
 }
 
 /// Dosyanın içeriği.

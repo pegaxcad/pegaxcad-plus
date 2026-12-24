@@ -289,6 +289,9 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
 }
 
 function drawSketch(canvas: HTMLCanvasElement, v: View, sketches: readonly Sketch[]) {
+  // kimi (yazılım) ekran kartında Chromium, yalnız temizlenen tuvalin eski karesini göstermeyi sürdürür: boşsa ekrandan kalkar
+  const empty = sketches.every((s) => !s.shapes.length && !s.marks.length);
+  canvas.style.display = empty ? "none" : "";
   const ctx = canvas.getContext("2d")!;
   resize(canvas, v);
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);

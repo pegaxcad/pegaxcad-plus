@@ -79,7 +79,21 @@ fn modules() -> Modules {
             "arms": [{ "dir": 1.0 / 3.0, "left": 4.1, "right": null, "radius": 7.7, "yields": true }]
         }]
     });
-    let all = json!({ "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction });
+    let ring = json!([[465436.8261234567, 1e-7], [1.0 / 3.0, 2.0], [3.0, 5.5]]);
+    let area = json!({ "name": "128/4", "ring": ring });
+    let volume = json!({ "reference": true, "level": 1.0 / 3.0, "area": area, "step": 12.5, "section": 4204429.105 });
+    let pit = json!({
+        "foundation": area, "parcel": area, "level": 919.1, "lean": 0.15, "gap": 1.1, "slope": 0.75, "berm": false, "bermHeight": 3.1, "bermWidth": 1.7,
+        "upper": 1.3, "borehole": "SK-1", "soils": [{ "name": "Kaya", "to": 2.7, "swell": 1.45 }], "sections": [1.0 / 3.0, null], "interval": 7.5
+    });
+    let pads = json!([{ "name": "P1", "ring": ring, "z": 101.1, "fall": 270.0 }]);
+    let grading = json!({
+        "pads": pads, "parcel": area, "cut": 1.1, "fill": 1.7, "drain": 1.5, "gate": [1.0 / 3.0, 7.0], "section": 0.1, "excavators": 2.0, "rate": 85.0,
+        "hours": 9.0, "capacity": 16.0, "swell": 1.3, "fixed": 7.0, "speed": 18.0, "alternatives": [{ "name": "A", "pads": pads }]
+    });
+    let all = json!({
+        "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading
+    });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
     assert_eq!(serde_json::to_value(&m).unwrap(), all);

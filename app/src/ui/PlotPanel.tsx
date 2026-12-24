@@ -24,7 +24,10 @@ const COLOR = "#ff7a59";
 
 const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const word = (k: string) => t(`plotWord${capital(k)}` as MessageKey);
-const today = () => new Date().toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
+export const today = () => new Date().toLocaleDateString(locale, { day: "2-digit", month: "2-digit", year: "numeric" });
+
+/** Paftaya basılan sözcükler (`pegax_plot::Words`). */
+export const plotWords = (system: string): Record<string, string> => ({ ...Object.fromEntries(WORDS.map((k) => [k, word(k)])), decimal: formatNumber(0.5, 1)[1], systemName: system });
 
 export interface PlotHandle {
   /** Tek paftanın ortası. */
@@ -59,7 +62,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
   const [show, setShow] = useState(localStorage.getItem("ciktiyiAc") !== "0");
   const set = (c: Partial<PlotSettings>) => onChange({ ...s, ...c });
 
-  const words = { ...Object.fromEntries(WORDS.map((k) => [k, word(k)])), decimal: formatNumber(0.5, 1)[1], systemName: system };
+  const words = plotWords(system);
   const job: PlotJob = { view, settings: { ...s, date: s.date || today() }, words, visible };
   const key = JSON.stringify(job);
 

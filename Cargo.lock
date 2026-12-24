@@ -2280,6 +2280,7 @@ dependencies = [
  "pegax-plot",
  "pegax-survey",
  "pegax-terrain",
+ "pegax-tin",
  "serde",
  "serde_json",
 ]

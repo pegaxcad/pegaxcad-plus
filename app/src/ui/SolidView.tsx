@@ -4,7 +4,7 @@ import type { Scene } from "../drawing/scene";
 import { Part } from "../drawing/scene";
 import { formatNumber, t } from "../i18n";
 import { niceStep } from "../render/decor";
-import { RAMP, SolidRenderer, type Look, type Paint, type Show, type V3 } from "../render/solid";
+import { orbitLook, RAMP, SolidRenderer, type Look, type Orbit, type Paint, type Show, type V3 } from "../render/solid";
 import { errorText, solidScene, type Message, type TerrainSettings, type UtilitySettings } from "./api";
 import { Check, Choice, PanelHead } from "./form";
 import { kmAt } from "./RoadPanel";
@@ -44,8 +44,6 @@ const SPEEDS = ["30", "50", "80", "110"] as const;
 const SLOPES = ["%0–5", "%5–15", "%15–30", "%30+"];
 
 const RAD = Math.PI / 180;
-/** Yörünge bakışı: bakılan yer (yerel, gerçek kot), uzaklık, kuzeyden saat yönünde bakış yönü ve yataydan aşağı açı. */
-interface Orbit { to: V3; far: number; turn: number; tilt: number }
 const FOV = 45 * RAD;
 /** Sürücünün göz yüksekliği (`pegax_calc::sight::EYE`) ve baktığı uzaklık, m. */
 const [EYE, AHEAD] = [1.08, 25];
@@ -105,12 +103,7 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
       const eye: V3 = [p[0], p[1], p[2] + EYE];
       return { eye, to: [eye[0] + (b[0] - a[0]) / l, eye[1] + (b[1] - a[1]) / l, eye[2] + (b[2] - a[2]) / l], fov: 60 * RAD, near: 0.3, far: reach + 100 };
     }
-    const k = c.show.scale;
-    const to: V3 = [o.to[0], o.to[1], o.to[2] * k];
-    const [turn, tilt] = [o.turn * RAD, o.tilt * RAD];
-    const flat = Math.cos(tilt) * o.far;
-    const eye: V3 = [to[0] - Math.sin(turn) * flat, to[1] - Math.cos(turn) * flat, to[2] + Math.sin(tilt) * o.far];
-    return { eye, to, fov: FOV, near: Math.max(o.far / 200, 0.1), far: o.far + reach * k };
+    return orbitLook(o, c.show.scale, reach);
   };
   /** Bir sonraki karede çizer; imlecin altındaki noktayı da yeniler. */
   const paint = useCallback(() => {

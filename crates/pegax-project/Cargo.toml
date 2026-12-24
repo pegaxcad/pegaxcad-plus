@@ -25,5 +25,6 @@ pegax-model.workspace = true
 pegax-plot.workspace = true
 pegax-survey.workspace = true
 pegax-terrain.workspace = true
+pegax-tin.workspace = true
 serde.workspace = true
 serde_json.workspace = true

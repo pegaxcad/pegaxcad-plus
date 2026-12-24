@@ -2,12 +2,14 @@
 //!
 //! - [`TinModel`]: okuma sırasında toplanan, ortak köşeli yüzey ([`Builder`])
 //! - [`Tin`]: arama ızgarası kurulmuş model; nokta bulma, kot, eğim. Hesaplar [`analysis`]'te.
+//! - [`prism`]: kesin hacim ve en kesit yöntemi
 //! - [`delaunay`], [`surface`]: noktalardan yüzey, kırıklık hatları, kalite denetimi ve düzeltme
 //!
 //! Şartname: `kaynak/kotlin/TinModel.kt`, `TinAnalysis.kt`, `SurfaceCore.kt`.
 
 pub mod analysis;
 pub mod delaunay;
+pub mod prism;
 pub mod surface;
 
 use pegax_geom::math::{atan2, to_degrees};
@@ -168,6 +170,20 @@ impl Tin {
                 f((cy * self.gw + cx) as usize);
             }
         }
+    }
+
+    /// Kutusu, yerel `[x0, y0, x1, y1]` kutusuna yakın üçgenler; her biri bir kez.
+    pub(crate) fn within(&self, b: [f64; 4], out: &mut Vec<u32>) {
+        out.clear();
+        let at = |v: f64, k: usize, n: i32| ((v - self.g0[k]) / self.cell).floor().clamp(-1.0, n as f64) as i32;
+        for cy in at(b[1], 1, self.gh).max(0)..=at(b[3], 1, self.gh).min(self.gh - 1) {
+            for cx in at(b[0], 0, self.gw).max(0)..=at(b[2], 0, self.gw).min(self.gw - 1) {
+                let c = (cy * self.gw + cx) as usize;
+                out.extend_from_slice(&self.cell_tris[self.cell_start[c] as usize..self.cell_start[c + 1] as usize]);
+            }
+        }
+        out.sort_unstable();
+        out.dedup();
     }
 
     /// Noktayı içeren ilk üçgen ve kotu (düzlemsel enterpolasyon).

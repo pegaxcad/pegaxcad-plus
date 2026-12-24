@@ -588,6 +588,12 @@ impl Work {
     }
 }
 
+/// Kurulmuş karşılaştırma ([`Terrain::against`]).
+pub enum Against {
+    Level(f64),
+    Surface(Arc<Tin>),
+}
+
 /// Kurulmuş yolun sonuçları ([`Terrain::works`]).
 pub struct RoadWorks {
     design: Arc<Result<RoadDesign, Vec<Problem>>>,
@@ -673,6 +679,16 @@ impl Terrain {
             _ => None,
         };
         Some(scene::scene(&ground.tin, other, design.as_deref().and_then(|d| d.as_ref().ok()), drawing))
+    }
+    /// Kurulmuş zemin.
+    pub fn ground(&self) -> Option<Arc<Tin>> {
+        lock(&self.ground).clone()
+    }
+    /// Kazı ve dolgunun karşılaştırıldığı yüzey ya da kot.
+    pub fn against(&self) -> Option<Against> {
+        let w = lock(&self.work);
+        let surface = get!(w.graph.get(w.n.reference), Ground).as_ref().map(|g| Against::Surface(g.tin.clone()));
+        surface.or(get!(w.graph.get(w.n.level), Level).map(Against::Level))
     }
     /// Kesit hattının boy ve en kesiti.
     pub fn charts(&self) -> [Option<Arc<Chart>>; 2] {

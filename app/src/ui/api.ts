@@ -26,7 +26,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings };
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 export const recoveryList = () => invoke<Found[]>("recovery_list");
@@ -454,6 +454,63 @@ export const junction = (job: { do: "solve"; settings: JunctionSettings; draw: s
 /** Nokta listesi ya da alet dosyası. */
 export const pickSurvey = () => open({ title: t("surveyOpenTitle"), multiple: false, filters: [{ name: t("surveyFiles"), extensions: ["txt", "csv", "ncn", "xyz", "gsi", "sdr", "raw", "dat", "asc", "pnt"] }, { name: t("allFiles"), extensions: ["*"] }] });
 
+/** Çizimden alınan kapalı çizgi (`pegax_project::site`). */
+export interface Area { name: string; ring: P2[] }
+export interface ClosedShape extends Area { layer: string; area: number }
+export interface VolumeSettings { reference: boolean; level: number | null; area: Area; step: number; section: number | null }
+export interface Soil { name: string; to: number | null; swell: number }
+export interface PitSettings {
+  foundation: Area; parcel: Area; level: number | null; lean: number; gap: number; slope: number; berm: boolean; bermHeight: number; bermWidth: number; upper: number;
+  borehole: string; soils: Soil[]; sections: [number | null, number | null]; interval: number;
+}
+export interface Platform { name: string; ring: P2[]; z: number | null; fall: number }
+export interface GradingSettings {
+  pads: Platform[]; parcel: Area; cut: number; fill: number; drain: number; gate: P2 | null; section: number | null; excavators: number; rate: number; hours: number;
+  capacity: number; swell: number; fixed: number; speed: number; alternatives: { name: string; pads: Platform[] }[];
+}
+/** `data`: küçük uçlu f32, base64; satırlar güneyden */
+export interface SiteRaster { origin: P2; cell: number; nx: number; ny: number; data: string }
+export interface Levels { interval: number; lines: { z: number; points: P2[] }[] }
+type Box = [number, number, number, number];
+/** null: iki parça arasındaki boşluk */
+export type Gapped = [number, number | null][];
+export interface VolumeResult {
+  ring: P2[]; area: number; level: number; surface: boolean; balanced: number; cut: number; fill: number; cutArea: number; fillArea: number; covered: number; zero: P2[][];
+  check: { cut: number; fill: number; count: number }; section: { at: number; ends: [P2, P2]; ground: Gapped; design: Gapped; cut: number; fill: number };
+  diff: SiteRaster; mesh: Box[]; points: number; angle: number;
+}
+/** uzaklık, zemin, tasarım */
+export type Row = [number, number, number];
+export interface PitResult {
+  level: number; bottom: number; base: P2[]; volume: number; baseArea: number; topArea: number; depth: P2; soils: number[]; cell: number; bermLength: number;
+  mouth: P2[][]; berms: P2[][]; hatch: [P2, P2][]; over: { edge: number; facing: number; distance: number; length: number }[]; clipped: boolean;
+  sections: [{ ends: [P2, P2]; rows: Row[] }, { ends: [P2, P2]; rows: Row[] }]; at: P2; contours: Levels; view: Box;
+}
+export interface GradingResult {
+  levels: number[]; cut: number; fill: number; cutArea: number; fillArea: number; pads: P2[]; areas: number[]; wall: { height: number; length: number; lines: P2[][] };
+  outside: { area: number; height: number }; overlap: P2[]; clipped: boolean; cell: number;
+  moves: { from: number | null; to: number | null; volume: number; length: number; line: [P2, P2] }[]; gate: P2; view: Box; at: number;
+  work: { daily: number; days: number; trips: P2; average: number; cycle: number; trucks: number }; section: { ends: [P2, P2]; rows: Row[] };
+  ground: SiteRaster; design: SiteRaster; old: Levels; new: Levels; stages: [number | null, number | null][];
+}
+type SiteDraw = { layer: string; lines: string[] } | null;
+const site = <T>(job: object) => task<T>("site", { job });
+export const siteShapes = () => site<{ shapes: ClosedShape[]; more: boolean }>({ do: "shapes" });
+export const siteVolume = (settings: VolumeSettings, draw: SiteDraw = null) => site<VolumeResult>({ do: "volume", settings, draw });
+export const sitePit = (settings: PitSettings, draw: SiteDraw = null) => site<PitResult>({ do: "pit", settings, draw });
+export const siteGrading = (settings: GradingSettings, fast: boolean, draw: SiteDraw = null) => site<GradingResult>({ do: "grading", settings, fast, draw });
+export const siteBalance = (settings: GradingSettings) => site<{ by: number }>({ do: "balance", settings });
+export const siteSections = (settings: PitSettings, sheet: PlotSettings, words: Record<string, string>, path: string) =>
+  site<{ pages: number; sections: number; large: number }>({ do: "sections", settings, sheet, words, path });
+/** `pegax_plot::report::Report` */
+export type ReportShape = { points: (readonly [number, number | null])[]; color?: number; fill?: number; width?: number; dashed?: boolean };
+export type ReportBlock =
+  | { kind: "heading" | "text"; text: string }
+  | { kind: "rows"; rows: [string, string][] }
+  | { kind: "table"; head: string[]; rows: string[][] }
+  | { kind: "figure"; height: number; stretch: number; shapes: ReportShape[]; notes?: { at: P2; text: string }[] };
+export const writeReport = (path: string, report: { title: string; subtitle: string; footer: string; blocks: ReportBlock[] }) => task<null>("report", { path, report });
+
 export const pickPdfPath = (path: string, suffix: string) =>
   save({ defaultPath: `${(path || t("untitled")).replace(/\.[^.\\/]*$/, "")}-${suffix}.pdf`, filters: [{ name: "PDF", extensions: ["pdf"] }] });
 
@@ -470,7 +527,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

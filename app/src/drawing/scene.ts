@@ -3,7 +3,7 @@ export const Part = { ground: 0, reference: 1, platform: 2, cut: 3, fill: 4, dri
 
 export interface Mesh {
   part: number;
-  /** 0xAARRGGBB; yalnız çizgilerde (`lines`, `marks`) */
+  /** 0xAARRGGBB; çizgilerde (`lines`, `marks`), yüzeyde yazılmışsa türünün rengi yerine */
   color: number;
   /** yerel x, y, z */
   points: Float32Array<ArrayBuffer>;
