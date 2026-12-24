@@ -191,6 +191,8 @@ export interface Road {
   edges: [number, number][][];
   /** şev uçları; açık yerlerde bölünmüş */
   toes: [number, number][][];
+  /** palyelerin iç ve dış kenarları */
+  benches: [number, number][][];
   profile: Section;
   rows: RoadRow[];
   mass: Section;
@@ -207,21 +209,23 @@ export async function terrainRoad(): Promise<Road | null> {
   const none = new Float64Array(0);
   const pairs = (a: Float64Array) => Array.from({ length: a.length / 2 }, (_, i): [number, number] => [a[2 * i], a[2 * i + 1]]);
   const [axis, left, right, toeL, toeR] = [next(), next(), next(), next(), next()].map(pairs);
-  const [d, z, reference, table, ground, design] = [next(), next(), next(), next(), next(), next()];
+  const [d, z, reference, table, ground, design, benches] = [next(), next(), next(), next(), next(), next(), next()];
   if (!axis.length) return null;
-  const toes: [number, number][][] = [];
-  for (const toe of [toeL, toeR]) {
+  /** NaN'da bölünen çizgiler */
+  const split = (line: [number, number][]) => {
+    const parts: [number, number][][] = [];
     let part: [number, number][] = [];
-    for (const p of toe) {
+    for (const p of line) {
       if (p[0] === p[0]) part.push(p);
-      else if (part.length) (toes.push(part), (part = []));
+      else if (part.length) (parts.push(part), (part = []));
     }
-    toes.push(part);
-  }
+    if (part.length) parts.push(part);
+    return parts;
+  };
   const rows = Array.from({ length: table.length / ROW }, (_, i) => Array.from(table.subarray(ROW * i, ROW * (i + 1))) as RoadRow);
   const column = (a: Float64Array, k: number) => Float64Array.from({ length: a.length / 2 }, (_, i) => a[2 * i + k]);
   return {
-    axis, edges: [left, right], toes, rows,
+    axis, edges: [left, right], toes: [toeL, toeR].flatMap(split), benches: split(pairs(benches)), rows,
     profile: { d, z, reference, breaks: none },
     mass: { d: Float64Array.from(rows, (r) => r[0]), z: Float64Array.from(rows, (r) => r[7]), reference: none, breaks: none },
     cross: design.length ? { d: column(ground, 0), z: column(ground, 1), referenceD: column(design, 0), reference: column(design, 1), breaks: none } : null,

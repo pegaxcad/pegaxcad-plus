@@ -124,7 +124,7 @@ const REACH = 10;
 const HIGHLIGHT = "#ffffff";
 const LINE = "#ff7ad9";
 /** yol: eksen, platform kenarı, şev ucu, some hattı */
-const [AXIS, EDGE, TOE, TANGENT] = ["#ff5c5c", "#e6e9ec", "#5fbf6a", "#7d8894"];
+const [AXIS, EDGE, TOE, BENCH, TANGENT] = ["#ff5c5c", "#e6e9ec", "#5fbf6a", "#4fb8c9", "#7d8894"];
 
 /** Hattın başından `d` uzaklığındaki yer ve doğrultu. */
 function along(path: [number, number][], d: number): { at: [number, number]; u: [number, number] } | null {
@@ -210,6 +210,7 @@ export function TerrainPanel({ ref, open, path, canvas, dock, onOverlay, onMessa
       const { section, station, half } = c.form;
       const at = c.at && ([c.at.x, c.at.y] as [number, number]);
       if (c.road && c.tool !== "road") {
+        for (const points of c.road.benches) s.shapes.push({ points, color: BENCH, width: 1 });
         for (const points of c.road.toes) s.shapes.push({ points, color: TOE });
         for (const points of c.road.edges) s.shapes.push({ points, color: EDGE });
         s.shapes.push({ points: c.road.axis, color: AXIS });

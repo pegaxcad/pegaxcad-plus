@@ -57,7 +57,8 @@ fn road_follows_the_ground_and_only_its_own_part_changes() {
         assert!((v.z - t.at(p.0, p.1).unwrap().z).abs() < 0.0051, "{v:?}");
     }
     let a = arrays(&t.road());
-    assert_eq!(a.len(), 11);
+    assert_eq!(a.len(), 12);
+    assert!(a[11].is_empty());
     assert_eq!(a[8].len(), road.sections * ROW);
     assert!((a[8][a[8].len() - ROW + 7] - road.balance).abs() < 1e-9);
     assert!((a[8].chunks(ROW).map(|r| r[5]).sum::<f64>() - road.cut).abs() < 1e-6);
@@ -208,4 +209,42 @@ fn topsoil_is_reported() {
     near(rows.chunks(ROW).map(|r| r[9]).sum(), b.strip);
     near(rows[8], b.cross.unwrap().strip);
     assert!(rows[8] > 0.0 && rows[9] == 0.0);
+}
+
+/// Palye kenarları planda, DWG'de ve NCZ'de aynı yerde ve kotundadır; palyesiz yolda katman açılmaz.
+#[test]
+fn benches_are_drawn_and_saved() {
+    let (t, mut s) = open();
+    let a = t.update(&parse(&s)).road.unwrap();
+    assert!(t.road_document().unwrap().layers.iter().all(|l| l.name != "YOL_PALYE"));
+    s["road"]["pvis"] = a.pvis.iter().map(|p| serde_json::json!({ "s": p.s, "z": p.z + 8.0 })).collect();
+    (s["road"]["fillBenchHeight"], s["road"]["fillBenchWidth"]) = (2.0.into(), 1.5.into());
+    t.update(&parse(&s));
+    let sent = arrays(&t.road());
+    let lines: Vec<Vec<[f64; 2]>> =
+        sent[11].split(|v| v.is_nan()).filter(|l| !l.is_empty()).map(|l| l.chunks(2).map(|p| [p[0], p[1]]).collect()).collect();
+    assert!(lines.len() >= 8 && lines.iter().all(|l| l.len() > 1), "{}", lines.len());
+    let doc = t.road_document().unwrap();
+    let dir = std::env::temp_dir().join(format!("pegax-palye-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    for name in ["yol.dwg", "yol.ncz"] {
+        let path = dir.join(name);
+        assert_eq!(pegax_io::save(&path, &doc).unwrap().dropped, 0, "{name}");
+        let back = pegax_io::read_file(&path).unwrap();
+        let on = |d: &pegax_model::Document| -> Vec<Vec<f64>> {
+            let on = |e: &pegax_model::EntRef| d.name(e.layer()).is_some_and(|n| n.to_uppercase() == "YOL_PALYE");
+            d.entities.iter().filter(on).map(|e| e.f().to_vec()).collect()
+        };
+        let (want, got) = (on(&doc), on(&back));
+        assert_eq!((want.len(), got.len()), (lines.len(), lines.len()), "{name}");
+        // her köşe, kotuyla, geri okunan çizgide art arda bulunur
+        for ((w, g), l) in want.iter().zip(&got).zip(&lines) {
+            let close = |p: &[f64], q: &[f64]| p.iter().zip(q).all(|(a, b)| (a - b).abs() < 1e-3);
+            for p in l {
+                let from = w.windows(3).find(|q| q[..2] == p[..]).unwrap();
+                assert!(g.windows(3).any(|q| close(q, from)), "{name} {from:?}");
+            }
+        }
+    }
+    std::fs::remove_dir_all(dir).unwrap();
 }

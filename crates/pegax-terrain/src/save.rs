@@ -15,6 +15,8 @@ const SURFACE: &str = "ARAZI";
 const CONTOURS: [&str; 2] = ["ESYUKSELTI_ARA", "ESYUKSELTI_ANA"];
 const ROAD: [(&str, u32); 5] =
     [("YOL_EKSEN", 0xFFFF_0000), ("YOL_KENAR", 0xFFFF_FFFF), ("YOL_SEV", 0xFF00_FF00), ("YOL_KM", 0xFFFF_FF00), ("YOL_SOME", 0xFF80_8080)];
+/// Yalnız palyeli yolda açılan katman.
+const BENCH: (&str, u32) = ("YOL_PALYE", 0xFF00_FFFF);
 
 fn empty() -> Document {
     let mut doc = Document::default();
@@ -63,7 +65,7 @@ fn exact(s: f64) -> String {
     format!("{}{}+{:03}.{:02}", if s < 0.0 && c > 0 { "-" } else { "" }, c / 100_000, c / 100 % 1000, c % 100)
 }
 
-/// Eksen, kenarlar ve şev uçları kotlu 3B çoklu çizgi; some noktaları kotsuz; her 100 m'de ve istasyon eşitliğinde km yazısı.
+/// Eksen, kenarlar, şev uçları ve palye kenarları kotlu 3B çoklu çizgi; some noktaları kotsuz; her 100 m'de ve istasyon eşitliğinde km yazısı.
 pub(crate) fn road(d: &Design, w: &Works) -> Document {
     let mut doc = empty();
     let [axis, edge, toe, km, tangents] = ROAD.map(|(n, c)| doc.add_layer(n, c));
@@ -74,6 +76,10 @@ pub(crate) fn road(d: &Design, w: &Works) -> Document {
     for t in &w.toes {
         // açık kalan şevde çizgi bölünür
         t.split(|p| p.iter().any(|v| v.is_nan())).for_each(|part| line(toe, part));
+    }
+    if !w.benches.is_empty() {
+        let bench = doc.add_layer(BENCH.0, BENCH.1);
+        w.benches.iter().for_each(|l| doc.push_polyline3(bench, l));
     }
     let e = &mut doc.entities;
     e.push_f(0.0);

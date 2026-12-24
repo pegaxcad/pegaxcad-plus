@@ -7,6 +7,7 @@ use pegax_calc::profile::Pvi;
 use pegax_calc::road::{Design, Road, Used};
 use pegax_tin::{analysis, Tin};
 use serde::Serialize;
+use std::collections::BTreeMap;
 
 /// Eksen boyunca zemin: (istasyon, kot), yüzey dışı NaN ile ayrılır. Kurpta kirişlerden okunur (sapma ≤ 1 cm).
 pub(crate) fn ground(a: &Alignment, t: &Tin) -> Vec<[f64; 2]> {
@@ -42,6 +43,35 @@ pub struct Works {
     pub lines: [Vec<[f64; 3]>; 3],
     /// sol ve sağ şev uçları; şevin açık kaldığı yerde NaN
     pub toes: [Vec<[f64; 3]>; 2],
+    /// palyelerin iç ve dış kenarları (x, y, kot)
+    pub benches: Vec<Vec<[f64; 3]>>,
+}
+
+/// Aynı yandaki, aynı sıradaki palyenin kenarları art arda kesitlerde birleştirilir. Palyenin olmadığı ya da şevin kazıdan dolguya
+/// döndüğü kesitte çizgi biter; tek kesitte görülen palyenin çizgisi olmaz.
+fn bench_lines(a: &Alignment, t: &Table) -> Vec<Vec<[f64; 3]>> {
+    let mut out: Vec<Vec<[f64; 3]>> = vec![];
+    // (yan, sıra, kazı, dış kenar) → son satır, çizgi
+    let mut last = BTreeMap::new();
+    for &(row, side, k, b) in &t.benches {
+        let at = a.at(t.rows[row].s);
+        for (outer, p) in [Some(b.near), b.far].into_iter().enumerate() {
+            let Some(p) = p else { continue };
+            let [x, y] = at.aside(p[0]);
+            let key = (side, k, b.cut, outer);
+            let line = match last.get(&key) {
+                Some(&(r, line)) if r + 1 == row => line,
+                _ => {
+                    out.push(vec![]);
+                    out.len() - 1
+                }
+            };
+            out[line].push([x, y, p[1]]);
+            last.insert(key, (row, line));
+        }
+    }
+    out.retain(|l| l.len() > 1);
+    out
 }
 
 impl Works {
@@ -86,7 +116,7 @@ impl Works {
             };
             table.rows.iter().map(at).collect::<Vec<_>>()
         };
-        Works { start: d.start, toes: [toe(0), toe(1)], table, issues: check::check(d), profile, lines }
+        Works { start: d.start, toes: [toe(0), toe(1)], benches: bench_lines(a, &table), table, issues: check::check(d), profile, lines }
     }
 }
 
@@ -151,7 +181,7 @@ impl RoadReport {
 
 /// Arayüze giden ikili biçim, küçük-uçlu f64: art arda diziler, her biri önce uzunluğuyla. Sıra: eksen, sol ve sağ kenar, sol ve
 /// sağ şev ucu (x, y…); boy kesit (istasyon…), zemin…, kırmızı çizgi…; kübaj satırları ([`ROW`] sayı); en kesit zemini ve tasarımı
-/// (uzaklık, kot…). Yol yoksa bütün diziler boş. Okuyan: `app/src/ui/api.ts` › `terrainRoad`.
+/// (uzaklık, kot…); palye çizgileri (x, y…; her çizgiden sonra NaN, NaN). Yol yoksa bütün diziler boş. Okuyan: `app/src/ui/api.ts` › `terrainRoad`.
 pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     let mut out = vec![];
     let mut add = |v: Vec<f64>| {
@@ -170,6 +200,8 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     add(w.map_or(vec![], |w| w.table.rows.iter().flat_map(|r| row(r, start)).collect()));
     add(c.map_or(vec![], |c| c.ground.concat()));
     add(c.map_or(vec![], |c| c.design.concat()));
+    let line = |l: &Vec<[f64; 3]>| l.iter().flat_map(|p| [p[0], p[1]]).chain([f64::NAN; 2]).collect::<Vec<_>>();
+    add(w.map_or(vec![], |w| w.benches.iter().flat_map(line).collect()));
     out
 }
 
@@ -184,6 +216,47 @@ mod tests {
     use super::*;
     use pegax_calc::alignment::Pi;
     use pegax_tin::Builder;
+
+    /// Zemin yol boyunca kabarır: ikinci palye yalnız ortadaki kesitlerde vardır; düşen zeminde kazı çizgisi dolguya bağlanmaz.
+    #[test]
+    fn bench_lines_end_where_the_bench_ends() {
+        let mut b = Builder::default();
+        let z = [40.0, 60.0, 40.0];
+        for i in 0..2 {
+            let (x0, x1) = (-100.0 + 200.0 * i as f64, 100.0 + 200.0 * i as f64);
+            let p = |x: f64, y: f64, k: usize| [x, y, z[k]];
+            b.add([p(x0, -200.0, i), p(x1, -200.0, i + 1), p(x1, 200.0, i + 1)], 0).unwrap();
+            b.add([p(x0, -200.0, i), p(x1, 200.0, i + 1), p(x0, 200.0, i)], 0).unwrap();
+        }
+        let t = Tin::new(b.build().unwrap());
+        // zemin eksende 50 + x/10 (x < 100), sonra iner; yol 50'de
+        let pi = |x| Pi { x, y: 0.0, r: None, ..Default::default() };
+        let r = Road {
+            pis: vec![pi(-50.0), pi(250.0)],
+            pvis: [0.0, 300.0].map(|s| Pvi { s, z: 50.0, ..Default::default() }).to_vec(),
+            ditch_depth: Some(0.0),
+            cut_bench_height: Some(3.0),
+            cut_bench_width: Some(2.0),
+            fill_bench_height: Some(3.0),
+            fill_bench_width: Some(2.0),
+            interval: Some(10.0),
+            ..Default::default()
+        };
+        let d = Design::new(&r, |_| vec![]).unwrap();
+        let w = Works::new(&d, &t);
+        // kenar kotu 49,9. İki uçta dolgu (4,9 m → bir palye), ortada kazı (10,1 m → üç palye); iki yan, iki kenar
+        let mut got: Vec<_> =
+            w.benches.iter().map(|l| (l[0][0].round(), l[l.len() - 1][0].round(), (l[0][2] * 10.0).round() / 10.0)).collect();
+        got.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let want = [(-50.0, -40.0, 46.9), (30.0, 170.0, 52.9), (60.0, 140.0, 55.9), (90.0, 110.0, 58.9), (240.0, 250.0, 46.9)];
+        assert_eq!(got, want.iter().flat_map(|w| [*w; 4]).collect::<Vec<_>>());
+        for l in &w.benches {
+            assert!(
+                l.windows(2).all(|p| p[1][0] > p[0][0] && (p[1][1] - p[0][1]).abs() < 1e-9 && (p[1][2] - p[0][2]).abs() < 1e-9),
+                "{l:?}"
+            );
+        }
+    }
 
     /// Kurbun ortası iki yüzey parçası arasındaki boşlukta: boy kesit boşluğu düz çizgiyle doldurmaz.
     #[test]

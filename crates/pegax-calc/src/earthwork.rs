@@ -24,8 +24,18 @@ pub struct CrossSection {
     pub ground: Vec<[f64; 2]>,
     pub area: Area,
     pub ends: [End; 2],
+    /// sol ve sağ şevin palyeleri, platformdan dışarı
+    pub benches: [Vec<Step>; 2],
     /// platformun altında yüzey eksik
     pub missing: bool,
+}
+
+/// Palyenin platforma yakın ve uzak kenarı (eksenden uzaklık, kot). Şev palye bitmeden zeminle buluşuyorsa uzak kenar yoktur.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Step {
+    pub cut: bool,
+    pub near: [f64; 2],
+    pub far: Option<[f64; 2]>,
 }
 
 /// Kazı, dolgu ve bitkisel toprak sıyırma alanı (m²) ve eksene göre alan momentleri (m³; sağ +).
@@ -163,6 +173,8 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
         }
         let (right, left) = (halves.pop().expect("iki yan"), halves.pop().expect("iki yan"));
         let (ends, cuts) = ([left.1, right.1], [left.3, right.3]);
+        let mirror = |p: [f64; 2]| [-p[0], p[1]];
+        let benches = [left.4.iter().map(|b| Step { near: mirror(b.near), far: b.far.map(mirror), ..*b }).collect(), right.4];
         let mut design: Vec<[f64; 2]> = left.0.iter().rev().map(|p| [-p[0], p[1]]).collect();
         design.extend(&right.0);
         design.dedup();
@@ -176,7 +188,7 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
         let (a, b) = (design[0][0], design[design.len() - 1][0]);
         let margin = (b - a) * 0.15 + 2.0;
         let shown = clip(&ground, a - margin, b + margin);
-        return CrossSection { s, design, ground: shown, area, ends, missing };
+        return CrossSection { s, design, ground: shown, area, ends, benches, missing };
     }
 }
 
@@ -220,23 +232,26 @@ fn clip(line: &[[f64; 2]], a: f64, b: f64) -> Vec<[f64; 2]> {
     out
 }
 
-/// Şevin `from`'dan `reach`'e kadarki noktaları; `up`: yükselen kazı şevi. Her `height`'ta `width` genişliğinde palye.
-fn slope(path: &mut Vec<[f64; 2]>, reach: f64, up: f64, m: f64, [height, width]: [f64; 2], tilt: f64) {
+/// Şevin `from`'dan `reach`'e kadarki noktaları; `up`: yükselen kazı şevi. Her `height`'ta `width` genişliğinde palye; dönen, palyelerin iç ve dış kenarları.
+fn slope(path: &mut Vec<[f64; 2]>, reach: f64, up: f64, m: f64, [height, width]: [f64; 2], tilt: f64) -> Vec<[[f64; 2]; 2]> {
+    let mut benches = vec![];
     let [mut x, mut z] = path[path.len() - 1];
     while height > 0.0 && x + height * m < reach {
         (x, z) = (x + height * m, z + up * height);
-        path.push([x, z]);
+        let near = [x, z];
         // eğim aşağıya: kazıda dışarı doğru yükselir, dolguda alçalır
         (x, z) = (x + width, z + up * width * tilt / 100.0);
-        path.push([x, z]);
+        path.extend([near, [x, z]]);
+        benches.push([near, [x, z]]);
     }
     if x < reach {
         path.push([reach, z + up * (reach - x) / m]);
     }
+    benches
 }
 
-/// Bir yan, eksenden dışarı: noktalar, sonu, (açıksa) zeminin aranan genişliğin sonuna dek sürüp sürmediği, şevin kazı olup olmadığı.
-type Half = (Vec<[f64; 2]>, End, bool, bool);
+/// Bir yan, eksenden dışarı: noktalar, sonu, (açıksa) zeminin aranan genişliğin sonuna dek sürüp sürmediği, şevin kazı olup olmadığı, palyeleri.
+type Half = (Vec<[f64; 2]>, End, bool, bool, Vec<Step>);
 fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f64) -> Half {
     let u = &d.used;
     let hinge = d.half_width(q);
@@ -245,19 +260,19 @@ fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f
     out.dedup();
     let g = read(ground, hinge, hinge);
     if g.is_nan() {
-        return (out, End::Open, false, false);
+        return (out, End::Open, false, false, vec![]);
     }
     let above = g > edge;
     let mut path = vec![[hinge, edge]];
-    if above {
+    let benches = if above {
         if u.ditch_depth > 0.0 {
             path.push([hinge + u.ditch_depth * u.ditch_slope, edge - u.ditch_depth]);
             path.push([hinge + u.ditch_depth * u.ditch_slope + u.ditch_width, edge - u.ditch_depth]);
         }
-        slope(&mut path, reach, 1.0, u.cut_slope, [u.cut_bench_height, u.cut_bench_width], u.bench_slope);
+        slope(&mut path, reach, 1.0, u.cut_slope, [u.cut_bench_height, u.cut_bench_width], u.bench_slope)
     } else {
-        slope(&mut path, reach, -1.0, u.fill_slope, [u.fill_bench_height, u.fill_bench_width], u.bench_slope);
-    }
+        slope(&mut path, reach, -1.0, u.fill_slope, [u.fill_bench_height, u.fill_bench_width], u.bench_slope)
+    };
     path.dedup();
     let end = if above { End::Cut } else { End::Fill };
     let toe = meet(ground, &path, above);
@@ -266,9 +281,11 @@ fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f
     let stop = toe.map_or_else(known, |t| t[0]);
     out.extend(path.iter().filter(|p| p[0] < stop || p[0] == hinge));
     out.extend(toe.or_else(|| Some([stop, read(&path, stop.min(reach - 1e-9), stop)])).filter(|p| p[0] > hinge && !p[1].is_nan()));
+    let reached = benches.into_iter().take_while(|b| b[0][0] < stop);
+    let steps = reached.map(|[near, far]| Step { cut: above, near, far: Some(far).filter(|p| p[0] < stop) }).collect();
     match toe {
-        Some(_) => (out, end, false, above),
-        None => (out, End::Open, stop >= reach - 1e-6, above),
+        Some(_) => (out, end, false, above, steps),
+        None => (out, End::Open, stop >= reach - 1e-6, above, steps),
     }
 }
 
@@ -299,6 +316,8 @@ pub struct Table {
     pub cut: f64,
     pub fill: f64,
     pub strip: f64,
+    /// palyeler: satırın sırası, yan (0 sol), o yanda platformdan kaçıncı olduğu
+    pub benches: Vec<(usize, usize, usize, Step)>,
     /// şevi zeminle buluşmayan ve platformunun altında zemin eksik olan kesitler
     pub open: usize,
     pub missing: usize,
@@ -349,6 +368,8 @@ pub fn table(d: &Design, t: &Tin) -> Table {
         out.fill += fill;
         out.strip += strip;
         mass += cut - d.used.compaction * fill;
+        let row = out.rows.len();
+        out.benches.extend(c.benches.iter().enumerate().flat_map(|(i, b)| b.iter().enumerate().map(move |(k, b)| (row, i, k, *b))));
         let p = d.alignment.at(s).p;
         let toe = |i: usize, p: Option<&[f64; 2]>| if c.ends[i] == End::Open { f64::NAN } else { p.map_or(f64::NAN, |p| p[0]) };
         out.rows.push(Row {

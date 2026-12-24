@@ -483,10 +483,27 @@ try {
         assert.ok(benched.fill + benched.cut > stripped.fill + stripped.cut, "palye hacmi değiştirmedi");
         assert.ok((await corners()) >= plain);
         await panel.getByLabel("Bitkisel toprak (m)").scrollIntoViewIfNeeded();
+        // palye kenarları planda: gelen dizide çizgi varsa rengi görünür
+        const bench = () =>
+          page.evaluate(async () => {
+            await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+            const v = new Float64Array(Uint8Array.from(atob(await window.araziTampon("road")), (c) => c.charCodeAt(0)).buffer);
+            let at = 0;
+            for (let k = 0; k < 11; k++) at += 1 + v[at];
+            const c = [...document.querySelectorAll(".canvas canvas.texts")].at(-1);
+            const p = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+            let drawn = 0;
+            for (let i = 0; i < p.length; i += 4) drawn += Math.abs(p[i] - 0x4f) + Math.abs(p[i + 1] - 0xb8) + Math.abs(p[i + 2] - 0xc9) < 12 && p[i + 3] > 200;
+            return { sent: v[at], drawn };
+          });
+        const lines = await bench();
+        assert.equal(lines.drawn > 0, lines.sent > 0, `palye çizgisi ${JSON.stringify(lines)}`);
+        if (process.env.AYRINTI || shots) console.log("palye", lines);
         await shot("palye");
         for (const n of ["Bitkisel toprak (m)", "Dolguda her … m", "Kazıda her … m", "Dolgu palyesi (m)", "Kazı palyesi (m)", "Palye eğimi (%)"]) await panel.getByLabel(n).fill("");
         await ready();
         assert.deepEqual(await roadOf(), old);
+        assert.deepEqual(await bench(), { sent: 0, drawn: 0 });
         await panel.getByText("Tip kesit", { exact: true }).click();
       }
       // başlangıç km'si: yol yerinde kalır, istasyonlar kayar; geçersiz ara yazım bir şey bozmaz

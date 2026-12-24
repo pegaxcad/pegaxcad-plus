@@ -7,7 +7,7 @@ import { TextPainter } from "../render/texts";
 
 /** Araçların geçici çizimi (dünya koordinatı): seçilecek eleman, kesit hattı. */
 export interface Sketch {
-  shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean }[];
+  shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number }[];
   marks: { at: readonly [number, number]; color: string }[];
 }
 
@@ -218,14 +218,15 @@ function drawSketch(canvas: HTMLCanvasElement, v: View, s: Sketch) {
   ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
   ctx.clearRect(0, 0, v.width, v.height);
   const at = ([x, y]: readonly [number, number]) => [v.width / 2 + (x - v.x) * v.scale, v.height / 2 - (y - v.y) * v.scale] as const;
-  ctx.lineWidth = 2;
-  for (const { points, color, closed } of s.shapes) {
+  for (const { points, color, closed, width = 2 } of s.shapes) {
+    ctx.lineWidth = width;
     ctx.strokeStyle = color;
     ctx.beginPath();
     points.forEach((p) => ctx.lineTo(...at(p)));
     if (closed) ctx.closePath();
     ctx.stroke();
   }
+  ctx.lineWidth = 2;
   for (const m of s.marks) {
     ctx.strokeStyle = m.color;
     ctx.beginPath();

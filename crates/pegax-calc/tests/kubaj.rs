@@ -428,3 +428,54 @@ fn topsoil_up_to_the_end_of_the_surface() {
         }
     }
 }
+
+/// Palye kenarları elle: solda dolgu, sağda kazı; zemin son palyenin ortasında buluşursa dış kenar yoktur.
+#[test]
+fn bench_edges_by_hand() {
+    // eksene dik eğim: sağda +, solda −; yol +x yönünde, sağ −y
+    let t = terrain([400.0, 200.0], 10.0, |_, y| 50.0 - 0.5 * y);
+    let r = Road {
+        cut_bench_height: Some(2.0),
+        cut_bench_width: Some(3.0),
+        fill_bench_height: Some(2.0),
+        fill_bench_width: Some(4.0),
+        bench_slope: Some(10.0),
+        ..road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, 50.0), (200.0, 50.0)])
+    };
+    let d = design(&r, &t);
+    let c = cross_section(&d, &t, 50.0);
+    let near = |p: [f64; 2], q: [f64; 2]| assert!((p[0] - q[0]).abs() < 1e-9 && (p[1] - q[1]).abs() < 1e-9, "{p:?} ≠ {q:?}");
+    let [left, right] = &c.benches;
+    // kazı, 1:1: zemin 50 + x/2. (7; 52) → (10; 52,3); (12; 54,3) → (15; 54,6) … palyeli şev ortalama 0,46 eğimle zemine geç yetişir
+    assert!(right.len() >= 2 && right.iter().all(|b| b.cut));
+    near(right[0].near, [7.0, 52.0]);
+    near(right[0].far.unwrap(), [10.0, 52.3]);
+    near(right[1].near, [12.0, 54.3]);
+    // dolgu, 1:1,5: (−8; 48) → (−12; 47,6); (−15; 45,6) → …
+    assert!(left.len() >= 2 && left.iter().all(|b| !b.cut));
+    near(left[0].near, [-8.0, 48.0]);
+    near(left[0].far.unwrap(), [-12.0, 47.6]);
+    near(left[1].near, [-15.0, 45.6]);
+    // hepsi tasarım çizgisinin köşesidir
+    for p in c.benches.iter().flatten().flat_map(|b| [Some(b.near), b.far]).flatten() {
+        assert!(c.design.contains(&p), "{p:?}");
+    }
+
+    // düz zemin, 4 m'de palye, 4,2 m yarma, %10 eğim: palye 2 m'de zemine çıkar
+    let t = terrain([400.0, 200.0], 10.0, |_, _| 50.0);
+    let r = Road {
+        cut_bench_height: Some(4.0),
+        cut_bench_width: Some(3.0),
+        bench_slope: Some(10.0),
+        ..road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, 45.8), (200.0, 45.8)])
+    };
+    let d = design(&r, &t);
+    let c = cross_section(&d, &t, 50.0);
+    for (b, k) in c.benches.iter().zip([-1.0, 1.0]) {
+        assert_eq!((b.len(), b[0].far), (1, None));
+        near(b[0].near, [k * 9.0, 49.8]);
+    }
+    let k = table(&d, &t);
+    assert_eq!(k.benches.len(), 2 * k.rows.len());
+    assert!(k.benches.iter().enumerate().all(|(i, b)| (b.0, b.1, b.2) == (i / 2, i % 2, 0)));
+}
