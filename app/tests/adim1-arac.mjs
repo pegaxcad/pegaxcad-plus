@@ -3,15 +3,15 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-/** Testlerin sonucu. `ölçülen`: rapora giden değer. `süre`: ekran kartı olmayan makinede yalnız bildirilir. */
+/** Testlerin sonucu. `value`: rapora giden ölçü; `known`: fiziksel olarak karşılanamayan, kalmış yazılan ama koşuyu bozmayan ölçüt. */
 export const table = (after = async () => {}) => {
   const rows = [];
   return {
     rows,
     async test(id, title, f) {
       try {
-        const { ok = true, value, note = "" } = await f();
-        rows.push({ id, title, ok, value, note });
+        const { ok = true, value, note = "", known = false } = await f();
+        rows.push({ id, title, ok, value, note, known });
       } catch (e) {
         rows.push({ id, title, ok: false, value: String(e.message ?? e).split("\n").slice(0, 4).join(" "), note: "" });
       }

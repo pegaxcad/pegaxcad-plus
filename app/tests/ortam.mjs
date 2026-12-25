@@ -29,7 +29,7 @@ export const menu = (page) => async (item) => {
   await page.getByRole("menu", { name: title }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
 };
 
-export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {} }) {
+export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {}, flags = [] }) {
 
   const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
   execFileSync(join(root, "target/release/examples/ekran"), [resolve(root, "testdata", file), bin]);
@@ -47,7 +47,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   const server = await preview({ root: join(root, "app"), preview: { port }, plugins: [drawing] });
   const crash = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"]; // ilk karede kopar
   const args = engine === "otomatik" ? crash : engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
-  const browser = await chromium.launch({ args });
+  const browser = await chromium.launch({ args: [...args, ...flags] });
   const stop = async () => {
     terrain.kill();
     await browser.close();

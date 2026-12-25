@@ -20,7 +20,8 @@ const base = (): Template => ({
   name: "", kind: "road", version: 0, paper: "A3", landscape: true, scale: 100, title: "km {KM}", note: t("tplScaleNote"), boxes: [], ground: true, design: true, hatch: true, slopes: true,
   bands: [], block: null, feet: false, decimal: ".",
 });
-export const READY: readonly Template[] = [
+/** Hazır şablonlar, o anki dilde. */
+export const ready = (): readonly Template[] => [
   {
     ...base(), name: t("tplReadyRoad"), boxes: [`${t("tplFill")}  A = {DOLGU_ALANI} m²`, `${t("tplCut")}   A = {KAZI_ALANI} m²`],
     bands: [band(t("tplOffset"), "{EKSEN_MESAFESI}"), band(t("tplGround"), "{ZEMIN_KOTU}"), band(t("tplDesign"), "{PROJE_KOTU}")],
@@ -62,7 +63,7 @@ interface Props {
 export function TemplateView({ revision, system, plot, utility, onPlot, onClose, onMessage }: Props) {
   const settings = plot ?? PLOT_DEFAULTS;
   const [library, reload] = useLibrary(true);
-  const [draft, setDraft] = useState<Template>(settings.template ?? READY[0]);
+  const [draft, setDraft] = useState<Template>(settings.template ?? ready()[0]);
   /** kitaplıktaki yeri; hazır ya da yalnız projede olan şablonun yoktur */
   const [from, setFrom] = useState<{ group: TemplateGroup; name: string } | null>(null);
   const [group, setGroup] = useState<TemplateGroup>("client");
@@ -84,8 +85,8 @@ export function TemplateView({ revision, system, plot, utility, onPlot, onClose,
 
   const change = (c: Partial<Template>) => {
     // hazır şablon değişmez, kopyası düzenlenir
-    const ready = !from && READY.some((r) => r.name === draft.name);
-    setDraft({ ...draft, ...(ready && { name: t("tplCopy", draft.name) }), ...c });
+    const builtin = !from && ready().some((r) => r.name === draft.name);
+    setDraft({ ...draft, ...(builtin && { name: t("tplCopy", draft.name) }), ...c });
   };
   const choose = async (x: Template, place: Library | null) => {
     if (dirty && !(await confirmRemove(t("tplLeave", draft.name)))) return;
@@ -187,7 +188,7 @@ export function TemplateView({ revision, system, plot, utility, onPlot, onClose,
       </>}
       left={<nav>
         <Sec>{t("tplReady")}</Sec>
-        {READY.map((x) => item(x, null))}
+        {ready().map((x) => item(x, null))}
         <Sec>{t("tplCompany")}</Sec>
         {own("company").map((l) => item(l.template, l))}
         {!own("company").length && <p className="hint">{t("tplNone")}</p>}

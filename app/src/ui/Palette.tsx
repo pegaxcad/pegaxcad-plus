@@ -42,10 +42,13 @@ export function Palette({ open, onOpen, commands, settings, layers, onLayer, onO
   useEffect(() => {
     if (!open) return;
     const from = document.activeElement as HTMLElement | null;
-    setQuery("");
-    setActive(0);
     input.current!.focus();
-    return () => from?.focus?.();
+    // kapanırken temizlenir: açılışta temizlemek, hemen yazılan ilk harfleri silebilir
+    return () => {
+      setQuery("");
+      setActive(0);
+      from?.focus?.();
+    };
   }, [open]);
   // nesneler çizimde aranır; liste komutları bekletmez
   useEffect(() => {

@@ -68,7 +68,7 @@ export function StatusBar({ renderer, modes, onModes, scaleBox, onScale, layer, 
         </form>
       </span>
       {children}
-      <span className="units">{unit("unit", "m")}·{unit("angle", s.angle === "grad" ? "grad" : "°")}·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
+      <span className="units">{unit("unit", "m")}·{unit("angle", s.angle === "grad" ? t("angleGrad").toLowerCase() : "°")}·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
     </footer>
   );
 }

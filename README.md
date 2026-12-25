@@ -23,8 +23,22 @@ cargo test --workspace --exclude pegaxcad
 ```
 İkincisi Kotlin motorunu hakem olarak çalıştırır (JDK 21, bash; Windows'ta WSL). Biçim: [docs/kanonik-json.md](docs/kanonik-json.md).
 
+### Şartname Adım 1 (arayüz ve görüntüleme)
+```bash
+cd app && npm run build && npm run test:adim1
+```
+```bash
+cd app && npm run test:milyon
+```
+```bash
+cd app/src-tauri && cargo build --release --features tauri/custom-protocol && ../tests/adim1-acilis.sh
+```
+Sonuçlar ve ölçülen değerler: [docs/adim-1.md](docs/adim-1.md).
+
+**Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
+
 ## Belgeler
-[CLAUDE.md](CLAUDE.md) ilkeler ve düzen · [KAYNAK.md](KAYNAK.md) Kotlin kaynakları
+[docs/SARTNAME.md](docs/SARTNAME.md) şartname · [CLAUDE.md](CLAUDE.md) ilkeler ve düzen · [KAYNAK.md](KAYNAK.md) Kotlin kaynakları
 
 ## Üçüncü taraf
 DWG okuyucu ve yazıcı ACadSharp'tan (MIT) uyarlanmıştır: [third_party/ACadSharp-LICENSE.txt](third_party/ACadSharp-LICENSE.txt).

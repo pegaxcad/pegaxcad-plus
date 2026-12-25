@@ -3,7 +3,7 @@ import { formatCount, formatNumber, locale, t, type MessageKey } from "../i18n";
 import { errorText, fileName, pickOutput, pickPdfPath, plot, showOutput, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings, type Template, type UtilitySettings } from "./api";
 import type { CanvasHandle } from "./Canvas";
 import { Check, Choice, Num, Text, PanelHead } from "./form";
-import { READY, useLibrary } from "./TemplateView";
+import { ready, useLibrary } from "./TemplateView";
 import { VIEW } from "../drawing/view";
 import { MapPainter, type Convert, type TileSource } from "../render/tiles";
 import { settings } from "./settings";
@@ -156,7 +156,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
   );
   // projedeki şablon kitaplıktakinden ayrı kalabilir: listede kendisi de durur
   const same = (x: Template) => JSON.stringify(x) === JSON.stringify(s.template);
-  const known = [...READY, ...library.map((l) => l.template)];
+  const known = [...ready(), ...library.map((l) => l.template)];
   const templates = s.template && !known.some(same) ? [s.template, ...known.filter((x) => x.name !== s.template!.name)] : known;
   const template = s.template ? String(templates.findIndex(same)) : "";
   return (

@@ -143,10 +143,12 @@ body.docking, body.docking * { cursor: grabbing !important; }
 .ribbon .group > div:first-child:not(.layerpicker) > button:hover:enabled { background: var(--hover); }
 .ribbon .group > div:first-child:not(.layerpicker) > button[aria-pressed="true"] { background: var(--on); border-color: var(--on-line); }
 .ribbon .label { font: 500 10px/1.3 var(--font); letter-spacing: 0.04em; color: var(--muted); text-align: center; }
-.ribbon .last .label { text-align: left; }
+.ribbon .last .label { text-align: left; margin-bottom: 5px; }
 .ribbon .layerpicker { position: relative; margin-top: 8px; }
 .ribbon .layerpicker > button { display: flex; align-items: center; min-width: 192px; max-width: 280px; height: 26px; padding: 0 10px; gap: 8px; border-color: var(--control); background: var(--ground); font: 12px var(--mono); }
 .layerpicker i, li i { width: 10px; height: 10px; flex: none; border-radius: 2px; }
+/* beyaz katman, açık zeminde kaybolmasın */
+:root[data-theme="light"] :is(.layerpicker i, li i) { box-shadow: 0 0 0 1px var(--control); }
 .layerpicker .name { text-align: left; }
 .layerpicker .arrow { color: var(--muted); font-size: 14px; }
 .layerpicker [role="listbox"] { max-height: 320px; overflow-y: auto; }
@@ -320,7 +322,7 @@ aside h2 { font: 600 11px var(--font); letter-spacing: 0.06em; text-transform: u
 .quick button { flex: none; height: 26px; padding: 0 9px; border: 0; background: none; border-radius: var(--radius-small); font: 500 11px var(--font); }
 .sheets { flex: none; height: var(--sheets); display: flex; align-items: stretch; padding: 0 10px; background: var(--panel); border-top: 1px solid var(--line); }
 .sheets button { border: 0; border-radius: 0; background: none; padding: 5px 12px; color: var(--muted); font: 400 11px var(--font); }
-.sheets button[aria-pressed="true"] { background: var(--canvas); color: var(--text); }
+.sheets button[aria-pressed="true"] { background: var(--canvas); color: var(--canvas-text); }
 .command { flex: none; height: var(--command-height); display: flex; flex-direction: column; padding: 6px 12px; background: var(--command); border-top: 1px solid var(--line); font: 11px/1.7 var(--mono); color: var(--muted); }
 .command .log { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: none; user-select: text; }
 .command.tall { height: 260px; }

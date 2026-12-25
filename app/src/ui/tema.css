@@ -5,6 +5,7 @@
   /* zeminler */
   --ground: #0d1014;
   --canvas: #0a0c10; /* tauri.conf.json › backgroundColor ile aynı */
+  --canvas-text: #e6edf3; /* çizim zemini açık temada da koyudur */
   --panel: #11151a;
   --bar: #14181e;
   --command: #0f1317;
