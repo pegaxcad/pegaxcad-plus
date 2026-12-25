@@ -43,7 +43,7 @@ fn state(settings: serde_json::Value, visible: Vec<bool>) -> State {
 fn modules() -> Modules {
     let plot = json!({
         "paper": "A1", "landscape": false, "scale": 500.0, "split": "grid", "center": [1.0 / 3.0, 2.5], "grid": false, "pointLabels": true,
-        "black": true, "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0, "hidden": ["ESYUKSELTI"],
+        "black": true, "tone": "gray", "pens": [{ "color": "#ff0000", "layer": "", "width": 0.35, "ink": "" }], "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0, "hidden": ["ESYUKSELTI"],
         "template": {
             "name": "Müşteri A", "kind": "road", "version": 3, "paper": "A3", "landscape": true, "scale": 100.0, "title": "km {KM}", "note": "Ölçek {OLCEK}",
             "boxes": ["KAZI A = {KAZI_ALANI} m²"], "ground": true, "design": true, "hatch": false, "slopes": true, "feet": false, "decimal": ",",
@@ -109,8 +109,10 @@ fn modules() -> Modules {
             "textColor": 3, "textStyle": "YAZI"
         }],
         "labels": [{ "name": "Kot", "target": "point", "form": "{kot:3}", "digits": 1, "height": 1.8, "layer": "KOT", "textStyle": "YAZI", "d": [1.5, -0.5] }],
-        "auto": [{ "style": "Kot", "layer": "NOKTA" }]
+        "auto": [{ "style": "Kot", "layer": "NOKTA" }], "scale": 500.0
     });
+    let setup = json!({ "name": "A1 siyah", "paper": "A1", "landscape": false, "tone": "black", "lineWidth": 0.18, "frame": false,
+        "pens": [{ "color": "#ff0000", "layer": "YOL_*", "width": 0.5, "ink": "#000000" }] });
     let all = json!({
         "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading,
         "views": [{ "name": "Kavşak", "key": "3", "x": 465436.8261234567, "y": 4204429.105, "scale": 1.0 / 3.0, "turn": 0.1 + 0.2, "hidden": ["YOL"] }],
@@ -124,11 +126,25 @@ fn modules() -> Modules {
         "dataFields": ["Malik", "Pafta no"],
         "codeRules": [{ "code": "AĞAÇ", "block": "AGAC_YAPRAKLI" }],
         "angles": { "unit": "degree", "geodetic": false },
-        "shifts": [1784]
+        "shifts": [1784],
+        "sheets": [{ "name": "Plan", "number": "P-01", "setup": setup, "contents": false,
+            "ports": [{ "name": "Kavşak", "frame": [[30.0, 40.0], [130.5, 40.0], [130.5, 1.0 / 3.0 + 100.0]], "view": { "kind": "plan" }, "center": [465436.8261234567, 4204429.105],
+                "scale": 500.0, "rot": 0.1 + 0.2, "locked": true, "hidden": ["YOL"], "grid": true, "border": false, "pointLabels": true, "terrain": false },
+                { "name": "", "frame": [[0.0, 0.0], [100.0, 0.0], [100.0, 50.0], [0.0, 50.0]], "view": { "kind": "profile", "from": 1.0 / 3.0, "to": 120.5 }, "center": [0.0, 0.0],
+                "scale": 1000.0, "rot": 0.0, "locked": false, "hidden": [], "grid": false, "border": true, "pointLabels": false, "terrain": true }],
+            "texts": [{ "p": [10.0, 1.0 / 3.0], "text": "{OLCEK}", "h": 2.5, "rot": 90.0 }],
+            "tile": { "bounds": [38.0, 29.0, 38.005, 29.005], "neighbors": ["K22", "K23", "L22", "L23"] } }],
+        "setups": [setup],
+        "references": [{ "id": 3, "path": "/veri/komşu.dwg", "absolute": true, "overlay": true, "visible": false, "crs": 2321, "page": 1,
+            "place": [1.0 / 3.0, 0.0, 5.0, 0.0, 0.1 + 0.2, 6.0], "clip": [[0.0, 0.0], [1.0, 0.0], [1.0 / 3.0, 1.0]], "inverse": true, "hidden": ["YOL"], "alpha": 40 }]
     });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
-    assert_eq!(serde_json::to_value(&m).unwrap(), all);
+    let back = serde_json::to_value(&m).unwrap();
+    for (k, v) in all.as_object().unwrap() {
+        assert_eq!(&back[k], v, "{k}");
+    }
+    assert_eq!(back, all);
     m
 }
 /// Bütün alanları dolu ayarlar; sayılar kısa ondalıkla yazılamayanlar.

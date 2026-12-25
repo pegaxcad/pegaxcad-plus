@@ -44,6 +44,10 @@ fn styled(l: &mut Layer, s: &LayerStyle) {
 }
 
 impl LayerStyle {
+    /// Katmanın bütün özellikleri.
+    pub fn of(l: &Layer) -> LayerStyle {
+        LayerStyle { color: Some(l.color), ..LayerStyle::between(None, l) }
+    }
     /// `b`'den `l`'ye değişenler; rengi [`Changes::layers`](crate::Changes) taşır.
     pub(crate) fn between(b: Option<&Layer>, l: &Layer) -> LayerStyle {
         let fresh = fresh(&l.name);

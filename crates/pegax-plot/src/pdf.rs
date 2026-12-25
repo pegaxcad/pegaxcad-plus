@@ -16,6 +16,23 @@ pub struct Pdf {
     images: Vec<(Vec<u8>, [u32; 2])>,
     /// kullanılan opaklıklar, yüzde
     alphas: BTreeSet<u8>,
+    /// açılıp kapanan katmanlar
+    layers: Vec<String>,
+    /// yer imleri: ad, sayfa, düzey (0 pafta, 1 onun görünümü)
+    marks: Vec<(String, usize, u8)>,
+    /// sayfaların coğrafi pencereleri
+    geo: Vec<(usize, Geo)>,
+}
+
+/// Sayfadaki pencerenin yeryüzündeki yeri (ISO 32000-2, 12.10): okuyucu imlecin koordinatını bundan verir.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Geo {
+    /// pencere, mm
+    pub window: [f64; 4],
+    /// sol alt, sol üst, sağ üst, sağ alt köşelerin enlem ve boylamı, sistemin kendi datumunda
+    pub corners: [[f64; 2]; 4],
+    pub epsg: i32,
+    pub wkt: String,
 }
 
 /// Üç kanallı JPEG'in eni ve boyu, piksel; başka dosyada `None`.
@@ -65,6 +82,7 @@ pub struct Page<'a> {
     /// dolgunun opaklığı, yüzde
     alpha: u8,
     alphas: &'a mut BTreeSet<u8>,
+    layers: &'a mut Vec<String>,
 }
 
 /// Sayı: en çok `N` ondalık, gereksiz sıfırsız.
@@ -173,18 +191,57 @@ impl<'a> Page<'a> {
     }
     /// `f`'nin çizdikleri dikdörtgenin dışına taşmaz.
     pub fn clipped(&mut self, [x0, y0, x1, y1]: [f64; 4], f: impl FnOnce(&mut Self)) {
-        let state = (self.width, self.stroke, self.fill);
+        self.inside(&[[x0, y0], [x1, y0], [x1, y1], [x0, y1]], f);
+    }
+    /// `f`'nin çizdikleri çokgenin dışına taşmaz.
+    pub fn inside(&mut self, frame: &[P], f: impl FnOnce(&mut Self)) {
+        let state = (self.width, self.stroke, self.fill, self.alpha);
         self.op("q");
-        self.nums(&[x0, y0, x1 - x0, y1 - y0], 3);
-        self.op("re W n");
+        self.trace(frame);
+        self.op("h W n");
         f(self);
         self.op("Q");
-        (self.width, self.stroke, self.fill) = state;
+        (self.width, self.stroke, self.fill, self.alpha) = state;
+    }
+    /// `f`'nin çizdiklerinden çokgenin içi görünmez.
+    pub fn outside(&mut self, hole: &[P], f: impl FnOnce(&mut Self)) {
+        const FAR: f64 = 1e4;
+        let state = (self.width, self.stroke, self.fill, self.alpha);
+        self.op("q");
+        self.trace(&[[-FAR, -FAR], [FAR, -FAR], [FAR, FAR], [-FAR, FAR]]);
+        self.op("h");
+        self.trace(hole);
+        self.op("h W* n");
+        f(self);
+        self.op("Q");
+        (self.width, self.stroke, self.fill, self.alpha) = state;
+    }
+    /// `f`'nin çizdikleri okuyucuda bu adla açılıp kapanır.
+    pub fn on_layer(&mut self, name: &str, f: impl FnOnce(&mut Self)) {
+        self.begin_layer(name);
+        f(self);
+        self.end_layer();
+    }
+    pub fn begin_layer(&mut self, name: &str) {
+        let i = self.layers.iter().position(|l| l == name).unwrap_or_else(|| {
+            self.layers.push(name.to_owned());
+            self.layers.len() - 1
+        });
+        self.op(&format!("/OC /L{i} BDC"));
+    }
+    pub fn end_layer(&mut self) {
+        self.op("EMC");
     }
     /// Resim, dikdörtgeni bütünüyle kaplar.
     pub fn image(&mut self, i: usize, [x0, y0, x1, y1]: [f64; 4]) {
         self.op("q");
         self.nums(&[x1 - x0, 0.0, 0.0, y1 - y0, x0, y0], 3);
+        self.op(&format!("cm /I{i} Do Q"));
+    }
+    /// Resim, sol üst köşesi `o`, sağ üstü `x`, sol altı `y` olacak biçimde çarpılır.
+    pub fn picture(&mut self, i: usize, o: P, x: P, y: P) {
+        self.op("q");
+        self.nums(&[x[0] - o[0], x[1] - o[1], o[0] - y[0], o[1] - y[1], y[0], y[1]], 4);
         self.op(&format!("cm /I{i} Do Q"));
     }
     /// Büyük harf yüksekliği `h` olan yazının genişliği, mm.
@@ -251,6 +308,7 @@ impl Pdf {
             fill: 0,
             alpha: 100,
             alphas: &mut self.alphas,
+            layers: &mut self.layers,
         };
         p.nums(&[MM, 0.0, 0.0, MM, 0.0, 0.0], 6);
         p.op("cm 1 J 1 j /F 1 Tf");
@@ -263,14 +321,33 @@ impl Pdf {
         self.images.push((jpeg, size));
         Some(self.images.len() - 1)
     }
+    /// Son sayfaya giden yer imi.
+    pub fn mark(&mut self, name: &str, level: u8) {
+        self.marks.push((name.to_owned(), self.pages.len().saturating_sub(1), level));
+    }
+    /// Son sayfanın coğrafi penceresi.
+    pub fn locate(&mut self, g: Geo) {
+        self.geo.push((self.pages.len().saturating_sub(1), g));
+    }
     pub fn pages(&self) -> usize {
         self.pages.len()
     }
     pub fn finish(self, title: &str) -> Vec<u8> {
-        // 1 katalog, 2 sayfalar, 3 bilgi, 4 yazı tipi, 5 harf tipi, 6 tanımı, 7 dosyası, 8 metin eşlemesi, 9… sayfa ve içeriği, sonra resimler
+        // 1 katalog, 2 sayfalar, 3 bilgi, 4 yazı tipi, 5 harf tipi, 6 tanımı, 7 dosyası, 8 metin eşlemesi, 9… sayfa ve içeriği, sonra
+        // resimler, katmanlar, yer imleri
         let (font, used) = (&self.font, &self.used);
         let mut w = Writer { out: b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec(), at: vec![] };
-        w.object("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None /DisplayDocTitle true >> >>");
+        let layers = 9 + 2 * self.pages.len() + self.images.len();
+        let marks = layers + self.layers.len();
+        let mut root = String::new();
+        if !self.layers.is_empty() {
+            let all: String = (0..self.layers.len()).map(|i| format!("{} 0 R ", layers + i)).collect();
+            root += &format!(" /OCProperties << /OCGs [{all}] /D << /Order [{all}] /ON [{all}] >> >>");
+        }
+        if !self.marks.is_empty() {
+            root += &format!(" /Outlines {marks} 0 R /PageMode /UseOutlines");
+        }
+        w.object(&format!("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None /DisplayDocTitle true >>{root} >>"));
         let kids: Vec<_> = (0..self.pages.len()).map(|i| format!("{} 0 R", 9 + 2 * i)).collect();
         w.object(&format!("<< /Type /Pages /Count {} /Kids [{}] >>", kids.len(), kids.join(" ")));
         let utf16 = |s: &str| s.encode_utf16().map(|u| format!("{u:04X}")).collect::<String>();
@@ -313,10 +390,31 @@ impl Pdf {
         let images = if images.is_empty() { images } else { format!(" /XObject << {images}>>") };
         let alphas: String = self.alphas.iter().map(|a| format!("/A{a} << /ca {} >> ", *a as f64 / 100.0)).collect();
         let alphas = if alphas.is_empty() { alphas } else { format!(" /ExtGState << {alphas}>>") };
+        let own: String = (0..self.layers.len()).map(|i| format!("/L{i} {} 0 R ", layers + i)).collect();
+        let own = if own.is_empty() { own } else { format!(" /Properties << {own}>>") };
+        let geo = |page: usize| {
+            let one = |g: &Geo| {
+                let b = g.window.map(|v| (v * MM * 1e4).round() / 1e4);
+                let at: String = g.corners.iter().map(|c| format!("{:.11} {:.11} ", c[0], c[1])).collect();
+                let wkt = g.wkt.replace('\\', "").replace('(', "\\(").replace(')', "\\)");
+                format!(
+                    "<< /Type /Viewport /BBox [{} {} {} {}] /Measure << /Type /Measure /Subtype /GEO /Bounds [0 0 0 1 1 1 1 0] \
+                     /LPTS [0 0 0 1 1 1 1 0] /GPTS [{at}] /PDU [/M /SQM /DEG] /GCS << /Type /PROJCS /EPSG {} /WKT ({wkt}) >> >> >> ",
+                    b[0], b[1], b[2], b[3], g.epsg
+                )
+            };
+            let all: String = self.geo.iter().filter(|g| g.0 == page).map(|g| one(&g.1)).collect();
+            if all.is_empty() {
+                all
+            } else {
+                format!(" /VP [{all}]")
+            }
+        };
         for (i, (size, content)) in self.pages.iter().enumerate() {
             let [pw, ph] = size.map(|v| (v * MM * 1000.0).round() / 1000.0);
             w.object(&format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >>{images}{alphas} >> /Contents {} 0 R >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >>{images}{alphas}{own} >>{} /Contents {} 0 R >>",
+                geo(i),
                 10 + 2 * i
             ));
             w.stream("", content);
@@ -331,7 +429,44 @@ impl Pdf {
             w.out.extend(jpeg);
             w.out.extend(b"\nendstream\nendobj\n");
         }
+        for l in &self.layers {
+            w.object(&format!("<< /Type /OCG /Name <FEFF{}> >>", utf16(l)));
+        }
+        self.outline(&mut w, marks);
         w.finish()
+    }
+}
+
+impl Pdf {
+    /// Yer imleri: düzeyi 1 olan, kendinden önceki 0 düzeylinin altındadır.
+    fn outline(&self, w: &mut Writer, root: usize) {
+        let m = &self.marks;
+        if m.is_empty() {
+            return;
+        }
+        let id = |i: usize| root + 1 + i;
+        let top: Vec<usize> = (0..m.len()).filter(|i| m[*i].2 == 0).collect();
+        let below = |i: usize| (i + 1..m.len()).take_while(|k| m[*k].2 > 0).collect::<Vec<_>>();
+        let ends = |l: &[usize]| match l {
+            [] => String::new(),
+            _ => format!(" /First {} 0 R /Last {} 0 R /Count {}", id(l[0]), id(l[l.len() - 1]), l.len()),
+        };
+        w.object(&format!("<< /Type /Outlines{} >>", ends(&top)));
+        for (i, (name, page, level)) in m.iter().enumerate() {
+            let parent = if *level == 0 { None } else { top.iter().rev().find(|t| **t < i).copied() };
+            let row = parent.map_or_else(|| top.clone(), below);
+            let at = row.iter().position(|k| *k == i).unwrap_or(0);
+            let near = |k: Option<&usize>, key: &str| k.map_or(String::new(), |k| format!(" /{key} {} 0 R", id(*k)));
+            let title: String = name.encode_utf16().map(|u| format!("{u:04X}")).collect();
+            let kids = if *level == 0 { ends(&below(i)).replace("/Count ", "/Count -") } else { String::new() };
+            w.object(&format!(
+                "<< /Title <FEFF{title}> /Parent {} 0 R /Dest [{} 0 R /Fit]{}{}{kids} >>",
+                parent.map_or(root, id),
+                9 + 2 * page,
+                near(at.checked_sub(1).and_then(|k| row.get(k)), "Prev"),
+                near(row.get(at + 1), "Next"),
+            ));
+        }
     }
 }
 

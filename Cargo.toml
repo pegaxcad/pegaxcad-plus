@@ -29,6 +29,7 @@ pegax-project = { path = "crates/pegax-project" }
 pegax-edit = { path = "crates/pegax-edit" }
 pegax-plot = { path = "crates/pegax-plot" }
 pegax-spell = { path = "crates/pegax-spell" }
+pegax-raster = { path = "crates/pegax-raster" }
 pegax-survey = { path = "crates/pegax-survey" }
 pegax-cadastre = { path = "crates/pegax-cadastre" }
 pegax-pipe = { path = "crates/pegax-pipe" }
@@ -44,6 +45,11 @@ memmap2 = "0.9"
 encoding_rs = "0.8"
 quick-xml = "0.42"
 miniz_oxide = "0.9"
+hayro = { version = "0.10" }
+hayro-svg = { version = "0.10" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+png = "0.18"
+tiff = "0.11"
 
 [workspace.lints.rust]
 unsafe_code = "deny"

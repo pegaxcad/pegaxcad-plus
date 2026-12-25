@@ -26,6 +26,49 @@ pub enum Split {
     Strip,
 }
 
+/// Baskının rengi.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Tone {
+    #[default]
+    Color,
+    Black,
+    Gray,
+}
+/// Çizgi tablosunun satırı; boş koşul aranmaz. İlk uyan satır geçerlidir.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Pen {
+    /// çizimdeki renk, `#RRGGBB`
+    pub color: String,
+    /// katman adı ya da kalıbı (`YOL_*`)
+    pub layer: String,
+    /// kâğıttaki kalınlık, mm
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
+    /// kâğıttaki renk, `#RRGGBB`; boşsa kendisi
+    pub ink: String,
+}
+pub fn hex(s: &str) -> Option<u32> {
+    let s = s.strip_prefix('#')?;
+    (s.len() == 6).then(|| u32::from_str_radix(s, 16).ok())?
+}
+/// Ad kalıba uyuyor mu; `*` her şeydir, büyük küçük harf ayrılmaz.
+pub fn matches(pattern: &str, name: &str) -> bool {
+    let (p, n) = (pattern.trim().to_uppercase(), name.to_uppercase());
+    let parts: Vec<&str> = p.split('*').collect();
+    let [first, .., last] = parts[..] else { return p == n };
+    if n.len() < first.len() + last.len() || !n.starts_with(first) || !n.ends_with(last) {
+        return false;
+    }
+    let mut rest = &n[first.len()..n.len() - last.len()];
+    parts[1..parts.len() - 1].iter().all(|m| {
+        let at = rest.find(m);
+        rest = &rest[at.map_or(rest.len(), |a| a + m.len())..];
+        at.is_some()
+    })
+}
+
 /// Projeyle saklanan pafta ayarları.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -42,6 +85,10 @@ pub struct Settings {
     /// nokta adı ve kotu
     pub point_labels: bool,
     pub black: bool,
+    pub tone: Tone,
+    /// çizgi kalınlığı ve renk tablosu
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pens: Vec<Pen>,
     /// arazi sonuçları (eşyükselti) ve yolun planı
     pub terrain: bool,
     /// birden çok paftada başa pafta bölümü
@@ -79,6 +126,8 @@ impl Default for Settings {
             grid: true,
             point_labels: false,
             black: false,
+            tone: Tone::Color,
+            pens: vec![],
             terrain: true,
             key: true,
             line_width: 0.13,
@@ -97,11 +146,38 @@ impl Default for Settings {
         }
     }
 }
+impl Pen {
+    pub fn is_valid(&self) -> bool {
+        self.width.is_none_or(|w| (0.0..=10.0).contains(&w)) && [&self.color, &self.ink].iter().all(|c| c.is_empty() || hex(c).is_some())
+    }
+}
 impl Settings {
+    /// Katmandaki rengin (ARGB) kâğıttaki rengi ve tablodan gelen kalınlığı, mm.
+    pub fn pen(&self, layer: &str, argb: i32) -> (u32, Option<f64>) {
+        let c = argb as u32 & 0xff_ffff;
+        let own = self
+            .pens
+            .iter()
+            .find(|p| (p.color.is_empty() || hex(&p.color) == Some(c)) && (p.layer.trim().is_empty() || matches(&p.layer, layer)));
+        (self.ink_of(own.and_then(|p| hex(&p.ink)).unwrap_or(c)), own.and_then(|p| p.width))
+    }
+    /// Kâğıttaki renk: beyaz kâğıtta görünmeyecek açık gri ve beyaz siyaha döner.
+    pub fn ink_of(&self, c: u32) -> u32 {
+        let [r, g, b] = [16, 8, 0].map(|s| c >> s & 0xff);
+        if self.black || self.tone == Tone::Black || [r, g, b].iter().all(|v| *v >= 0xdc) {
+            return 0;
+        }
+        if self.tone == Tone::Color {
+            return c;
+        }
+        let y = ((0.299 * r as f64 + 0.587 * g as f64 + 0.114 * b as f64).round() as u32).min(0xb4);
+        y << 16 | y << 8 | y
+    }
     /// Ölçekler ve kalınlık kullanılabilir mi.
     pub fn valid(&self) -> bool {
         [self.scale, self.profile_scale, self.profile_height, self.cross_scale].iter().all(|s| (1.0..=1e6).contains(s))
             && (0.0..=5.0).contains(&self.line_width)
+            && self.pens.iter().all(Pen::is_valid)
             && self.template.as_ref().is_none_or(|t| t.valid())
             && self.center.is_none_or(|c| c.iter().all(|v| v.is_finite()))
     }

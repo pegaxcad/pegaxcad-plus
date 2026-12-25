@@ -18,8 +18,8 @@ pub fn paper_size(e: &Entity) -> Option<f64> {
 }
 /// Çizimdeki boyu, m.
 fn size(e: &Entity) -> f64 {
-    let at = if e.kind == Kind::Insert { 3 } else { 3 };
-    e.f.get(at).map_or(0.0, |v| v.abs())
+    // yazının yüksekliği ile bloğun ölçeği aynı sıradadır
+    e.f.get(3).map_or(0.0, |v| v.abs())
 }
 /// Yerleştiği nokta çevresinde `k` kat; değişmezse `false`.
 fn grow(e: &mut Entity, k: f64) -> bool {

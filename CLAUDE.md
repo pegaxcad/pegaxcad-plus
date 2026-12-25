@@ -132,6 +132,7 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 - PDF'e gömülen Liberation Sans SIL OFL 1.1'dir: `third_party/LiberationSans-OFL.txt` kurulum paketine girer.
 - Arayüzün Inter ve JetBrains Mono yazı tipleri SIL OFL 1.1'dir: `third_party/Inter-OFL.txt` ve `third_party/JetBrainsMono-OFL.txt` kurulum paketine girer.
 - Yazım denetimi: `spellbook` (MPL 2.0) ve Türkçe, İngilizce sözlüklerin lisansları `third_party/{spellbook,SOZLUK-TR,SOZLUK-EN}-LICENSE.txt` kurulum paketine girer.
+- PDF sayfasını görüntüye çeviren `hayro` (MIT) ile gömülü Foxit yazı tipleri ve CMap verisi (BSD): `third_party/hayro-LICENSE.txt` kurulum paketine girer.
 - `pegax-geom/src/math.rs` fdlibm (Sun) uyarlamasıdır; izin notu korunur.
 
 ## Düzen
@@ -150,6 +151,7 @@ Dosya özeti: `cargo run --release -p pegax-landxml --example ozet dosya.xml`.
 | `crates/pegax-crs` | koordinat sistemleri: yerleşik TUREF/UTM ve 4047 sistemlik EPSG kütüphanesi, projeksiyonlar, Helmert |
 | `crates/pegax-geoid` | TG-20 ve EGM2008 geoit yüksekliği |
 | `crates/pegax-calc` | yol: KGM 2022 değerleri (`standard`), güzergâh (`alignment`), kırmızı çizgi (`profile`), tip kesit ve dever (`road`), kübaj (`earthwork`), üstyapı metrajı (`pavement`), kavşak (`junction`), temel kazısı (`pit`), arazi düzenleme (`grading`), geometri kuralları ve yatay–düşey uyum (`check`), görüş mesafesi (`sight`) |
+| `crates/pegax-raster` | görüntü okuma (TIFF/GeoTIFF, JPEG, PNG, yer dosyası, PDF sayfası) ve PDF sayfasını PNG, TIFF, SVG yazma |
 | `crates/pegax-plot` | ölçekli pafta ve PDF: plan (tek, bölünmüş, yol boyunca), boy ve en kesit (`plan`, `section`), antet (`sheet`), hesap raporu (`report`), PDF yazıcısı ve yazı tipi |
 | `crates/pegax-survey` | ölçü: nokta listesi (`points`), defter (`book`), alet dosyaları (`gsi`), en küçük kareler (`lsq`, `net`), hesap (`solve`), poligon (`traverse`), 2B dönüşüm (`transform`) |
 | `crates/pegax-cadastre` | kadastro ve imar: çokgen ve küme işlemleri (`polygon`), çizgi ağından parsel (`faces`), ifraz (`split`), yanılma sınırı (`limits`), 18. madde (`arrange`) |

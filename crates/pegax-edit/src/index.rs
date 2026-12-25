@@ -38,6 +38,7 @@ pub fn parallel<T: Send>(n: usize, f: impl Fn(usize) -> T + Sync) -> Vec<T> {
 }
 
 /// Art arda gelen kimliklerin (`from..to`) ağacı.
+#[derive(Clone)]
 struct Tree {
     from: usize,
     to: usize,
@@ -107,7 +108,7 @@ fn union(b: &[Box4]) -> Box4 {
     })
 }
 
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Index {
     boxes: Vec<Box4>,
     trees: Vec<Tree>,

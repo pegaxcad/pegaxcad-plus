@@ -15,6 +15,7 @@ pub struct Group {
 }
 
 /// Kurala bağlı küme.
+#[derive(Clone)]
 pub(crate) struct Live {
     pub name: String,
     pub query: Option<Query>,

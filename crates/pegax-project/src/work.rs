@@ -10,6 +10,9 @@ use pegax_terrain::Terrain;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
+/// Pafta ölçeğine göre çizimler: ölçek, çizim.
+type Scaled = Vec<(f64, Arc<Drawing>)>;
+
 pub struct Work {
     editor: Mutex<Editor>,
     terrain: Arc<Terrain>,
@@ -19,7 +22,9 @@ pub struct Work {
     path: PathBuf,
     stamp: Stamp,
     /// çizimin şimdiki halinin ekran geometrisi, düzenleme numarasıyla
-    drawn: Mutex<Option<(u64, Arc<Drawing>)>>,
+    drawn: Mutex<(u64, Scaled)>,
+    pub(crate) refs: Mutex<crate::refs::Open>,
+    pub(crate) batch: Mutex<crate::sheets::Batch>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -40,7 +45,17 @@ impl Work {
         let (editor, mut drawing) = Editor::new(doc);
         let terrain = Arc::new(Terrain::new(editor.doc(), &mut drawing));
         let bytes = wire::encode(&drawing);
-        (Work { editor: Mutex::new(editor), terrain, based: Mutex::new(0), path, stamp, drawn: Mutex::new(None) }, bytes)
+        let work = Work {
+            editor: Mutex::new(editor),
+            terrain,
+            based: Mutex::new(0),
+            path,
+            stamp,
+            drawn: Default::default(),
+            refs: Default::default(),
+            batch: Default::default(),
+        };
+        (work, bytes)
     }
     /// Kendi içinde kilitlenir: [`Work::edit`](Self::edit) ile aynı iş parçacığında iç içe kullanılmaz.
     pub fn editor(&self) -> MutexGuard<'_, Editor> {
@@ -80,17 +95,27 @@ impl Work {
     }
     /// Çizimin şimdiki hali (çıktı ve ölçümler için); düzenleme olmadıkça bir kez üretilir.
     pub fn drawing(&self) -> Arc<Drawing> {
-        let e = self.editor();
+        let scale = self.editor().drawing_scale();
+        self.drawing_at(scale)
+    }
+    /// Çizimin bu ölçekli pafta penceresindeki hali.
+    pub(crate) fn drawing_at(&self, scale: f64) -> Arc<Drawing> {
+        /// saklanan ölçek sayısı
+        const KEPT: usize = 4;
+        let mut e = self.editor();
         let mut drawn = lock(&self.drawn);
-        match &*drawn {
-            Some((n, d)) if *n == e.revision() => d.clone(),
-            _ => {
-                let options = pegax_model::tessellate::Options { line_types: true, guides: false, ..Default::default() };
-                let d = Arc::new(pegax_model::tessellate(e.doc(), options));
-                *drawn = Some((e.revision(), d.clone()));
-                d
-            }
+        if drawn.0 != e.revision() {
+            *drawn = (e.revision(), vec![]);
         }
+        if let Some(d) = drawn.1.iter().find(|d| d.0 == scale) {
+            return d.1.clone();
+        }
+        let d = drawn_at(&mut e, scale);
+        if drawn.1.len() == KEPT {
+            drawn.1.remove(0);
+        }
+        drawn.1.push((scale, d.clone()));
+        d
     }
     /// Üç boyutlu görünüm ([`pegax_terrain::scene::Scene::encode`]); yüzey kurulmadıysa boş. `visible` katmanlar araziye serilir,
     /// `utility` verilirse borular da eklenir.
@@ -139,6 +164,12 @@ impl Work {
         }
         Ok(pegax_io::save(path, e.ordered().as_ref().unwrap_or(e.doc()))?)
     }
+}
+
+/// Çizimin kâğıda gidecek hali.
+pub(crate) fn drawn_at(e: &mut Editor, scale: f64) -> Arc<Drawing> {
+    let options = pegax_model::tessellate::Options { line_types: true, guides: false, ..Default::default() };
+    Arc::new(e.at_scale(scale, |doc| pegax_model::tessellate(doc, options)))
 }
 
 #[derive(Debug)]

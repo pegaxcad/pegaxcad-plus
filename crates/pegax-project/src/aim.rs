@@ -62,6 +62,12 @@ impl Work {
         let Request::Snaps { x, y, max, from, visible, kinds, order, only, surface } = r else { return Value::Null };
         let seek = Seek { max, from, visible: &visible, kinds: &kinds, order: &order, only };
         let mut list = self.editor().snaps([x, y], &seek);
+        for s in if seek.only.is_none() { self.snap_references([x, y], &seek) } else { vec![] } {
+            // aynı türde yakın olan önce
+            let far = |s: &Snap| pegax_geom::math::hypot(s.x - x, s.y - y);
+            let k = list.partition_point(|l| (seek.rank(l.kind), far(l)) <= (seek.rank(s.kind), far(&s)));
+            list.insert(k, s);
+        }
         if seek.wants(SnapKind::Station) {
             if let Some(s) = self.terrain().works().and_then(|w| on_axis(&w, [x, y], max)) {
                 let k = list.partition_point(|l| seek.rank(l.kind) <= seek.rank(SnapKind::Station));

@@ -4,7 +4,7 @@
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`, `{"cmd":"scene","visible":[…],"utility":null,"path":"çıktı.bin"}`,
 //! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
-//! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
+//! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `{"cmd":"references","path":…}`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
 //! `{"cmd":"task","task":{…}}` (`pegax_project::Task`),
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
@@ -64,6 +64,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             Some("glow") => {
                 let bytes = w.glow(&serde_json::from_value::<Vec<u32>>(q["ids"].take())?);
                 std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
+                json!(true)
+            }
+            Some("references") => {
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.references())?;
                 json!(true)
             }
             Some("crsPoints") => json!(pegax_crs::points(

@@ -245,6 +245,7 @@ impl Changes {
     }
 }
 
+#[derive(Clone)]
 pub struct Editor {
     doc: Document,
     /// açılan çizimin nesne sayısı ve katmanları

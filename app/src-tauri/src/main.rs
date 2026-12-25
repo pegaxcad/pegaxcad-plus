@@ -177,6 +177,13 @@ async fn glow(ids: Vec<u32>, state: tauri::State<'_, Open>) -> Result<Response, 
     blocking(move || Ok(Response::new(work.glow(&ids)))).await
 }
 
+/// Referans çizimler (`Work::references`).
+#[tauri::command]
+async fn references(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.references()))).await
+}
+
 /// Modüllerin işleri (`pegax_project::Task`): pafta, ölçü, kadastro, altyapı.
 #[tauri::command]
 async fn task(task: Task, state: tauri::State<'_, Open>) -> Result<serde_json::Value, CommandError> {
@@ -474,6 +481,7 @@ fn main() {
             edit_view,
             detail,
             glow,
+            references,
             crs_points,
             crs_convergence,
             task,

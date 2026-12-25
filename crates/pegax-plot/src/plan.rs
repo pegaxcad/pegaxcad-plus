@@ -50,7 +50,7 @@ impl Sheet {
 }
 
 /// Haritanın çerçevesiyle paftanınki arasında koordinat yazılarına kalan yer, mm.
-const BAND: f64 = 7.0;
+pub(crate) const BAND: f64 = 7.0;
 /// Bir seferde en çok bu kadar pafta.
 pub const MAX_SHEETS: usize = 500;
 
@@ -289,17 +289,6 @@ pub(crate) fn clip([x0, y0, x1, y1]: [f64; 4], a: P, b: P) -> Option<[P; 2]> {
     Some([if s == 0.0 { a } else { at(s) }, if e == 1.0 { b } else { at(e) }])
 }
 
-/// Beyaz kâğıtta görünmeyecek açık gri ve beyaz siyaha döner.
-fn paper_color(argb: i32, black: bool) -> u32 {
-    let c = argb as u32 & 0xff_ffff;
-    let pale = [16, 8, 0].iter().all(|s| c >> s & 0xff >= 0xdc);
-    if black || pale {
-        0
-    } else {
-        c
-    }
-}
-
 /// Rengin opaklığı, yüzde; alfası yazılmamış renk tamdır.
 fn opacity(argb: i32) -> u8 {
     match argb as u32 >> 24 {
@@ -308,25 +297,28 @@ fn opacity(argb: i32) -> u8 {
     }
 }
 
-struct Place {
-    center: P,
+pub(crate) struct Place {
+    pub(crate) center: P,
     sin: f64,
     cos: f64,
     /// metreden mm'ye
     k: f64,
     /// pencerenin kâğıttaki ortası
     mid: P,
-    window: [f64; 4],
+    pub(crate) window: [f64; 4],
 }
 impl Place {
     fn new(s: &Sheet, st: &Settings) -> Place {
         let [x0, y0, x1, y1] = sheet::room(st);
-        let mid = [(x0 + x1) / 2.0, (y0 + y1) / 2.0];
+        Place::centered(s, [(x0 + x1) / 2.0, (y0 + y1) / 2.0])
+    }
+    /// Penceresinin ortası kâğıtta `mid`.
+    pub(crate) fn centered(s: &Sheet, mid: P) -> Place {
         let [w, h] = s.window.map(|v| v / 2.0);
         let (sin, cos) = turn(s.rot);
         Place { center: s.center, sin, cos, k: 1000.0 / s.scale, mid, window: [mid[0] - w, mid[1] - h, mid[0] + w, mid[1] + h] }
     }
-    fn at(&self, x: f64, y: f64) -> P {
+    pub(crate) fn at(&self, x: f64, y: f64) -> P {
         let d = [x - self.center[0], y - self.center[1]];
         [self.mid[0] + (d[0] * self.cos + d[1] * self.sin) * self.k, self.mid[1] + (d[1] * self.cos - d[0] * self.sin) * self.k]
     }
@@ -377,42 +369,48 @@ fn map(p: &mut Page, s: &Settings, w: &Words, parts: &[Layered], sh: &Sheet, bac
     sheet::scale_bar(p, [x1 - 18.0, y1 - 3.0], s.scale, w);
 }
 
-fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
+pub(crate) fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
     let (d, o) = (l.drawing, l.drawing.origin);
+    let name = |layer: u32| d.layers.get(layer as usize).map_or("0", |l| &l.name[..]);
     let w = |x: f32, y: f32| v.at(o[0] + x as f64, o[1] + y as f64);
     for f in d.fills.iter().filter(|f| l.shows(f.layer)) {
-        p.ink(paper_color(f.color, s.black));
-        p.fade(opacity(f.color));
         let near = |t: &[P; 3]| {
             let r = |i: usize| t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, q| (b.0.min(q[i]), b.1.max(q[i])));
             let ((x0, x1), (y0, y1)) = (r(0), r(1));
             x1 >= v.window[0] && x0 <= v.window[2] && y1 >= v.window[1] && y0 <= v.window[3]
         };
-        p.triangles(f.tris.iter().map(|t| [w(t[0], t[1]), w(t[2], t[3]), w(t[4], t[5])]).filter(near));
+        p.on_layer(name(f.layer), |p| {
+            p.ink(s.pen(name(f.layer), f.color).0);
+            p.fade(opacity(f.color));
+            p.triangles(f.tris.iter().map(|t| [w(t[0], t[1]), w(t[2], t[3]), w(t[4], t[5])]).filter(near));
+        });
     }
     let mut run: Vec<P> = vec![];
     for b in d.buckets.iter().filter(|b| l.shows(b.layer)) {
-        p.fade(opacity(b.color));
-        p.pen(paper_color(b.color, s.black), if b.lineweight > 0 { b.lineweight as f64 / 100.0 } else { s.line_width });
-        for c in &b.chunks {
-            let [x0, y0, x1, y1] = c.bbox;
-            let q = [w(x0, y0), w(x1, y0), w(x1, y1), w(x0, y1)];
-            let out = |i: usize, k: usize| q.iter().all(|q| if k == 0 { q[i] < v.window[i] } else { q[i] > v.window[i + 2] });
-            if out(0, 0) || out(0, 1) || out(1, 0) || out(1, 1) {
-                continue;
-            }
-            for g in &b.segs[c.start as usize..(c.start + c.count) as usize] {
-                let Some([a, b]) = clip(v.window, w(g[0], g[1]), w(g[2], g[3])) else { continue };
-                if run.last() != Some(&a) || run.len() > 1000 {
-                    p.line(&run);
-                    run.clear();
-                    run.push(a);
+        p.on_layer(name(b.layer), |p| {
+            p.fade(opacity(b.color));
+            let (ink, own) = s.pen(name(b.layer), b.color);
+            p.pen(ink, own.unwrap_or(if b.lineweight > 0 { b.lineweight as f64 / 100.0 } else { s.line_width }));
+            for c in &b.chunks {
+                let [x0, y0, x1, y1] = c.bbox;
+                let q = [w(x0, y0), w(x1, y0), w(x1, y1), w(x0, y1)];
+                let out = |i: usize, k: usize| q.iter().all(|q| if k == 0 { q[i] < v.window[i] } else { q[i] > v.window[i + 2] });
+                if out(0, 0) || out(0, 1) || out(1, 0) || out(1, 1) {
+                    continue;
                 }
-                run.push(b);
+                for g in &b.segs[c.start as usize..(c.start + c.count) as usize] {
+                    let Some([a, b]) = clip(v.window, w(g[0], g[1]), w(g[2], g[3])) else { continue };
+                    if run.last() != Some(&a) || run.len() > 1000 {
+                        p.line(&run);
+                        run.clear();
+                        run.push(a);
+                    }
+                    run.push(b);
+                }
             }
-        }
-        p.line(&run);
-        run.clear();
+            p.line(&run);
+            run.clear();
+        });
     }
     for t in d.texts.iter().filter(|t| l.shows(t.layer)) {
         let at = v.at(t.x, t.y);
@@ -426,6 +424,7 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
         let (sin, cos) = (a * v.cos - b * v.sin, b * v.cos + a * v.sin);
         let lean = turn(t.oblique_deg);
         let lean = lean.0 / lean.1;
+        p.begin_layer(name(t.layer));
         for q in lines {
             let (x, y) = (q.x * v.k, q.y * v.k);
             let base = if q.color != 0 { q.color } else { t.color };
@@ -433,7 +432,7 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
             for (part, along, style, own) in text::pieces(t, &q, p.font()) {
                 let color = if own != 0 { own } else { base };
                 p.fade(opacity(color));
-                let color = paper_color(color, s.black);
+                let color = s.pen(name(t.layer), color).0;
                 p.ink(color);
                 let lean = lean + if style & ITALIC != 0 { SLANT } else { 0.0 };
                 let m = [cos * sx, sin * sx, cos * lean - sin, sin * lean + cos];
@@ -451,6 +450,7 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
                 }
             }
         }
+        p.end_layer();
     }
     p.fade(100);
     let q = &d.points;
@@ -459,7 +459,8 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
         if !v.sees(at, 20.0) {
             continue;
         }
-        let color = paper_color(d.layers.get(q.layer[i] as usize).map_or(0, |l| l.color), s.black);
+        let color = s.pen(name(q.layer[i]), d.layers.get(q.layer[i] as usize).map_or(0, |l| l.color)).0;
+        p.begin_layer(name(q.layer[i]));
         p.pen(color, 0.13);
         p.line(&[[at[0] - 0.8, at[1]], [at[0] + 0.8, at[1]]]);
         p.line(&[[at[0], at[1] - 0.8], [at[0], at[1] + 0.8]]);
@@ -472,11 +473,12 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
                 p.text([at[0] + 1.2, at[1] - 0.4], &words.num(q.z[i] as f64, 2), Label::new(1.5).at(0.0, 1.0));
             }
         }
+        p.end_layer();
     }
 }
 
 /// Kâğıtta 10 cm'lik koordinat kareleri: içeride artı işaretleri, kenarda değerler.
-fn coordinates(p: &mut Page, v: &Place, scale: f64) {
+pub(crate) fn coordinates(p: &mut Page, v: &Place, scale: f64) {
     let step = 100.0 * scale / 1000.0;
     let [x0, y0, x1, y1] = v.window;
     let half = [(x1 - x0) / 2.0, (y1 - y0) / 2.0];

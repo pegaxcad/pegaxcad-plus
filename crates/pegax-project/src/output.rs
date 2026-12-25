@@ -188,7 +188,7 @@ pub enum PlotError {
     Io(std::io::Error),
 }
 
-fn road_profile(r: &RoadWorks) -> Profile {
+pub(crate) fn road_profile(r: &RoadWorks) -> Profile {
     let (d, w) = (r.design(), &r.works);
     let line = |k: usize| w.profile.iter().map(|p| [p[0] + d.start, p[k]]).collect();
     // çizelgede önce yuvarlak istasyonlar yer tutar

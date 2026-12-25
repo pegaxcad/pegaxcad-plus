@@ -12,7 +12,9 @@ pub mod measure;
 mod notes;
 mod output;
 pub mod recovery;
+pub mod refs;
 mod road;
+pub mod sheets;
 mod site;
 mod standard;
 mod survey;
@@ -214,6 +216,15 @@ pub struct Modules {
     /// seçilen datum dönüşüm parametreleri, EPSG işlem kodları; verilmeyen datumda kütüphanenin seçimi
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub shifts: Vec<i32>,
+    /// paftalar, sekmelerin sırasında
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub sheets: Vec<pegax_plot::Layout>,
+    /// adlı sayfa ayarları
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub setups: Vec<pegax_plot::Setup>,
+    /// referans dosyalar
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub references: Vec<refs::Attached>,
 }
 
 /// Katman durumu: görünürlük ve özelliklerin adlı kopyası.
@@ -364,12 +375,17 @@ impl Project {
     fn new(file: &Path, origin: &Origin, state: State) -> Project {
         let full = |p: &Path| std::path::absolute(p).unwrap_or_else(|_| p.to_owned());
         let blank = origin.path.as_os_str().is_empty();
+        let mut modules = state.modules;
         let (file, drawing) = (full(file), if blank { PathBuf::new() } else { full(&origin.path) });
         let terrain = state.terrain.map(|mut settings| {
             let used: BTreeSet<u32> = settings.sources_mut().filter_map(|s| layer_of(s).copied()).collect();
             let name = |l: u32| origin.layers.get(l as usize).map(|n| (l, n.0.clone()));
             Terrain { layers: used.into_iter().filter_map(name).collect(), settings }
         });
+        for r in &mut modules.references {
+            let folder = file.parent().filter(|_| !r.absolute);
+            r.relative = folder.and_then(|f| relative(f, &full(Path::new(&r.path))));
+        }
         Project {
             format: FORMAT.into(),
             version: if origin.changes.is_empty() && !blank { 1 } else { VERSION },
@@ -382,7 +398,7 @@ impl Project {
             layers: origin.layers.iter().zip(&state.visible).map(|(l, v)| (l.0.clone(), *v)).collect(),
             terrain_open: state.terrain_open,
             terrain,
-            modules: state.modules,
+            modules,
             edits: origin.changes.clone(),
         }
     }

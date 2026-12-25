@@ -86,6 +86,13 @@ impl Crs {
             Kind::Library(d) => d.local(e, n),
         }
     }
+    /// Sistemin kendi datumundaki enlem ve boylamdan (doğu, kuzey).
+    pub fn own_forward(&self, lat: f64, lon: f64) -> [f64; 2] {
+        match &self.kind {
+            Kind::Builtin(t) => t.forward(lat, lon),
+            Kind::Library(d) => d.forward_by(None, lat, lon),
+        }
+    }
     pub(crate) fn ellipsoid(&self) -> (f64, f64) {
         match &self.kind {
             Kind::Builtin(_) => library::WGS84,

@@ -115,7 +115,7 @@ fn range(lines: [&[[f64; 2]]; 2], a: f64, b: f64) -> Option<[f64; 2]> {
 }
 
 /// Başlık sütunu ve sağ boşluk, mm.
-const HEAD: f64 = 30.0;
+pub const HEAD: f64 = 30.0;
 const TAIL: f64 = 6.0;
 /// Çizimin üstünde düşey kurp yazılarına kalan yer.
 const TOP: f64 = 14.0;
@@ -177,21 +177,40 @@ pub fn profile(pdf: &mut Pdf, s: &Settings, w: &Words, d: &Profile, shown: &dyn 
     let scales = format!("{} {} · {} {}", w.horizontal, scale_text(s.profile_scale), w.vertical, scale_text(s.profile_height));
     for (i, [a, b, low]) in list.iter().copied().enumerate() {
         pdf.page(s.size(), |p| {
-            strip(p, s, w, d, shown, [a, b, low]);
+            strip(p, sheet::room(s), s, w, d, shown, [a, b, low]);
             sheet::frame(p, s, w, &w.profile, &scales, &format!("{} / {n}", i + 1));
         });
     }
     Ok(())
 }
 
-fn strip(p: &mut Page, s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64) -> String, [a, b, low]: [f64; 3]) {
-    let [fx0, fy0, fx1, fy1] = sheet::room(s);
+/// `[a, b]` istasyonlarının boy kesiti verilen pencerede; kot farkı sığmıyorsa düşey ölçek küçülür. Kullanılan düşey ölçek.
+pub fn window(p: &mut Page, room: [f64; 4], s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64) -> String, [a, b]: [f64; 2]) -> f64 {
+    let height = room[3] - room[1] - TOP - rows(d).iter().sum::<f64>() - 15.0;
+    let Some([low, high]) = range([&d.ground[..], &d.design[..]], a, b) else { return s.profile_height };
+    let need = (high - low) * 1000.0 / height.max(1.0);
+    let round = [20.0, 50.0, 100.0, 200.0, 250.0, 500.0, 1000.0, 2000.0, 5000.0].into_iter().find(|k| *k >= need).unwrap_or(need.max(1.0));
+    let s = Settings { profile_height: if need <= s.profile_height { s.profile_height } else { round }, ..s.clone() };
+    let step = s.profile_height / 100.0;
+    strip(p, room, &s, w, d, shown, [a, b, ((low - step / 2.0) / step).floor() * step]);
+    s.profile_height
+}
+
+fn strip(
+    p: &mut Page,
+    [fx0, fy0, fx1, fy1]: [f64; 4],
+    s: &Settings,
+    w: &Words,
+    d: &Profile,
+    shown: &dyn Fn(f64) -> String,
+    [a, b, low]: [f64; 3],
+) {
     let rows = rows(d);
     let (x0, y0, y1) = (fx0 + HEAD, fy0 + rows.iter().sum::<f64>(), fy1 - TOP);
     let (kx, ky) = (1000.0 / s.profile_scale, 1000.0 / s.profile_height);
     let at = |q: f64, z: f64| [x0 + (q - a) * kx, y0 + (z - low) * ky];
     let x1 = at(b, 0.0)[0];
-    let black = |c: u32| if s.black { 0 } else { c };
+    let black = |c: u32| s.ink_of(c);
     // 10 mm'lik kareler ve kot yazıları
     p.pen(GRID, 0.08);
     let up = ((y1 - y0) / 10.0).floor() as usize;
@@ -303,7 +322,7 @@ fn strip(p: &mut Page, s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64)
 
 /// Boruların dış tepesi, bacalar ve adları, kesişen hatlar.
 fn tubes(p: &mut Page, s: &Settings, d: &Profile, [a, b]: [f64; 2], window: [f64; 4], at: &impl Fn(f64, f64) -> P) {
-    let color = if s.black { 0 } else { DESIGN };
+    let color = s.ink_of(DESIGN);
     p.pen(color, 0.3);
     for t in &d.pipes {
         let up = t.d + t.wall;
@@ -479,7 +498,7 @@ pub fn cross(pdf: &mut Pdf, s: &Settings, w: &Words, list: &[Cross]) -> usize {
 /// `at`: eksenin kâğıttaki yeri ve hücrenin üstü.
 fn one(p: &mut Page, s: &Settings, w: &Words, c: &Cross, cell: &Cell, at: P) {
     let k = 1000.0 / s.cross_scale;
-    let black = |c: u32| if s.black { 0 } else { c };
+    let black = |c: u32| s.ink_of(c);
     let y0 = at[1] - CAPTION - cell.h;
     let to = |d: f64, z: f64| [at[0] + d * k, y0 + (z - cell.low) * k];
     let (x0, x1) = (to(cell.x[0], 0.0)[0], to(cell.x[1], 0.0)[0]);

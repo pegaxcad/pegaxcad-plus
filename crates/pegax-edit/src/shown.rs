@@ -34,6 +34,7 @@ pub struct Hidden {
 }
 
 /// Nesneye göre sıralı (nesne, ilk, sayı).
+#[derive(Clone)]
 struct Index(Vec<[u32; 3]>);
 impl Index {
     fn new(mut v: Vec<[u32; 3]>) -> Index {
@@ -58,6 +59,7 @@ fn singles(sources: impl Iterator<Item = i32>) -> Index {
     Index::new(sources.enumerate().filter(|(_, s)| *s >= 0).map(|(i, s)| [s as u32, i as u32, 1]).collect())
 }
 
+#[derive(Clone)]
 pub struct Shown {
     pub origin: [f64; 2],
     len: u32,

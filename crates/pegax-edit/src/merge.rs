@@ -79,13 +79,28 @@ impl Editor {
     /// Çizimin model alanını tek adımda katar. `change` her nesneye uygulanır, `false` dediği alınmaz. Aynı adlı ama içeriği
     /// ayrı blok `önek$ad` olur. Eklenenlerin kimlikleri ve alınamayanların sayısı.
     pub fn bring(&mut self, from: Document, prefix: &str, change: &dyn Fn(&mut Entity) -> bool) -> Result<(Vec<u32>, usize), Fault> {
+        self.bring_as(from, prefix, change, None)
+    }
+    /// [`Editor::bring`]; `layer` verilirse katmanlar onun döndürdüğü adla gelir.
+    pub fn bring_as(
+        &mut self,
+        from: Document,
+        prefix: &str,
+        change: &dyn Fn(&mut Entity) -> bool,
+        layer: Option<&dyn Fn(&str) -> String>,
+    ) -> Result<(Vec<u32>, usize), Fault> {
         let from = Editor::new(from).0;
+        let moved = |e: &mut Entity| {
+            if let Some(f) = layer {
+                e.layer = Some(f(e.layer.as_deref().unwrap_or("0")));
+            }
+        };
         let mut names: HashMap<String, String> = HashMap::new();
         let mut defs = vec![];
         for b in from.doc.blocks().iter().filter(|b| !b.gone) {
             let Some(d) = from.block_def(&b.name) else { continue };
             let have = self.doc.block(&d.name).is_some_and(|b| !b.gone);
-            if have && self.block_def(&d.name).is_some_and(|x| x == d) {
+            if have && layer.is_none() && self.block_def(&d.name).is_some_and(|x| x == d) {
                 continue;
             }
             if have {
@@ -110,6 +125,8 @@ impl Editor {
                 d.name = n.clone();
             }
             d.entities.iter_mut().for_each(rename);
+            // bloğun "0" katmanındaki içeriği yerleşimin katmanını alır: öyle kalır
+            d.entities.iter_mut().filter(|e| e.layer.as_deref().is_some_and(|l| l != "0")).for_each(moved);
         }
         let mut lost = 0;
         let mut list = vec![];
@@ -125,6 +142,7 @@ impl Editor {
             }
             rename(&mut e);
             if change(&mut e) {
+                moved(&mut e);
                 list.push(e);
             } else {
                 lost += 1;
@@ -144,7 +162,8 @@ impl Editor {
                 self.doc.line_type_records.extend(new.cloned());
             }
         }
-        let layers: Vec<(&str, u32)> = from.doc.layers.iter().map(|l| (&l.name[..], l.color as u32)).collect();
+        let names: Vec<String> = from.doc.layers.iter().map(|l| layer.map_or_else(|| l.name.clone(), |f| f(&l.name))).collect();
+        let layers: Vec<(&str, u32)> = names.iter().zip(&from.doc.layers).map(|(n, l)| (&n[..], l.color as u32)).collect();
         let mut f = Flow::new(self.doc.entities.len() as u32, vec![], list);
         f.defs = defs;
         Ok((self.commit_flow(vec![], f, &layers, Bind::Break)?, lost))
