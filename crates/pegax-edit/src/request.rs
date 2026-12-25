@@ -16,7 +16,7 @@ use crate::track::{polyline3, Track};
 use crate::{cloud, finite, ops, Aim, Done, Editor, Fault, Fill, LayerStyle, Scope, Smooth, SnapKind};
 use pegax_geom::math::{atan2, hypot, to_degrees};
 use pegax_geom::Affine;
-use pegax_model::document::FLAG_LOCKED;
+use pegax_model::document::{BY_BLOCK, FLAG_LOCKED};
 use pegax_model::{Entity, Kind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -486,6 +486,20 @@ pub enum Request {
         height: Option<f64>,
         z: Option<f64>,
         text: Option<String>,
+        /// çizgi tipi; `ByLayer` katmandan, `ByBlock` bloktan
+        #[serde(default)]
+        linetype: Option<String>,
+        #[serde(default)]
+        linetype_scale: Option<f64>,
+        /// 1/100 mm; −1 katmandan, −2 bloktan, −3 varsayılan
+        #[serde(default)]
+        lineweight: Option<i32>,
+        /// yüzde; −1 katmandan, −2 bloktan
+        #[serde(default)]
+        transparency: Option<i32>,
+        /// ek veri: boş değer alanı siler
+        #[serde(default)]
+        data: Vec<(String, String)>,
         /// bağlı etiketin bağını koparıp değiştirir
         #[serde(default)]
         unlink: bool,
@@ -500,6 +514,15 @@ pub enum Request {
         /// yazı, nesne değiştikçe yenilenir
         #[serde(default)]
         linked: bool,
+        /// alan etiketinin kalıbı ([`Link::form`])
+        #[serde(default)]
+        form: Option<String>,
+    },
+    /// kenarı kendine paralel taşıyarak alanı `area` yapar; komşu kenarlar kendi doğrultusunda uzar ya da kısalır
+    EdgeArea {
+        id: u32,
+        index: usize,
+        area: f64,
     },
     /// satır × sütun; `d`: sütunun ve satırın adımı
     Array {
@@ -547,7 +570,26 @@ pub enum Request {
         name: String,
         to: String,
     },
-    /// katmanın nesnelerini ötekine taşır; katman boş kalır
+    RenameLayers {
+        list: Vec<[String; 2]>,
+    },
+    MergeLayers {
+        names: Vec<String>,
+        to: String,
+    },
+    /// boş olanları siler
+    DeleteLayers {
+        names: Vec<String>,
+    },
+    /// birçok katmanın özelliği, tek adım
+    Layers {
+        list: Vec<(String, LayerStyle)>,
+    },
+    /// çizgi tiplerinin genel ölçeği
+    LinetypeScale {
+        value: f64,
+    },
+    /// katmanın nesnelerini ötekine taşır, boşalan katmanı siler
     MergeLayer {
         name: String,
         to: String,
@@ -695,6 +737,14 @@ struct LayerRow<'a> {
     locked: bool,
     lineweight: i32,
     linetype: &'a str,
+    frozen: bool,
+    plot: bool,
+    transparency: u8,
+    #[serde(skip_serializing_if = "str::is_empty")]
+    description: &'a str,
+    /// silinmiş: sıra bozulmasın diye listededir
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    gone: bool,
 }
 /// Değişiklikten sonraki hal.
 #[derive(Serialize)]
@@ -720,6 +770,7 @@ struct State<'a> {
     /// canlı kümeler
     sets: Vec<SetRow>,
     groups: usize,
+    linetype_scale: f64,
 }
 
 /// Vurgulanacak nesnelerin en çok çizilecek noktası.
@@ -1162,10 +1213,28 @@ impl Editor {
                 self.edit(&[id], |e| vertex(e, index, to))?
             }
             InsertVertex { id, x, y } => self.edit(&[id], |e| insert_vertex(e, [x, y]))?,
-            Props { mut ids, layer, color, height, z, text, unlink } => {
+            Props { mut ids, layer, color, height, z, text, linetype, linetype_scale, lineweight, transparency, data, unlink } => {
                 skipped = self.unlocked(&mut ids)?;
-                finite(&[height.unwrap_or(1.0), z.unwrap_or(0.0)])?;
-                if height.is_some_and(|h| h <= 0.0) {
+                finite(&[height.unwrap_or(1.0), z.unwrap_or(0.0), linetype_scale.unwrap_or(1.0)])?;
+                if let Some(l) = &linetype {
+                    self.define(l)?;
+                }
+                // DWG'de bir değer 255 bayttır; ad ile değer `=` ile ayrılır
+                let named = |d: &(String, String)| {
+                    let clean = |s: &str| !s.chars().any(char::is_control);
+                    !d.0.trim().is_empty()
+                        && !d.0.contains(['=', '{', '}', '[', ']'])
+                        && clean(&d.0)
+                        && clean(&d.1)
+                        && d.0.chars().count() <= 40
+                        && d.1.chars().count() <= 200
+                };
+                if height.is_some_and(|h| h <= 0.0)
+                    || linetype_scale.is_some_and(|s| s <= 1e-9)
+                    || lineweight.is_some_and(|w| !(-3..=-1).contains(&w) && !crate::LINEWEIGHTS.contains(&w))
+                    || transparency.is_some_and(|t| !(-2..=90).contains(&t))
+                    || !data.iter().all(named)
+                {
                     return Err(Fault::Invalid);
                 }
                 // eski nesnenin bağı geri konur: geri alınca yazı yeniden bağlıdır
@@ -1188,12 +1257,45 @@ impl Editor {
                     if let Some(z) = z {
                         set_z(e, z);
                     }
+                    if let Some(l) = &linetype {
+                        e.linetype = Some(l.clone()).filter(|l| !l.eq_ignore_ascii_case("bylayer"));
+                    }
+                    e.linetype_scale = linetype_scale.unwrap_or(e.linetype_scale);
+                    if let Some(w) = lineweight {
+                        e.lineweight = Some(w).filter(|w| *w != -1);
+                    }
+                    if let Some(t) = transparency {
+                        e.transparency = match t {
+                            -1 => None,
+                            -2 => Some(BY_BLOCK),
+                            t => Some(t as i8),
+                        };
+                    }
+                    for (name, value) in &data {
+                        let (name, value) = (name.trim(), value.trim());
+                        let at = e.data.iter().position(|d| crate::fold(&d.0) == crate::fold(name));
+                        match (at, value.is_empty()) {
+                            (Some(k), true) => drop(e.data.remove(k)),
+                            (Some(k), false) => e.data[k].1 = value.to_owned(),
+                            (None, true) => {}
+                            (None, false) => e.data.push((name.to_owned(), value.to_owned())),
+                        }
+                    }
                     *e != before || unlink
                 });
                 self.links.extend(cut);
                 done?
             }
-            Label { ids, area, height, digits, layer, linked } => {
+            EdgeArea { id, index, area } => {
+                let e = crate::area::edge_to(&self.entity(id)?, index, area)?;
+                report = json!({"area": Track::of(&e).map(|t| t.area().abs())});
+                self.replace(vec![id], &[e])?
+            }
+            Label { ids, area, height, digits, layer, linked, form } => {
+                let form = form.filter(|f| area && !f.trim().is_empty());
+                if form.as_ref().is_some_and(|f| f.chars().count() > 200 || f.chars().any(char::is_control)) {
+                    return Err(Fault::Invalid);
+                }
                 if height.is_nan() || height <= 0.0 {
                     return Err(Fault::Invalid);
                 }
@@ -1204,12 +1306,16 @@ impl Editor {
                         if let Some(t) = Track::of(&e) {
                             let n = out.len();
                             labels(&t, area, height, digits.min(6), &mut out);
+                            if let Some(f) = &form {
+                                out[n..].iter_mut().for_each(|l| l.s = vec![Some(crate::link::fill(f, &e, &t, digits.min(6)))]);
+                            }
                             let shows = |k| if area { Shows::Area } else { Shows::Length(k) };
                             links.extend((0..out.len() - n).map(|k| Link {
                                 source: *id,
                                 shows: shows(k),
                                 digits: digits.min(6),
                                 at: None,
+                                form: form.clone(),
                             }));
                         }
                     }
@@ -1327,23 +1433,29 @@ impl Editor {
                 self.rename_layer(&name, &to)?;
                 vec![]
             }
+            RenameLayers { list } => {
+                self.rename_layers(&list)?;
+                vec![]
+            }
             MergeLayer { name, to } => {
-                let there = |n: &str| self.doc.layers.iter().any(|l| l.name == n);
-                if name == to || !there(&name) || !there(&to) {
-                    return Err(Fault::Invalid);
-                }
-                let on = |i: &u32| {
-                    self.alive(*i)
-                        && self
-                            .doc
-                            .name(self.doc.entities.get(*i as usize).layer())
-                            .is_some_and(|n| n.to_uppercase() == name.to_uppercase())
-                };
-                let ids: Vec<u32> = (0..self.doc.entities.len() as u32).filter(on).collect();
-                self.edit(&ids, |e| {
-                    e.layer = Some(to.clone());
-                    true
-                })?
+                report = self.merge_report(&[name], &to)?;
+                vec![]
+            }
+            MergeLayers { names, to } => {
+                report = self.merge_report(&names, &to)?;
+                vec![]
+            }
+            DeleteLayers { names } => {
+                report = json!({"kept": self.delete_layers(&names)?});
+                vec![]
+            }
+            Layers { list } => {
+                self.set_layers(&list)?;
+                vec![]
+            }
+            LinetypeScale { value } => {
+                self.set_linetype_scale(value)?;
+                vec![]
             }
             History => {
                 let (steps, at) = self.history();
@@ -1437,6 +1549,11 @@ impl Editor {
                     locked: l.locked,
                     lineweight: l.saved.lineweight,
                     linetype: l.linetype.as_deref().filter(|t| !t.is_empty()).unwrap_or("Continuous"),
+                    frozen: l.more.frozen,
+                    plot: !l.more.no_plot,
+                    transparency: l.more.transparency,
+                    description: &l.more.description,
+                    gone: l.more.gone,
                 })
                 .collect(),
             added,
@@ -1444,6 +1561,7 @@ impl Editor {
             broken: self.broken,
             linked: self.links().len(),
             groups: self.groups().len(),
+            linetype_scale: self.doc.linetype_scale,
             sets,
         })
     }
@@ -1725,6 +1843,28 @@ impl Editor {
         found.sort_by_key(|f| (f.0, f.1));
         found.into_iter().take(limit).map(|f| f.2).collect()
     }
+    fn merge_report(&mut self, names: &[String], to: &str) -> Result<Value, Fault> {
+        let (skipped, kept) = self.merge_layers(names, to)?;
+        Ok(json!({"skipped": skipped, "kept": kept}))
+    }
+    /// Seçimin ek verisi: ad ve ortak değer; nesneler ayrıysa değer yoktur.
+    fn data_of(&self, ids: &[u32]) -> Vec<(String, Option<String>)> {
+        let mut out: Vec<(String, Option<String>, usize)> = vec![];
+        for id in ids {
+            for (name, value) in self.doc.entities.get(*id as usize).data() {
+                match out.iter_mut().find(|d| crate::fold(&d.0) == crate::fold(name)) {
+                    Some(d) => {
+                        d.2 += 1;
+                        if d.1.as_ref() != Some(value) {
+                            d.1 = None;
+                        }
+                    }
+                    None => out.push((name.clone(), Some(value.clone()), 1)),
+                }
+            }
+        }
+        out.into_iter().map(|(n, v, k)| (n, v.filter(|_| k == ids.len()))).collect()
+    }
     fn info(&mut self, ids: &[u32]) -> Value {
         let ids: Vec<u32> = ids.iter().copied().filter(|i| self.alive(*i)).collect();
         let t = &self.doc.entities;
@@ -1740,6 +1880,24 @@ impl Editor {
         };
         let layer = common(&|e| json!(self.doc.name(e.layer()).unwrap_or("0")));
         let color = common(&|e| json!(e.color()));
+        // null: nesneler ayrı değer taşır
+        let linetype = common(&|e| json!(self.doc.name(e.linetype()).filter(|n| !n.is_empty()).unwrap_or("ByLayer")));
+        let linetype_scale = common(&|e| json!(e.linetype_scale()));
+        let lineweight = common(&|e| json!(e.lineweight().unwrap_or(-1)));
+        let transparency = common(&|e| {
+            json!(match e.transparency() {
+                None => -1,
+                Some(BY_BLOCK) => -2,
+                Some(t) => t as i32,
+            })
+        });
+        let shapes = parallel(ids.len(), |k| figure(&self.doc, &t.get(ids[k] as usize)));
+        let vertices: usize = shapes.iter().map(|s| s.0).sum();
+        let levels = shapes.iter().filter_map(|s| s.1).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+        let level = common(&|e| json!(figure(&self.doc, e).1.filter(|z| z[0] == z[1]).map(|z| z[0])));
+        let height = common(&|e| json!(matches!(e.kind(), Kind::Text | Kind::Attrib | Kind::MText).then(|| e.f()[3])));
+        let slope = if let [s] = &shapes[..] { s.2 } else { None };
+        let data = self.data_of(&ids);
         let one = if let [id] = ids[..] { self.entity(id).ok() } else { None };
         let mut single = one.as_ref().map_or(Value::Null, single);
         if let Some(e) = &one {
@@ -1752,6 +1910,7 @@ impl Editor {
             single["fill"] = json!(e.hatch.as_ref().map(Fill::of));
             single["bound"] = json!(self.fills().contains_key(&ids[0]));
             single["cloud"] = json!(cloud::ring_of(e).map(|r| r.0));
+            single["form"] = json!(self.links.get(&ids[0]).and_then(|l| l.form.as_ref()));
             single["series"] = json!(self.series_of(ids[0]).map(|s| &s.spec));
             single["width"] = json!((e.kind == Kind::LwPolyline).then_some(e.width));
             single["widths"] = json!(e.widths);
@@ -1761,6 +1920,16 @@ impl Editor {
             "kinds": kinds,
             "layer": layer,
             "color": color,
+            "linetype": linetype,
+            "linetypeScale": linetype_scale,
+            "lineweight": lineweight,
+            "transparency": transparency,
+            "vertices": vertices,
+            "levels": levels,
+            "level": level,
+            "height": height,
+            "slope": slope,
+            "data": data,
             "length": measured.then_some(length),
             "area": (area > 0.0).then_some(area),
             "locked": ids.iter().filter(|i| self.doc.entities.get(**i as usize).is_locked()).count(),
@@ -1809,7 +1978,12 @@ fn described(r: &Request) -> Option<Done> {
         FenceDelete { .. } => ("delete", 0, None),
         FenceMove { d, copy, .. } => (if *copy { "copy" } else { "move" }, 0, Some(hypot(d[0], d[1]))),
         Group { .. } => ("group", 0, None),
+        EdgeArea { area, .. } => ("edgeArea", 1, Some(*area)),
         Layer { .. } | RenameLayer { .. } | MergeLayer { .. } => ("layer", 1, None),
+        Layers { list } => ("layer", list.len(), None),
+        RenameLayers { list } => ("layer", list.len(), None),
+        MergeLayers { names, .. } | DeleteLayers { names } => ("layer", names.len(), None),
+        LinetypeScale { value } => ("linetypeScale", 0, Some(*value)),
         _ => return None,
     };
     Some(Done { cmd: cmd.into(), count, value, name: None })
@@ -2346,6 +2520,23 @@ fn single(e: &Entity) -> Value {
         "name": if matches!(e.kind, Kind::Point | Kind::Insert | Kind::Dimension) { s(0) } else { None },
         "code": if e.kind == Kind::Point { s(1) } else { None },
     })
+}
+
+/// Köşe sayısı, en düşük ve en yüksek kot, baştan sona boyuna eğim (%).
+fn figure(doc: &pegax_model::Document, e: &pegax_model::EntRef) -> (usize, Option<[f64; 2]>, Option<f64>) {
+    if matches!(e.kind(), Kind::Hatch | Kind::Dimension | Kind::Other | Kind::Ole2Frame) {
+        return (0, None, None);
+    }
+    let mut e = Entity::of(doc, e);
+    if !crate::flatten(&mut e) {
+        return (0, None, None);
+    }
+    let v = vertices(&e);
+    let count = if matches!(e.kind, Kind::Line | Kind::LwPolyline | Kind::Polyline) { v.len() } else { 0 };
+    let levels = v.iter().map(|p| [p[2]; 2]).reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+    let slope =
+        Track::of(&e).filter(|t| !t.closed && t.length() > 0.0 && count > 1).map(|t| (v[count - 1][2] - v[0][2]) / t.length() * 100.0);
+    (count, levels, slope)
 }
 
 /// Kenarın ortasına, okunur yönde, dışında kalacak biçimde uzunluğu; alanda ağırlık merkezine alanı.

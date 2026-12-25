@@ -11,6 +11,7 @@ mod output;
 pub mod recovery;
 mod road;
 mod site;
+mod standard;
 mod survey;
 pub mod tabs;
 mod task;
@@ -21,8 +22,9 @@ mod work;
 pub use cadastre::Settings as CadastreSettings;
 pub use junction::Settings as JunctionSettings;
 pub use output::{Job, Output, View};
-pub use pegax_edit::Changes;
+pub use pegax_edit::{Changes, LayerStyle};
 pub use site::{GradingSettings, PitSettings, VolumeSettings};
+pub use standard::{Rule, Standard};
 pub use task::{Task, TaskError};
 pub use utility::Settings as UtilitySettings;
 pub use work::{SaveError, Work};
@@ -137,7 +139,7 @@ pub struct SavedView {
 
 /// Öteki çalışmaların ayarları; dokunulmamışsa yok.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Modules {
     /// pafta ve çıktı
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -175,11 +177,52 @@ pub struct Modules {
     /// çit durumdaysa
     #[serde(skip_serializing_if = "Option::is_none")]
     pub fence: Option<SavedFence>,
+    /// katman durumları
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer_states: Vec<LayerSet>,
+    /// katman filtreleri
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer_filters: Vec<LayerFilter>,
+    /// elle kurulan katman grupları
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub layer_groups: Vec<LayerGroup>,
+    /// çizimin uyacağı katman standardı; kitaplık değişse de proje kendi kopyasını tutar
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub standard: Option<Standard>,
+    /// ek veri alanları
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub data_fields: Vec<String>,
     /// açı birimi ve yönü
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angles: Option<Angles>,
 }
 
+/// Katman durumu: görünürlük ve özelliklerin adlı kopyası.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerSet {
+    pub name: String,
+    /// ad, görünür mü, özellikler
+    pub layers: Vec<(String, bool, LayerStyle)>,
+}
+/// Katman filtresi; boş koşul aranmaz.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct LayerFilter {
+    pub name: String,
+    /// ad kalıbı (`YOL_*`); virgülle birden çok
+    pub text: String,
+    /// `used`, `empty`, `hidden`, `frozen`, `locked`, `noPlot`, `current`, `odd` (standarda uymayan)
+    pub states: Vec<String>,
+    /// çizgi tipi
+    pub linetype: String,
+    /// `#RRGGBB`
+    pub color: String,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct LayerGroup {
+    pub name: String,
+    pub layers: Vec<String>,
+}
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedQuery {
     pub name: String,

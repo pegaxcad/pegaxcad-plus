@@ -9,6 +9,7 @@ mod bounds;
 pub use bounds::java_order;
 
 use crate::color::{aci, true_color, WHITE};
+use crate::document::{Datum, LayerMore};
 use crate::hatch::Hatch;
 use crate::text::{eq_ignore_case, fold_case, is_space, trim};
 use crate::{Document, EntRef, EntityTable, Kind, NameId};
@@ -127,6 +128,9 @@ pub struct Ent<'a> {
     pub linetype_scale: f64,
     /// öznitelik etiketi
     pub tag: Option<NameId>,
+    /// [`EntRef::transparency`]
+    pub transparency: Option<i8>,
+    pub data: &'a [Datum],
 }
 
 impl Ent<'_> {
@@ -249,6 +253,7 @@ pub struct Layer {
     /// sürekli ise yok
     pub linetype: Option<String>,
     pub locked: bool,
+    pub more: LayerMore,
 }
 
 pub struct Model<'a> {
@@ -279,12 +284,16 @@ impl<'a> Model<'a> {
                 layers.len() as u32 - 1
             })
         };
-        for l in &doc.layers {
+        for l in doc.layers.iter().filter(|l| !l.more.gone) {
             let k = find(&mut m.layers, &l.name) as usize;
             let o = &mut m.layers[k];
             o.color = l.saved.color;
             o.visible = l.saved.visible;
             o.locked = l.locked;
+            o.more = l.more.clone();
+            if l.more.frozen && !doc.reduced {
+                o.visible = !l.more.off;
+            }
             if l.saved.lineweight != -3 {
                 o.lineweight = l.saved.lineweight;
             }
@@ -366,6 +375,8 @@ impl<'a> Model<'a> {
                 linetype: lt,
                 linetype_scale: Some(e.linetype_scale()).filter(|s| (s - 1.0).abs() > 1e-9).unwrap_or(1.0),
                 tag: e.tag(),
+                transparency: e.transparency(),
+                data: e.data(),
             };
             let planar = match kind {
                 Kind::Circle | Kind::Arc | Kind::LwPolyline | Kind::Solid | Kind::Trace => true,
@@ -510,7 +521,7 @@ fn ignored(e: &EntRef) -> bool {
 }
 
 fn new_layer(name: &str) -> Layer {
-    Layer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, linetype: None, locked: false }
+    Layer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, linetype: None, locked: false, more: LayerMore::default() }
 }
 
 /// AutoCAD'in ad kuralları: yasak karakterler `_` olur, boş ad "0".

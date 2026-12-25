@@ -27,6 +27,22 @@ impl Default for LayerState {
     }
 }
 
+/// Katmanın hakemin bilmediği özellikleri.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LayerMore {
+    /// donuk: nesneleri çizime, yakalamaya ve hesaplara girmez, dosyada kalır
+    pub frozen: bool,
+    /// donukluğu bir yana, katman kapalı (kaydederken ikisi ayrı yazılır)
+    pub off: bool,
+    /// silinmiş: listelerde, dosyada ve projede yoktur; sıralar değişmesin diye tabloda kalır
+    pub gone: bool,
+    /// kâğıda basılmaz
+    pub no_plot: bool,
+    /// yüzde; 0 dolu, 90 en çok
+    pub transparency: u8,
+    pub description: String,
+}
+
 /// Katman tablosu kaydı.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Layer {
@@ -42,6 +58,7 @@ pub struct Layer {
     pub linetype: Option<String>,
     /// kilitli katmanın nesneleri değiştirilemez
     pub locked: bool,
+    pub more: LayerMore,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -72,6 +89,8 @@ pub struct LineTypeRecord {
     pub description: String,
     pub total: f64,
     pub dashes: Vec<f64>,
+    /// yazılı tipte öğelerin kendisi (hakem yazıyı kaydetmez); yazısızda boş
+    pub elements: Vec<LineTypeElement>,
 }
 
 /// Yazı stili (STYLE tablosu).
@@ -210,6 +229,12 @@ pub const FLAG_DERIVED: u8 = 4;
 pub const FLAG_DELETED: u8 = 8;
 /// Kilitli nesne: değiştirilmez. Yalnız proje dosyasında saklanır.
 pub const FLAG_LOCKED: u8 = 16;
+/// katmanı donuk; yalnız düzenleyici koyar
+pub const FLAG_FROZEN: u8 = 32;
+/// [`EntityTable::set_transparency`]: bloktan
+pub const BY_BLOCK: i8 = -1;
+/// Kullanıcı alanı: ad, değer.
+pub type Datum = (String, String);
 
 /// Bütün nesnelerin ortak özellikleri.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -281,6 +306,8 @@ pub struct EntityTable {
     tag: HashMap<u32, NameId>,
     elevation: HashMap<u32, f64>,
     order: HashMap<u32, i32>,
+    transparency: HashMap<u32, i8>,
+    data: HashMap<u32, Box<[Datum]>>,
 }
 
 impl Default for EntityTable {
@@ -311,6 +338,8 @@ impl Default for EntityTable {
             tag: HashMap::new(),
             elevation: HashMap::new(),
             order: HashMap::new(),
+            transparency: HashMap::new(),
+            data: HashMap::new(),
         }
     }
 }
@@ -437,6 +466,8 @@ impl EntityTable {
         self.tag.retain(|k, _| old(k));
         self.elevation.retain(|k, _| old(k));
         self.order.retain(|k, _| old(k));
+        self.transparency.retain(|k, _| old(k));
+        self.data.retain(|k, _| old(k));
     }
     /// Yazıyı, kendisinden önceki blok yerleşiminin özniteliği yapar.
     pub fn set_tag(&mut self, id: u32, tag: NameId) {
@@ -449,6 +480,33 @@ impl EntityTable {
     /// Çizim sırası düzeyi: büyük olan üstte çizilir; verilmeyen 0'dır.
     pub fn set_order(&mut self, id: u32, level: i32) {
         self.order.insert(id, level);
+    }
+    /// Yüzde saydam (0–90) ya da [`BY_BLOCK`]; verilmeyen katmandan alır.
+    pub fn set_transparency(&mut self, id: u32, v: i8) {
+        self.transparency.insert(id, v);
+    }
+    /// Saydamlığı ya da kullanıcı alanı olan nesne var mı?
+    pub fn has_own(&self) -> bool {
+        !self.transparency.is_empty() || !self.data.is_empty()
+    }
+    /// Kullanıcı alanları: ad, değer.
+    pub fn set_data(&mut self, id: u32, v: Vec<Datum>) {
+        self.data.insert(id, v.into());
+    }
+    /// `layer`'daki (adlar tablosunun sırasıyla) nesneler donar ya da çözülür; değişenleri verir.
+    pub fn set_frozen(&mut self, layer: &[bool], frozen: bool) -> Vec<u32> {
+        let mut out = vec![];
+        for (i, l) in self.layer.iter().enumerate() {
+            if layer.get(l.0 as usize).copied().unwrap_or(false) && (self.flags[i] & FLAG_FROZEN != 0) != frozen {
+                self.flags[i] ^= FLAG_FROZEN;
+                out.push(i as u32);
+            }
+        }
+        out
+    }
+    pub fn set_frozen_one(&mut self, id: u32, frozen: bool) {
+        let f = &mut self.flags[id as usize];
+        *f = if frozen { *f | FLAG_FROZEN } else { *f & !FLAG_FROZEN };
     }
     /// Bütün nesneler 0 düzeyinde mi?
     pub fn is_flat(&self) -> bool {
@@ -500,9 +558,16 @@ impl<'a> EntRef<'a> {
     pub fn is_paper(&self) -> bool {
         self.t.flags[self.i] & FLAG_PAPER != 0
     }
-    /// Gizli ya da silinmiş.
+    /// Gizli, silinmiş ya da donuk: çizime ve hesaplara girmez.
     pub fn is_hidden(&self) -> bool {
+        self.t.flags[self.i] & (FLAG_HIDDEN | FLAG_DELETED | FLAG_FROZEN) != 0
+    }
+    /// Gizli ya da silinmiş; donuk nesne yaşar.
+    pub fn is_gone(&self) -> bool {
         self.t.flags[self.i] & (FLAG_HIDDEN | FLAG_DELETED) != 0
+    }
+    pub fn is_frozen(&self) -> bool {
+        self.t.flags[self.i] & FLAG_FROZEN != 0
     }
     pub fn is_deleted(&self) -> bool {
         self.t.flags[self.i] & FLAG_DELETED != 0
@@ -560,6 +625,13 @@ impl<'a> EntRef<'a> {
     /// Bkz. [`EntityTable::set_order`].
     pub fn order(&self) -> i32 {
         self.t.order.get(&(self.i as u32)).copied().unwrap_or(0)
+    }
+    /// Bkz. [`EntityTable::set_transparency`].
+    pub fn transparency(&self) -> Option<i8> {
+        self.t.transparency.get(&(self.i as u32)).copied()
+    }
+    pub fn data(&self) -> &'a [Datum] {
+        self.t.data.get(&(self.i as u32)).map_or(&[], |d| d)
     }
     /// Sayılar; düzen için bkz. [`Kind`].
     pub fn f(&self) -> &'a [f64] {
@@ -626,8 +698,6 @@ pub struct Document {
     name_index: HashMap<String, NameId>,
     pub layers: Vec<Layer>,
     layer_index: HashMap<String, u32>,
-    /// dondurulmuş katmanlar (büyük harf): bu katmandaki blok yerleşimi içeriğiyle birlikte gizlenir
-    pub frozen: HashSet<String>,
     line_types: Vec<LineType>,
     line_type_index: HashMap<String, u32>,
     /// STYLE ve LTYPE tabloları, dosyadaki haliyle; ad anahtarı [`crate::text::sym_key`]
@@ -665,7 +735,6 @@ impl Default for Document {
             name_index: HashMap::new(),
             layers: vec![],
             layer_index: HashMap::new(),
-            frozen: HashSet::new(),
             line_types: vec![],
             line_type_index: HashMap::new(),
             styles: vec![],
@@ -689,8 +758,12 @@ impl Document {
     /// Yalnız karşılaştırma içindir.
     pub fn reduce(&mut self) {
         self.reduced = true;
+        self.line_type_records.iter_mut().for_each(|l| l.elements.clear());
+        self.layers.iter_mut().for_each(|l| l.more = LayerMore { frozen: l.more.frozen, ..LayerMore::default() });
         for t in [&mut self.entities, &mut self.block_entities] {
             t.widths.clear();
+            t.transparency.clear();
+            t.data.clear();
             for k in (0..t.len()).filter(|k| t.kind[*k] == Kind::Spline) {
                 t.i[t.i_at[k] as usize + 4] = 0;
             }
@@ -712,6 +785,10 @@ impl Document {
         &self.names
     }
 
+    /// Katmanın sırası (büyük/küçük harf ayrımsız).
+    pub fn layer_id(&self, name: &str) -> Option<usize> {
+        self.layer_index.get(&name.to_uppercase()).map(|k| *k as usize)
+    }
     /// Katman (büyük/küçük harf ayrımsız); yoksa `new` ile eklenir.
     pub fn layer_or_insert(&mut self, name: &str, new: impl FnOnce() -> Layer) -> usize {
         let layers = &mut self.layers;
@@ -720,26 +797,38 @@ impl Document {
             u(layers.len()) - 1
         }) as usize
     }
-    /// Katmanın adını, nesneleriyle (blokların içindekiler de) birlikte değiştirir. Yeni ad başka katmanınsa ya da eskisi yoksa yanlış.
-    pub fn rename_layer(&mut self, old: &str, new: &str) -> bool {
-        let (from, to) = (old.to_uppercase(), new.to_uppercase());
-        let Some(k) = self.layer_index.get(&from).copied() else { return false };
-        if from != to && self.layer_index.contains_key(&to) {
+    /// Katmanların adını, nesneleriyle (blokların içindekiler de) birlikte ve hep birden değiştirir: iki ad yer değiştirebilir.
+    /// Aynı ada düşen iki katman kalacaksa yanlış.
+    pub fn rename_layers(&mut self, list: &[(usize, String)]) -> bool {
+        let mut key: Vec<String> = self.layers.iter().map(|l| l.name.to_uppercase()).collect();
+        let mut to: HashMap<String, NameId> = HashMap::new();
+        for (k, new) in list {
+            let id = self.intern(new);
+            to.insert(std::mem::replace(&mut key[*k], new.to_uppercase()), id);
+        }
+        let index: HashMap<String, u32> = key.into_iter().enumerate().map(|(i, n)| (n, u(i))).collect();
+        if index.len() != self.layers.len() {
             return false;
         }
         // büyük/küçük harfi ayrı yazılmış adlar da aynı katmandır
-        let was: HashSet<NameId> = self.names.iter().enumerate().filter(|n| n.1.to_uppercase() == from).map(|n| NameId(u(n.0))).collect();
-        let id = self.intern(new);
+        let of: Vec<Option<NameId>> = self.names.iter().map(|n| to.get(&n.to_uppercase()).copied()).collect();
         for t in [&mut self.entities, &mut self.block_entities] {
-            t.layer.iter_mut().filter(|l| was.contains(l)).for_each(|l| *l = id);
+            for l in &mut t.layer {
+                if let Some(id) = of.get(l.0 as usize).copied().flatten() {
+                    *l = id;
+                }
+            }
         }
-        self.layer_index.remove(&from);
-        self.layer_index.insert(to.clone(), k);
-        if self.frozen.remove(&from) {
-            self.frozen.insert(to);
+        self.layer_index = index;
+        for (k, new) in list {
+            self.layers[*k].name.clone_from(new);
         }
-        self.layers[k as usize].name = new.into();
         true
+    }
+    /// Blok tanımlarında kullanılan katmanlar ([`Document::layers`] sırası).
+    pub fn layers_in_blocks(&self) -> HashSet<usize> {
+        let ids: HashSet<NameId> = self.block_entities.layer.iter().copied().collect();
+        ids.iter().filter_map(|n| self.layer_id(self.name(*n)?)).collect()
     }
     /// "0" katmanı her çizimde vardır.
     pub fn ensure_layer0(&mut self) {
@@ -751,6 +840,7 @@ impl Document {
             saved: LayerState::default(),
             linetype: None,
             locked: false,
+            more: LayerMore::default(),
         });
     }
 
@@ -765,6 +855,7 @@ impl Document {
             saved: LayerState { color, ..Default::default() },
             linetype: None,
             locked: false,
+            more: LayerMore::default(),
         });
         self.intern(name)
     }

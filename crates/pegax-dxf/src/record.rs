@@ -21,6 +21,8 @@ pub mod extra {
     pub const CONTROL_Z: i32 = 100_030;
     pub const FIT_Z: i32 = 100_031;
     pub const WIDTH: i32 = 100_043;
+    /// Kullanıcı alanı, `ad=değer`; nesne başına birden çok olur.
+    pub const DATA: i32 = 101_000;
 }
 
 /// Kayıt çıkışı: `g(0, tür)` yeni kayıt başlatır. DXF dışındaki okuyucular (DWG, NCZ) metin üretmeden buraya yazar.

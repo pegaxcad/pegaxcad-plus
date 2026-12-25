@@ -4,7 +4,7 @@
 //! bırakılır. Büyük çizimde nesneler iki kez (burada ve belgede) bellekte durmaz.
 
 use crate::file::File;
-use crate::object::{BlockHeader, Common, Dict, Ent, HatchData, LType, Layer, Object, Record, SpatialFilter, Style, Type, V};
+use crate::object::{BlockHeader, Common, Dict, Ent, HatchData, LType, Layer, Object, Record, SpatialFilter, Style, Type, Xdata, V};
 use pegax_dxf::{extra, Sink};
 use pegax_geom::math::to_degrees;
 use std::collections::HashMap;
@@ -66,6 +66,7 @@ struct Tables {
     ltypes: Table<LType>,
     blocks: Table<BlockHeader>,
     dicts: HashMap<u64, Dict>,
+    apps: HashMap<u64, String>,
     filters: HashMap<u64, SpatialFilter>,
     /// BLOCK_HEADER → BLOCK varlığındaki ad
     block_names: HashMap<u64, String>,
@@ -81,6 +82,7 @@ impl Tables {
             }
             Record::Style(_) | Record::LType(_) => {}
             Record::Block(b) => self.blocks.insert(h, b),
+            Record::App(n) => drop(self.apps.insert(h, n)),
             Record::Dict(d) => drop(self.dicts.insert(h, d)),
             Record::Filter(f) => drop(self.filters.insert(h, f)),
         }
@@ -100,6 +102,11 @@ impl Tables {
         } else {
             n
         }
+    }
+
+    /// `app` uygulamasının genişletilmiş verisi.
+    fn xdata<'x>(&'x self, list: &'x [(u64, Xdata)], app: &'x str) -> impl Iterator<Item = &'x Xdata> {
+        list.iter().filter(move |x| self.apps.get(&x.0).is_some_and(|n| n.eq_ignore_ascii_case(app))).map(|x| &x.1)
     }
 
     /// INSERT'in XCLIP sınırı: uzantı sözlüğü → ACAD_FILTER → SPATIAL.
@@ -271,6 +278,22 @@ impl<S: Sink> Writer<'_, S> {
             if l.lineweight >= 0 {
                 self.out.extra(extra::LAYER_LINEWEIGHT, &l.lineweight.to_string());
             }
+            if l.no_plot {
+                self.out.extra(290, "0");
+            }
+            for app in ["AcCmTransparency", "AcAecLayerStandard"] {
+                let list: Vec<&Xdata> = t.xdata(&l.xdata, app).collect();
+                if !list.is_empty() {
+                    self.out.extra(1001, app);
+                }
+                for x in list {
+                    match x {
+                        Xdata::Text(s) => self.out.extra(1000, s),
+                        Xdata::Int(v) => self.out.extra(1071, &v.to_string()),
+                        Xdata::Other => {}
+                    }
+                }
+            }
         }
         self.s(0, "ENDTAB");
         if !t.styles.items.is_empty() {
@@ -406,6 +429,16 @@ impl<S: Sink> Writer<'_, S> {
         }
         if (c.lt_scale - 1.0).abs() > 1e-9 && c.lt_scale > 0.0 {
             self.d(48, c.lt_scale);
+        }
+        if let Some(v) = c.transparency {
+            self.out.extra(440, &v.to_string());
+        }
+        for x in self.t.xdata(&c.xdata, "PEGAXCAD") {
+            match x {
+                Xdata::Text(s) => self.out.extra(extra::DATA, s),
+                Xdata::Int(v) => self.out.extra(440, &v.to_string()),
+                Xdata::Other => {}
+            }
         }
     }
     fn color(&mut self, c: &Common) {

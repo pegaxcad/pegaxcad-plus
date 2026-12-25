@@ -109,3 +109,34 @@ fn plan_follows_edits() {
     w.edit(serde_json::from_value(json!({ "cmd": "undo" })).unwrap()).unwrap();
     assert_eq!(plot(&w, "plan", json!({}), None), Err("plot_empty".into()));
 }
+
+/// T8.01, T8.05: yazdırılmayan, kapalı ve donuk katman kâğıda girmez; saydamlık kâğıtta da vardır.
+#[test]
+fn layers_on_paper() {
+    let w = Work::blank().0;
+    let edit = |v: Value| w.edit(serde_json::from_value(v).unwrap()).unwrap();
+    for (layer, x) in [("A", 300.0), ("B", 600.0), ("C", 900.0)] {
+        edit(json!({ "cmd": "add", "layer": layer, "shapes": [{ "kind": "path", "points": [[0, 0, 0, 0], [x, 0, 0, 0]] }] }));
+    }
+    let fit = |visible: Value| {
+        let task =
+            json!({ "module": "plot", "path": null, "job": { "view": "plan", "settings": {}, "visible": visible, "words": words() } });
+        w.run(serde_json::from_value(task).unwrap()).unwrap()["fit"].clone()
+    };
+    let all = fit(json!([])).as_f64().unwrap();
+    assert!(all > fit(json!([true, true, true, false])).as_f64().unwrap());
+    edit(json!({ "cmd": "layer", "name": "C", "plot": false }));
+    assert_eq!(fit(json!([])), fit(json!([true, true, true, false])));
+    edit(json!({ "cmd": "layer", "name": "B", "frozen": true }));
+    assert_eq!(fit(json!([])), 1000.0);
+    let path = std::env::temp_dir().join(format!("pegax-saydam-{}.pdf", std::process::id()));
+    let faded = |w: &Work| {
+        plot(w, "plan", json!({}), Some(&path)).unwrap();
+        let bytes = std::fs::read(&path).unwrap();
+        std::fs::remove_file(&path).unwrap();
+        String::from_utf8_lossy(&bytes).contains("/A60 ")
+    };
+    assert!(!faded(&w));
+    edit(json!({ "cmd": "layer", "name": "A", "transparency": 40 }));
+    assert!(faded(&w));
+}

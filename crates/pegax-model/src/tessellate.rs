@@ -1,7 +1,7 @@
 //! Belge → ekran verisi. Şartname: `DxfParser.kt` › `Parser.emit` ve yardımcıları.
 
 use crate::color::{aci, true_color, WHITE};
-use crate::document::{Document, EntRef, EntityTable, Kind, LineType, NameId};
+use crate::document::{Document, EntRef, EntityTable, Kind, LineType, NameId, BY_BLOCK};
 use crate::drawing::*;
 use crate::mtext;
 use crate::text::trim;
@@ -47,7 +47,7 @@ pub fn tessellate(doc: &Document, opt: Options) -> Drawing {
 pub fn tessellate_some(doc: &Document, opt: Options, ids: impl IntoIterator<Item = usize>, origin: Option<[f64; 2]>) -> Drawing {
     let mut t = Tess::new(doc, opt);
     t.origin = origin;
-    t.emit(&doc.entities, ids, &Affine::IDENTITY, &Inherited { color: None, layer: None, lw: 0, lt: None }, 0);
+    t.emit(&doc.entities, ids, &Affine::IDENTITY, &Inherited { color: None, layer: None, lw: 0, lt: None, alpha: 255 }, 0);
     t.finish()
 }
 
@@ -59,6 +59,8 @@ struct Style {
     lw: i32,
     lt: Option<u32>,
     lts: f64,
+    /// renginin opaklığı, 0–255
+    alpha: i32,
 }
 
 /// Blok yerleşiminden içeriğe geçen özellikler.
@@ -67,6 +69,12 @@ struct Inherited {
     layer: Option<u32>,
     lw: i32,
     lt: Option<u32>,
+    alpha: i32,
+}
+
+/// Yüzde saydamlıktan opaklık.
+fn alpha(percent: f64) -> i32 {
+    (255.0 * (1.0 - percent.clamp(0.0, 90.0) / 100.0)).round() as i32
 }
 
 /// Belgedeki katman adının çizimdeki karşılığı.
@@ -114,10 +122,14 @@ struct Pattern {
 struct Tess<'a> {
     doc: &'a Document,
     opt: Options,
+    /// donuk katman var
+    frozen: bool,
     layers: Vec<DrawLayer>,
     layer_index: HashMap<String, u32>,
     /// katman sırası → çizgi tipi
     layer_lt: Vec<Option<u32>>,
+    /// katman sırası → opaklık
+    layer_alpha: Vec<i32>,
     names: Vec<NameInfo>,
     lt_refs: Vec<LtRef>,
     zero: NameInfo,
@@ -179,7 +191,9 @@ impl<'a> Tess<'a> {
         Tess {
             doc,
             opt,
+            frozen: doc.layers.iter().any(|l| l.more.frozen),
             layer_lt: doc.layers.iter().map(|l| l.linetype.as_deref().and_then(|n| doc.line_type_id(&n.to_uppercase()))).collect(),
+            layer_alpha: doc.layers.iter().map(|l| alpha(l.more.transparency as f64)).collect(),
             layers,
             layer_index,
             names: doc.names().iter().map(|n| NameInfo { layer: None, is_zero: n == "0" }).collect(),
@@ -210,6 +224,9 @@ impl<'a> Tess<'a> {
         }
     }
 
+    fn is_frozen(&self, id: NameId) -> bool {
+        self.frozen && self.doc.name(id).and_then(|n| self.doc.layer_id(n)).is_some_and(|k| self.doc.layers[k].more.frozen)
+    }
     /// Çizimdeki katman; tabloda yoksa ilk kullanımda eklenir (beyaz, görünür).
     fn layer(&mut self, id: NameId) -> (u32, bool) {
         let info = if id == NameId::NONE { self.zero } else { self.names[id.0 as usize] };
@@ -229,8 +246,9 @@ impl<'a> Tess<'a> {
     }
 
     /// Nesnenin görünümü; çizilmeyecekse `None`.
-    fn style(&mut self, e: &EntRef, inh: &Inherited) -> Option<Style> {
-        if e.is_hidden() && !(self.opt.deleted && e.is_deleted()) {
+    fn style(&mut self, e: &EntRef, inh: &Inherited, depth: u32) -> Option<Style> {
+        // sayım için istenen nesne donuk da olabilir
+        if if self.opt.deleted { e.is_gone() && !e.is_deleted() } else { e.is_hidden() } {
             return None;
         }
         let (own, zero) = self.layer(e.layer());
@@ -259,7 +277,18 @@ impl<'a> Tess<'a> {
             LtRef::ByBlock => inh.lt,
             LtRef::Fixed(l) => l,
         };
-        Some(Style { color, layer, lw, lt, lts: e.linetype_scale() })
+        // donuk katmandaki blok içeriği de çizilmez (hakem çizer)
+        if depth > 0 && !self.doc.reduced && !self.opt.deleted && self.is_frozen(e.layer()) {
+            return None;
+        }
+        let layer_alpha = self.layer_alpha.get(own as usize).copied().unwrap_or(255);
+        let alpha = match e.transparency() {
+            Some(BY_BLOCK) => inh.alpha,
+            Some(v) => alpha(v as f64),
+            None if from_block => inh.alpha,
+            None => layer_alpha,
+        };
+        Some(Style { color: color & 0xFF_FFFF | alpha << 24, layer, lw, lt, lts: e.linetype_scale(), alpha })
     }
 
     fn emit(&mut self, table: &'a EntityTable, range: impl IntoIterator<Item = usize>, tf: &Affine, inh: &Inherited, depth: u32) {
@@ -272,7 +301,7 @@ impl<'a> Tess<'a> {
             if e.is_paper() {
                 continue;
             }
-            if let Some(st) = self.style(&e, inh) {
+            if let Some(st) = self.style(&e, inh, depth) {
                 self.entity(&e, tf, &st, inh.lt, depth);
             }
         }
@@ -393,7 +422,7 @@ impl<'a> Tess<'a> {
             Kind::Text | Kind::Attrib => self.text(f, ints, e.str(0).unwrap_or(""), &tfo, st),
             Kind::MText => self.mtext(f, ints, e.str(0).unwrap_or(""), &tfo, st),
             Kind::Insert => {
-                let frozen = self.doc.name(e.layer()).is_some_and(|n| self.doc.frozen.contains(&n.to_uppercase()));
+                let frozen = !self.opt.deleted && self.is_frozen(e.layer());
                 if !frozen {
                     self.insert(e, flip, &tfo, st, depth);
                 }
@@ -414,7 +443,7 @@ impl<'a> Tess<'a> {
                 let doc = self.doc;
                 if let Some(b) = e.str(0).and_then(|n| doc.block(n)).filter(|_| depth < 10) {
                     // hakemle aynı: ölçünün kendi çizgi tipi içeriğe geçmez, çevredeki yerleşiminki geçer
-                    let inh = Inherited { color: Some(st.color), layer: Some(st.layer), lw: st.lw, lt: block_lt };
+                    let inh = Inherited { color: Some(st.color), layer: Some(st.layer), lw: st.lw, lt: block_lt, alpha: st.alpha };
                     self.emit(&doc.block_entities, b.entities.start as usize..b.entities.end as usize, tf, &inh, depth + 1);
                 }
             }
@@ -724,7 +753,7 @@ impl<'a> Tess<'a> {
             });
             self.group = self.refs.len() as i32 - 1;
         }
-        let inh = Inherited { color: Some(st.color), layer: Some(st.layer), lw: st.lw, lt: st.lt };
+        let inh = Inherited { color: Some(st.color), layer: Some(st.layer), lw: st.lw, lt: st.lt, alpha: st.alpha };
         for ci in 0..cols {
             for ri in 0..rows {
                 let mut m = base.then(&Affine::translate(ci as f64 * cs, ri as f64 * rs)).then(&tail);
@@ -750,10 +779,9 @@ impl<'a> Tess<'a> {
         let Some(h) = e.hatch() else { return };
         // gradyan dolgu: ilk rengiyle düz dolgu
         let mut st = h.grad_color.map_or(*st, |color| Style { color, lt: None, lts: 1.0, ..*st });
-        if h.transparency > 0.0 {
-            let alpha = (255.0 * (1.0 - h.transparency.min(90.0) / 100.0)).round() as i32;
-            st.color = st.color & 0xFF_FFFF | alpha << 24;
-        }
+        // nesnenin kendi saydamlığı taramanınkinden önce gelir
+        let a = if h.transparency > 0.0 && e.transparency().is_none() { alpha(h.transparency) } else { st.alpha };
+        st.color = st.color & 0xFF_FFFF | a << 24;
         let st = &st;
         if h.solid {
             h.loops.iter().for_each(|p| self.fill(p, flip, tf, st, true, false));

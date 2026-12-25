@@ -2,6 +2,7 @@
 
 use pegax_edit::{blank, transform, Editor, Request};
 use pegax_geom::Affine;
+use pegax_model::tessellate::Options;
 use pegax_model::{Document, Drawing, Entity, Kind};
 use serde_json::{json, Value};
 use std::collections::HashSet;
@@ -237,6 +238,9 @@ fn pieces(list: &[(&Drawing, Option<pegax_edit::Hidden>)]) -> ([usize; 2], u64) 
     (n, sum)
 }
 
+/// Ekrandaki çizimin seçenekleri: donuk katmandaki blok içeriği de çizilmez.
+const SCREEN: Options = Options { line_types: true, by_index: false, deleted: false, clip: None, guides: true };
+
 /// Gerçek çizimlerde: taşı, sil, aynala, geri al. Ekrandaki (gizlenen + eklenen) hal her adımda baştan üretilenle aynıdır.
 #[test]
 fn screen_matches_rebuild() {
@@ -262,11 +266,19 @@ fn screen_matches_rebuild() {
             if big && !matches!(what, "aynalama" | "geri alma") {
                 return;
             }
-            let now = pegax_model::tessellate(e.doc(), Default::default());
+            let now = pegax_model::tessellate(e.doc(), SCREEN);
             let (a, b) = (pieces(&[(&d, Some(e.hidden())), (&e.additions(), None)]).0, pieces(&[(&now, None)]).0);
             // çizgi tipi yazılarının eşiği bütün çizime bakar: yazı sayısı azıcık ayrılabilir
             assert_eq!(a[0], b[0], "{n} {what}");
-            let counts: Vec<u32> = now.layers.iter().map(|l| l.count).collect();
+            // donuk katmanın sayısı, çözülmüş çizimdekidir
+            let thawed = e.doc().layers.iter().any(|l| l.more.frozen).then(|| {
+                let mut d = e.doc().clone();
+                d.layers.iter_mut().for_each(|l| l.more.frozen = false);
+                let all = vec![true; d.names().len()];
+                d.entities.set_frozen(&all, false);
+                pegax_model::tessellate(&d, SCREEN)
+            });
+            let counts: Vec<u32> = thawed.as_ref().unwrap_or(&now).layers.iter().map(|l| l.count).collect();
             assert_eq!(e.counts(), counts, "{n} {what}: katman sayıları");
         };
         let start = pieces(&[(&d, None)]);
@@ -288,8 +300,8 @@ fn screen_matches_rebuild() {
         let (mut f, _) = Editor::new(open(&n));
         assert_eq!(f.restore(&c, true), 0);
         assert_eq!(
-            pieces(&[(&pegax_model::tessellate(f.doc(), Default::default()), None)]),
-            pieces(&[(&pegax_model::tessellate(e.doc(), Default::default()), None)]),
+            pieces(&[(&pegax_model::tessellate(f.doc(), SCREEN), None)]),
+            pieces(&[(&pegax_model::tessellate(e.doc(), SCREEN), None)]),
             "{n}: proje"
         );
         assert!(!f.undo());
@@ -489,7 +501,7 @@ fn draw_order() {
     f.restore(&c, true);
     assert_eq!(xs(&f), [2.0, 1.0, 0.0]);
     // ekran verisinde her düzey ayrı kovadadır
-    let mut levels: Vec<i32> = pegax_model::tessellate(e.doc(), Default::default()).buckets.iter().map(|b| b.level).collect();
+    let mut levels: Vec<i32> = pegax_model::tessellate(e.doc(), SCREEN).buckets.iter().map(|b| b.level).collect();
     levels.sort_unstable();
     assert_eq!(levels, [-1, 0, 1]);
 }

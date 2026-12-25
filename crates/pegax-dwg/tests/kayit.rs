@@ -153,3 +153,56 @@ fn damaged_input_never_panics() {
         assert!(saved > 20, "{name}: {saved}");
     }
 }
+
+/// Hakemin bilmedikleri: katmanın donukluğu, yazdırılmazlığı, saydamlığı ve açıklaması; nesnenin saydamlığı ve ek verisi; yazılı
+/// çizgi tipi ve genel ölçek. DXF grupları AutoCAD'in yazdığı biçimdedir.
+#[test]
+fn layer_and_entity_extras_survive() {
+    use pegax_model::{LineType, LineTypeElement, LineTypeRecord};
+    let mut doc = dxf(
+        "0 LAYER 2 ÇİT 62 1 70 1 290 0 1001 AcAecLayerStandard 1000 std 1000 Bahçe_çiti_ş 1001 AcCmTransparency 1071 33554559 \
+         0 LAYER 2 AÇIK 62 -2 70 0",
+        "",
+        "0 LINE 8 AÇIK 10 0 20 0 11 9 21 0 440 33554636 1001 PEGAXCAD 1000 malik=Ali_Işık 1000 not=a=b \
+         0 LINE 8 ÇİT 10 0 20 1 11 9 21 1 440 16777216 0 LINE 8 0 10 0 20 2 11 9 21 2",
+    );
+    let part = |len: f64, text: Option<&str>| LineTypeElement {
+        len,
+        flags: if text.is_some() { 2 } else { 0 },
+        scale: 3.0,
+        rot: 0.0,
+        dx: 0.7,
+        dy: -1.1,
+        text: text.map(str::to_owned),
+    };
+    let elements = vec![part(10.0, None), part(-3.0, Some("x"))];
+    doc.set_line_type(LineType { name: "CIT".into(), total: 13.0, elements: elements.clone() });
+    doc.line_type_records.push(LineTypeRecord {
+        name: "CIT".into(),
+        description: String::new(),
+        total: 13.0,
+        dashes: vec![10.0, -3.0],
+        elements,
+    });
+    doc.linetype_scale = 2.5;
+    let check = |d: &Document| {
+        let l = |n: &str| &d.layers[d.layer_id(n).unwrap()];
+        let m = &l("ÇİT").more;
+        // 127/255 opaklık: yarı saydam
+        assert_eq!((m.frozen, m.no_plot, m.transparency, m.description.as_str()), (true, true, 50, "Bahçe çiti ş"));
+        let m = &l("AÇIK").more;
+        assert_eq!((m.frozen, m.off, m.no_plot, m.transparency, l("AÇIK").visible), (false, true, false, 0, false));
+        let e: Vec<_> = d.entities.iter().collect();
+        assert_eq!(e.iter().map(|e| e.transparency()).collect::<Vec<_>>(), [Some(20), Some(-1), None]);
+        assert_eq!(e[0].data(), [("malik".to_string(), "Ali Işık".to_string()), ("not".to_string(), "a=b".to_string())]);
+        assert!(e[1].data().is_empty());
+        let t = &d.line_types()[d.line_type_id("CIT").unwrap() as usize];
+        let x = &t.elements[1];
+        assert_eq!((t.total, x.text.as_deref(), x.flags & 2, x.scale, x.dx, x.dy), (13.0, Some("x"), 2, 3.0, 0.7, -1.1));
+        assert_eq!(d.linetype_scale, 2.5);
+    };
+    check(&doc);
+    let (_, once) = save(&doc);
+    check(&once);
+    check(&save(&once).1);
+}

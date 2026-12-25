@@ -162,7 +162,7 @@ fn finite(v: f64) -> f64 {
 }
 
 /// CP1254; denetim karakteri boşluk, kod sayfasında olmayan karakter `\U+XXXX` (UTF-16 birimi başına) olur.
-fn encode_1254(s: &str) -> std::borrow::Cow<'_, [u8]> {
+pub fn encode_1254(s: &str) -> std::borrow::Cow<'_, [u8]> {
     if s.bytes().all(|b| matches!(b, 32..=127)) {
         return s.as_bytes().into();
     }

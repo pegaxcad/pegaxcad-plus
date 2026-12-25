@@ -308,7 +308,9 @@ pub fn compare(path: &Path, inputs: &[PathBuf]) -> Result<bool, String> {
     let text = std::fs::read_to_string(path).map_err(|e| e.to_string())?;
     let mut c = Check { lines: text.lines(), rnd: Random::new(7), at: 0, values: BTreeMap::new(), differences: 0, context: String::new() };
     for f in inputs {
-        let doc = pegax_io::read_file(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        let mut doc = pegax_io::read_file(f).map_err(|e| format!("{}: {e}", f.display()))?;
+        // donuk katmandaki blok içeriğini hakem de okur
+        doc.reduce();
         let d = pegax_model::tessellate(&doc, Default::default());
         let name = f.file_name().unwrap_or_default().to_string_lossy().into_owned();
         if let Some(t) = &d.tin {

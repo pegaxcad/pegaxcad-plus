@@ -70,7 +70,8 @@ impl Editor {
             more.extend(gone.iter().filter(|i| self.alive(**i)));
             more.extend(self.origins.iter().filter(|(i, r)| gone.contains(r) && self.alive(**i)).map(|(i, _)| *i));
         }
-        ids.iter().copied().filter(|i| self.alive(*i)).chain(more.into_iter().filter(|i| !had.contains(i))).collect()
+        let all = ids.iter().copied().filter(|i| self.alive(*i)).chain(more.into_iter().filter(|i| !had.contains(i)));
+        all.filter(|i| !self.doc.entities.get(*i as usize).is_frozen()).collect()
     }
     /// Seçime, üyelerinin gruplarını katar.
     pub fn with_groups(&self, ids: Vec<u32>) -> Vec<u32> {

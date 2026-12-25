@@ -1,0 +1,58 @@
+[
+  {
+    "name": "KGM (yol)",
+    "description": "Düzenlenebilir başlangıç; kurumun resmî katman listesi değildir.",
+    "byLayer": true,
+    "layers": [
+      {"name": "YOL_EKSEN", "color": 16711680, "description": "Yol ekseni", "linetype": "CENTER", "lineweight": 35, "aliases": ["eksen", "yol ekseni", "axis"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "YOL_KENAR", "color": 16777215, "description": "Platform kenarı", "linetype": "Continuous", "lineweight": 25, "aliases": ["yol kenari", "platform*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "YOL_SEV", "color": 40960, "description": "Şev çizgileri", "linetype": "Continuous", "lineweight": 13, "aliases": ["sev*"]},
+      {"name": "YOL_KM", "color": 16776960, "description": "Kilometre yazıları ve çizgileri", "linetype": "Continuous", "lineweight": 18, "aliases": ["km", "kilometre*"]},
+      {"name": "YOL_SOME", "color": 65535, "description": "Some noktaları ve teğetler", "linetype": "DASHED", "lineweight": 13, "aliases": ["some*"]},
+      {"name": "YOL_PALYE", "color": 8421376, "description": "Palye çizgileri", "linetype": "Continuous", "lineweight": 13, "aliases": ["palye*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "YOL_KAMULASTIRMA", "color": 16711935, "description": "Kamulaştırma sınırı", "linetype": "SINIR", "lineweight": 50, "aliases": ["kamulastirma*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "YOL_BORDUR", "color": 12632256, "description": "Bordür", "linetype": "Continuous", "lineweight": 18, "aliases": ["bordur*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "YOL_CIZGI", "color": 16777215, "description": "Yatay işaretleme", "linetype": "AYIRICI", "lineweight": 25, "aliases": ["yatay isaret*", "serit*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "SANAT_YAPISI", "color": 16744448, "description": "Menfez, köprü, istinat duvarı", "linetype": "Continuous", "lineweight": 35, "aliases": ["menfez*", "kopru*", "istinat*"]},
+      {"name": "ESYUKSELTI_ANA", "color": 10506240, "description": "Ana eş yükselti eğrisi", "linetype": "Continuous", "lineweight": 25, "aliases": ["ana egri*", "tesviye ana*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "ESYUKSELTI_ARA", "color": 12615744, "description": "Ara eş yükselti eğrisi", "linetype": "Continuous", "lineweight": 9, "aliases": ["ara egri*", "tesviye ara*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "NOKTA_*", "color": 16777215, "description": "Ölçü noktaları", "linetype": "Continuous", "lineweight": -3}
+    ]
+  },
+  {
+    "name": "TKGM (kadastro)",
+    "description": "Düzenlenebilir başlangıç; kurumun resmî katman listesi değildir.",
+    "byLayer": true,
+    "layers": [
+      {"name": "PARSEL", "color": 16777215, "description": "Parsel sınırı", "linetype": "Continuous", "lineweight": 25, "aliases": ["parsel sinir*", "parseller"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "PARSEL_NO", "color": 16776960, "description": "Parsel numarası", "linetype": "Continuous", "lineweight": 18, "aliases": ["parselno", "parsel yazi*"], "kinds": ["Text", "MText", "Attrib"]},
+      {"name": "ADA", "color": 16711680, "description": "Ada sınırı", "linetype": "Continuous", "lineweight": 50, "aliases": ["ada sinir*", "adalar"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "ADA_NO", "color": 16711680, "description": "Ada numarası", "linetype": "Continuous", "lineweight": 25, "aliases": ["adano", "ada yazi*"], "kinds": ["Text", "MText", "Attrib"]},
+      {"name": "BINA", "color": 65535, "description": "Bina", "linetype": "Continuous", "lineweight": 25, "aliases": ["binalar", "yapi*"]},
+      {"name": "KROKI_CEPHE", "color": 65280, "description": "Cephe uzunlukları", "linetype": "Continuous", "lineweight": 13, "aliases": ["cephe*"], "kinds": ["Text", "MText", "Attrib"]},
+      {"name": "IRTIFAK", "color": 16711935, "description": "İrtifak hakkı alanı", "linetype": "DASHDOT", "lineweight": 25, "aliases": ["irtifak*"]},
+      {"name": "KOY_SINIRI", "color": 16744448, "description": "Köy ve mahalle sınırı", "linetype": "SINIR", "lineweight": 70, "aliases": ["koy sinir*", "mahalle sinir*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "PAFTA", "color": 8421504, "description": "Pafta çizgileri", "linetype": "Continuous", "lineweight": 13, "aliases": ["pafta*"]},
+      {"name": "POLIGON", "color": 16711680, "description": "Yer kontrol ve poligon noktaları", "linetype": "Continuous", "lineweight": -3, "aliases": ["nirengi*", "poligon*"]},
+      {"name": "CIT", "color": 40960, "description": "Çit", "linetype": "CIT", "lineweight": 13, "aliases": ["cit*", "tel orgu*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]}
+    ]
+  },
+  {
+    "name": "İller Bankası (altyapı)",
+    "description": "Düzenlenebilir başlangıç; kurumun resmî katman listesi değildir.",
+    "byLayer": true,
+    "layers": [
+      {"name": "ATIKSU_HAT", "color": 8404992, "description": "Atıksu hattı", "linetype": "Continuous", "lineweight": 35, "aliases": ["atiksu", "kanal*", "kanalizasyon*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "ATIKSU_BACA", "color": 8404992, "description": "Muayene bacası", "linetype": "Continuous", "lineweight": 25, "aliases": ["baca*"]},
+      {"name": "ATIKSU_YAZI", "color": 16776960, "description": "Çap, eğim ve kot yazıları", "linetype": "Continuous", "lineweight": 13, "kinds": ["Text", "MText", "Attrib"]},
+      {"name": "YAGMURSUYU_HAT", "color": 65535, "description": "Yağmur suyu hattı", "linetype": "DASHED", "lineweight": 35, "aliases": ["yagmursuyu", "yagmur*"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "YAGMURSUYU_IZGARA", "color": 65535, "description": "Izgara ve ağızlık", "linetype": "Continuous", "lineweight": 18, "aliases": ["izgara*"]},
+      {"name": "ICMESUYU_HAT", "color": 255, "description": "İçme suyu hattı", "linetype": "Continuous", "lineweight": 35, "aliases": ["icmesuyu", "icme suyu*", "sebeke"], "kinds": ["Line", "LwPolyline", "Polyline", "Polygon", "Arc", "Circle", "Spline", "Ellipse"]},
+      {"name": "ICMESUYU_VANA", "color": 255, "description": "Vana, hidrant ve özel parçalar", "linetype": "Continuous", "lineweight": 18, "aliases": ["vana*", "hidrant*"]},
+      {"name": "ICMESUYU_YAZI", "color": 16776960, "description": "Boru çapı ve cinsi yazıları", "linetype": "Continuous", "lineweight": 13, "kinds": ["Text", "MText", "Attrib"]},
+      {"name": "IMAR_YOL", "color": 16711680, "description": "İmar yolu", "linetype": "Continuous", "lineweight": 25, "aliases": ["imar yol*"]},
+      {"name": "IMAR_ADA", "color": 16777215, "description": "İmar adası", "linetype": "Continuous", "lineweight": 35, "aliases": ["imar ada*"]},
+      {"name": "MEVCUT_*", "color": 8421504, "description": "Var olan altyapı", "linetype": "Continuous", "lineweight": -3}
+    ]
+  }
+]

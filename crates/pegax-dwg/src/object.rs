@@ -49,6 +49,8 @@ pub enum Type {
     Layer,
     Style,
     Linetype,
+    /// genişletilmiş verinin sahibi uygulama
+    AppId,
     SpatialFilter,
     /// okunmayan varlık (3B katı, çoklu kılavuz, resim…): yalnız sayılır
     Unread,
@@ -91,6 +93,7 @@ impl Type {
             51 => Layer,
             53 => Style,
             57 => Linetype,
+            67 => AppId,
             74 => Ole2Frame,
             77 => LwPolyline,
             78 => Hatch,
@@ -141,6 +144,17 @@ pub struct Common {
     pub lt_flag: u8,
     pub ltype: u64,
     pub lt_scale: f64,
+    /// DXF 440
+    pub transparency: Option<i32>,
+    pub xdata: Vec<(u64, Xdata)>,
+}
+
+/// Genişletilmiş verinin bir parçası; önünde uygulamanın (APPID) tutamacı durur.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Xdata {
+    Text(String),
+    Int(i32),
+    Other,
 }
 
 pub enum V {
@@ -208,6 +222,8 @@ pub struct Layer {
     pub locked: bool,
     pub lineweight: i32,
     pub ltype: u64,
+    pub no_plot: bool,
+    pub xdata: Vec<(u64, Xdata)>,
 }
 
 pub struct Style {
@@ -276,6 +292,7 @@ pub enum Record {
     Layer(Layer),
     Style(Style),
     LType(LType),
+    App(String),
     Block(BlockHeader),
     Dict(Dict),
     Filter(SpatialFilter),
@@ -311,6 +328,8 @@ pub struct Object<'a> {
     /// 2007+ metin akışı; metin yoksa `None`
     tx: Option<Bits<'a>>,
     start: u64,
+    /// son okunan nesnenin genişletilmiş verisi
+    xdata: Vec<(u64, Xdata)>,
 }
 
 impl<'a> Object<'a> {
@@ -328,7 +347,7 @@ impl<'a> Object<'a> {
             o.bs()?
         };
         let Some(kind) = Type::new(kind, f) else { return Ok(None) };
-        let mut ob = Object { kind, version: f.version, cs: &f.charset, hs: o.clone(), o, tx: None, start };
+        let mut ob = Object { kind, version: f.version, cs: &f.charset, hs: o.clone(), o, tx: None, start, xdata: vec![] };
         if f.version >= Version::R2010 {
             // sırasıyla veri, metin ve tutamaç akışları; sağlama dışarıda
             ob.hs.pos = ((len as u64 - 2) * 8).checked_sub(handle_bits).ok_or(Bad("tutamaç akışı"))?;
@@ -357,7 +376,7 @@ impl<'a> Object<'a> {
         self.o.tv(self.cs)
     }
 
-    /// Tutamaç ve genişletilmiş veri (EED atlanır).
+    /// Tutamaç ve genişletilmiş veri (EED): yalnız metin ve uzun tam sayılar alınır, ötekiler atlanır.
     fn data_common(&mut self) -> Res<u64> {
         if matches!(self.version, Version::R2000 | Version::R2004 | Version::R2007) {
             self.hs.pos = self.start + self.o.rlu()?;
@@ -371,11 +390,45 @@ impl<'a> Object<'a> {
                 0 => return Ok(h),
                 n if n < 0 => return Err(Bad("geçersiz EED")),
                 n => {
-                    self.o.handle(0)?;
-                    self.o.skip_bytes(n as u64);
+                    let app = self.o.handle(0)?;
+                    let end = self.o.pos + 8 * n as u64;
+                    self.eed(app, end);
+                    self.o.pos = end;
                 }
             }
         }
+    }
+
+    /// Bilinmeyen tür görülünce kalanı bırakılır: boyu bilindiği için nesnenin gerisi yine okunur.
+    fn eed(&mut self, app: u64, end: u64) {
+        while self.o.pos < end {
+            let Ok(code) = self.o.rc() else { return };
+            let v = match code {
+                0 => self.eed_text().map(Xdata::Text),
+                2 => self.o.rc().map(|_| Xdata::Other),
+                71 => self.o.rl().map(Xdata::Int),
+                70 => self.o.rs().map(|_| Xdata::Other),
+                40..=42 => self.o.rd().map(|_| Xdata::Other),
+                _ => return,
+            };
+            match v {
+                Ok(Xdata::Other) => {}
+                Ok(v) if self.o.pos <= end => self.xdata.push((app, v)),
+                _ => return,
+            }
+        }
+    }
+    fn eed_text(&mut self) -> Res<String> {
+        if self.version.unicode() {
+            let n = self.o.rs()? as u16;
+            let v = (0..n).map(|_| Ok(self.o.rs()? as u16)).collect::<Res<Vec<u16>>>()?;
+            return Ok(String::from_utf16_lossy(&v));
+        }
+        let n = self.o.rc()?;
+        self.o.rs()?; // kod sayfası
+        let b = (0..n).map(|_| self.o.rc()).collect::<Res<Vec<u8>>>()?;
+        let t = self.cs.decode(&b);
+        Ok(if t.contains("\\U+") { pegax_model::text::unescape_unicode(&t).into_owned() } else { t })
     }
 
     /// Reaktörler; uzantı sözlüğünü döndürür.
@@ -427,7 +480,7 @@ impl<'a> Object<'a> {
             c.color = v & 0xFFF;
         }
         if v & 0x2000 != 0 {
-            self.o.bl()?; // saydamlık
+            c.transparency = Some(self.o.bl()?);
         }
         if book {
             self.hs.handle(0)?;
@@ -463,6 +516,8 @@ impl<'a> Object<'a> {
             lt_flag: 0,
             ltype: 0,
             lt_scale: 1.0,
+            transparency: None,
+            xdata: std::mem::take(&mut self.xdata),
         };
         if self.o.bit()? {
             let n = if self.since(Version::R2010) { self.o.bll()? } else { self.o.rlu()? }; // önizleme görüntüsü
@@ -531,6 +586,7 @@ impl<'a> Object<'a> {
             Type::Layer => Self::layer,
             Type::Style => Self::style,
             Type::Linetype => Self::ltype,
+            Type::AppId => |o: &mut Self| o.table_name().map(Record::App),
             Type::BlockHeader => Self::block_header,
             Type::Dictionary => Self::dictionary,
             Type::SpatialFilter => Self::spatial_filter,
@@ -555,7 +611,9 @@ impl<'a> Object<'a> {
 
     fn layer(&mut self) -> Res<Record> {
         let name = self.table_name()?;
+        let xdata = std::mem::take(&mut self.xdata);
         let (frozen, off, locked);
+        let mut no_plot = false;
         let mut lw = -3;
         if self.r14() {
             frozen = self.o.bit()?;
@@ -565,6 +623,7 @@ impl<'a> Object<'a> {
         } else {
             let f = self.o.bs()?;
             (frozen, off, locked) = (f & 1 != 0, f & 2 != 0, f & 8 != 0);
+            no_plot = f & 16 == 0;
             lw = lineweight((f >> 5 & 31) as u8);
         }
         let (color, true_color) = self.cm_color()?;
@@ -581,6 +640,8 @@ impl<'a> Object<'a> {
             locked,
             lineweight: lw,
             ltype,
+            no_plot,
+            xdata,
         }))
     }
 
@@ -887,6 +948,7 @@ impl<'a> Object<'a> {
             | Type::Layer
             | Type::Style
             | Type::Linetype
+            | Type::AppId
             | Type::SpatialFilter
             | Type::Unread => {}
         }

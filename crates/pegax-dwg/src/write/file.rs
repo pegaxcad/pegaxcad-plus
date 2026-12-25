@@ -35,7 +35,7 @@ pub fn dimension_defaults(o: &mut BitWriter) {
     o.bs(3);
 }
 
-fn header(ext: &[f64; 4], next: u64, stamp: &Stamp) -> BitWriter {
+fn header(ext: &[f64; 4], scale: f64, next: u64, stamp: &Stamp) -> BitWriter {
     let mut w = BitWriter::default();
     let o = &mut w;
     let bits = |o: &mut BitWriter, v: &str| v.bytes().for_each(|b| o.bit(b == b'1'));
@@ -53,7 +53,7 @@ fn header(ext: &[f64; 4], next: u64, stamp: &Stamp) -> BitWriter {
     shorts(o, &[1, 0]); // ATTMODE, PDMODE
     shorts(o, &[0; 5]); // USERI1–5
     shorts(o, &[8, 6, 6, 6, 6, 6, 6, 3, 70, 0, 64, 4, 0, 50]);
-    o.bds(&[1.0, 2.5, 0.05, 0.1]);
+    o.bds(&[scale, 2.5, 0.05, 0.1]); // LTSCALE, TEXTSIZE, TRACEWID, SKETCHINC
     o.bds(&[0.0; 14]);
     o.bds(&[0.5, 1.0, 1.0]);
     o.tv("acad");
@@ -188,12 +188,12 @@ fn modular(mut a: u64, b: i64) -> Vec<u8> {
 }
 
 /// Dosyayı sırayla yazar. Konumlar 32 bittir: 2 GB'ı aşan çizim R2000 olarak kaydedilemez.
-pub fn assemble(objects: &Objects, ext: &[f64; 4], stamp: &Stamp, out: &mut impl Write) -> Result<(), Error> {
+pub fn assemble(objects: &Objects, ext: &[f64; 4], scale: f64, stamp: &Stamp, out: &mut impl Write) -> Result<(), Error> {
     let aux = aux_header(objects.next, stamp);
     let mut preview = START_PREVIEW.to_be_bytes().to_vec();
     preview.extend([1, 0, 0, 0, 0]);
     preview.extend(END_PREVIEW.to_be_bytes());
-    let head = section(START_HEADER, &header(ext, objects.next, stamp), END_HEADER);
+    let head = section(START_HEADER, &header(ext, scale, objects.next, stamp), END_HEADER);
     let class = section(START_CLASSES, &classes(), END_CLASSES);
 
     let mut at = (FILE_HEADER_LEN + aux.len() + preview.len() + head.len() + class.len()) as i64;

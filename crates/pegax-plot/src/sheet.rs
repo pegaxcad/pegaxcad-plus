@@ -55,6 +55,9 @@ pub struct Settings {
     /// en kesit şablonu, bütünüyle: kitaplıktaki değişse de projenin paftası aynı kalır
     #[serde(skip_serializing_if = "Option::is_none")]
     pub template: Option<Box<crate::Template>>,
+    /// planda kapalı katmanlar; yoksa penceredeki görünürlük geçerlidir
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub hidden: Option<Vec<String>>,
     /// antet
     pub project: String,
     pub title: String,
@@ -83,6 +86,7 @@ impl Default for Settings {
             profile_height: 100.0,
             cross_scale: 200.0,
             template: None,
+            hidden: None,
             project: none(),
             title: none(),
             owner: none(),

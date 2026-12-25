@@ -81,7 +81,12 @@ impl Shown {
         Shown {
             origin: d.origin,
             len: doc.entities.len() as u32,
-            dead: (0..doc.entities.len() as u32).filter(|i| doc.entities.get(*i as usize).is_deleted() || veil.contains(i)).collect(),
+            dead: (0..doc.entities.len() as u32)
+                .filter(|i| {
+                    let e = doc.entities.get(*i as usize);
+                    e.is_deleted() || e.is_frozen() || veil.contains(i)
+                })
+                .collect(),
             segments: Index::new(segments),
             triangles: Index::new(triangles),
             texts: singles(texts.iter().map(|t| t.source)),

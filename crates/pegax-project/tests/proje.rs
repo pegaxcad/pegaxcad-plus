@@ -43,7 +43,7 @@ fn state(settings: serde_json::Value, visible: Vec<bool>) -> State {
 fn modules() -> Modules {
     let plot = json!({
         "paper": "A1", "landscape": false, "scale": 500.0, "split": "grid", "center": [1.0 / 3.0, 2.5], "grid": false, "pointLabels": true,
-        "black": true, "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0,
+        "black": true, "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0, "hidden": ["ESYUKSELTI"],
         "template": {
             "name": "Müşteri A", "kind": "road", "version": 3, "paper": "A3", "landscape": true, "scale": 100.0, "title": "km {KM}", "note": "Ölçek {OLCEK}",
             "boxes": ["KAZI A = {KAZI_ALANI} m²"], "ground": true, "design": true, "hatch": false, "slopes": true, "feet": false, "decimal": ",",
@@ -107,6 +107,11 @@ fn modules() -> Modules {
         "queries": [{ "name": "Uzunlar", "text": "uzunluk > 50", "live": true }],
         "fences": [{ "name": "128/4", "fence": { "kind": "polygon", "points": [[0.1 + 0.2, 0.0, 0.0], [10.0, 0.0, 1.0 / 3.0], [10.0, 10.0, 0.0]] }, "mode": "clip" }],
         "fence": { "name": "", "fence": { "kind": "circle", "c": [1.0, 2.0], "r": 1.0 / 3.0 }, "mode": "outsideCrossing" },
+        "layerStates": [{ "name": "Teslim", "layers": [["YOL", false, { "color": -65536, "lineweight": 50, "linetype": "CENTER", "locked": true, "frozen": false, "plot": false, "transparency": 40, "description": "eksen" }]] }],
+        "layerFilters": [{ "name": "Yol", "text": "YOL_*", "states": ["used", "locked"], "linetype": "CENTER", "color": "#ff0000" }],
+        "layerGroups": [{ "name": "Kadastro", "layers": ["PARSEL", "ADA"] }],
+        "standard": { "name": "Firma", "description": "iç kullanım", "byLayer": true, "layers": [{ "name": "YOL_*", "aliases": ["eksen*"], "color": 255, "linetype": "CENTER", "lineweight": 35, "description": "yol", "kinds": ["Line"] }] },
+        "dataFields": ["Malik", "Pafta no"],
         "angles": { "unit": "degree", "geodetic": false }
     });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();

@@ -4,6 +4,7 @@
 //! hiçbir nesnenin sırası değişmez. Ekran da böyle güncellenir: açılışta yüklenen tamponda silinenlerin parçaları gizlenir,
 //! yalnız eklenenler yeniden üretilir ([`Editor::additions`]).
 
+mod area;
 mod bond;
 mod clean;
 mod cloud;
@@ -11,6 +12,8 @@ mod fence;
 mod grip;
 mod history;
 mod index;
+mod layers;
+pub mod linetypes;
 mod link;
 mod ops;
 mod patterns;
@@ -43,11 +46,11 @@ pub use transform::{flatten, transform};
 
 use pegax_geom::Affine;
 use pegax_model::document::FLAG_LOCKED;
-use pegax_model::{Document, Drawing, Entity, Kind, Layer, LineType, LineTypeElement, LineTypeRecord, NameId};
+use pegax_model::{Document, Drawing, Entity, Kind, Layer, NameId};
 use prims::{Box4, Prim};
 pub use query::{fold, Mistake, Query, Scope};
 pub use region::{Fence, FenceMode, Region};
-pub use select::{Aim, Candidate, Choice};
+pub use select::{type_of, Aim, Candidate, Choice};
 use serde::{Deserialize, Serialize};
 pub use sets::{Group, SetRow};
 pub use shown::Hidden;
@@ -93,6 +96,8 @@ struct Step {
     counts: Vec<i32>,
     /// grupların önceki ve sonraki hali
     groups: Option<(Vec<Group>, Vec<Group>)>,
+    /// çizgi tiplerinin genel ölçeği
+    scale: Option<(f64, f64)>,
     done: Done,
 }
 
@@ -132,19 +137,23 @@ pub struct LayerStyle {
     pub linetype: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub locked: Option<bool>,
+    /// donuk: çizime, yakalamaya ve hesaplara girmez
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frozen: Option<bool>,
+    /// kâğıda basılır
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plot: Option<bool>,
+    /// yüzde, 0–90
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transparency: Option<u8>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub deleted: Option<bool>,
 }
 
 /// DXF ve DWG'nin tanıdığı kalınlıklar, 1/100 mm.
 pub const LINEWEIGHTS: [i32; 24] = [0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
-
-/// Çizimde bulunmasa da verilebilen çizgi tipleri: ad ve parçalar (+ çizgi, − boşluk, 0 nokta), kâğıt mm'si; ISO oranlarında.
-pub const LINETYPES: [(&str, &[f64]); 5] = [
-    ("DASHED", &[12.0, -3.0]),
-    ("HIDDEN", &[6.0, -3.0]),
-    ("CENTER", &[24.0, -3.0, 6.0, -3.0]),
-    ("DASHDOT", &[12.0, -3.0, 0.0, -3.0]),
-    ("DOT", &[0.0, -3.0]),
-];
 
 /// Belgenin açıldığı halinden farkı: projeye ve kurtarma kopyasına yazılır.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -175,6 +184,9 @@ pub struct Changes {
     /// diziler; üyeler, bağın kaynağı gibi sayılır
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub series: Vec<Series>,
+    /// çizgi tiplerinin değişen genel ölçeği
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub linetype_scale: Option<f64>,
 }
 impl Changes {
     pub fn is_empty(&self) -> bool {
@@ -184,6 +196,7 @@ impl Changes {
             && self.styles.is_empty()
             && self.renamed.is_empty()
             && self.groups.is_empty()
+            && self.linetype_scale.is_none()
     }
 }
 
@@ -192,6 +205,7 @@ pub struct Editor {
     /// açılan çizimin nesne sayısı ve katmanları
     base: u32,
     base_layers: Vec<Layer>,
+    base_scale: f64,
     steps: Vec<Step>,
     /// uygulanmış adım sayısı
     at: usize,
@@ -218,6 +232,8 @@ pub struct Editor {
     trying: bool,
     /// nesne kilidi açılıyor
     unlocking: bool,
+    /// donuk katmanın nesneleri de değiştiriliyor
+    unfrozen: bool,
     /// son işlemde bağı kopan etiket, tarama ve dizi
     broken: usize,
     /// ad sırasına göre, o katmandaki nokta sayısı
@@ -245,7 +261,7 @@ impl Editor {
     /// Çizimi devralır; ekran verisini de üretir ([`Drawing::tin`] çağıranındır).
     pub fn new(mut doc: Document) -> (Editor, Drawing) {
         doc.ensure_layer0();
-        let drawing = shown::draw(&doc, &HashSet::new());
+        let mut drawing = shown::draw(&doc, &HashSet::new());
         // tabloda olmayan katmanlar da belgeye girer: çizim ve belge katmanları aynı sırada olsun
         for l in &drawing.layers[doc.layers.len().min(drawing.layers.len())..] {
             doc.add_layer(&l.name, l.color as u32);
@@ -254,6 +270,7 @@ impl Editor {
         let mut e = Editor {
             base: doc.entities.len() as u32,
             base_layers,
+            base_scale: doc.linetype_scale,
             steps: vec![],
             at: 0,
             next: 1,
@@ -269,6 +286,7 @@ impl Editor {
             series: vec![],
             trying: false,
             unlocking: false,
+            unfrozen: false,
             broken: 0,
             points: vec![],
             origins: HashMap::new(),
@@ -278,6 +296,14 @@ impl Editor {
             doc,
         };
         (0..e.base).for_each(|i| e.count_point(i, 1));
+        if e.doc.layers.iter().any(|l| l.more.frozen) {
+            // sayımlar donuk nesneleri ve blokların donuk içeriğini de içerir, çizim içermez
+            let all = shown::deleted(&e.doc, (0..e.doc.entities.len()).filter(|i| !e.doc.entities.get(*i).is_deleted()));
+            e.counts = all.layers.iter().map(|l| l.count as i32).collect();
+            e.freeze();
+            drawing = e.redraw();
+            drawing.layers.iter_mut().zip(&e.counts).for_each(|(l, n)| l.count = *n as u32);
+        }
         (e, drawing)
     }
     pub fn doc(&self) -> &Document {
@@ -291,7 +317,7 @@ impl Editor {
     // ------------------------------------------------------------ değiştirme
 
     fn alive(&self, id: u32) -> bool {
-        (id as usize) < self.doc.entities.len() && !self.doc.entities.get(id as usize).is_hidden()
+        (id as usize) < self.doc.entities.len() && !self.doc.entities.get(id as usize).is_gone()
     }
     fn count_point(&mut self, id: u32, by: i32) {
         let e = self.doc.entities.get(id as usize);
@@ -324,7 +350,8 @@ impl Editor {
     }
     /// Nesnenin ekranda olması gereken hali ile tampondaki halini karşılaştırır.
     fn compare(&mut self, id: u32) {
-        let wanted = !self.doc.entities.get(id as usize).is_deleted() && !self.veil.contains(&id);
+        let e = self.doc.entities.get(id as usize);
+        let wanted = !e.is_deleted() && !e.is_frozen() && !self.veil.contains(&id);
         if self.shown.has(id) != wanted {
             self.differ.insert(id);
         } else {
@@ -334,13 +361,16 @@ impl Editor {
     }
 
     fn locked(&self, id: u32) -> bool {
-        (self.doc.entities.get(id as usize).is_locked() && !self.unlocking) || self.on_locked_layer(id)
+        let e = self.doc.entities.get(id as usize);
+        (e.is_locked() && !self.unlocking) || (e.is_frozen() && !self.unfrozen) || self.on_locked_layer(id)
     }
     /// Kendisi kilitli nesne seçilebilir (yoksa kilidi açılamaz); kilitli katmandaki seçilemez.
     fn on_locked_layer(&self, id: u32) -> bool {
-        let name = self.doc.entities.get(id as usize).layer();
-        let Some(name) = self.doc.name(name).filter(|_| self.doc.layers.iter().any(|l| l.locked)) else { return false };
-        self.doc.layers.iter().any(|l| l.locked && l.name.to_uppercase() == name.to_uppercase())
+        self.layer_of(id).is_some_and(|l| l.locked)
+    }
+    fn layer_of(&self, id: u32) -> Option<&Layer> {
+        let name = self.doc.name(self.doc.entities.get(id as usize).layer()).unwrap_or("0");
+        self.doc.layer_id(name).map(|k| &self.doc.layers[k])
     }
     /// Kilitlileri ve kilitli katmandakileri çıkarır; sayılarını verir.
     pub(crate) fn unlocked(&self, ids: &mut Vec<u32>) -> Result<usize, Fault> {
@@ -391,10 +421,22 @@ impl Editor {
         self.broken = f.broken;
         let list = f.list;
         removed = f.removed;
+        let mut back: Vec<(usize, Layer, Layer)> = vec![];
         for e in &list {
             let id = self.doc.push(e);
-            if let Some(l) = &e.layer {
-                self.doc.add_layer(l, 0xFFFF_FFFF);
+            let name = e.layer.as_deref().unwrap_or("0");
+            self.doc.add_layer(name, 0xFFFF_FFFF);
+            if let Some(k) = self.doc.layer_id(name) {
+                let l = &mut self.doc.layers[k];
+                if l.more.gone {
+                    // silinmiş katmana nesne gelince katman döner
+                    let old = l.clone();
+                    l.more.gone = false;
+                    back.push((k, old, l.clone()));
+                }
+                if l.more.frozen {
+                    self.doc.entities.set_frozen_one(id, true);
+                }
             }
             self.count_point(id, 1);
             self.mark(id, false);
@@ -410,7 +452,7 @@ impl Editor {
         tally(&mut removed.iter().copied(), -1);
         tally(&mut added.iter().copied(), 1);
         self.count(&counts, 1);
-        self.push_step(removed, added, vec![]);
+        self.push_step(removed, added, back);
         self.steps[self.at - 1].counts = counts;
         Ok((first..mine).collect())
     }
@@ -420,7 +462,7 @@ impl Editor {
     }
     fn push_step(&mut self, removed: Vec<u32>, added: Vec<u32>, layers: Vec<(usize, Layer, Layer)>) {
         self.steps.truncate(self.at);
-        self.steps.push(Step { id: self.next, removed, added, layers, counts: vec![], groups: None, done: Done::default() });
+        self.steps.push(Step { id: self.next, removed, added, layers, counts: vec![], groups: None, scale: None, done: Done::default() });
         self.next += 1;
         self.at += 1;
     }
@@ -502,103 +544,11 @@ impl Editor {
         if let Some((old, new)) = s.groups {
             self.groups = if back { old } else { new };
         }
-        // birleştirilmiş adımda aynı katman birkaç kez değişmiş olabilir
-        let layers: Vec<_> = if back { s.layers.into_iter().rev().collect() } else { s.layers };
-        for (k, old, new) in layers {
-            self.stale |= looks(&old) != looks(&new);
-            let (from, to) = if back { (new, old) } else { (old, new) };
-            if from.name != to.name {
-                self.doc.rename_layer(&from.name, &to.name);
-            }
-            self.doc.layers[k] = to;
+        self.put_layers(&s.layers, back);
+        if let Some((old, new)) = s.scale {
+            self.doc.linetype_scale = if back { old } else { new };
+            self.stale = true;
         }
-    }
-
-    /// Katmana verilebilecek çizgi tipleri: çizimdekiler ve [`LINETYPES`].
-    pub fn linetypes(&self) -> Vec<String> {
-        let mut out: Vec<String> = vec!["Continuous".into()];
-        let own = self.doc.line_types().iter().map(|l| l.name.as_str());
-        for n in own.chain(LINETYPES.iter().map(|l| l.0)) {
-            if !out.iter().any(|o| o.to_uppercase() == n.to_uppercase()) {
-                out.push(n.to_owned());
-            }
-        }
-        out
-    }
-    /// Çizgi tipinin tanımı çizimde yoksa bilinenlerden eklenir.
-    fn define(&mut self, name: &str) -> Result<(), Fault> {
-        let upper = name.to_uppercase();
-        if upper == "CONTINUOUS" || self.doc.line_type_id(&upper).is_some() {
-            return Ok(());
-        }
-        let (n, dashes) = LINETYPES.iter().find(|l| l.0 == upper).ok_or(Fault::Invalid)?;
-        let total = dashes.iter().map(|d| d.abs()).sum();
-        let part = |len: &f64| LineTypeElement { len: *len, flags: 0, scale: 1.0, rot: 0.0, dx: 0.0, dy: 0.0, text: None };
-        self.doc.set_line_type(LineType { name: upper, total, elements: dashes.iter().map(part).collect() });
-        self.doc.line_type_records.push(LineTypeRecord { name: (*n).into(), description: String::new(), total, dashes: dashes.to_vec() });
-        Ok(())
-    }
-
-    /// Katman ekler ya da özelliklerini değiştirir.
-    pub fn set_layer(&mut self, name: &str, style: &LayerStyle) -> Result<(), Fault> {
-        let name = name.trim();
-        if name.is_empty() || name.chars().any(|c| c.is_control() || "<>/\\\":;?*|=`".contains(c)) {
-            return Err(Fault::Invalid);
-        }
-        if style.lineweight.is_some_and(|w| w != -3 && !LINEWEIGHTS.contains(&w)) {
-            return Err(Fault::Invalid);
-        }
-        if let Some(l) = &style.linetype {
-            self.define(l)?;
-        }
-        let n = self.doc.layers.len();
-        self.doc.add_layer(name, 0xFFFF_FFFF);
-        let fresh = self.doc.layers.len() > n;
-        let k = self.doc.layers.iter().position(|l| l.name.to_uppercase() == name.to_uppercase()).ok_or(Fault::Invalid)?;
-        let old = self.doc.layers[k].clone();
-        let mut new = old.clone();
-        if let Some(c) = style.color {
-            let argb = c | 0xFF00_0000u32 as i32;
-            (new.color, new.saved.color) = (argb, argb);
-        }
-        if let Some(w) = style.lineweight {
-            (new.lineweight, new.saved.lineweight) = (w, w);
-        }
-        if style.linetype.is_some() {
-            new.linetype.clone_from(&style.linetype);
-        }
-        new.locked = style.locked.unwrap_or(old.locked);
-        if fresh {
-            // geri alınınca katman boş kalır; adım, kaydedilmemiş değişikliği gösterir
-            self.doc.layers[k] = new;
-            self.push_step(vec![], vec![], vec![]);
-            return Ok(());
-        }
-        if new == old {
-            return Ok(());
-        }
-        self.doc.layers[k] = new.clone();
-        self.stale |= looks(&old) != looks(&new);
-        self.push_step(vec![], vec![], vec![(k, old, new)]);
-        Ok(())
-    }
-    /// Katmanın adını değiştirir; nesneleri ve ayarları kalır.
-    pub fn rename_layer(&mut self, old: &str, new: &str) -> Result<(), Fault> {
-        let new = new.trim();
-        if new.is_empty() || new.chars().any(|c| c.is_control() || "<>/\\\":;?*|=`".contains(c)) {
-            return Err(Fault::Invalid);
-        }
-        let k = self.doc.layers.iter().position(|l| l.name == old && old != "0").ok_or(Fault::Invalid)?;
-        let before = self.doc.layers[k].clone();
-        if new == old {
-            return Ok(());
-        }
-        if !self.doc.rename_layer(old, new) {
-            return Err(Fault::Taken);
-        }
-        let after = self.doc.layers[k].clone();
-        self.push_step(vec![], vec![], vec![(k, before, after)]);
-        Ok(())
     }
 
     pub fn entity(&self, id: u32) -> Result<Entity, Fault> {
@@ -717,7 +667,7 @@ impl Editor {
     }
     /// Yalnız bu nesneler: seçim ve üzerine gelme vurgusu.
     pub fn glow(&self, ids: &[u32]) -> Drawing {
-        let ids = ids.iter().filter(|i| self.alive(**i)).map(|i| *i as usize);
+        let ids = ids.iter().filter(|i| self.alive(**i) && !self.doc.entities.get(**i as usize).is_frozen()).map(|i| *i as usize);
         shown::some(&self.doc, ids, [0.0; 2])
     }
 
@@ -816,16 +766,11 @@ impl Editor {
         let deleted = |i: &u32| t.get(*i as usize).is_deleted();
         let same = |i: usize, l: &Layer| self.base_layers.get(i).is_some_and(|b| b.color == l.color);
         let style = |i: usize, l: &Layer| {
-            let b = self.base_layers.get(i);
-            let base = b.map_or((-3, None, false), |b| (b.saved.lineweight, b.linetype.clone(), b.locked));
-            let s = LayerStyle {
-                color: None,
-                lineweight: Some(l.saved.lineweight).filter(|w| *w != base.0),
-                linetype: l.linetype.clone().filter(|t| Some(t) != base.1.as_ref()),
-                locked: Some(l.locked).filter(|k| *k != base.2),
-            };
+            let s = LayerStyle::between(self.base_layers.get(i), l);
             (s != LayerStyle::default()).then(|| (l.name.clone(), s))
         };
+        // açılan çizimde olmayıp silinen katmanın izi kalmaz
+        let kept = |i: usize, l: &Layer| i < self.base_layers.len() || !l.more.gone;
         let added: Vec<u32> = (self.base..t.len() as u32).filter(|i| !deleted(i)).collect();
         // kaydedilince eklenenler baştan numaralanır
         let place = |i: u32| if i < self.base { Some(i) } else { added.binary_search(&i).ok().map(|k| self.base + k as u32) };
@@ -848,20 +793,25 @@ impl Editor {
             renamed: renamed.map(|(b, l)| (b.name.clone(), l.name.clone())).collect(),
             removed: if self.steps.is_empty() { vec![] } else { (0..self.base).filter(deleted).collect() },
             added: added.iter().map(|i| Entity::of(&self.doc, &t.get(*i as usize))).collect(),
-            layers: self.doc.layers.iter().enumerate().filter(|(i, l)| !same(*i, l)).map(|(_, l)| (l.name.clone(), l.color)).collect(),
-            styles: self.doc.layers.iter().enumerate().filter_map(|(i, l)| style(i, l)).collect(),
+            layers: self
+                .doc
+                .layers
+                .iter()
+                .enumerate()
+                .filter(|(i, l)| !same(*i, l) && kept(*i, l))
+                .map(|(_, l)| (l.name.clone(), l.color))
+                .collect(),
+            styles: self.doc.layers.iter().enumerate().filter(|(i, l)| kept(*i, l)).filter_map(|(i, l)| style(i, l)).collect(),
+            linetype_scale: Some(self.doc.linetype_scale).filter(|v| *v != self.base_scale),
         }
     }
     /// Kaydedilmiş farkı uygular; geri alınamaz. `same`: çizim, fark kaydedildiğindekiyle aynı dosya. Değilse nesne sıraları
     /// kaymış olabilir: silinenler uygulanmaz. Atlanan silme sayısını verir.
     pub fn restore(&mut self, c: &Changes, same: bool) -> usize {
-        // iki katmanın adı yer değiştirmiş olabilir: önce hepsi boştaki adlara
-        let part = |i: usize| format!("$ad{i}");
-        let found: Vec<bool> = c.renamed.iter().enumerate().map(|(i, (old, _))| self.doc.rename_layer(old, &part(i))).collect();
-        for (i, (old, new)) in c.renamed.iter().enumerate().filter(|r| found[r.0]) {
-            if !self.doc.rename_layer(&part(i), new) {
-                self.doc.rename_layer(&part(i), old);
-            }
+        let names: Vec<(usize, String)> = c.renamed.iter().filter_map(|(old, new)| Some((self.doc.layer_id(old)?, new.clone()))).collect();
+        if !names.is_empty() {
+            // başka dosyada ad doluysa katmanlar kendi adıyla kalır
+            self.doc.rename_layers(&names);
         }
         for (name, color) in &c.layers {
             // geçersiz ad yalnız elle bozulmuş dosyada olur
@@ -899,11 +849,38 @@ impl Editor {
             }
         }
         self.doc.layers.iter_mut().zip(locks).for_each(|(l, k)| l.locked = k);
-        for (name, style) in &c.styles {
-            let _ = self.set_layer(name, style);
+        let mut used = vec![false; self.doc.layers.len()];
+        {
+            let of = self.layer_index();
+            self.doc.entities.iter().filter(|e| !e.is_deleted()).for_each(|e| used[of(e.layer())] = true);
+        }
+        let styles: Vec<(String, LayerStyle)> = c
+            .styles
+            .iter()
+            .cloned()
+            .map(|(name, mut s)| {
+                // başka dosyada silinen katmanın nesnesi olabilir
+                s.deleted = s.deleted.filter(|_| self.doc.layer_id(&name).is_none_or(|k| !used[k]));
+                (name, s)
+            })
+            .collect();
+        for s in &styles {
+            let _ = self.set_layers(std::slice::from_ref(s));
+        }
+        if let Some(v) = c.linetype_scale {
+            let _ = self.set_linetype_scale(v);
         }
         let id = self.revision();
-        self.steps = vec![Step { id, removed: vec![], added: vec![], layers: vec![], counts: vec![], groups: None, done: Done::default() }];
+        self.steps = vec![Step {
+            id,
+            removed: vec![],
+            added: vec![],
+            layers: vec![],
+            counts: vec![],
+            groups: None,
+            scale: None,
+            done: Done::default(),
+        }];
         self.at = 1;
         if c.is_empty() {
             (self.steps, self.at) = (vec![], 0);
@@ -919,11 +896,6 @@ impl Editor {
 
 fn pairs(ids: &[u32]) -> Vec<(u32, usize)> {
     ids.iter().enumerate().map(|(k, i)| (*i, k)).collect()
-}
-
-/// Ekranı etkileyen özellikler.
-fn looks(l: &Layer) -> (i32, i32, Option<&str>) {
-    (l.color, l.lineweight, l.linetype.as_deref())
 }
 
 /// Yeni çizim: yalnız "0" katmanı.

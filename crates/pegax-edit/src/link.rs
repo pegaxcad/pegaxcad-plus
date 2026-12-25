@@ -27,6 +27,29 @@ pub struct Link {
     /// elle verilen yer; yoksa kaynaktan bulunur
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub at: Option<P2>,
+    /// alan etiketinin kalıbı: `{malik} · {alan} m²`; süslü ayraçta ek veri alanı ya da ölçü adı. Yoksa alan yazılır
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub form: Option<String>,
+}
+
+/// Kalıptaki alanları kaynağın değerleriyle doldurur; bulunmayan alan boş kalır.
+pub(crate) fn fill(form: &str, source: &Entity, t: &Track, digits: usize) -> String {
+    let mut out = String::new();
+    let mut rest = form;
+    while let Some((before, after)) = rest.split_once('{') {
+        let Some((name, tail)) = after.split_once('}') else { break };
+        out.push_str(before);
+        let key = crate::fold(name.trim());
+        match (source.data.iter().find(|d| crate::fold(&d.0) == key), &key[..]) {
+            (Some(d), _) => out.push_str(&d.1),
+            (_, "alan" | "area") => out.push_str(&format!("{:.*}", digits, t.area().abs())),
+            (_, "cevre" | "uzunluk" | "perimeter" | "length") => out.push_str(&format!("{:.*}", digits, t.length())),
+            (_, "katman" | "layer") => out.push_str(source.layer.as_deref().unwrap_or("0")),
+            _ => {}
+        }
+        rest = tail;
+    }
+    out + rest
 }
 
 /// Kaynağı değişen etiketlere ne olacağı.
@@ -59,6 +82,9 @@ fn derive(like: &Entity, l: &Link, source: &Entity) -> Option<Entity> {
     let auto = (k < out.len()).then(|| out.swap_remove(k))?;
     let mut e = like.clone();
     (e.f, e.i, e.s) = (auto.f, auto.i, auto.s);
+    if let (Some(form), Shows::Area) = (&l.form, l.shows) {
+        e.s = vec![Some(fill(form, source, &t, l.digits))];
+    }
     if let Some(p) = l.at {
         (e.f[0], e.f[1], e.f[7], e.f[8]) = (p[0], p[1], p[0], p[1]);
         e.f[4] = like.f[4];

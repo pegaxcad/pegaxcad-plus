@@ -60,7 +60,7 @@ fn a_hundred_meters_at_one_to_a_thousand_is_ten_centimeters() {
     for (scale, long) in [(1000.0, 100.0), (500.0, 200.0), (2000.0, 50.0)] {
         // kalınlık, çerçevenin kalınlıklarından ayrı seçildi
         let s = Settings { scale, line_width: 0.77, grid: true, ..Default::default() };
-        let parts = [Layered { drawing: &d, visible: &[] }];
+        let parts = [Layered { drawing: &d, visible: &[], skip: vec![] }];
         let list = plan::sheets(&s, &parts, &[]).unwrap();
         let mut pdf = Pdf::default();
         plan::draw(&mut pdf, &s, &words(), &parts, &list, vec![]);
@@ -110,7 +110,7 @@ fn grid_covers_the_drawing_and_skips_empty_sheets() {
     }
     let d = drawing(&l);
     let s = Settings { split: Split::Grid, paper: Paper::A1, ..Default::default() };
-    let parts = [Layered { drawing: &d, visible: &[] }];
+    let parts = [Layered { drawing: &d, visible: &[], skip: vec![] }];
     let list = plan::sheets(&s, &parts, &[]).unwrap();
     assert!((2..=4).contains(&list.len()), "{}", list.len());
     for s in &list {
@@ -133,7 +133,7 @@ fn grid_covers_the_drawing_and_skips_empty_sheets() {
         }
     }
     // gizli katman sayılmaz
-    assert_eq!(plan::sheets(&s, &[Layered { drawing: &d, visible: &[false] }], &[]), Err(Fault::Empty));
+    assert_eq!(plan::sheets(&s, &[Layered { drawing: &d, visible: &[false], skip: vec![] }], &[]), Err(Fault::Empty));
     let small = Settings { scale: 1.0, ..s.clone() };
     assert_eq!(plan::sheets(&small, &parts, &[]), Err(Fault::TooMany));
     assert_eq!(plan::sheets(&Settings { scale: 0.0, ..s }, &parts, &[]), Err(Fault::Invalid));
@@ -148,7 +148,7 @@ fn long_text_and_the_inside_of_a_fill_get_sheets() {
     e.s = vec![Some("PAFTA".into())];
     d.push(&e);
     let d = pegax_model::tessellate(&d, Default::default());
-    let parts = [Layered { drawing: &d, visible: &[] }];
+    let parts = [Layered { drawing: &d, visible: &[], skip: vec![] }];
     let font = Font::new();
     let width = font.width("PAFTA") * 100.0 / font.cap;
     let b = plan::bounds(&parts).unwrap();
@@ -171,7 +171,7 @@ fn strip_follows_the_road() {
     axis.extend((1..=200).map(|i| std::f64::consts::PI * i as f64 / 200.0).map(|a| [600.0 + 400.0 * a.sin(), 400.0 - 400.0 * a.cos()]));
     let l: Vec<[f64; 4]> = axis.windows(2).map(|w| [w[0][0], w[0][1], w[1][0], w[1][1]]).collect();
     let d = drawing(&l);
-    let parts = [Layered { drawing: &d, visible: &[] }];
+    let parts = [Layered { drawing: &d, visible: &[], skip: vec![] }];
     let s = Settings { split: Split::Strip, ..Default::default() };
     let list = plan::sheets(&s, &parts, &axis).unwrap();
     let length: f64 = l.iter().map(|l| (l[2] - l[0]).hypot(l[3] - l[1])).sum();
@@ -266,7 +266,7 @@ fn stations_are_written_as_kilometers() {
 fn backdrop_fills_the_map_window() {
     let d = drawing(&[[500_000.0, 4_400_000.0, 500_100.0, 4_400_050.0]]);
     let s = Settings { scale: 1000.0, line_width: 0.77, ..Default::default() };
-    let parts = [Layered { drawing: &d, visible: &[] }];
+    let parts = [Layered { drawing: &d, visible: &[], skip: vec![] }];
     let list = plan::sheets(&s, &parts, &[]).unwrap();
     // en küçük geçerli başlık: SOI, SOF0 (boy 48, en 64, üç kanal), EOI
     let jpeg = vec![0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 48, 0, 64, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xff, 0xd9];
@@ -303,7 +303,7 @@ fn transparent_fill_is_transparent_on_paper() {
     };
     d.fills = vec![fill(102), fill(255)];
     let s = Settings::default();
-    let parts = [Layered { drawing: &d, visible: &[] }];
+    let parts = [Layered { drawing: &d, visible: &[], skip: vec![] }];
     let list = plan::sheets(&s, &parts, &[]).unwrap();
     let mut pdf = Pdf::default();
     plan::draw(&mut pdf, &s, &words(), &parts, &list, vec![]);

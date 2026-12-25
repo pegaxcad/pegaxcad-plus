@@ -21,7 +21,7 @@ pub enum Group {
     Client,
 }
 impl Group {
-    fn folder(self) -> &'static str {
+    pub(crate) fn folder(self) -> &'static str {
         match self {
             Group::Company => "firma",
             Group::Client => "musteri",
@@ -167,8 +167,8 @@ impl Work {
             }
             Job::Store { folder, group, template: mut t, was } => {
                 t.version += 1;
-                let to = place(&folder, group, &t.name)?;
-                let old = was.map(|(g, n)| place(&folder, g, &n)).transpose()?;
+                let to = place(&folder, group, &t.name, EXTENSION)?;
+                let old = was.map(|(g, n)| place(&folder, g, &n, EXTENSION)).transpose()?;
                 // başka bir şablonun üstüne sessizce yazılmaz
                 if old.as_ref() != Some(&to) && to.exists() {
                     return Err(TaskError::new("template_exists", &t.name));
@@ -180,7 +180,7 @@ impl Work {
                 value(t)
             }
             Job::Remove { folder, group, name } => {
-                std::fs::remove_file(place(&folder, group, &name)?).map_err(|e| TaskError::new("save_io", e))?;
+                std::fs::remove_file(place(&folder, group, &name, EXTENSION)?).map_err(|e| TaskError::new("save_io", e))?;
                 Ok(Value::Null)
             }
             Job::Write { path, template } => {
@@ -210,7 +210,7 @@ fn is_template(p: &Path) -> bool {
     p.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION))
 }
 /// Adın dosyası. Dosya adında kullanılamayan harf `%` ile yazılır: ayrı adlar ayrı dosyalarda durur.
-fn place(folder: &Path, group: Group, name: &str) -> Result<PathBuf, TaskError> {
+pub(crate) fn place(folder: &Path, group: Group, name: &str, extension: &str) -> Result<PathBuf, TaskError> {
     let name = name.trim();
     if name.is_empty() || name.len() > 120 {
         return Err(TaskError::new("template_name", ""));
@@ -219,7 +219,7 @@ fn place(folder: &Path, group: Group, name: &str) -> Result<PathBuf, TaskError> 
         .chars()
         .map(|c| if c.is_control() || "%/\\:*?\"<>|.".contains(c) { format!("%{:02X}", c as u32) } else { c.to_string() })
         .collect();
-    Ok(folder.join(group.folder()).join(format!("{safe}.{EXTENSION}")))
+    Ok(folder.join(group.folder()).join(format!("{safe}.{extension}")))
 }
 #[derive(Serialize, Deserialize)]
 struct File {

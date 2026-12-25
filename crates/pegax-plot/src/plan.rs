@@ -11,10 +11,12 @@ use pegax_model::Drawing;
 pub struct Layered<'a> {
     pub drawing: &'a Drawing,
     pub visible: &'a [bool],
+    /// basılmayacak katmanlar
+    pub skip: Vec<bool>,
 }
 impl Layered<'_> {
     fn shows(&self, layer: u32) -> bool {
-        self.visible.get(layer as usize).copied().unwrap_or(true)
+        self.visible.get(layer as usize).copied().unwrap_or(true) && !self.skip.get(layer as usize).copied().unwrap_or(false)
     }
 }
 
@@ -293,6 +295,14 @@ fn paper_color(argb: i32, black: bool) -> u32 {
     }
 }
 
+/// Rengin opaklığı, yüzde; alfası yazılmamış renk tamdır.
+fn opacity(argb: i32) -> u8 {
+    match argb as u32 >> 24 {
+        0 => 100,
+        a => (a as f64 / 2.55).round().max(1.0) as u8,
+    }
+}
+
 struct Place {
     center: P,
     sin: f64,
@@ -367,7 +377,7 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
     let w = |x: f32, y: f32| v.at(o[0] + x as f64, o[1] + y as f64);
     for f in d.fills.iter().filter(|f| l.shows(f.layer)) {
         p.ink(paper_color(f.color, s.black));
-        p.fade(((f.color as u32 >> 24) as f64 / 2.55).round().max(1.0) as u8);
+        p.fade(opacity(f.color));
         let near = |t: &[P; 3]| {
             let r = |i: usize| t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, q| (b.0.min(q[i]), b.1.max(q[i])));
             let ((x0, x1), (y0, y1)) = (r(0), r(1));
@@ -375,9 +385,9 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
         };
         p.triangles(f.tris.iter().map(|t| [w(t[0], t[1]), w(t[2], t[3]), w(t[4], t[5])]).filter(near));
     }
-    p.fade(100);
     let mut run: Vec<P> = vec![];
     for b in d.buckets.iter().filter(|b| l.shows(b.layer)) {
+        p.fade(opacity(b.color));
         p.pen(paper_color(b.color, s.black), if b.lineweight > 0 { b.lineweight as f64 / 100.0 } else { s.line_width });
         for c in &b.chunks {
             let [x0, y0, x1, y1] = c.bbox;
@@ -414,11 +424,13 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
         for q in lines {
             let (x, y) = (q.x * v.k, q.y * v.k);
             let color = if q.color != 0 { q.color } else { t.color };
+            p.fade(opacity(color));
             p.ink(paper_color(color, s.black));
             let m = [cos * sx, sin * sx, cos * lean - sin, sin * lean + cos];
             p.glyphs([at[0] + x * cos - y * sin, at[1] + x * sin + y * cos], m, q.em * v.k, &q.text);
         }
     }
+    p.fade(100);
     let q = &d.points;
     for i in (0..q.xy.len()).filter(|i| l.shows(q.layer[*i])) {
         let at = v.at(q.xy[i][0], q.xy[i][1]);

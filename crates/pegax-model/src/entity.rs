@@ -1,6 +1,6 @@
 //! Tablodan bağımsız nesne: düzenlerken değiştirilir, projeye yazılır. Adlar (katman, çizgi tipi, stil) sıra değil metindir.
 
-use crate::document::{Common, Document, EntRef, FLAG_DELETED};
+use crate::document::{Common, Datum, Document, EntRef, FLAG_DELETED, FLAG_FROZEN};
 use crate::hatch::Hatch;
 use crate::{Kind, NameId};
 use serde::{Deserialize, Serialize};
@@ -98,6 +98,12 @@ pub struct Entity {
     /// [`EntRef::order`]
     #[serde(default, skip_serializing_if = "is_default")]
     pub order: i32,
+    /// [`EntRef::transparency`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transparency: Option<i8>,
+    /// [`EntRef::data`]
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub data: Vec<Datum>,
 }
 
 /// Yazı stili adının `ints` içindeki yeri.
@@ -136,6 +142,8 @@ impl Entity {
             hatch: None,
             outline: None,
             order: 0,
+            transparency: None,
+            data: vec![],
         }
     }
     /// Aynı görünümde, başka geometride nesne.
@@ -171,7 +179,7 @@ impl Entity {
             lineweight: e.lineweight(),
             linetype: name(e.linetype()),
             linetype_scale: e.linetype_scale(),
-            flags: e.flags() & !FLAG_DELETED,
+            flags: e.flags() & !(FLAG_DELETED | FLAG_FROZEN),
             normal,
             ocs_z,
             f: e.f().to_vec(),
@@ -186,6 +194,8 @@ impl Entity {
             hatch: e.hatch().cloned(),
             outline: e.own_outline().map(<[f64]>::to_vec),
             order: e.order(),
+            transparency: e.transparency(),
+            data: e.data().to_vec(),
         }
     }
 }
@@ -241,6 +251,12 @@ impl Document {
         if x.order != 0 {
             t.set_order(id, x.order);
         }
+        if let Some(v) = x.transparency {
+            t.set_transparency(id, v);
+        }
+        if !x.data.is_empty() {
+            t.set_data(id, x.data.clone());
+        }
         id
     }
 }
@@ -263,6 +279,8 @@ mod tests {
         x.outline = Some(vec![1.0, f64::NAN]);
         x.true_color = Some(0x0012_3456);
         x.order = -2;
+        x.transparency = Some(40);
+        x.data = vec![("malik".into(), "Ali".into())];
         x.hatch = Some(Hatch { loops: vec![vec![0.1, 0.2]], solid: true, ..Default::default() });
         let mut doc = Document::default();
         doc.push(&Entity::new(Kind::Line, vec![0.0; 6], vec![]));

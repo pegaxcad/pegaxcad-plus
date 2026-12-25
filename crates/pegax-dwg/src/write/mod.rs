@@ -79,7 +79,7 @@ pub fn write(doc: &Document, stamp: &Stamp, out: &mut impl Write) -> Result<Summ
     let height = (b[3] - b[1]).max((b[2] - b[0]) / 1.34) * 1.08;
     let view = if ok { [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0, height.max(1.0)] } else { [0.0, 0.0, 1000.0] };
     let w = objects::Writer::run(&model, &ext, view);
-    file::assemble(&w.objects, &ext, stamp, out)?;
+    file::assemble(&w.objects, &ext, if doc.reduced { 1.0 } else { doc.linetype_scale }, stamp, out)?;
     Ok(Summary { written: w.written, dropped: model.dropped() })
 }
 

@@ -3,7 +3,7 @@
 use crate::record::{extra, Rec, Val};
 use pegax_geom::arc::arc_points;
 use pegax_model::color::{aci, true_color};
-use pegax_model::document::{Common, FLAG_DERIVED, FLAG_HIDDEN, FLAG_PAPER};
+use pegax_model::document::{Common, Datum, LayerMore, BY_BLOCK, FLAG_DERIVED, FLAG_HIDDEN, FLAG_PAPER};
 use pegax_model::hatch::Hatch;
 use pegax_model::mtext::parse_f64;
 use pegax_model::text::{eq_ignore_case, sym_key, trim};
@@ -38,6 +38,34 @@ struct Poly {
     elevation: f64,
     vflags: Vec<i32>,
     faces: Vec<i32>,
+    own: Own,
+}
+
+/// Nesnenin hakemin bilmediği özellikleri: saydamlık ve kullanıcı alanları.
+struct Own {
+    transparency: Option<i8>,
+    data: Vec<Datum>,
+}
+impl Own {
+    fn of(r: &Rec) -> Own {
+        let mut mine = false;
+        let own = |(c, v): (i32, Val)| {
+            if c == 1001 {
+                mine = trim(v.str()) == "PEGAXCAD";
+            }
+            let pair = (c == extra::DATA || c == 1000 && mine).then(|| v.str().split_once('=')).flatten()?;
+            Some((pair.0.to_owned(), pair.1.to_owned()))
+        };
+        Own { transparency: r.has(440).then(|| percent(r.int(440))).flatten(), data: r.iter().filter_map(own).collect() }
+    }
+    fn put(self, t: &mut EntityTable, id: u32) {
+        if let Some(v) = self.transparency {
+            t.set_transparency(id, v);
+        }
+        if !self.data.is_empty() {
+            t.set_data(id, self.data);
+        }
+    }
 }
 
 struct PendingClip {
@@ -142,6 +170,7 @@ impl Reader {
                 description: r.s(3).unwrap_or("").to_owned(),
                 total: r.d(40),
                 dashes: r.iter().filter(|(c, _)| *c == 49).map(|(_, v)| v.real().unwrap_or(0.0)).collect(),
+                elements: vec![],
             };
             put(&mut self.doc.line_type_records, l, |l| &l.name);
         }
@@ -175,6 +204,10 @@ impl Reader {
         if !cur.len.is_nan() {
             els.push(cur);
         }
+        if els.iter().any(|e| e.flags & 2 != 0 && e.text.is_some()) {
+            let key = sym_key(&name);
+            self.doc.line_type_records.iter_mut().filter(|l| sym_key(&l.name) == key).for_each(|l| l.elements.clone_from(&els));
+        }
         let total = els.iter().fold(0.0, |s, e| s + e.len.abs());
         if els.len() >= 2 && total > 1e-12 && els.iter().any(|e| e.len < 0.0) {
             self.doc.set_line_type(LineType { name, total, elements: els });
@@ -200,9 +233,6 @@ impl Reader {
         let Some(name) = r.name(2) else { return };
         let c = r.int_or(62, 7);
         let frozen = r.int(70) & 1 != 0;
-        if frozen {
-            self.doc.frozen.insert(name.to_uppercase());
-        }
         let k = self.doc.layer_or_insert(name, || Layer {
             name: name.to_owned(),
             color: true_color_of(r).map_or_else(|| aci(c.wrapping_abs()), true_color),
@@ -211,9 +241,16 @@ impl Reader {
             saved: LayerState::default(),
             linetype: None,
             locked: false,
+            more: LayerMore::default(),
         });
         let l = &mut self.doc.layers[k];
         l.locked = r.int(70) & 4 != 0;
+        // katman tabloda iki kez geçiyorsa biri donuksa donuktur
+        l.more.frozen |= frozen;
+        l.more.off = c < 0;
+        l.more.no_plot = r.has(290) && r.int(290) == 0;
+        l.more.transparency = xdata(r, "AcCmTransparency", 1071).and_then(|v| v.int()).and_then(percent).map_or(0, |v| v.max(0) as u8);
+        l.more.description = xdata(r, "AcAecLayerStandard", 1000).map_or(String::new(), |v| trim(v.str()).to_owned());
         if let Some(w) = lineweight(r) {
             (l.lineweight, l.saved.lineweight) = (w, w);
         } else if r.has(extra::LAYER_LINEWEIGHT) {
@@ -252,7 +289,8 @@ impl Reader {
         let Some(p) = self.poly.take() else { return };
         let t = table(&mut self.doc, p.in_block);
         p.ints.iter().chain(&p.vflags).chain(&p.faces).for_each(|v| t.push_i(*v));
-        t.finish(Kind::Polyline, &p.common, p.source);
+        let id = t.finish(Kind::Polyline, &p.common, p.source);
+        p.own.put(t, id);
     }
 
     fn common(&mut self, r: &Rec) -> Common {
@@ -284,7 +322,7 @@ impl Reader {
         let common = self.common(r);
         if kind == Kind::Polyline {
             let ints = [r.int(70), r.int(71), r.int(72)];
-            self.poly = Some(Poly { in_block, common, source, ints, elevation: r.d(30), vflags: vec![], faces: vec![] });
+            self.poly = Some(Poly { in_block, common, source, ints, elevation: r.d(30), vflags: vec![], faces: vec![], own: Own::of(r) });
             return;
         }
         let text = matches!(kind, Kind::Text | Kind::Attrib | Kind::MText);
@@ -320,6 +358,7 @@ impl Reader {
         if let Some(z) = r.name(extra::ELEVATION).and_then(|z| z.parse().ok()).filter(|z: &f64| z.is_finite()) {
             t.set_elevation(id, z);
         }
+        Own::of(r).put(t, id);
         if kind == Kind::Insert {
             let dict = xdictionary(r);
             let own = clip_from_xdata(r);
@@ -527,6 +566,20 @@ fn xdictionary(r: &Rec) -> Option<String> {
     let k = r.iter().position(|(c, v)| c == 102 && trim(v.str()).eq_ignore_ascii_case("{ACAD_XDICTIONARY"))?;
     let j = (k + 1..r.codes.len()).find(|j| r.codes[*j] == 360)?;
     Some(trim(r.vals[j].str()).to_uppercase())
+}
+
+/// DXF 440: 0x02 ile başlıyorsa opaklık (0–255), 0x01 bloktan, 0 katmandan.
+fn percent(v: i32) -> Option<i8> {
+    match (v as u32) >> 24 {
+        2 => Some(((255 - (v & 255)) as f64 / 2.55).round().clamp(0.0, 90.0) as i8),
+        1 => Some(BY_BLOCK),
+        _ => None,
+    }
+}
+/// Uygulamanın genişletilmiş verisindeki son `code` değeri.
+fn xdata<'a>(r: &Rec<'a>, app: &str, code: i32) -> Option<Val<'a>> {
+    let k = r.iter().position(|(c, v)| c == 1001 && trim(v.str()).eq_ignore_ascii_case(app))?;
+    r.iter().skip(k + 1).take_while(|g| g.0 != 1001).filter(|g| g.0 == code).last().map(|g| g.1)
 }
 
 /// 1001 PEGAXCAD … 1000 XCLIP, sonra 1010/1020 çiftleri (blok tanımı koordinatı).

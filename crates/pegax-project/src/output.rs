@@ -74,12 +74,13 @@ impl Work {
         match job.view {
             View::Plan => {
                 let d = self.drawing();
+                let skip = self.editor().doc().layers.iter().map(|l| l.more.no_plot).collect();
                 let contours = terrain.overlay();
                 let plan = s.terrain.then(|| terrain.road_document()).flatten().map(|d| pegax_model::tessellate(&d, Default::default()));
-                let mut parts = vec![Layered { drawing: &d, visible: &job.visible }];
+                let mut parts = vec![Layered { drawing: &d, visible: &job.visible, skip }];
                 if s.terrain {
-                    parts.insert(0, Layered { drawing: &contours, visible: &[] });
-                    parts.extend(plan.iter().map(|d| Layered { drawing: d, visible: &[] }));
+                    parts.insert(0, Layered { drawing: &contours, visible: &[], skip: vec![] });
+                    parts.extend(plan.iter().map(|d| Layered { drawing: d, visible: &[], skip: vec![] }));
                 }
                 let axis: Vec<_> = road.iter().flat_map(|r| r.works.lines[0].iter().map(|p| [p[0], p[1]])).collect();
                 let list = plan::sheets(s, &parts, &axis)?;

@@ -23,6 +23,8 @@ enum Token {
     Word(String),
     /// tırnak içinde
     Text(String),
+    /// köşeli ayraç içinde: ek veri alanı
+    Data(String),
     Op(Op),
     Open,
     Close,
@@ -103,6 +105,16 @@ fn scan(s: &str) -> Result<Vec<Piece>, Mistake> {
                 }
                 i += 1;
                 Token::Text(c[from + 1..i - 1].iter().collect())
+            }
+            '[' => {
+                while i < c.len() && c[i] != ']' {
+                    i += 1;
+                }
+                if i == c.len() || i == from + 1 {
+                    return Err(Mistake { code: "field", from, to: i });
+                }
+                i += 1;
+                Token::Data(c[from + 1..i - 1].iter().collect())
             }
             '!' => return Err(Mistake { code: "char", from, to: i }),
             _ => {
@@ -251,10 +263,17 @@ enum Node {
     /// yazılı alan: örnek (`*` her şey) ya da parçası
     Text(Field, Match, bool),
     Number(Field, Range),
+    /// ek veri: adı `fold`'lanmış
+    Data(String, Test),
     Color(i32, bool),
     Closed(bool),
     Check(Check),
     Place(Relation, Target, Range, [usize; 2]),
+}
+#[derive(Clone, Debug, PartialEq)]
+enum Test {
+    Text(Match, bool),
+    Number(Range),
 }
 #[derive(Clone, Debug, PartialEq)]
 enum Match {
@@ -369,7 +388,20 @@ impl Parser {
                 self.close()?;
                 return Ok(n);
             }
-            Some(Token::Word(_)) => {}
+            Some(Token::Data(name)) => {
+                let name = fold(name.trim());
+                self.at += 1;
+                return Ok(Node::Data(name, self.test()?));
+            }
+            Some(Token::Word(w)) => {
+                // veri.malik
+                let w = fold(w);
+                if let Some(name) = w.strip_prefix("veri.").or_else(|| w.strip_prefix("data.")).filter(|n| !n.is_empty()) {
+                    let name = name.to_owned();
+                    self.at += 1;
+                    return Ok(Node::Data(name, self.test()?));
+                }
+            }
             _ => return self.wrong("field"),
         }
         if let Some(c) = self.table(&CHECKS) {
@@ -428,6 +460,26 @@ impl Parser {
         };
         self.at += 1;
         Ok(v)
+    }
+    /// Ek verinin sınaması: yazı ya da sayı.
+    fn test(&mut self) -> Result<Test, Mistake> {
+        if self.takes(&["içerir", "contains"]) {
+            return Ok(Test::Text(Match::Contains(fold(&self.text()?)), true));
+        }
+        if self.takes(&["ile başlar", "starts with", "startswith"]) {
+            return Ok(Test::Text(Match::Starts(fold(&self.text()?)), true));
+        }
+        let start = self.at;
+        match self.op() {
+            Some(o @ (Op::Eq | Op::Ne)) => {
+                let like = fold(&self.text()?).split('*').map(str::to_owned).collect();
+                Ok(Test::Text(Match::Like(like), o == Op::Eq))
+            }
+            _ => {
+                self.at = start;
+                Ok(Test::Number(self.range()?))
+            }
+        }
     }
     fn compare(&mut self, f: Field) -> Result<Node, Mistake> {
         if f.is_number() {
@@ -573,6 +625,7 @@ enum Bound {
     Named(Vec<bool>, bool),
     Text(Field, Match, bool),
     Number(Field, Range),
+    Data(String, Test),
     Color(i32, bool),
     Closed(bool),
     Check(Check),
@@ -613,6 +666,7 @@ impl Editor {
             }
             Node::Text(f, m, want) => Bound::Text(*f, m.clone(), *want),
             Node::Number(f, r) => Bound::Number(*f, *r),
+            Node::Data(n, t) => Bound::Data(n.clone(), t.clone()),
             Node::Color(c, want) => Bound::Color(*c, *want),
             Node::Closed(c) => Bound::Closed(*c),
             Node::Check(Check::Twin) => Bound::Among(self.twins()),
@@ -631,6 +685,10 @@ impl Editor {
             Bound::Named(v, want) => v[(e.layer().0 as usize).min(v.len() - 1)] == *want,
             Bound::Text(f, m, want) => self.text_of(*f, e).is_some_and(|s| m.on(&s) == *want),
             Bound::Number(f, r) => self.numbers_of(*f, e, r),
+            Bound::Data(name, t) => e.data().iter().find(|d| fold(&d.0) == *name).is_some_and(|(_, v)| match t {
+                Test::Text(m, want) => m.on(v) == *want,
+                Test::Number(r) => v.trim().replace(',', ".").parse().is_ok_and(|v| r.on(v)),
+            }),
             Bound::Color(c, want) => (e.color() == *c) == *want,
             Bound::Closed(c) => measure(&self.doc, e).is_some_and(|m| m.closed == *c),
             Bound::Check(c) => self.check(*c, e),
@@ -648,8 +706,7 @@ impl Editor {
             (Field::Text, Kind::MText) => plain_text(e).map(Into::into),
             (Field::Linetype, _) => {
                 let own = self.doc.name(e.linetype()).filter(|n| !n.is_empty() && !n.eq_ignore_ascii_case("bylayer"));
-                let layer =
-                    || self.doc.name(e.layer()).and_then(|n| self.doc.layers.iter().find(|l| l.name.to_uppercase() == n.to_uppercase()));
+                let layer = || self.doc.name(e.layer()).and_then(|n| Some(&self.doc.layers[self.doc.layer_id(n)?]));
                 Some(own.or_else(|| layer()?.linetype.as_deref()).unwrap_or("Continuous").into())
             }
             _ => None,
@@ -913,7 +970,7 @@ fn cost(b: &Bound) -> u8 {
         Bound::Types(..) => 1,
         Bound::Number(Field::Length | Field::Area, _) | Bound::Closed(_) => 4,
         Bound::Number(..) => 2,
-        Bound::Text(..) => 3,
+        Bound::Text(..) | Bound::Data(..) => 3,
         Bound::Check(_) => 5,
         Bound::Not(b) => cost(b),
         Bound::And(v) | Bound::Or(v) => v.iter().map(cost).max().unwrap_or(0),
@@ -921,7 +978,7 @@ fn cost(b: &Bound) -> u8 {
 }
 
 /// Komşu olmayan parçaları kesişiyor ya da değiyor mu?
-fn crosses_itself(t: &Track) -> bool {
+pub(crate) fn crosses_itself(t: &Track) -> bool {
     let n = t.els.len();
     let index: Index = t
         .els

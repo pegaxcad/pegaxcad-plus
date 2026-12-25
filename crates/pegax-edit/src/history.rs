@@ -69,6 +69,8 @@ impl Editor {
         one.layers = parts.iter().flat_map(|s| s.layers.clone()).collect();
         let groups = || parts.iter().filter_map(|s| s.groups.as_ref());
         one.groups = groups().next().zip(groups().next_back()).map(|(a, b)| (a.0.clone(), b.1.clone()));
+        let scales = || parts.iter().filter_map(|s| s.scale);
+        one.scale = scales().next().zip(scales().next_back()).map(|(a, b)| (a.0, b.1));
         one.counts = vec![];
         for s in &parts {
             one.counts.resize(one.counts.len().max(s.counts.len()), 0);

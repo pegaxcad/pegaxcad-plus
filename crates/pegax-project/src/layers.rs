@@ -1,8 +1,9 @@
 //! Katmanlar ekranının özeti ve önerdiği iş: kapalı çizgilerin kotunu içlerindeki yazıdan (`KK: 921.10`) atamak.
 
 use crate::task::TaskError;
-use crate::Work;
+use crate::{standard, Standard, Work};
 use pegax_edit::prims::{inside, El, P2};
+use pegax_model::export::sym_name;
 use pegax_model::{Entity, Kind};
 use serde::Deserialize;
 use serde_json::{json, Value};
@@ -17,8 +18,29 @@ pub enum Job {
     Summary {
         layer: String,
     },
-    /// NCZ olarak kaydederken kısalacak adlar
-    Names,
+    /// kaydederken değişecek adlar: `ncz` için kısalanlar, yoksa DWG'nin kabul etmediği karakterler
+    Names {
+        #[serde(default)]
+        dwg: bool,
+    },
+    /// standarda uymayan katmanlar ve nesneler
+    Check {
+        standard: Box<Standard>,
+    },
+    /// uymayanları düzeltir, tek adım; `only` verilirse yalnız o katmanlar
+    Conform {
+        standard: Box<Standard>,
+        #[serde(default)]
+        only: Option<Vec<String>>,
+    },
+    /// çizimin katmanlarından paket
+    Extract {
+        name: String,
+    },
+    /// paket kitaplığı
+    Library {
+        job: standard::Library,
+    },
     /// Kot yazısı – kapalı çizgi eşleşmesi; `prefix` boşsa en çok çizgiyle eşleşen ön ad.
     Levels {
         layer: String,
@@ -96,10 +118,19 @@ impl Work {
                     "flat": shapes.iter().filter(|s| !s.level).count(),
                 }))
             }
-            Job::Names => {
+            Job::Names { dwg } => {
                 let e = self.editor();
-                Ok(json!(pegax_ncz::write::shortened(e.doc().layers.iter().map(|l| &l.name[..]))))
+                let names = e.doc().layers.iter().filter(|l| !l.more.gone).map(|l| &l.name[..]);
+                if dwg {
+                    let changed = names.map(|n| (n, sym_name(n))).filter(|(a, b)| !a.is_empty() && a != b);
+                    return Ok(json!(changed.collect::<Vec<_>>()));
+                }
+                Ok(json!(pegax_ncz::write::shortened(names)))
             }
+            Job::Check { standard } => Ok(json!(standard.check(&self.editor()))),
+            Job::Conform { standard, only } => Ok(json!(standard.conform(&mut self.editor(), only.as_deref())?)),
+            Job::Extract { name } => Ok(json!(Standard::of(&self.editor(), &name))),
+            Job::Library { job } => standard::library(job),
             Job::Levels { layer, prefix } => {
                 let shapes = self.closed(Some(&layer));
                 let Some(m) = self.matched(&shapes, prefix) else { return Ok(Value::Null) };

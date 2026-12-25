@@ -43,7 +43,7 @@ pub(crate) fn measure(doc: &Document, e: &EntRef) -> Option<Measure> {
     }
 }
 /// Kullanıcının gördüğü tür: kapalı çoklu çizgi poligondur.
-pub(crate) fn type_of(e: &EntRef) -> &'static str {
+pub fn type_of(e: &EntRef) -> &'static str {
     match e.kind() {
         Kind::LwPolyline if e.ints()[0] & 1 != 0 => "Polygon",
         Kind::Polyline if e.ints()[0] & 1 != 0 && e.ints()[0] & (16 | 64) == 0 => "Polygon",

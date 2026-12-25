@@ -1,11 +1,12 @@
 //! DWG nesneleri: tablolar, sözlükler, bloklar ve varlıklar.
 
-use super::bits::{crc, BitWriter};
+use super::bits::{crc, encode_1254, BitWriter};
 use super::file::dimension_defaults;
 use crate::object::LINEWEIGHTS;
 use pegax_geom::math::{atan2, cos, sin, to_degrees, to_radians};
 use pegax_geom::{Affine, Nurbs};
 use pegax_model::color::aci;
+use pegax_model::document::BY_BLOCK;
 use pegax_model::export::{block_name, det, java_order, sym_name, Color, Ent, Model, Shape, Space, Text};
 use pegax_model::hatch::Hatch;
 use pegax_model::text::{eq_ignore_case, sym_key};
@@ -32,6 +33,7 @@ pub mod ids {
     pub const LAYER0: u64 = 0x10;
     pub const STANDARD: u64 = 0x11;
     pub const APPID_ACAD: u64 = 0x12;
+    pub const APPID_OWN: u64 = 0x13;
     pub const LT_BYBLOCK: u64 = 0x14;
     pub const LT_BYLAYER: u64 = 0x15;
     pub const LT_CONTINUOUS: u64 = 0x16;
@@ -39,6 +41,8 @@ pub mod ids {
     pub const MLINE_STYLE: u64 = 0x18;
     pub const PLOT_SETTINGS: u64 = 0x19;
     pub const LAYOUTS: u64 = 0x1A;
+    pub const APPID_TRANSPARENCY: u64 = 0x1B;
+    pub const APPID_DESCRIPTION: u64 = 0x1C;
     pub const MODEL: u64 = 0x1F;
     pub const MODEL_BEGIN: u64 = 0x20;
     pub const MODEL_END: u64 = 0x21;
@@ -105,11 +109,20 @@ pub struct Objects {
     pub next: u64,
     main: BitWriter,
     handles: BitWriter,
+    /// sıradaki nesnenin genişletilmiş verisi: uygulama, kodlu değerler
+    xdata: Vec<(u64, Vec<u8>)>,
 }
 
 impl Objects {
     fn new() -> Self {
-        Objects { data: vec![], at: vec![], next: ids::FIRST_FREE, main: BitWriter::default(), handles: BitWriter::default() }
+        Objects {
+            data: vec![],
+            at: vec![],
+            next: ids::FIRST_FREE,
+            main: BitWriter::default(),
+            handles: BitWriter::default(),
+            xdata: vec![],
+        }
     }
     fn new_handle(&mut self) -> u64 {
         self.next += 1;
@@ -130,7 +143,12 @@ impl Objects {
         let size_at = o.len();
         o.rl(0);
         o.h(0, h);
-        o.bs(0); // genişletilmiş veri yok
+        for (app, v) in self.xdata.drain(..) {
+            o.bs(v.len() as i32);
+            o.h(5, app);
+            o.raw(&v);
+        }
+        o.bs(0);
         f(o, hs);
         o.patch_rl(size_at, o.len() as u32);
         o.append(hs);
@@ -232,15 +250,30 @@ impl Objects {
             o.bd(l.map_or(0.0, |l| l.total));
             o.rc(b'A');
             o.rc(dashes.len() as u8);
-            for d in dashes {
+            // yazılı öğenin yazısı 256 baytlık alanda durur, şekil numarası oradaki yeridir
+            let mut area: Vec<u8> = vec![];
+            for (k, d) in dashes.iter().enumerate() {
                 o.bd(*d);
+                let own = l.and_then(|l| l.elements.get(k)).filter(|e| e.flags & 2 != 0);
+                if let Some((e, t)) = own.and_then(|e| Some((e, encode_1254(e.text.as_deref()?)))).filter(|t| area.len() + t.1.len() < 255)
+                {
+                    o.bs(area.len() as i32);
+                    area.extend_from_slice(&t);
+                    area.push(0);
+                    o.rds(&[e.dx, e.dy]);
+                    o.bds(&[e.scale, e.rot]);
+                    o.bs(e.flags & 3);
+                    hs.h(5, ids::STANDARD);
+                    continue;
+                }
                 o.bs(0);
                 o.rds(&[0.0, 0.0]);
                 o.bds(&[1.0, 0.0]);
                 o.bs(0);
                 hs.h(5, 0);
             }
-            o.raw(&[0; 256]);
+            area.resize(256, 0);
+            o.raw(&area);
         });
     }
 
@@ -391,7 +424,11 @@ impl<'m, 'a> Writer<'m, 'a> {
         let plans: Vec<_> = blocks.iter().map(|(_, s)| s.map(|s| w.plan(&s)).unwrap_or_default()).collect();
 
         let headers: Vec<u64> = blocks.iter().map(|(k, _)| w.blocks[k].header).collect();
+        let apps = apps(m);
         let o = &mut w.objects;
+        for (h, name) in &apps {
+            o.table_record(67, *h, ids::APPID_CTL, name, |o, _| o.rc(0));
+        }
         o.control(48, ids::BLOCK_CTL, &headers, &[ids::MODEL, ids::PAPER]);
         o.control(50, ids::LAYER_CTL, &layers.iter().map(|x| x.0).collect::<Vec<_>>(), &[]);
         o.control(52, ids::STYLE_CTL, &styles.iter().map(|x| x.1).collect::<Vec<_>>(), &[]);
@@ -401,7 +438,8 @@ impl<'m, 'a> Writer<'m, 'a> {
         o.control(60, ids::VIEW_CTL, &[], &[]);
         o.control(62, ids::UCS_CTL, &[], &[]);
         o.control(64, ids::VPORT_CTL, &[ids::VPORT], &[]);
-        o.control(66, ids::APPID_CTL, &[ids::APPID_ACAD], &[]);
+        let apps: Vec<u64> = std::iter::once(ids::APPID_ACAD).chain(apps.iter().map(|a| a.0)).collect();
+        o.control(66, ids::APPID_CTL, &apps, &[]);
         o.control(68, ids::DIMSTYLE_CTL, &[ids::DIM_STANDARD], &[]);
         o.control(70, ids::VX_CTL, &[], &[]);
         w.dictionaries();
@@ -662,6 +700,14 @@ impl<'m, 'a> Writer<'m, 'a> {
         let color = self.nearest(l.color);
         let lt = l.linetype.as_ref().and_then(|t| self.linetypes.get(&sym_key(&self.m.linetype_name(t))));
         let lt = lt.copied().unwrap_or(ids::LT_CONTINUOUS);
+        let mut x = vec![];
+        if l.more.transparency > 0 {
+            x.push((ids::APPID_TRANSPARENCY, long(opacity(l.more.transparency as i8))));
+        }
+        if !l.more.description.is_empty() {
+            x.push((ids::APPID_DESCRIPTION, [short_text(""), short_text(&l.more.description)].concat()));
+        }
+        self.objects.xdata = x;
         self.objects.table_record(51, h, ids::LAYER_CTL, name, |o, hs| {
             let lw = if l.lineweight >= 0 { l.lineweight } else { -3 };
             let mut f = (lineweight_index(lw) as i32) << 5;
@@ -671,7 +717,10 @@ impl<'m, 'a> Writer<'m, 'a> {
             if l.locked {
                 f |= 8;
             }
-            if !eq_ignore_case(name, "Defpoints") {
+            if l.more.frozen && !self.m.doc.reduced {
+                f |= 1;
+            }
+            if !l.more.no_plot && !eq_ignore_case(name, "Defpoints") {
                 f |= 16; // çizdirilir
             }
             o.bs(f);
@@ -800,6 +849,7 @@ impl<'m, 'a> Writer<'m, 'a> {
             let e = &cur.1[if raw { 0 } else { it.part as usize }];
             let prev = if k > 0 { plan.items[k - 1].h } else { 0 };
             let c = self.common(e, mode, owner, prev, handle(plan.items.get(k + 1)));
+            self.objects.xdata = own_data(e);
             self.item(s, e, it, c, &plan.attribs[it.attribs.start as usize..it.attribs.end as usize]);
             self.written += 1;
         }
@@ -959,6 +1009,7 @@ impl<'m, 'a> Writer<'m, 'a> {
             let c = self.common(&x, 0, h, if a > first { a - 1 } else { 0 }, if a + 1 < end { a + 1 } else { 0 });
             let tag = sym_name(x.tag.and_then(|t| self.m.doc.name(t)).unwrap_or("")).replace(' ', "_");
             let style = self.style_handle(t.style);
+            self.objects.xdata = own_data(&x);
             self.objects.entity(ty::ATTRIB, a, &c, |o, hs| {
                 text(o, &x, t);
                 o.tv(&tag);
@@ -985,6 +1036,55 @@ impl<'m, 'a> Writer<'m, 'a> {
         if n > 0 {
             o.entity(ty::SEQEND, end, &Common { mode: 0, owner: h, prev: 0, next: 0, ..c }, |_, _| {});
         }
+    }
+}
+
+/// Genişletilmiş verisi yazılacak uygulamalar; yoksa dosya hakeminkiyle aynı kalır.
+fn apps(m: &Model) -> Vec<(u64, &'static str)> {
+    let mut out = vec![];
+    if [&m.doc.entities, &m.doc.block_entities].iter().any(|t| t.has_own()) {
+        out.push((ids::APPID_OWN, "PEGAXCAD"));
+    }
+    if m.layers.iter().any(|l| l.more.transparency > 0) {
+        out.push((ids::APPID_TRANSPARENCY, "AcCmTransparency"));
+    }
+    if m.layers.iter().any(|l| !l.more.description.is_empty()) {
+        out.push((ids::APPID_DESCRIPTION, "AcAecLayerStandard"));
+    }
+    out
+}
+/// DXF 440 değeri.
+fn opacity(v: i8) -> i32 {
+    match v {
+        BY_BLOCK => 0x0100_0000,
+        v => 0x0200_0000 | (255.0 - v as f64 * 2.55).round() as i32,
+    }
+}
+/// 1071
+fn long(v: i32) -> Vec<u8> {
+    [&[71][..], &v.to_le_bytes()].concat()
+}
+/// 1000: en çok 255 bayt; kod sayfası dosyanınki (windows-1254).
+fn short_text(s: &str) -> Vec<u8> {
+    let b = encode_1254(s);
+    let b = &b[..b.len().min(255)];
+    [&[0, b.len() as u8, 33, 0][..], b].concat()
+}
+/// R2000'de alanı olmayan saydamlık ve kullanıcı alanları, programın kendi genişletilmiş verisinde.
+fn own_data(e: &Ent) -> Vec<(u64, Vec<u8>)> {
+    let mut v = e.transparency.map_or(vec![], |t| long(opacity(t)));
+    for (k, x) in e.data {
+        let t = short_text(&format!("{k}={x}"));
+        // bir nesnenin genişletilmiş verisi 16 KB'ı aşamaz
+        if v.len() + t.len() > 16_000 {
+            break;
+        }
+        v.extend(t);
+    }
+    if v.is_empty() {
+        vec![]
+    } else {
+        vec![(ids::APPID_OWN, v)]
     }
 }
 
