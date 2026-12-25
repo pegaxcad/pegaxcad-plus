@@ -101,6 +101,16 @@ fn modules() -> Modules {
         "pads": pads, "parcel": area, "cut": 1.1, "fill": 1.7, "drain": 1.5, "gate": [1.0 / 3.0, 7.0], "section": 0.1, "excavators": 2.0, "rate": 85.0,
         "hours": 9.0, "capacity": 16.0, "swell": 1.3, "fixed": 7.0, "speed": 18.0, "alternatives": [{ "name": "A", "pads": pads }]
     });
+    let styles = json!({
+        "texts": [{ "name": "YAZI", "font": "arial.ttf", "big_font": "", "height": 0.0, "width": 1.0 / 3.0, "oblique": 15.0, "flags": 0, "generation": 0 }],
+        "dims": [{
+            "name": "ARAZİ", "scale": 500.0, "tip": "dot", "tipSize": 1.1, "height": 2.2, "gap": 0.7, "beyond": 1.2, "offset": 0.5, "digits": 3, "angleDigits": 2,
+            "unit": "cm", "suffix": true, "angleUnit": "dms", "tolerance": [0.02, 0.1 + 0.2], "flat": true, "ground": true, "comma": true, "color": 1,
+            "textColor": 3, "textStyle": "YAZI"
+        }],
+        "labels": [{ "name": "Kot", "target": "point", "form": "{kot:3}", "digits": 1, "height": 1.8, "layer": "KOT", "textStyle": "YAZI", "d": [1.5, -0.5] }],
+        "auto": [{ "style": "Kot", "layer": "NOKTA" }]
+    });
     let all = json!({
         "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading,
         "views": [{ "name": "Kavşak", "key": "3", "x": 465436.8261234567, "y": 4204429.105, "scale": 1.0 / 3.0, "turn": 0.1 + 0.2, "hidden": ["YOL"] }],
@@ -110,7 +120,7 @@ fn modules() -> Modules {
         "layerStates": [{ "name": "Teslim", "layers": [["YOL", false, { "color": -65536, "lineweight": 50, "linetype": "CENTER", "locked": true, "frozen": false, "plot": false, "transparency": 40, "description": "eksen" }]] }],
         "layerFilters": [{ "name": "Yol", "text": "YOL_*", "states": ["used", "locked"], "linetype": "CENTER", "color": "#ff0000" }],
         "layerGroups": [{ "name": "Kadastro", "layers": ["PARSEL", "ADA"] }],
-        "standard": { "name": "Firma", "description": "iç kullanım", "byLayer": true, "layers": [{ "name": "YOL_*", "aliases": ["eksen*"], "color": 255, "linetype": "CENTER", "lineweight": 35, "description": "yol", "kinds": ["Line"] }] },
+        "standard": { "name": "Firma", "description": "iç kullanım", "byLayer": true, "layers": [{ "name": "YOL_*", "aliases": ["eksen*"], "color": 255, "linetype": "CENTER", "lineweight": 35, "description": "yol", "kinds": ["Line"] }], "styles": styles },
         "dataFields": ["Malik", "Pafta no"],
         "angles": { "unit": "degree", "geodetic": false }
     });

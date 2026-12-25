@@ -27,6 +27,7 @@ pegax-calc = { path = "crates/pegax-calc" }
 pegax-project = { path = "crates/pegax-project" }
 pegax-edit = { path = "crates/pegax-edit" }
 pegax-plot = { path = "crates/pegax-plot" }
+pegax-spell = { path = "crates/pegax-spell" }
 pegax-survey = { path = "crates/pegax-survey" }
 pegax-cadastre = { path = "crates/pegax-cadastre" }
 pegax-pipe = { path = "crates/pegax-pipe" }

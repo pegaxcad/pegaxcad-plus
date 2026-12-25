@@ -81,10 +81,11 @@ impl Facts<'_> {
         let num = |v: f64| Some(format!("{v:.digits$}"));
         let e = self.source;
         let point = e.kind == Kind::Point;
-        let line = |p: [P2; 2]| p.map(|p| [p[0], p[1], 0.0]).map(|p| [p[0], p[1]]);
         let outside = |key: &str| {
-            let (p, _) = self.ends()?;
-            self.outside.measure.as_ref()?(key, &line(p))
+            // bütün çizgide ortadaki parça
+            let t = self.track?;
+            let el = t.els.get(self.edge.unwrap_or(t.els.len() / 2))?;
+            self.outside.measure.as_ref()?(key, &[el.at(0.0), el.at(0.5), el.at(1.0)])
         };
         match &key[..] {
             "ad" | "no" | "name" if point => e.s.first().cloned().flatten(),

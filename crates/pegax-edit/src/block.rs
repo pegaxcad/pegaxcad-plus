@@ -527,6 +527,10 @@ impl Editor {
             }
         }
     }
+    /// Tanımları olduğu gibi tabloya koyar; geri alınmaz (kütüphanenin önizlemesi).
+    pub fn put_defs(&mut self, list: &[BlockDef]) {
+        list.iter().for_each(|d| drop(self.put_def(d)));
+    }
     /// Tanımı tabloya koyar; sırasını ve eskisini verir.
     pub(crate) fn put_def(&mut self, d: &BlockDef) -> (usize, Block, Block) {
         for e in &d.entities {

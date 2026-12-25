@@ -4,7 +4,7 @@
 
 use crate::task::{value, TaskError};
 use crate::template::{place, Group};
-use pegax_edit::{fold, type_of, Done, Editor, Fault, LayerStyle, Request};
+use pegax_edit::{fold, type_of, Done, Editor, Fault, LayerStyle, Request, Tables};
 use pegax_model::{EntRef, Layer};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -18,7 +18,13 @@ pub struct Standard {
     pub description: String,
     /// nesne rengini, çizgi tipini, kalınlığını ve saydamlığını katmanından almalı
     pub by_layer: bool,
+    /// yazı, ölçü ve etiket stilleri
+    #[serde(skip_serializing_if = "no_styles")]
+    pub styles: Tables,
     pub layers: Vec<Rule>,
+}
+fn no_styles(t: &Tables) -> bool {
+    *t == Tables::default()
 }
 /// Bir katman; yazılmamış özellik serbesttir.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -108,7 +114,7 @@ impl Standard {
             ..Default::default()
         };
         let layers = e.doc().layers.iter().filter(|l| !l.more.gone && l.name != "0").map(rule).collect();
-        Standard { name: name.to_owned(), layers, ..Default::default() }
+        Standard { name: name.to_owned(), layers, styles: e.tables().clone(), ..Default::default() }
     }
     /// Katmanların kuralları, tablo sırasıyla.
     fn rules(&self, layers: &[Layer]) -> Vec<Option<&Rule>> {
@@ -125,6 +131,30 @@ impl Standard {
         let (f, p) = (fold(name.trim()), plain(name));
         let named = || self.layers.iter().filter(|r| !r.name.contains('*'));
         named().find(|r| plain(&r.name) == p).or_else(|| named().find(|r| r.aliases.iter().any(|a| like(&fold(a), &f))))
+    }
+
+    /// Paketin stillerini çizime ekler; aynı adlı stil yalnız `replace` ise değişir. Eklenen ve değişen sayısı.
+    pub fn bring_styles(&self, e: &mut Editor, replace: bool) -> Result<usize, Fault> {
+        fn join<T: Clone + PartialEq>(to: &mut Vec<T>, from: &[T], name: fn(&T) -> &str, replace: bool) -> usize {
+            let mut n = 0;
+            for s in from {
+                match to.iter().position(|x| fold(name(x)) == fold(name(s))) {
+                    Some(k) if replace && to[k] != *s => to[k] = s.clone(),
+                    Some(_) => continue,
+                    None => to.push(s.clone()),
+                }
+                n += 1;
+            }
+            n
+        }
+        let mut t = e.tables().clone();
+        let mut n = join(&mut t.texts, &self.styles.texts, |s| &s.name, replace);
+        n += join(&mut t.dims, &self.styles.dims, |s| &s.name, replace);
+        n += join(&mut t.labels, &self.styles.labels, |s| &s.name, replace);
+        if n > 0 {
+            e.set_tables(t)?;
+        }
+        Ok(n)
     }
 
     pub fn check(&self, e: &Editor) -> Report {

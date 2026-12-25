@@ -33,6 +33,12 @@ pub enum Job {
         #[serde(default)]
         only: Option<Vec<String>>,
     },
+    /// paketin yazı, ölçü ve etiket stillerini çizime alır
+    Styles {
+        standard: Box<Standard>,
+        #[serde(default)]
+        replace: bool,
+    },
     /// çizimin katmanlarından paket
     Extract {
         name: String,
@@ -129,6 +135,7 @@ impl Work {
             }
             Job::Check { standard } => Ok(json!(standard.check(&self.editor()))),
             Job::Conform { standard, only } => Ok(json!(standard.conform(&mut self.editor(), only.as_deref())?)),
+            Job::Styles { standard, replace } => Ok(json!(standard.bring_styles(&mut self.editor(), replace)?)),
             Job::Extract { name } => Ok(json!(Standard::of(&self.editor(), &name))),
             Job::Library { job } => standard::library(job),
             Job::Levels { layer, prefix } => {

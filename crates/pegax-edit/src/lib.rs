@@ -38,7 +38,7 @@ mod track;
 mod transform;
 mod wording;
 
-pub use block::{attribute_text, valid_name as valid_block_name, AttributeRow, BlockRow};
+pub use block::{attribute_text, valid_name as valid_block_name, AttributeRow, BlockRow, Seat};
 use bond::Flow;
 pub use bond::{Bound, Series, Spec};
 pub use history::{Done, Entry};

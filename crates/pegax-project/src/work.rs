@@ -12,7 +12,7 @@ use std::sync::{Arc, Mutex, MutexGuard};
 
 pub struct Work {
     editor: Mutex<Editor>,
-    terrain: Terrain,
+    terrain: Arc<Terrain>,
     /// arazi yüzeylerinin kurulduğu çizimin numarası ([`Editor::revision`])
     based: Mutex<u64>,
     /// dosyası olmayan yeni çizimde boş
@@ -38,7 +38,7 @@ impl Work {
     }
     fn new(doc: pegax_model::Document, path: PathBuf, stamp: Stamp) -> (Work, Vec<u8>) {
         let (editor, mut drawing) = Editor::new(doc);
-        let terrain = Terrain::new(editor.doc(), &mut drawing);
+        let terrain = Arc::new(Terrain::new(editor.doc(), &mut drawing));
         let bytes = wire::encode(&drawing);
         (Work { editor: Mutex::new(editor), terrain, based: Mutex::new(0), path, stamp, drawn: Mutex::new(None) }, bytes)
     }
@@ -62,6 +62,9 @@ impl Work {
     /// Son kurulduğu haliyle arazi.
     pub fn terrain(&self) -> &Terrain {
         &self.terrain
+    }
+    pub(crate) fn terrain_shared(&self) -> Arc<Terrain> {
+        self.terrain.clone()
     }
     /// Çizimin şimdiki haline göre arazi: düzenleme olduysa yüzey kaynakları yenilenir, ona bağlı zincir yeniden hesaplanır.
     pub fn current_terrain(&self) -> &Terrain {
