@@ -3,6 +3,7 @@
 //! Yüzey kaynakları çalışırken katman sırasıyla, dosyada katman adıyla bağlanır: çizim başka bir programda değişince katmanların
 //! sırası kayar, adı kalır.
 
+mod aim;
 mod cadastre;
 mod junction;
 mod layers;
@@ -165,6 +166,47 @@ pub struct Modules {
     /// kayıtlı görünümler
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<SavedView>,
+    /// kayıtlı sorgular ve canlı kümeler
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub queries: Vec<SavedQuery>,
+    /// kayıtlı çitler
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fences: Vec<SavedFence>,
+    /// çit durumdaysa
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub fence: Option<SavedFence>,
+    /// açı birimi ve yönü
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub angles: Option<Angles>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedQuery {
+    pub name: String,
+    pub text: String,
+    /// canlı küme: çizim değiştikçe yenilenir
+    #[serde(default)]
+    pub live: bool,
+}
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedFence {
+    #[serde(default)]
+    pub name: String,
+    pub fence: pegax_edit::Fence,
+    #[serde(default)]
+    pub mode: pegax_edit::FenceMode,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Angles {
+    pub unit: AngleUnit,
+    /// jeodezik: kuzeyden saat yönünde; değilse doğudan saat yönünün tersine
+    pub geodetic: bool,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AngleUnit {
+    Grad,
+    Degree,
 }
 
 /// Dosyanın içeriği.

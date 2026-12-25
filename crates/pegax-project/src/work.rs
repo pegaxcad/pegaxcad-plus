@@ -4,7 +4,7 @@ use crate::cadastre::Land;
 use crate::utility::solids;
 use crate::{Origin, Project, Restored, Stamp, UtilitySettings};
 use pegax_cadastre::polygon::Arcs;
-use pegax_edit::{Editor, Fault, Request};
+use pegax_edit::Editor;
 use pegax_model::{wire, Drawing};
 use pegax_terrain::Terrain;
 use std::path::{Path, PathBuf};
@@ -42,12 +42,9 @@ impl Work {
         let bytes = wire::encode(&drawing);
         (Work { editor: Mutex::new(editor), terrain, based: Mutex::new(0), path, stamp, drawn: Mutex::new(None) }, bytes)
     }
-    /// Kendi içinde kilitlenir: `Work::edit` ile aynı iş parçacığında iç içe kullanılmaz.
+    /// Kendi içinde kilitlenir: [`Work::edit`](Self::edit) ile aynı iş parçacığında iç içe kullanılmaz.
     pub fn editor(&self) -> MutexGuard<'_, Editor> {
         lock(&self.editor)
-    }
-    pub fn edit(&self, r: Request) -> Result<serde_json::Value, Fault> {
-        self.editor().call(r)
     }
     /// Ekranın düzenleme sonrası verisi: `redraw` ise bütün çizim baştan, değilse yalnız eklenenler.
     pub fn view(&self, redraw: bool) -> Vec<u8> {
@@ -126,12 +123,15 @@ impl Work {
         };
         Restored { skipped, ..p.restore(&self.origin()) }
     }
+    /// Çizimin açıldığı dosya mı?
+    pub(crate) fn is_own(&self, path: &Path) -> bool {
+        std::fs::canonicalize(path).is_ok_and(|p| std::fs::canonicalize(&self.path).is_ok_and(|q| p == q))
+    }
     /// Çizimi uzantısına göre DWG 2000 ya da NCZ olarak yazar. Düzenlenmiş çizim kendi dosyasının üstüne yazılmaz: proje,
     /// düzenlemeleri o dosyaya göre tutar.
     pub fn save(&self, path: &Path) -> Result<pegax_io::Summary, SaveError> {
         let e = self.editor();
-        let same = || std::fs::canonicalize(path).is_ok_and(|p| std::fs::canonicalize(&self.path).is_ok_and(|q| p == q));
-        if !e.changes().is_empty() && same() {
+        if !e.changes().is_empty() && self.is_own(path) {
             return Err(SaveError::InPlace);
         }
         Ok(pegax_io::save(path, e.ordered().as_ref().unwrap_or(e.doc()))?)

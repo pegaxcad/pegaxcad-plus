@@ -3,6 +3,7 @@
 
 use crate::output::{Job, PlotError, View};
 use crate::{cadastre, junction, layers, road, site, survey, template, utility, Work};
+use pegax_edit::{Fence, FenceMode};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -29,6 +30,8 @@ pub enum Task {
     Road { job: road::Job },
     /// katman özeti, kot yazılarından kot atama
     Layers { job: layers::Job },
+    /// çitin aldıkları ayrı bir çizim dosyasına
+    Fence { fence: Fence, mode: FenceMode, visible: Vec<bool>, path: PathBuf },
     /// PDF hesap raporu
     Report { path: PathBuf, report: Box<pegax_plot::report::Report> },
     /// rapor ya da çizelge; yalnız TXT ve CSV
@@ -78,6 +81,7 @@ impl Work {
             Task::Site { job } => self.site(*job),
             Task::Road { job } => self.road(job),
             Task::Layers { job } => self.layers(job),
+            Task::Fence { fence, mode, visible, path } => value(self.export_fence(&fence, mode, &visible, &path)?),
             Task::Report { path, report } => {
                 let bytes = pegax_plot::report::write(&report);
                 pegax_io::replace(&path, |f| std::io::Write::write_all(f, &bytes)).map_err(|e| TaskError::new("save_io", e))?;

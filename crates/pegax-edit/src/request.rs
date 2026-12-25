@@ -1,10 +1,15 @@
 //! Arayüzün istekleri: JSON'dan gelir, JSON döner. Masaüstü kabuğu ve arayüz testi aynı yoldan geçer.
 
+use crate::index::parallel;
 use crate::link::{Bind, Link, Shows};
 use crate::prims::{self, dist, El, Prim, P2, P3};
+use crate::region::{Fence, FenceMode, Region};
+use crate::select::{measure, type_of};
+use crate::sets::SetRow;
 use crate::shown::Hidden;
+use crate::snap::Seek;
 use crate::track::{polyline3, Track};
-use crate::{finite, ops, Done, Editor, Fault, LayerStyle, SnapKind};
+use crate::{finite, ops, Aim, Done, Editor, Fault, LayerStyle, Scope, SnapKind};
 use pegax_geom::math::{atan2, hypot, to_degrees};
 use pegax_geom::Affine;
 use pegax_model::{Entity, Kind};
@@ -82,6 +87,100 @@ pub enum Request {
     },
     All {
         visible: Vec<bool>,
+    },
+    /// tıklamanın adayları ([`Editor::choose`])
+    Choose {
+        x: f64,
+        y: f64,
+        max: f64,
+        pixel: f64,
+        visible: Vec<bool>,
+        #[serde(default)]
+        selected: Vec<u32>,
+        #[serde(default)]
+        fill: bool,
+        #[serde(default)]
+        areas: Vec<String>,
+    },
+    /// yakalama adayları, sırayla
+    Snaps {
+        x: f64,
+        y: f64,
+        max: f64,
+        from: Option<P2>,
+        visible: Vec<bool>,
+        #[serde(default)]
+        kinds: Vec<SnapKind>,
+        #[serde(default)]
+        order: Vec<SnapKind>,
+        #[serde(default)]
+        only: Option<SnapKind>,
+        /// 2B nesnede kot yüzeyden
+        #[serde(default)]
+        surface: bool,
+    },
+    /// çitin (kementin) aldığı nesneler
+    Fenced {
+        fence: Fence,
+        mode: FenceMode,
+        visible: Vec<bool>,
+    },
+    /// kapalı nesneden çit
+    FenceOf {
+        id: u32,
+    },
+    /// çitle kesmenin önizlemesi: alınan ve kalan parçaların çizgileri
+    FencePreview {
+        fence: Fence,
+        mode: FenceMode,
+        visible: Vec<bool>,
+    },
+    FenceDelete {
+        fence: Fence,
+        mode: FenceMode,
+        visible: Vec<bool>,
+    },
+    FenceMove {
+        fence: Fence,
+        mode: FenceMode,
+        visible: Vec<bool>,
+        d: P2,
+        copy: bool,
+    },
+    /// yazılı sorgu
+    Ask {
+        text: String,
+        visible: Vec<bool>,
+        #[serde(default)]
+        selection: Vec<u32>,
+        #[serde(default)]
+        fence: Option<Fence>,
+    },
+    /// canlı kümeler: ad ve sorgu
+    Sets {
+        list: Vec<(String, String)>,
+    },
+    Members {
+        name: String,
+    },
+    /// grup kurar; üye yoksa dağıtır
+    Group {
+        name: String,
+        ids: Vec<u32>,
+    },
+    Groups,
+    /// seçime gruplarını katar
+    WithGroups {
+        ids: Vec<u32>,
+    },
+    /// adı verilen noktanın yeri: x, y, kot
+    Named {
+        name: String,
+    },
+    /// yol ekseninde yazılan km'nin yeri; `side`: eksenden sağa, m (`pegax-project`)
+    Station {
+        at: f64,
+        side: f64,
     },
     Snap {
         x: f64,
@@ -216,10 +315,12 @@ pub enum Request {
         index: usize,
         arc: bool,
     },
-    /// seçimle aynı türde ve katmanda olanlar
+    /// seçimle aynı türde olup `by`'daki özellikleri de eşleşenler
     Similar {
         ids: Vec<u32>,
         visible: Vec<bool>,
+        #[serde(default = "Like::usual")]
+        by: Vec<Like>,
     },
     /// verilenlerden bu türde olanlar
     Narrow {
@@ -281,7 +382,7 @@ pub enum Request {
     },
     /// bütün taramaları ya da yazıları öne ya da arkaya
     ArrangeAll {
-        what: Group,
+        what: Order,
         front: bool,
     },
     /// geçici olarak yalnız bunları gösterir ya da bunları gizler
@@ -308,10 +409,28 @@ pub enum Request {
     Redo,
 }
 
+/// Benzerlikte eşleşecek özellik.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Like {
+    Layer,
+    Color,
+    Linetype,
+    /// blok adı
+    Block,
+    /// nokta kodu
+    Code,
+}
+impl Like {
+    fn usual() -> Vec<Like> {
+        vec![Like::Layer]
+    }
+}
+
 /// Birlikte sıralanan nesneler.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub enum Group {
+pub enum Order {
     Hatches,
     Texts,
 }
@@ -348,6 +467,9 @@ struct State<'a> {
     broken: usize,
     /// yaşayan bağlı etiket sayısı
     linked: usize,
+    /// canlı kümeler
+    sets: Vec<SetRow>,
+    groups: usize,
 }
 
 /// Vurgulanacak nesnelerin en çok çizilecek noktası.
@@ -357,15 +479,79 @@ impl Editor {
     pub fn call(&mut self, r: Request) -> Result<Value, Fault> {
         use Request::*;
         let mut skipped = 0;
+        // çitin aldığı nesne, geçmişe yazılır
+        let mut count = 0;
         let done = described(&r);
         let before = self.next;
         self.broken = 0;
         let added = match r {
             State => vec![],
             Pick { x, y, max, visible } => return Ok(json!(self.pick([x, y], max, &visible))),
-            Window { a, b, turn, crossing, visible } => return Ok(json!(self.window_turned(a, b, turn, crossing, &visible))),
-            All { visible } => return Ok(json!(self.window([f64::NEG_INFINITY; 2], [f64::INFINITY; 2], false, &visible))),
-            Snap { x, y, max, from, visible, only } => return Ok(json!(self.snap_to([x, y], max, from, &visible, only))),
+            Window { a, b, turn, crossing, visible } => {
+                let free = self.free(&visible);
+                return Ok(json!(self.window_turned(a, b, turn, crossing, &free)));
+            }
+            All { visible } => {
+                let free = self.free(&visible);
+                return Ok(json!(self.window([f64::NEG_INFINITY; 2], [f64::INFINITY; 2], false, &free)));
+            }
+            Snap { x, y, max, from, visible, only } => {
+                return Ok(json!(self.snap([x, y], &Seek { max, from, visible: &visible, only, ..Default::default() })))
+            }
+            Snaps { x, y, max, from, visible, kinds, order, only, surface: _ } => {
+                return Ok(json!(self.snaps([x, y], &Seek { max, from, visible: &visible, kinds: &kinds, order: &order, only })))
+            }
+            Choose { x, y, max, pixel, visible, selected, fill, areas } => {
+                return Ok(json!(self.choose([x, y], &Aim { max, pixel, visible: &visible, selected: &selected, fill, areas: &areas })))
+            }
+            Fenced { fence, mode, visible } => {
+                let r = Region::of(&fence).ok_or(Fault::Invalid)?;
+                let free = self.free(&visible);
+                return Ok(json!(self.fenced(&r, mode, &free)));
+            }
+            FenceOf { id } => return Ok(json!(self.fence_of(id).ok_or(Fault::Unsupported)?)),
+            FencePreview { fence, mode, visible } => {
+                let t = self.take(&fence, mode, &visible)?;
+                return Ok(
+                    json!({"parts": self.lines(&t.parts), "rest": self.lines(&t.rest), "count": t.ids.len(), "cut": t.cut, "whole": t.whole}),
+                );
+            }
+            FenceDelete { fence, mode, visible } => {
+                let t = self.take(&fence, mode, &visible)?;
+                count = t.ids.len();
+                self.fence_delete(t)?
+            }
+            FenceMove { fence, mode, visible, d, copy } => {
+                let t = self.take(&fence, mode, &visible)?;
+                count = t.ids.len();
+                self.fence_move(t, d, copy)?
+            }
+            Ask { text, visible, selection, fence } => {
+                let free = self.free(&visible);
+                let scope = Scope { selection: &selection, fence: fence.as_ref() };
+                return Ok(match crate::Query::parse(&text).and_then(|q| self.ask(&q, &scope, &free)) {
+                    Ok(ids) => json!({"ids": ids}),
+                    Err(m) => json!({"error": m}),
+                });
+            }
+            Sets { list } => {
+                self.set_live(&list);
+                return Ok(json!(self.sets()));
+            }
+            Members { name } => return Ok(json!(self.members(&name))),
+            Group { name, ids } => {
+                self.set_group(&name, &ids)?;
+                vec![]
+            }
+            Groups => return Ok(json!(self.groups())),
+            WithGroups { ids } => return Ok(json!(self.with_groups(ids))),
+            Named { name } => {
+                let id = self.point_named(&name).ok_or(Fault::Nothing)?;
+                let f = self.doc.entities.get(id as usize).f();
+                return Ok(json!([f[0], f[1], if f[2].is_nan() { 0.0 } else { f[2] }]));
+            }
+            // yolu olan çalışma yanıtlar
+            Station { .. } => return Err(Fault::Unsupported),
             Outline { ids } => return Ok(json!(self.outline(&ids))),
             Info { ids } => return Ok(self.info(&ids)),
             Points => return Ok(json!(self.points())),
@@ -376,9 +562,9 @@ impl Editor {
                 return Ok(json!(list));
             }
             Extent { ids } => {
-                self.ensure_boxes();
+                self.prepare();
                 let b = ids.iter().filter(|i| self.alive(**i)).fold(prims::EMPTY, |mut b, i| {
-                    let q = self.boxes[*i as usize];
+                    let q = *self.index.get(*i);
                     prims::put(&mut b, [q[0], q[1]]);
                     prims::put(&mut b, [q[2], q[3]]);
                     b
@@ -388,8 +574,7 @@ impl Editor {
             Linetypes => return Ok(json!(self.linetypes())),
             Find { text, limit } => return Ok(self.find(&text, limit)),
             Around { x, y } => {
-                self.ensure_boxes();
-                return Ok(json!(self.around([x, y])));
+                return Ok(json!(self.around([x, y], &[])));
             }
             Add { shapes, layer, color } => {
                 let list = shapes.iter().map(|s| shape(s, layer.as_deref(), color)).collect::<Result<Vec<_>, _>>()?;
@@ -430,8 +615,8 @@ impl Editor {
             }
             Trim { id, x, y, visible } => {
                 let e = self.entity(id)?;
-                self.ensure_boxes();
-                let b = self.boxes[id as usize];
+                self.prepare();
+                let b = *self.index.get(id);
                 let others = self.others(id, &b, &visible);
                 self.replace(vec![id], &ops::trim(&e, [x, y], &others)?)?
             }
@@ -583,34 +768,48 @@ impl Editor {
                 made
             }
             Bend { id, index, arc } => self.edit(&[id], |e| bend(e, index, arc))?,
-            Similar { ids, visible } => {
+            Similar { ids, visible, by } => {
                 let t = &self.doc.entities;
-                let of = |i: u32| (t.get(i as usize).kind(), t.get(i as usize).layer());
+                let of = |i: u32| {
+                    let e = t.get(i as usize);
+                    let on = |l| by.contains(&l);
+                    let text = |on: bool, k: usize| if on { e.str(k).unwrap_or("").trim().to_uppercase() } else { String::new() };
+                    (
+                        e.kind(),
+                        on(Like::Layer).then(|| e.layer()),
+                        on(Like::Color).then(|| (e.color(), e.true_color())),
+                        on(Like::Linetype).then(|| e.linetype()),
+                        text(on(Like::Block) && e.kind() == Kind::Insert, 0),
+                        text(on(Like::Code) && e.kind() == Kind::Point, 1),
+                    )
+                };
                 let like: std::collections::HashSet<_> = ids.iter().filter(|i| self.alive(**i)).map(|i| of(*i)).collect();
-                return Ok(json!(self.on_layers(&visible).into_iter().filter(|i| like.contains(&of(*i))).collect::<Vec<_>>()));
+                let kinds: std::collections::HashSet<Kind> = like.iter().map(|l| l.0).collect();
+                let fits = |i: &u32| kinds.contains(&t.get(*i as usize).kind()) && like.contains(&of(*i));
+                return Ok(json!(self.on_layers(&self.free(&visible)).into_iter().filter(fits).collect::<Vec<_>>()));
             }
             Narrow { ids, kind } => {
-                let on = |i: &u32| self.alive(*i) && format!("{:?}", self.doc.entities.get(*i as usize).kind()) == kind;
+                let on = |i: &u32| self.alive(*i) && type_of(&self.doc.entities.get(*i as usize)) == kind;
                 return Ok(json!(ids.into_iter().filter(on).collect::<Vec<_>>()));
             }
             Query { kind, layer, color, visible } => {
                 let on = |i: &u32| {
                     let e = self.doc.entities.get(*i as usize);
-                    kind.as_ref().is_none_or(|k| format!("{:?}", e.kind()) == *k)
+                    kind.as_ref().is_none_or(|k| type_of(&e) == *k)
                         && layer.as_ref().is_none_or(|l| self.doc.name(e.layer()).unwrap_or("0").to_uppercase() == l.to_uppercase())
                         && color.is_none_or(|c| e.color() == c)
                 };
-                return Ok(json!(self.on_layers(&visible).into_iter().filter(on).collect::<Vec<_>>()));
+                return Ok(json!(self.on_layers(&self.free(&visible)).into_iter().filter(on).collect::<Vec<_>>()));
             }
             Clip { ids } => {
-                self.ensure_boxes();
+                self.prepare();
                 let ids = self.group(&ids);
                 if ids.is_empty() {
                     return Err(Fault::Nothing);
                 }
                 let corner = ids
                     .iter()
-                    .map(|i| self.boxes[*i as usize])
+                    .map(|i| self.index.get(*i))
                     .filter(|b| b[0] <= b[2])
                     .fold([f64::INFINITY; 2], |c, b| [c[0].min(b[0]), c[1].min(b[1])]);
                 let list = ids.iter().map(|i| self.entity(*i)).collect::<Result<Vec<_>, _>>()?;
@@ -689,8 +888,8 @@ impl Editor {
             }
             ArrangeAll { what, front } => {
                 let of = |e: &pegax_model::EntRef| match what {
-                    Group::Hatches => matches!(e.kind(), Kind::Hatch | Kind::Solid | Kind::Trace),
-                    Group::Texts => matches!(e.kind(), Kind::Text | Kind::MText),
+                    Order::Hatches => matches!(e.kind(), Kind::Hatch | Kind::Solid | Kind::Trace),
+                    Order::Texts => matches!(e.kind(), Kind::Text | Kind::MText),
                 };
                 let t = &self.doc.entities;
                 let mut ids: Vec<u32> = (0..t.len()).filter(|i| of(&t.get(*i)) && self.alive(*i as u32)).map(|i| i as u32).collect();
@@ -718,13 +917,17 @@ impl Editor {
             if matches!(&d.cmd[..], "add" | "label" | "array" | "paste") {
                 d.count = added.len();
             }
+            if count > 0 {
+                d.count = count;
+            }
             self.describe(d);
         }
         Ok(self.state(added, skipped))
     }
 
     /// Değişiklikten sonra arayüzün bilmesi gerekenler.
-    pub fn state(&self, added: Vec<u32>, skipped: usize) -> Value {
+    pub fn state(&mut self, added: Vec<u32>, skipped: usize) -> Value {
+        let sets = self.sets();
         let rows = self.doc.layers.iter().zip(self.counts());
         json!(State {
             revision: self.revision(),
@@ -748,6 +951,8 @@ impl Editor {
             skipped,
             broken: self.broken,
             linked: self.links().len(),
+            groups: self.groups().len(),
+            sets,
         })
     }
 
@@ -791,25 +996,26 @@ impl Editor {
         out
     }
 
-    /// Kapalı çizginin içindeki yazılardan ortasına en yakın olanı ve yeri: parsel, yapı, alan adı. Nokta bulunan
-    /// katmandaki yazı o noktanın adı ya da kotudur, alana ad olmaz.
-    fn name_in(&self, t: &Track) -> Option<(String, P2, u32)> {
-        let v = outline(t);
-        let c = centroid(&v);
-        let shown = || self.doc().entities.iter().filter(|e| !e.is_hidden() && !e.is_paper());
-        let of_points: std::collections::HashSet<_> = shown().filter(|e| e.kind() == Kind::Point).map(|e| e.layer()).collect();
-        let texts = shown().filter(|e| matches!(e.kind(), Kind::Text | Kind::MText) && !of_points.contains(&e.layer()));
-        let inside = texts.filter_map(|e| {
-            let p = [*e.f().first()?, *e.f().get(1)?];
-            prims::inside(&v, p).then(|| (dist(p, c), e))
+    /// Çizimde olmayan nesnelerin çizgileri.
+    fn lines(&mut self, list: &[Entity]) -> Vec<Vec<P2>> {
+        let mut d = self.shell();
+        list.iter().for_each(|e| {
+            d.push(e);
         });
-        let (_, e) = inside.min_by(|a, b| a.0.total_cmp(&b.0))?;
-        let id = e.id();
-        let e = Entity::of(self.doc(), &e);
-        let s = e.s.first().cloned().flatten()?;
-        let s = if e.kind == Kind::MText { pegax_model::mtext::parse(&s).text } else { s };
-        let at = [e.f[0], e.f[1]];
-        Some((s.lines().next()?.trim().to_owned(), at, id)).filter(|s| !s.0.is_empty())
+        let ids: Vec<u32> = (0..list.len() as u32).collect();
+        Editor::new(d).0.outline(&ids)
+    }
+    /// Bloğun öznitelikleri: kimlik, etiket, değer.
+    fn attributes(&self, id: u32) -> Vec<(u32, String, String)> {
+        let t = &self.doc.entities;
+        if t.get(id as usize).kind() != Kind::Insert {
+            return vec![];
+        }
+        let of = |i: &u32| {
+            let e = t.get(*i as usize);
+            Some((*i, self.doc.name(e.tag()?)?.to_owned(), e.str(0).unwrap_or("").to_owned()))
+        };
+        self.group(&[id]).iter().filter_map(of).collect()
     }
     /// Katman adı, nokta sayısı; çok noktalıdan aza.
     fn points(&self) -> Vec<(String, usize)> {
@@ -841,57 +1047,36 @@ impl Editor {
         found.sort_by_key(|f| (f.0, f.1));
         found.into_iter().take(limit).map(|f| f.2).collect()
     }
-    fn around(&self, p: P2) -> Option<u32> {
-        let mut best: Option<(f64, u32)> = None;
-        for e in self.doc().entities.iter().filter(|e| !e.is_hidden() && !e.is_paper()) {
-            let b = self.boxes[e.id() as usize];
-            let within = b[0] <= p[0] && p[0] <= b[2] && b[1] <= p[1] && p[1] <= b[3];
-            if !within || !matches!(e.kind(), Kind::LwPolyline | Kind::Polyline | Kind::Circle | Kind::Spline) {
-                continue;
-            }
-            let t = ops::to_track(&Entity::of(self.doc(), &e)).filter(|t| t.closed);
-            let Some((t, area)) = t.map(|t| {
-                let a = t.area().abs();
-                (t, a)
-            }) else {
-                continue;
-            };
-            if best.is_none_or(|b| area < b.0) && prims::inside(&outline(&t), p) {
-                best = Some((area, e.id()));
-            }
-        }
-        best.map(|b| b.1)
-    }
-    fn info(&self, ids: &[u32]) -> Value {
-        let list: Vec<Entity> = ids.iter().filter_map(|i| self.entity(*i).ok()).collect();
-        let mut kinds: BTreeMap<String, usize> = BTreeMap::new();
-        let (mut length, mut area) = (0.0, 0.0);
-        let mut measured = false;
-        for e in &list {
-            *kinds.entry(format!("{:?}", e.kind)).or_default() += 1;
-            if let Some(t) = ops::to_track(e) {
-                measured = true;
-                length += t.length();
-                area += if t.closed { t.area().abs() } else { 0.0 };
-            }
-        }
-        let common = |f: &dyn Fn(&Entity) -> Value| {
-            let first = list.first().map(f);
-            first.filter(|v| list.iter().all(|e| f(e) == *v)).unwrap_or(Value::Null)
+    fn info(&mut self, ids: &[u32]) -> Value {
+        let ids: Vec<u32> = ids.iter().copied().filter(|i| self.alive(*i)).collect();
+        let t = &self.doc.entities;
+        let mut kinds: BTreeMap<&str, usize> = BTreeMap::new();
+        ids.iter().for_each(|i| *kinds.entry(type_of(&t.get(*i as usize))).or_default() += 1);
+        let sizes = parallel(ids.len(), |k| measure(&self.doc, &t.get(ids[k] as usize)));
+        let measured = sizes.iter().any(Option::is_some);
+        let (length, area) = sizes.iter().flatten().fold((0.0, 0.0), |s, m| (s.0 + m.length, s.1 + m.area));
+        let common = |f: &dyn Fn(&pegax_model::EntRef) -> Value| {
+            let of = |i: &u32| f(&t.get(*i as usize));
+            let first = ids.first().map(of);
+            first.filter(|v| ids.iter().all(|i| of(i) == *v)).unwrap_or(Value::Null)
         };
-        let mut single = if let [e] = &list[..] { single(e) } else { Value::Null };
-        if let [e] = &list[..] {
+        let layer = common(&|e| json!(self.doc.name(e.layer()).unwrap_or("0")));
+        let color = common(&|e| json!(e.color()));
+        let one = if let [id] = ids[..] { self.entity(id).ok() } else { None };
+        let mut single = one.as_ref().map_or(Value::Null, single);
+        if let Some(e) = &one {
             let name = ops::to_track(e).filter(|t| t.closed).and_then(|t| self.name_in(&t));
             single["title_at"] = json!(name.as_ref().map(|n| n.1));
             single["title_id"] = json!(name.as_ref().map(|n| n.2));
             single["title"] = json!(name.map(|n| n.0));
             single["linked"] = json!(ids.iter().any(|i| self.links.contains_key(i)));
+            single["attributes"] = json!(self.attributes(ids[0]));
         }
         json!({
-            "count": list.len(),
+            "count": ids.len(),
             "kinds": kinds,
-            "layer": common(&|e| json!(e.layer.as_deref().unwrap_or("0"))),
-            "color": common(&|e| json!(e.color)),
+            "layer": layer,
+            "color": color,
             "length": measured.then_some(length),
             "area": (area > 0.0).then_some(area),
             "single": single,
@@ -925,6 +1110,9 @@ fn described(r: &Request) -> Option<Done> {
         Array { .. } => ("array", 1, None),
         Paste { .. } => ("paste", 1, None),
         Arrange { .. } | ArrangeAll { .. } => ("arrange", 1, None),
+        FenceDelete { .. } => ("delete", 0, None),
+        FenceMove { d, copy, .. } => (if *copy { "copy" } else { "move" }, 0, Some(hypot(d[0], d[1]))),
+        Group { .. } => ("group", 0, None),
         Layer { .. } | RenameLayer { .. } | MergeLayer { .. } => ("layer", 1, None),
         _ => return None,
     };
@@ -1219,12 +1407,6 @@ pub fn set_z(e: &mut Entity, z: f64) {
     if e.z.is_some() {
         e.z = Some(z);
     }
-}
-
-/// Çizginin köşeleri; yaylar 16 kirişle.
-fn outline(t: &Track) -> Vec<P2> {
-    let of = |e: &El| if matches!(e, El::Arc(_)) { 16 } else { 1 };
-    t.els.iter().flat_map(|e| (0..of(e)).map(move |k| e.at(k as f64 / of(e) as f64))).collect()
 }
 
 fn single(e: &Entity) -> Value {

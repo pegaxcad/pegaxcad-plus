@@ -2170,6 +2170,7 @@ dependencies = [
 name = "pegax-edit"
 version = "0.1.0"
 dependencies = [
+ "i_overlay",
  "pegax-geom",
  "pegax-io",
  "pegax-model",

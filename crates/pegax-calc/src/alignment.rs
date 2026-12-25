@@ -407,6 +407,46 @@ impl Alignment {
         v
     }
 
+    /// Noktanın eksendeki dik ayağı: istasyon ve sağa uzaklık. Eksenin dışına düşende en yakın uç.
+    pub fn project(&self, q: [f64; 2]) -> (f64, f64) {
+        let far = |s: f64| {
+            let p = self.at(s).p;
+            hypot(p[0] - q[0], p[1] - q[1])
+        };
+        let list = self.stations(0.5);
+        let mut best = (f64::INFINITY, 0.0);
+        for w in list.windows(2) {
+            let (a, b) = (self.at(w[0]).p, self.at(w[1]).p);
+            let d = [b[0] - a[0], b[1] - a[1]];
+            let l = d[0] * d[0] + d[1] * d[1];
+            let t = if l > 0.0 { (((q[0] - a[0]) * d[0] + (q[1] - a[1]) * d[1]) / l).clamp(0.0, 1.0) } else { 0.0 };
+            let s = w[0] + (w[1] - w[0]) * t;
+            let v = far(s);
+            if v < best.0 {
+                best = (v, s);
+            }
+        }
+        // doğrultuya izdüşüm kadar ilerleyerek (Newton) dik ayağa
+        let mut s = best.1;
+        for _ in 0..40 {
+            let c = self.at(s);
+            let along = (q[0] - c.p[0]) * c.u[0] + (q[1] - c.p[1]) * c.u[1];
+            let left = (q[1] - c.p[1]) * c.u[0] - (q[0] - c.p[0]) * c.u[1];
+            let k = 1.0 - c.k * left;
+            let next = (s + along / if k > 0.1 { k } else { 1.0 }).clamp(0.0, self.length);
+            let done = (next - s).abs() < 1e-12 * (1.0 + s);
+            s = next;
+            if done {
+                break;
+            }
+        }
+        if far(s) > best.0 {
+            s = best.1;
+        }
+        let c = self.at(s);
+        (s, (q[0] - c.p[0]) * c.u[1] - (q[1] - c.p[1]) * c.u[0])
+    }
+
     /// Çizim noktaları: kirişin yaydan sapması en çok `tol`.
     pub fn stations(&self, tol: f64) -> Vec<f64> {
         let main = self.main_points();

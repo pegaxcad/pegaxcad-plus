@@ -67,6 +67,8 @@ impl Editor {
         one.added = made.difference(&gone).copied().collect();
         one.removed = gone.difference(&made).copied().collect();
         one.layers = parts.iter().flat_map(|s| s.layers.clone()).collect();
+        let groups = || parts.iter().filter_map(|s| s.groups.as_ref());
+        one.groups = groups().next().zip(groups().last()).map(|(a, b)| (a.0.clone(), b.1.clone()));
         one.counts = vec![];
         for s in &parts {
             one.counts.resize(one.counts.len().max(s.counts.len()), 0);
