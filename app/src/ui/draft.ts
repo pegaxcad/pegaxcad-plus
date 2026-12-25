@@ -1,6 +1,7 @@
 /** Çizim araçlarının geometrisi: koordinat girişi, önizleme. Kalıcı geometriyi Rust kurar (`pegax-edit`). */
 import { evaluate } from "../calc";
 import type { P2 } from "./api";
+import { unit } from "./track";
 
 export type Vertex = [x: number, y: number, z: number, bulge: number];
 
@@ -13,7 +14,7 @@ export type Typed = { point: [number, number, number | null] } | { number: numbe
 /**
  * Yazılan koordinat ya da sayı:
  * `x,y` · `x,y,z` · `x;y;z` (virgül ondalık olabilir) · `@dx,dy` (son noktadan) · `@uzunluk<açı` (derece, doğudan saat yönünün tersine) ·
- * `@uzunluk<açıg` (grad semt, kuzeyden saat yönünde) · tek sayı. Her sayının yerine işlem yazılabilir (`12.5*2+0.3`). Anlaşılmazsa null. `decimal`: "2,5" koordinat değil sayıdır.
+ * `@uzunluk<açıg` (grad semt, kuzeyden saat yönünde) · `@s semt mesafe` (semt grad; `g`, `d` ya da `°` ile birimi) · tek sayı. Her sayının yerine işlem yazılabilir (`12.5*2+0.3`). Anlaşılmazsa null. `decimal`: "2,5" koordinat değil sayıdır.
  */
 export function parseInput(text: string, last: P2 | null, decimal = false): Typed | null {
   const s = text.trim();
@@ -21,6 +22,13 @@ export function parseInput(text: string, last: P2 | null, decimal = false): Type
   const body = relative ? s.slice(1) : s;
   if (relative && !last) return null;
   const [ox, oy] = relative ? last! : [0, 0];
+  const bearing = relative && /^s\s*(\S+?)(g|d|°)?\s+(\S+)$/i.exec(body);
+  if (bearing) {
+    const [a, l] = [value(bearing[1]), value(bearing[3])];
+    if (Number.isNaN(l + a)) return null;
+    const r = a * (/[d°]/i.test(bearing[2] ?? "") ? RAD : Math.PI / 200);
+    return { point: [last![0] + l * Math.sin(r), last![1] + l * Math.cos(r), null] };
+  }
   const polar = /^(.+)<(.+?)(g?)$/i.exec(body);
   if (polar) {
     if (!last) return null;
@@ -35,6 +43,54 @@ export function parseInput(text: string, last: P2 | null, decimal = false): Type
   const parts = body.split(/[;\s]/.test(body) ? /[;\s]+/ : ",").filter(Boolean).map(value);
   if (parts.length < 2 || parts.length > 3 || parts.some(Number.isNaN)) return null;
   return { point: [ox + parts[0], oy + parts[1], parts[2] ?? null] };
+}
+/** Açı kilidi: `<45` derece (doğudan saat yönünün tersine), `<50g` grad semt. Radyan, doğudan; değilse null. */
+export function parseLock(text: string): number | null {
+  const m = /^<(.+?)(g?)$/i.exec(text.trim());
+  const a = m ? value(m[1]) : NaN;
+  return Number.isNaN(a) ? null : m![2] ? Math.PI / 2 - a * (Math.PI / 200) : a * RAD;
+}
+/** Çizimden ya da yoldan bulunacak yer. */
+export type Address =
+  | { kind: "station"; at: number; side: number }
+  | { kind: "wgs"; lat: number; lon: number }
+  /** geçici eksene ya da son parçanın doğrultusuna göre */
+  | { kind: "axis"; ahead: number; right: number }
+  /** nokta numarası ve ondan kayma (doğu, kuzey) */
+  | { kind: "named"; name: string; dx: number; dy: number };
+const SIDE = "(sağ|sag|right|r|sol|left|l)";
+const LEFT = /^(sol|left|l)$/i;
+/** `0+420` · `0+420 sağ 7.5` · `wgs enlem boylam` · `ileri 10 sağ 2` · `P47` · `P47+12k` (k, g, d, b: kuzey, güney, doğu, batı; İngilizcesi n, s, e, w). */
+export function parseAddress(text: string): Address | null {
+  const s = text.trim();
+  const at = new RegExp(`^(-?)(\\d+)\\+(\\d{3}(?:[.,]\\d+)?)(?:\\s+${SIDE}\\s*(\\S+))?$`, "iu").exec(s);
+  if (at) {
+    const side = at[5] ? value(at[5]) : 0;
+    const v = Number(at[2]) * 1000 + Number(at[3].replace(",", "."));
+    return Number.isNaN(side) ? null : { kind: "station", at: at[1] ? -v : v, side: LEFT.test(at[4] ?? "") ? -side : side };
+  }
+  const wgs = /^wgs(?:84)?\s+(\S+?)[\s,;]+(\S+)$/i.exec(s);
+  if (wgs) {
+    const [lat, lon] = [Number(wgs[1]), Number(wgs[2].replace(/,$/, ""))];
+    return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { kind: "wgs", lat, lon } : null;
+  }
+  const axis = new RegExp(`^(ileri|geri|forward|fwd|back)\\s*(\\S+)(?:\\s+${SIDE}\\s*(\\S+))?$`, "iu").exec(s);
+  if (axis) {
+    const [a, r] = [value(axis[2]), axis[4] ? value(axis[4]) : 0];
+    if (!Number.isNaN(a + r)) return { kind: "axis", ahead: /^(geri|back)$/i.test(axis[1]) ? -a : a, right: LEFT.test(axis[3] ?? "") ? -r : r };
+  }
+  const name = /^(\S.*?)((?:[+-]\d+(?:[.,]\d+)?[kgdbnsew])*)$/iu.exec(s);
+  if (!name || !/[\p{L}\d]/u.test(name[1]) || /^[@<]/.test(s)) return null;
+  let [dx, dy] = [0, 0];
+  for (const [, v, way] of name[2].matchAll(/([+-]\d+(?:[.,]\d+)?)([kgdbnsew])/gi)) {
+    const d = Number(v.replace(",", "."));
+    const w = way.toLowerCase();
+    if (/[kn]/.test(w)) dy += d;
+    else if (/[gs]/.test(w)) dy -= d;
+    else if (/[de]/.test(w)) dx += d;
+    else dx -= d;
+  }
+  return { kind: "named", name: name[1], dx, dy };
 }
 /** Açı: derece ya da `g` ile grad. */
 export function parseAngle(text: string): number {
@@ -105,19 +161,19 @@ export function ngon(c: P2, p: P2, n: number): P2[] {
   return Array.from({ length: n }, (_, i): P2 => (i ? [c[0] + r * Math.cos(a + (2 * Math.PI * i) / n), c[1] + r * Math.sin(a + (2 * Math.PI * i) / n)] : p));
 }
 
-/** Yakın eksene (yatay, düşey) indirir. */
-export const ortho = (from: P2, p: P2): P2 => (Math.abs(p[0] - from[0]) >= Math.abs(p[1] - from[1]) ? [p[0], from[1]] : [from[0], p[1]]);
+/** Yakın eksene (yatay, düşey) indirir; `turn`: geçici eksenin dönüklüğü. */
+export const ortho = (from: P2, p: P2, turn = 0): P2 => (turn ? polar(from, p, 90, 46, turn) : Math.abs(p[0] - from[0]) >= Math.abs(p[1] - from[1]) ? [p[0], from[1]] : [from[0], p[1]]);
 
 /** Sonundaki sayıyı bir artırır: "P9" → "P10", "007" → "008"; sayı yoksa aynısı. */
 export const nextName = (s: string) => s.replace(/\d+$/, (n) => String(BigInt(n) + 1n).padStart(n.length, "0"));
 
 /** Kutupsal kip: doğrultu `step` derecenin katına `reach` dereceden yakınsa ona oturur; uzaklık değişmez (dik izdüşüm). */
-export function polar(from: P2, to: P2, step = 15, reach = 3): P2 {
+export function polar(from: P2, to: P2, step = 15, reach = 3, turn = 0): P2 {
   const [dx, dy] = [to[0] - from[0], to[1] - from[1]];
-  const a = Math.atan2(dy, dx) / RAD;
+  const a = (Math.atan2(dy, dx) - turn) / RAD;
   const k = Math.round(a / step) * step;
   if (!(dx || dy) || Math.abs(a - k) > reach) return to;
-  const [c, s] = [Math.cos(k * RAD), Math.sin(k * RAD)];
+  const [c, s] = unit(k * RAD + turn);
   const l = dx * c + dy * s;
   return [from[0] + l * c, from[1] + l * s];
 }

@@ -254,7 +254,7 @@ fn bulged(out: &mut Vec<Prim>, v: &[[f64; 4]], closed: bool, t: &Affine) {
                 let mut m = vec![a[0], a[1]];
                 bulge_arc(a[0], a[1], b[0], b[1], a[3], &mut m);
                 m.extend(q);
-                let m: Vec<P2> = m.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+                let m: Vec<P2> = m.as_chunks::<2>().0.iter().map(|c| [c[0], c[1]]).collect();
                 chain(out, &m, false, |_| a[2], |i| i == 0 || i + 1 == m.len(), t);
             }
         } else {
@@ -264,7 +264,7 @@ fn bulged(out: &mut Vec<Prim>, v: &[[f64; 4]], closed: bool, t: &Affine) {
 }
 
 fn pairs(f: &[f64]) -> Vec<P2> {
-    f.chunks_exact(2).map(|p| [p[0], p[1]]).collect()
+    f.as_chunks::<2>().0.iter().map(|p| [p[0], p[1]]).collect()
 }
 
 /// Yazının yaklaşık kutusu (kesin eni yazı tipini bilen arayüz hesaplar).
@@ -325,16 +325,18 @@ fn entity(doc: &Document, table: &EntityTable, k: usize, t: &Affine, depth: u32,
             chain(out, &[[f[0], f[1]], [f[3], f[4]]], false, |i| f[3 * i + 2], |_| true, t);
         }
         Kind::LwPolyline => {
-            let v: Vec<_> = f[1..].chunks_exact(3).map(|v| [v[0], v[1], e.elevation().unwrap_or(f[0]), v[2]]).collect();
+            let v: Vec<_> = f[1..].as_chunks::<3>().0.iter().map(|v| [v[0], v[1], e.elevation().unwrap_or(f[0]), v[2]]).collect();
             bulged(out, &v, i[0] & 1 != 0, t);
         }
         Kind::Polyline if i[0] & (16 | 64) != 0 => {
             // ağ: köşeler ve yüz kenarları ekrandakiyle aynı yerde; yakalamaya köşeler yeter
-            let v: Vec<_> = f.chunks_exact(4).zip(&i[3..]).filter(|(_, b)| i[0] & 64 == 0 || *b & 64 != 0).map(|(v, _)| v).collect();
+            let v: Vec<_> =
+                f.as_chunks::<4>().0.iter().zip(&i[3..]).filter(|(_, b)| i[0] & 64 == 0 || *b & 64 != 0).map(|(v, _)| v).collect();
             v.windows(2).for_each(|w| chain(out, &[[w[0][0], w[0][1]], [w[1][0], w[1][1]]], false, |i| w[i][2], |_| true, t));
         }
         Kind::Polyline => {
-            let v: Vec<_> = f.chunks_exact(4).zip(&i[3..]).filter(|(_, b)| **b & 16 == 0).map(|(v, _)| [v[0], v[1], v[2], v[3]]).collect();
+            let v: Vec<_> =
+                f.as_chunks::<4>().0.iter().zip(&i[3..]).filter(|(_, b)| **b & 16 == 0).map(|(v, _)| [v[0], v[1], v[2], v[3]]).collect();
             bulged(out, &v, i[0] & 1 != 0, t);
         }
         Kind::Circle => arc(out, Arc { c: [f[0], f[1]], r: f[3], start: 0.0, sweep: TAU }, f[2], false, t),
@@ -345,7 +347,7 @@ fn entity(doc: &Document, table: &EntityTable, k: usize, t: &Affine, depth: u32,
         }
         Kind::Point => node(out, f[0], f[1], if f[2].is_nan() { 0.0 } else { f[2] }, false),
         Kind::Face3d => {
-            let p: Vec<P2> = f.chunks_exact(3).map(|p| [p[0], p[1]]).collect();
+            let p: Vec<P2> = f.as_chunks::<3>().0.iter().map(|p| [p[0], p[1]]).collect();
             let n = if dist(p[2], p[3]) < 1e-9 { 3 } else { 4 };
             chain(out, &p[..n], true, |i| f[3 * i + 2], |_| true, t);
         }

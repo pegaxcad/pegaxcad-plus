@@ -665,7 +665,7 @@ impl Editor {
             // kotu değişen çizginin bütün köşeleri uymalı
             Field::Level => match e.kind() {
                 Kind::Line => r.on(v[2]) && r.on(v[5]),
-                Kind::Polyline => !v.is_empty() && v.chunks_exact(4).all(|p| r.on(p[2])),
+                Kind::Polyline => !v.is_empty() && v.as_chunks::<4>().0.iter().all(|p| r.on(p[2])),
                 Kind::LwPolyline => r.on(e.elevation().unwrap_or(v[0])),
                 Kind::Circle | Kind::Arc | Kind::Point | Kind::Text | Kind::Attrib | Kind::MText | Kind::Insert => {
                     !v[2].is_nan() && r.on(v[2])
@@ -855,16 +855,55 @@ impl Editor {
             }
         }
     }
-    /// Adı `name` olan nokta; son çizileni.
-    pub(crate) fn point_named(&self, name: &str) -> Option<u32> {
+    /// Adı `name` olan nokta; son çizileni. Adı yazılmamış noktada yanındaki yazının ilk sözcüğü.
+    pub(crate) fn point_named(&mut self, name: &str) -> Option<u32> {
         let name = fold(name.trim());
         let t = &self.doc.entities;
         let is = |i: &u32| {
             let e = t.get(*i as usize);
             e.kind() == Kind::Point && !e.is_hidden() && !e.is_paper() && e.str(0).is_some_and(|s| fold(s.trim()) == name)
         };
-        (0..t.len() as u32).rev().find(is)
+        if let Some(id) = (0..t.len() as u32).rev().find(is) {
+            return Some(id);
+        }
+        let label = |i: &u32| {
+            let e = t.get(*i as usize);
+            !e.is_hidden() && !e.is_paper() && caption(&e).is_some_and(|c| fold(&c.0) == name)
+        };
+        let texts: Vec<u32> = (0..t.len() as u32).rev().filter(label).collect();
+        texts.into_iter().find_map(|i| {
+            let (_, p, h) = caption(&self.doc.entities.get(i as usize))?;
+            let far = |d: &Self, i: u32| {
+                let f = d.doc.entities.get(i as usize).f();
+                dist(p, [f[0], f[1]])
+            };
+            let near = self.near(&[p[0] - h, p[1] - h, p[0] + h, p[1] + h], &[]);
+            let points = near.into_iter().filter(|i| self.doc.entities.get(*i as usize).kind() == Kind::Point).map(|i| (far(self, i), i));
+            points.filter(|c| c.0 <= h).min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1)
+        })
     }
+    /// Adı yazılmamış noktanın yanındaki yazının ilk sözcüğü.
+    pub(crate) fn beside(&mut self, p: P2) -> Option<String> {
+        let near = self.near(&[p[0] - BESIDE, p[1] - BESIDE, p[0] + BESIDE, p[1] + BESIDE], &[]);
+        let names = near.into_iter().filter_map(|i| {
+            let (name, q, h) = caption(&self.doc.entities.get(i as usize))?;
+            Some((dist(p, q), name)).filter(|c| c.0 <= h)
+        });
+        names.min_by(|a, b| a.0.total_cmp(&b.0)).map(|c| c.1)
+    }
+}
+
+/// Noktanın adı bu uzaklığa kadar yanındaki yazıda aranır, m.
+const BESIDE: f64 = 25.0;
+/// Nokta adı olabilecek yazı: ilk sözcüğü (kot değilse), yeri ve noktanın bulunabileceği uzaklık (yazının iki boyu).
+fn caption(e: &EntRef) -> Option<(String, P2, f64)> {
+    if !matches!(e.kind(), Kind::Text | Kind::MText) {
+        return None;
+    }
+    let s = plain_text(e)?;
+    let word = s.split_whitespace().next()?;
+    let level = word.contains(['.', ',']) && word.replace(',', ".").parse::<f64>().is_ok();
+    (!level).then(|| (word.to_owned(), [e.f()[0], e.f()[1]], 2.0 * e.f()[3].abs()))
 }
 
 fn cost(b: &Bound) -> u8 {

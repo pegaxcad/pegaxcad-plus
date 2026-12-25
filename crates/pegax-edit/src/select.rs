@@ -243,7 +243,8 @@ impl Editor {
         }
         let mut hit = hit.into_iter().peekable();
         let mut all = self.on_layers(visible);
-        all.retain(|i| hit.next_if_eq(i).is_none());
+        // çizilmeyen tanınmayan nesnenin yeri yoktur: dışarıda da sayılmaz
+        all.retain(|i| hit.next_if_eq(i).is_none() && self.index.get(*i)[0] <= self.index.get(*i)[2]);
         all
     }
     /// Kapalı nesneden çit.
@@ -252,7 +253,7 @@ impl Editor {
         if let [El::Arc(a)] = &t.els[..] {
             return Some(Fence::Circle { c: a.c, r: a.r });
         }
-        Some(Fence::Polygon { points: t.els.iter().map(|e| corner(e)).collect() })
+        Some(Fence::Polygon { points: t.els.iter().map(corner).collect() })
     }
 
     /// `visible` katmanlarında noktayı içine alan en küçük kapalı çizgi; en küçüğü önce sınanır.

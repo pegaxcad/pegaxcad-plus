@@ -78,14 +78,14 @@ fn apply(e: &mut Entity, t: &Affine) -> bool {
         Kind::LwPolyline => {
             turn_all(t, &mut f[1..], 3);
             if mirror {
-                f[1..].chunks_exact_mut(3).for_each(|v| v[2] = -v[2]);
+                f[1..].as_chunks_mut::<3>().0.iter_mut().for_each(|v| v[2] = -v[2]);
             }
             e.width *= k;
         }
         Kind::Polyline => {
             // çok yüzlü ağda yüz kayıtlarının koordinatı yoktur
             let mesh = e.i[0] & 64 != 0;
-            for (v, flags) in f.chunks_exact_mut(4).zip(&e.i[3..]) {
+            for (v, flags) in f.as_chunks_mut::<4>().0.iter_mut().zip(&e.i[3..]) {
                 if !mesh || flags & 64 != 0 {
                     turn_all(t, &mut v[..2], 2);
                     if mirror {

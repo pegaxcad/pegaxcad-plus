@@ -126,7 +126,7 @@ export function ShortcutsDialog({ commands, onClose }: { commands: readonly Comm
 
 const TITLES: Record<string, MessageKey> = {
   add: "menuDraw", delete: "editDelete", move: "editMove", copy: "editCopy", rotate: "editRotate", scale: "editScale", mirror: "editMirror", offset: "editOffset", trim: "editTrim", extend: "editExtend", fillet: "editFillet",
-  explode: "editExplode", join: "editJoin", split: "editSplit", vertex: "historyVertex", props: "properties", label: "editLabels", array: "editArray", paste: "editPaste", arrange: "groupOrder", layer: "layers",
+  explode: "editExplode", join: "editJoin", split: "editSplit", vertex: "historyVertex", props: "properties", label: "editLabels", array: "editArray", paste: "editPaste", arrange: "groupOrder", layer: "layers", group: "groups",
 };
 /** "Ofset: 3 nesne, 2.50 m" */
 export function doneText({ cmd, count, value, name }: StepDone): string {
@@ -157,28 +157,7 @@ export function HistoryDialog({ revision, onGoto, onClose }: { revision: number;
   );
 }
 
-export const KINDS = ["Line", "LwPolyline", "Polyline", "Circle", "Arc", "Point", "Text", "MText", "Insert", "Hatch", "Spline", "Ellipse", "Dimension", "Leader", "Solid", "Attrib", "Trace", "Face3d", "Ole2Frame", "Other"];
-const COLORS = [256, 1, 2, 3, 4, 5, 6, 7];
-export interface Query { kind: string | null; layer: string | null; color: number | null }
-export function QueryDialog({ layers, onQuery, onClose }: { layers: readonly { name: string }[]; onQuery(q: Query): void; onClose(): void }) {
-  const [q, setQ] = useState<Query>({ kind: null, layer: null, color: null });
-  const any = <option value="">{t("queryAny")}</option>;
-  return (
-    <Dialog title={t("selectQuery").replace(/…$/, "")} onClose={onClose}>
-      <form onSubmit={(e) => {
-        e.preventDefault();
-        onClose();
-        onQuery(q);
-      }}>
-        <label className="field">{t("propKind")}<select value={q.kind ?? ""} onChange={(e) => setQ({ ...q, kind: e.target.value || null })}>{any}{KINDS.map((k) => <option key={k} value={k}>{t(`kind_${k}` as MessageKey)}</option>)}</select></label>
-        <label className="field">{t("editLayerOf")}<select value={q.layer ?? ""} onChange={(e) => setQ({ ...q, layer: e.target.value || null })}>{any}{layers.map((l) => <option key={l.name}>{l.name}</option>)}</select></label>
-        <label className="field">{t("propColor")}<select value={q.color ?? ""} onChange={(e) => setQ({ ...q, color: e.target.value ? Number(e.target.value) : null })}>{any}{COLORS.map((k) => <option key={k} value={k}>{k === 256 ? t("propByLayer") : t(`color_${k}` as MessageKey)}</option>)}</select></label>
-        <div className="acts"><button type="button" onClick={onClose}>{t("dialogCancel")}</button><button className="primary">{t("editSelect")}</button></div>
-      </form>
-    </Dialog>
-  );
-}
-
+export const KINDS = ["Line", "Polygon", "LwPolyline", "Polyline", "Circle", "Arc", "Point", "Text", "MText", "Insert", "Hatch", "Spline", "Ellipse", "Dimension", "Leader", "Solid", "Attrib", "Trace", "Face3d", "Ole2Frame", "Other"];
 export interface ArrayOf { rows: number; columns: number; d: P2 }
 /** Dikdörtgen dizi: satır, sütun ve aralıkları. */
 export function ArrayDialog({ onArray, onClose }: { onArray(a: ArrayOf): void; onClose(): void }) {

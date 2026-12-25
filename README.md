@@ -44,6 +44,18 @@ cargo test -p pegax-project --test gerial
 ```
 Sonuçlar: [docs/adim-2.md](docs/adim-2.md).
 
+### Şartname Adım 3 (seçim ve yakalama)
+```bash
+cd app && npm run build && npm run test:adim3
+```
+```bash
+cargo test -p pegax-edit --test secim && cargo test -p pegax-project --test yakalama
+```
+```bash
+cargo run --release -p pegax-edit --example sure 1000000
+```
+Sonuçlar: [docs/adim-3.md](docs/adim-3.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

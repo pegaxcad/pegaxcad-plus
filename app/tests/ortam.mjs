@@ -87,7 +87,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     ([engine, file, ayarlar]) => {
       localStorage.setItem("cizici", engine);
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
-      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, pxmm: 96 / 25.4, ...ayarlar });
+      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, pxmm: 96 / 25.4, ...ayarlar });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri

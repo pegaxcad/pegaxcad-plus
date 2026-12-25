@@ -588,10 +588,11 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     return () => void (c.live = false);
   }, []);
 
-  // kaynaklar ve ilk hesap, panel ilk açıldığında; sonra çizim düzenlendikçe
+  // kaynaklar ve ilk hesap, panel ilk açıldığında ya da projede kayıtlı çalışma varsa hemen (km ve yüzey kotu ondan okunur); sonra
+  // çizim düzenlendikçe
   useEffect(() => {
     const first = !choices?.length;
-    if (!open || work.current.sources === revision) return;
+    if ((!open && (choices || !initial)) || work.current.sources === revision) return;
     work.current.sources = revision;
     terrainChoices().then(
       (list) => {

@@ -10,6 +10,17 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
     (box.current!.querySelector<HTMLElement>("[autofocus], input, select") ?? box.current!).focus();
     return () => from?.focus?.();
   }, []);
+  // odaktaki düğme kapanınca odak belgeye düşer; tuşlar yine pencerenindir
+  useEffect(() => {
+    const back = (e: KeyboardEvent) => {
+      if (document.activeElement !== document.body) return;
+      e.stopImmediatePropagation();
+      box.current!.focus();
+      if (e.key === "Escape") onClose();
+    };
+    addEventListener("keydown", back, true);
+    return () => removeEventListener("keydown", back, true);
+  });
   return (
     <div className="veil" onPointerDown={(e) => e.target === e.currentTarget && onClose()}>
       <div ref={box} className={wide ? "dialog wide" : "dialog"} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onKeyDown={(e) => {

@@ -461,6 +461,9 @@ fn named_groups() {
     let parts = ids(&call(&mut e, json!({"cmd": "split", "id": moved, "x": 4, "y": 50})).unwrap()["added"]);
     assert_eq!(with(&mut e, v[2]).len(), 3);
     assert_eq!(with(&mut e, parts[1]).len(), 3);
+    // önceki seçime dönüş: silinen halin yerine yaşayan parçaları
+    let heirs = ids(&call(&mut e, json!({"cmd": "heirs", "ids": [v[1], moved]})).unwrap());
+    assert_eq!(heirs, [v[1], parts[0], parts[1]]);
     // projeye yazılıp geri gelir
     let changes = e.changes();
     let mut again = new();
@@ -591,4 +594,33 @@ fn every_kind_of_snap() {
     let kinds: Vec<&str> =
         r.as_array().unwrap().iter().filter(|s| s["x"] == 10.0 && s["y"] == 0.0).map(|s| s["kind"].as_str().unwrap()).collect();
     assert_eq!(kinds, ["end", "intersection"]);
+}
+
+/// T4.12: komşu parselin ortak kenarı kesilmez.
+#[test]
+fn clipping_leaves_the_neighbour_whole() {
+    let mut e = new();
+    let (a, b) = (square(&mut e, "P", 0.0, 0.0, 10.0), square(&mut e, "P", 10.0, 0.0, 10.0));
+    let fence = call(&mut e, json!({"cmd": "fenceOf", "id": a})).unwrap();
+    let r = call(&mut e, json!({"cmd": "fencePreview", "fence": fence, "mode": "clip", "visible": []})).unwrap();
+    assert_eq!((r["count"].as_u64(), r["cut"].as_u64()), (Some(1), Some(0)), "{r}");
+    call(&mut e, json!({"cmd": "fenceDelete", "fence": fence, "mode": "clip", "visible": []})).unwrap();
+    assert_eq!(ids(&call(&mut e, json!({"cmd": "all", "visible": []})).unwrap()), [b]);
+}
+
+/// T5.15, T5.16: adı yanındaki yazıda olan nokta (Netcad'den gelen çizim).
+#[test]
+fn points_named_by_the_text_beside() {
+    let mut e = new();
+    let bare = |x: f64, z: f64| json!({"kind": "point", "p": [x, 0, z]});
+    add(&mut e, "KOT", bare(0.0, 920.5));
+    add(&mut e, "KOT", bare(3.0, 921.5));
+    text(&mut e, "KOT", 0.5, 0.3, "P1 920.50");
+    text(&mut e, "KOT", 3.5, 0.3, "921.50");
+    text(&mut e, "KOT", 50.0, 0.3, "P9");
+    assert_eq!(call(&mut e, json!({"cmd": "named", "name": "p1"})).unwrap(), json!([0.0, 0.0, 920.5]));
+    // yanında nokta olmayan yazı ve kot yazısı ad değildir
+    assert!(
+        call(&mut e, json!({"cmd": "named", "name": "P9"})).is_err() && call(&mut e, json!({"cmd": "named", "name": "921.50"})).is_err()
+    );
 }

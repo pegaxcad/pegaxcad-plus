@@ -6,18 +6,18 @@ const SHORT: Record<string, string> = {
   editSegment: "l", editLine: "pl", editCircle: "c", editArc: "a", editRect: "rec", editRegular: "pol", editHatch: "h", editPoint: "po", editText: "t", editPolygon: "pg",
   editDelete: "e", editMove: "m", editCopy: "co cp", editOffset: "o", editTrim: "tr", editExtend: "ex", editMirror: "mi", editRotate: "ro", editScale: "sc", editArray: "ar", editFillet: "f", editExplode: "x", editJoin: "j", editSplit: "br",
   editMeasure: "di", editArea: "aa", editList: "li", editIdentify: "id", editMatch: "ma",
-  layers: "la", pan: "p", zoomWindow: "z", zoomAll: "ze", editUndo: "u",
+  layers: "la", pan: "p", zoomWindow: "z", zoomAll: "ze", editUndo: "u", selectQuery: "fi", groupMake: "g",
 };
 const KEYS: Record<string, string> = {
   new: "Ctrl+N", open: "Ctrl+O", projectSave: "Ctrl+S", projectSaveAs: "Ctrl+Alt+S", save: "Ctrl+Shift+S", tabNext: "Ctrl+Tab", tabPrevious: "Ctrl+Shift+Tab", tabClose: "Ctrl+W",
-  editUndo: "Ctrl+Z", editRedo: "Ctrl+Y Ctrl+Shift+Z", clipCopy: "Ctrl+C", clipCut: "Ctrl+X", editPaste: "Ctrl+V", selectAll: "Ctrl+A", editDelete: "Del", search: "Ctrl+K",
-  commandHistory: "F2", modeSnap: "F3", veilEnd: "F6", modeMesh: "F7", modeOrtho: "F8", modeGrid: "F9", modePolar: "F10", modeTip: "F12",
+  editUndo: "Ctrl+Z", editRedo: "Ctrl+Y", selectBack: "Ctrl+Shift+Z", clipCopy: "Ctrl+C", clipCut: "Ctrl+X", editPaste: "Ctrl+V", selectAll: "Ctrl+A", editDelete: "Del", search: "Ctrl+K",
+  commandHistory: "F2", modeSnap: "F3", veilEnd: "F6", modeMesh: "F7", modeOrtho: "F8", modeGrid: "F9", modePolar: "F10", modeTrack: "F11", modeTip: "F12",
   "panel:side": "Ctrl+1", zoomAll: "Home", zoomPrevious: "Alt+←", zoomNext: "Alt+→",
 };
 /** Adı ayrılmış, komutu henüz olmayanlar: şartnamenin hangi adımında geleceği. */
 export const LATER: Record<string, number> = { spl: 4, s: 4, cha: 4, pe: 4, i: 6, b: 6, mt: 6, dt: 6, dim: 6, mld: 6 };
 /** Aynısı tuşlar için. */
-export const LATER_KEYS: Record<string, number> = { F11: 3 };
+export const LATER_KEYS: Record<string, number> = {};
 
 /** Varsayılandan ayrılanlar; boş yazı: kısayolu yok. */
 export interface Profile { name: string; short: Record<string, string>; keys: Record<string, string> }

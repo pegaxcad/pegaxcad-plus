@@ -1,7 +1,9 @@
 import { useState, type ReactNode } from "react";
 import { formatNumber, locale, LOCALES, parseNumber, t, type Locale, type MessageKey } from "../i18n";
-import type { SavedView } from "./api";
+import type { Angles, SavedView, SnapKind } from "./api";
+import { SNAP_KINDS } from "./api";
 import { Dialog } from "./Dialog";
+import { Glyph } from "./glyphs";
 import { setLanguage, setSettings, useSettings, type Settings } from "./settings";
 
 /** Ayarlar ve öbekleri; Ctrl+K bunları adıyla bulur. */
@@ -9,7 +11,9 @@ export const SETTING_GROUPS = {
   look: ["theme", "language", "cursor", "badge", "fade"],
   view: ["zoomStep", "animate", "pxmm", "trueNorth", "follow", "quickRight"],
   map: ["map", "satellite", "mapPlot"],
-  units: ["unit", "digits", "angle"],
+  select: ["pickBox", "clickNew", "pickList", "pickFill", "pickInside"],
+  snap: ["snapReach", "snapOrder", "tentative", "polarStep"],
+  units: ["unit", "digits", "angle", "angleWay"],
 } as const;
 export type SettingName = (typeof SETTING_GROUPS)[keyof typeof SETTING_GROUPS][number];
 export const settingTitle = (k: SettingName) => t(`set_${k}` as MessageKey);
@@ -51,8 +55,21 @@ export function Calibration({ onClose }: { onClose(): void }) {
   );
 }
 
+/** Yakalama türlerinin önceliği; öndeki kazanır. */
+function SnapOrder() {
+  const { snapOrder } = useSettings();
+  // sonradan eklenen türler sonda durur
+  const list: SnapKind[] = [...snapOrder, ...SNAP_KINDS.filter((k) => !snapOrder.includes(k))];
+  const swap = (i: number, j: number) => setSettings({ snapOrder: list.with(i, list[j]).with(j, list[i]) });
+  return (
+    <ol className="snaporder">
+      {list.map((k, i) => <li key={k}><Glyph kind={k} /><span>{t(`snap_${k}`)}</span><button aria-label={t("orderUp", t(`snap_${k}`))} disabled={!i} onClick={() => swap(i, i - 1)}>↑</button><button aria-label={t("orderDown", t(`snap_${k}`))} disabled={i === list.length - 1} onClick={() => swap(i, i + 1)}>↓</button></li>)}
+    </ol>
+  );
+}
+
 /** Ayar penceresi. `at`: vurgulanan ayar; `north`: grid kuzeyinin coğrafi kuzeyden farkı, radyan. */
-export function SettingsView({ at, north, onClose }: { at: SettingName | null; north: number | null; onClose(): void }) {
+export function SettingsView({ at, north, angles, onAngles, onClose }: { at: SettingName | null; north: number | null; /** projenin açı birimi ve yönü */ angles: Angles; onAngles(a: Angles): void; onClose(): void }) {
   const s = useSettings();
   const check = (k: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]) => <input type="checkbox" checked={s[k]} onChange={(e) => setSettings({ [k]: e.target.checked })} />;
   const select = <T extends string>(value: T, list: readonly (readonly [T, string])[], set: (v: T) => void) => (
@@ -61,6 +78,7 @@ export function SettingsView({ at, north, onClose }: { at: SettingName | null; n
   const range = (k: "cursor" | "fade", min: number, max: number, text: string) => (
     <span className="range"><input type="range" min={min} max={max} step={5} value={s[k]} onChange={(e) => setSettings({ [k]: Number(e.target.value) })} /><output>{text}</output></span>
   );
+  const pixels = (k: "pickBox" | "snapReach", min: number, max: number) => <span className="range"><input type="number" min={min} max={max} value={s[k]} onChange={(e) => e.target.validity.valid && e.target.value && setSettings({ [k]: Number(e.target.value) })} /><output>px</output></span>;
   const fields: Record<SettingName, ReactNode> = {
     theme: select(s.theme, [["dark", t("themeDark")], ["light", t("themeLight")]], (theme) => setSettings({ theme })),
     language: select(locale, Object.entries(LOCALES) as [Locale, string][], setLanguage),
@@ -78,7 +96,18 @@ export function SettingsView({ at, north, onClose }: { at: SettingName | null; n
     mapPlot: check("mapPlot"),
     unit: <output>{t("unitMetre")}</output>,
     digits: select(String(s.digits), ["0", "1", "2", "3", "4"].map((v) => [v, formatNumber(10 ** -Number(v), Number(v))] as const), (v) => setSettings({ digits: Number(v) })),
-    angle: select(s.angle, [["grad", t("angleGrad")], ["degree", t("angleDegree")]], (angle) => setSettings({ angle })),
+    // projeninki değişir; sonraki projeler de bununla başlar
+    angle: select(angles.unit, [["grad", t("angleGrad")], ["degree", t("angleDegree")]], (unit) => (setSettings({ angle: unit }), onAngles({ ...angles, unit }))),
+    angleWay: select(angles.geodetic ? "geodetic" : "math", [["geodetic", t("angleGeodetic")], ["math", t("angleMath")]], (v) => onAngles({ ...angles, geodetic: v === "geodetic" })),
+    pickBox: pixels("pickBox", 2, 25),
+    clickNew: check("clickNew"),
+    pickList: check("pickList"),
+    pickFill: check("pickFill"),
+    pickInside: check("pickInside"),
+    snapReach: pixels("snapReach", 4, 30),
+    tentative: check("tentative"),
+    polarStep: select(String(s.polarStep), [5, 9, 10, 15, 18, 22.5, 30, 45, 90].map((v) => [String(v), `${formatNumber(v, v % 1 ? 1 : 0)}° · ${formatNumber(v / 0.9, 2).replace(/[.]?0+$/, "")} g`] as const), (v) => setSettings({ polarStep: Number(v) })),
+    snapOrder: <SnapOrder />,
   };
   return (
     <Dialog title={t("settings")} onClose={onClose} wide>

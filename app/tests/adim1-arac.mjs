@@ -4,16 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 /** Testlerin sonucu. `value`: rapora giden ölçü; `known`: fiziksel olarak karşılanamayan, kalmış yazılan ama koşuyu bozmayan ölçüt. */
-export const table = (after = async () => {}) => {
+export const table = (after = async () => {}, before = async () => {}) => {
   const rows = [];
   return {
     rows,
     async test(id, title, f) {
+      await before();
       try {
         const { ok = true, value, note = "", known = false } = await f();
         rows.push({ id, title, ok, value, note, known });
       } catch (e) {
-        rows.push({ id, title, ok: false, value: String(e.message ?? e).split("\n").slice(0, 4).join(" "), note: "" });
+        rows.push({ id, title, ok: false, value: String(e.message ?? e).split("\n").slice(0, 4).join(" "), note: "", threw: true });
       }
       if (!rows.at(-1).ok) await after(id).catch(() => {});
       const r = rows.at(-1);
@@ -27,12 +28,14 @@ export const need = (ok, what) => {
 export const median = (v) => [...v].sort((a, b) => a - b)[v.length >> 1];
 export const high = (v, p = 0.95) => [...v].sort((a, b) => a - b)[Math.min(v.length - 1, Math.floor(v.length * p))];
 
-/** En küçük DXF: katmanlar `[ad, renk no, kilitli]`, nesneler çift dizileri. */
-export function dxf(name, layers, entities) {
+/** En küçük DXF: katmanlar `[ad, renk no, kilitli]`, nesneler çift dizileri, bloklar `[ad, nesneler]`. */
+export function dxf(name, layers, entities, blocks = []) {
   const pair = ([c, v]) => `${c}\n${v}\n`;
   const head = [[0, "SECTION"], [2, "HEADER"], [9, "$ACADVER"], [1, "AC1015"], [0, "ENDSEC"], [0, "SECTION"], [2, "TABLES"], [0, "TABLE"], [2, "LAYER"], [70, layers.length]];
   for (const [n, color, locked] of layers) head.push([0, "LAYER"], [2, n], [70, locked ? 4 : 0], [62, color], [6, "CONTINUOUS"]);
-  head.push([0, "ENDTAB"], [0, "ENDSEC"], [0, "SECTION"], [2, "ENTITIES"]);
+  head.push([0, "ENDTAB"], [0, "ENDSEC"]);
+  if (blocks.length) head.push([0, "SECTION"], [2, "BLOCKS"], ...blocks.flatMap(([n, l]) => [[0, "BLOCK"], [8, "0"], [2, n], [70, 2], [10, 0], [20, 0], [3, n], ...l.flat(), [0, "ENDBLK"], [8, "0"]]), [0, "ENDSEC"]);
+  head.push([0, "SECTION"], [2, "ENTITIES"]);
   const path = join(mkdtempSync(join(tmpdir(), "adim1-")), name);
   const parts = [head.map(pair).join("")];
   let part = "";
@@ -91,18 +94,22 @@ export function tools(page) {
     return [num(await o.nth(0).innerText()), num(await o.nth(1).innerText())];
   };
   const stage = async () => (await page.locator(".stage .canvas").boundingBox()) ?? page.locator(".canvas").boundingBox();
-  /** Ekran–dünya bağı, çizilen görünümden; `pane`: pencere. Okunan koordinatla uyuştuğu da denetlenir. */
-  const link = async (pane = 0) => {
+  /** Ekran–dünya bağı, çizilen görünümden; `pane`: pencere. İmleç oynamaz. */
+  const glance = async (pane = 0) => {
     const b = await stage();
     const [x, y, scale, turn, left, top, w, h] = JSON.parse(await page.locator(".decor").getAttribute("data-marks"))[pane].view;
     const [c, s] = [Math.cos(turn), Math.sin(turn)];
     const [cx, cy] = [b.x + left + w / 2, b.y + top + h / 2];
-    const l = {
+    return {
       scale, turn, box: { x: b.x + left, y: b.y + top, width: w, height: h },
       world: (px, py) => { const [u, v] = [(px - cx) / scale, (cy - py) / scale]; return [x + u * c - v * s, y + u * s + v * c]; },
       screen: (e, n) => [cx + ((e - x) * c + (n - y) * s) * scale, cy + ((e - x) * s - (n - y) * c) * scale],
     };
-    const at = [Math.round(cx), Math.round(cy)];
+  };
+  /** [`glance`]; okunan koordinatla uyuştuğu da denetlenir. */
+  const link = async (pane = 0) => {
+    const l = await glance(pane);
+    const at = [Math.round(l.box.x + l.box.width / 2), Math.round(l.box.y + l.box.height / 2)];
     const [seen, want] = [await read(...at), l.world(...at)];
     if (!(Math.hypot(seen[0] - want[0], seen[1] - want[1]) < 1e-3)) throw new Error(`okunan ${seen}, görünüm ${want}`);
     return l;
@@ -142,7 +149,10 @@ export function tools(page) {
       }
       return true;
     };
-    for (let m = Math.max(n, 20000); m > n; m = Math.max(n, m / 100)) { await scale(m); await drag(); }
+    for (let m = Math.max(n, 20000); m > n; m = Math.max(n, m / 100)) {
+      await scale(m);
+      if (!(await drag())) { await run("Tümünü göster"); await scale(m); await drag(); }
+    }
     await scale(n);
     await drag();
   };
@@ -153,5 +163,5 @@ export function tools(page) {
     await page.locator("footer[data-renderer^=Web]").waitFor();
     await frames(page, 3);
   };
-  return { num, read, stage, link, run, scale, center, open };
+  return { num, read, stage, glance, link, run, scale, center, open };
 }

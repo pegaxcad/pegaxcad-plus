@@ -100,9 +100,13 @@ const layers = () => open("katman/katmanlar.dxf", 4331, { width: 1440, height: 6
   await page.keyboard.press("Control+a");
   await pick("Katmanlar");
   await button("Seçili nesnelerin katmanları").click();
-  await page.waitForFunction(() => [4, 5].includes(document.querySelectorAll(".lt tbody tr").length));
+  // gizli (PARSEL, ESYUKSELTI) ve kilitli (YOL_EKSEN) katmanın nesnesi seçime girmez
+  await page.waitForFunction(() => document.querySelectorAll(".lt tbody tr").length === 3);
+  for (const name of ["YAZI", "TEMEL_ALAN", "COK_UZUN_KATMAN_ADI_ORNEGI"]) await page.locator(".lt tbody tr", { hasText: name }).waitFor();
   await page.keyboard.press("Escape");
-  const only = await ask({ cmd: "edit", request: { cmd: "all", visible: (await ask({ cmd: "edit", request: { cmd: "state" } })).layers.map((l) => l.name === "PARSEL") } });
+  const only = [];
+  for (let id = 0; id < 134; id++) if ((await ask({ cmd: "edit", request: { cmd: "info", ids: [id] } })).layer === "PARSEL") only.push(id);
+  assert.equal(only.length, 4);
   assert.deepEqual(await ask({ cmd: "edit", request: { cmd: "delete", ids: only } }), { code: "edit", detail: "locked" });
 });
 

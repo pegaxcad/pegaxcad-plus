@@ -42,11 +42,17 @@ impl Track {
             Kind::Line => bulged(&[[f[0], f[1], f[2], 0.0], [f[3], f[4], f[5], 0.0]], false),
             Kind::LwPolyline => {
                 let z = e.z.unwrap_or(f[0]);
-                bulged(&f[1..].chunks_exact(3).map(|v| [v[0], v[1], z, v[2]]).collect::<Vec<_>>(), e.i[0] & 1 != 0)
+                bulged(&f[1..].as_chunks::<3>().0.iter().map(|v| [v[0], v[1], z, v[2]]).collect::<Vec<_>>(), e.i[0] & 1 != 0)
             }
             Kind::Polyline if e.i[0] & (16 | 64) == 0 => {
-                let v: Vec<_> =
-                    f.chunks_exact(4).zip(&e.i[3..]).filter(|(_, b)| **b & 16 == 0).map(|(v, _)| [v[0], v[1], v[2], v[3]]).collect();
+                let v: Vec<_> = f
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .zip(&e.i[3..])
+                    .filter(|(_, b)| **b & 16 == 0)
+                    .map(|(v, _)| [v[0], v[1], v[2], v[3]])
+                    .collect();
                 bulged(&v, e.i[0] & 1 != 0)
             }
             Kind::Circle => {

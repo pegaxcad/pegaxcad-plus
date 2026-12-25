@@ -1,12 +1,14 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { parseNumber, t, type MessageKey } from "../i18n";
+import { SNAP_KINDS, type Angles, type FenceMode, type SnapKind } from "./api";
 import type { Command } from "./commands";
-import type { Fence, Modes, PickMode } from "./EditPanel";
+import { PICKS, type Fence, type Modes } from "./EditPanel";
+import { FENCE_MODES } from "./fence";
+import { Glyph } from "./glyphs";
 import { useDismiss } from "./Header";
 import type { SettingName } from "./SettingsView";
-import { useSettings } from "./settings";
+import { setSettings, useSettings } from "./settings";
 
-const PICKS: readonly PickMode[] = ["new", "add", "remove", "toggle"];
 const FENCES: readonly Fence[] = ["auto", "inside", "crossing"];
 
 function Choice<T extends string>({ label, value, list, onChange }: { label: string; value: T; list: readonly (readonly [T, string])[]; onChange(v: T): void }) {
@@ -24,8 +26,28 @@ function Choice<T extends string>({ label, value, list, onChange }: { label: str
   );
 }
 
+/** Açık yakalama türleri simgeleriyle; tıklayınca listesi açılır. */
+function Snaps({ off }: { off: boolean }) {
+  const s = useSettings();
+  const [open, setOpen] = useState(false);
+  const root = useDismiss(open, () => setOpen(false));
+  const turn = (k: SnapKind) => setSettings({ snaps: s.snaps.includes(k) ? s.snaps.filter((o) => o !== k) : [...s.snaps, k] });
+  return (
+    <div className="choice snaps" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), setOpen(false))}>
+      <button aria-haspopup="true" aria-expanded={open} aria-label={t("snapKinds")} title={`${t("snapKinds")}: ${s.snaps.map((k) => t(`snap_${k}`)).join(", ")}`} data-off={off || undefined} data-kinds={s.snaps.join(" ")} onClick={() => setOpen(!open)}>
+        {s.snaps.length ? SNAP_KINDS.filter((k) => s.snaps.includes(k)).map((k) => <Glyph key={k} kind={k} />) : t("snapNone")}
+      </button>
+      {open && <div className="menu" role="menu" aria-label={t("snapKinds")}>{SNAP_KINDS.map((k) => <button key={k} role="menuitemcheckbox" aria-checked={s.snaps.includes(k)} onClick={() => turn(k)}><Glyph kind={k} />{t(`snap_${k}`)}</button>)}</div>}
+    </div>
+  );
+}
+
 interface Props {
   renderer: string;
+  angles: Angles;
+  /** çizimde çit varsa kipi */
+  fence: FenceMode | null;
+  onFence(m: FenceMode): void;
   modes: Modes;
   onModes(change: Partial<Modes>): void;
   scaleBox: Ref<HTMLInputElement>;
@@ -42,20 +64,22 @@ interface Props {
 }
 
 /** Durum çubuğu, soldan sağa: kipler, imleç, seçim ve çit kipi, geçerli katman, ölçek, sistem, birimler. */
-export function StatusBar({ renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, onSetting, place, children }: Props) {
+export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, onSetting, place, children }: Props) {
   const s = useSettings();
-  const mode = (k: "snap" | "ortho" | "polar" | "grid") => {
+  const mode = (k: "snap" | "ortho" | "polar" | "grid" | "track") => {
     const c = command(k);
     return <button key={k} data-command={c.id} aria-pressed={modes[k]} title={t(`${c.id}Title` as MessageKey)} onClick={c.run}>{c.title}</button>;
   };
   const unit = (k: SettingName, text: string) => <button title={t(`set_${k}` as MessageKey)} onClick={() => onSetting(k)}>{text}</button>;
   return (
     <footer data-renderer={renderer}>
-      {(["snap", "ortho", "polar", "grid"] as const).map(mode)}
+      {(["snap", "ortho", "polar", "track", "grid"] as const).map(mode)}
       {place}
       <span className="extras">
+        <Snaps off={!modes.snap} />
         <Choice label={t("pickMode")} value={modes.pick} list={PICKS.map((k) => [k, t(`pick_${k}`)] as const)} onChange={(pick) => onModes({ pick })} />
-        <Choice label={t("fenceMode")} value={modes.fence} list={FENCES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={(fence) => onModes({ fence })} />
+        {fence ? <Choice label={t("fenceMode")} value={fence} list={FENCE_MODES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={onFence} />
+          : <Choice label={t("fenceMode")} value={modes.fence} list={FENCES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={(fence) => onModes({ fence })} />}
         <button className="current" title={t("ribbonLayer")} onClick={onLayer}>{layer}</button>
         <form title={t("scaleTitle")} onSubmit={(e) => {
           e.preventDefault();
@@ -71,7 +95,7 @@ export function StatusBar({ renderer, modes, onModes, scaleBox, onScale, command
         </form>
       </span>
       {children}
-      <span className="units">{unit("unit", "m")}·{unit("angle", s.angle === "grad" ? t("angleGrad").toLowerCase() : "°")}·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
+      <span className="units">{unit("unit", "m")}·<button title={`${t("set_angle")}: ${t(angles.unit === "grad" ? "angleGrad" : "angleDegree")} · ${t(angles.geodetic ? "angleGeodetic" : "angleMath")}`} onClick={() => onSetting("angle")}>{angles.unit === "grad" ? t("angleGrad").toLowerCase() : "°"} {angles.geodetic ? "K↻" : "D↺"}</button>·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
     </footer>
   );
 }

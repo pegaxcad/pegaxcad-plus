@@ -61,6 +61,17 @@ impl Editor {
         out.retain(|g| !g.ids.is_empty());
         out
     }
+    /// Verilenlerden yaşayanlar; değişmiş ya da bölünmüş olanın yerine ondan gelenler.
+    pub fn heirs(&self, ids: &[u32]) -> Vec<u32> {
+        let had: HashSet<u32> = ids.iter().copied().collect();
+        let gone: HashSet<u32> = ids.iter().filter(|i| !self.alive(**i)).map(|i| self.origin(*i)).collect();
+        let mut more: BTreeSet<u32> = BTreeSet::new();
+        if !gone.is_empty() {
+            more.extend(gone.iter().filter(|i| self.alive(**i)));
+            more.extend(self.origins.iter().filter(|(i, r)| gone.contains(r) && self.alive(**i)).map(|(i, _)| *i));
+        }
+        ids.iter().copied().filter(|i| self.alive(*i)).chain(more.into_iter().filter(|i| !had.contains(i))).collect()
+    }
     /// Seçime, üyelerinin gruplarını katar.
     pub fn with_groups(&self, ids: Vec<u32>) -> Vec<u32> {
         if self.groups.is_empty() {

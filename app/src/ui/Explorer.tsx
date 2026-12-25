@@ -25,6 +25,9 @@ interface Props {
   /** katman başına nokta sayısı */
   points: [string, number][];
   terrain: TerrainBrief;
+  /** canlı kümeler: adı, sayısı; tıklanınca seçilir */
+  sets: { name: string; count: number }[];
+  onSet(name: string): void;
   /** açık modüllerin adları; tıklanınca paneli açılır */
   modules: Command[];
   onTerrain(road: boolean): void;
@@ -35,8 +38,8 @@ interface Props {
   tasks: Command[];
 }
 
-type Branch = "project" | "layers" | "points" | "surfaces" | "results" | "crs";
-const START: Branch[] = ["project", "surfaces", "results"];
+type Branch = "project" | "sets" | "layers" | "points" | "surfaces" | "results" | "crs";
+const START: Branch[] = ["project", "sets", "surfaces", "results"];
 const KEY = "gezginAcik";
 const saved = (): Branch[] => {
   try {
@@ -47,7 +50,7 @@ const saved = (): Branch[] => {
 };
 const signed = (v: number) => `${v > 0 ? "+" : ""}${formatNumber(v, 1)} m³`;
 
-export function Explorer({ name, layers, visible, onVisible, points, terrain, modules, onTerrain, onLayers, epsg, place, tasks }: Props) {
+export function Explorer({ name, layers, visible, onVisible, points, sets, onSet, terrain, modules, onTerrain, onLayers, epsg, place, tasks }: Props) {
   const [open, setOpen] = useState(saved);
   const is = (b: Branch) => open.includes(b);
   const toggle = (b: Branch) => {
@@ -101,6 +104,7 @@ export function Explorer({ name, layers, visible, onVisible, points, terrain, mo
             </div>
           ))}
           {branch("points", t("explorerPoints"), formatCount(pointCount), points.length ? points.map(([n, k]) => leaf(n, formatCount(k))) : none(t("explorerNoPoints")))}
+          {sets.length > 0 && branch("sets", t("sets"), formatCount(sets.length), sets.map((s) => leaf(s.name, formatCount(s.count), () => onSet(s.name))))}
           {branch("surfaces", t("explorerSurfaces"), null, terrain.ground ? (
             <>
               {leaf(terrain.ground, null, () => onTerrain(false))}

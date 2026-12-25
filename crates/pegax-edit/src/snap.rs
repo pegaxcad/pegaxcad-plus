@@ -309,7 +309,8 @@ impl Editor {
             let again = |o: &Snap| (o.kind == s.kind || s.kind == SnapKind::Nearest) && dist([o.x, o.y], [s.x, s.y]) < 1e-9;
             if out.len() < LIMIT && !out.iter().any(again) {
                 if s.kind == SnapKind::Node {
-                    s.label = nodes.iter().find(|n| n.0 == [s.x, s.y]).map(|n| n.1.clone());
+                    let name = nodes.iter().find(|n| n.0 == [s.x, s.y]).map(|n| n.1.clone());
+                    s.label = name.or_else(|| self.beside([s.x, s.y]));
                 }
                 out.push(s);
             }

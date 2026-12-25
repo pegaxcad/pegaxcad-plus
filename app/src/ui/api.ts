@@ -27,7 +27,15 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles };
+/** `live`: canlı küme, çizim değiştikçe yenilenir */
+export interface SavedQuery { name: string; text: string; live: boolean }
+export interface SavedFence { name: string; fence: FenceShape; mode: FenceMode }
+/** Projenin açı birimi ve yönü; `geodetic`: kuzeyden saat yönünde, değilse doğudan saat yönünün tersine. */
+export interface Angles { unit: "grad" | "degree"; geodetic: boolean }
+/** `pegax_edit::Fence`; çokgenin noktası x, y, kabarıklık */
+export type FenceShape = { kind: "polygon" | "line"; points: [number, number, number][] } | { kind: "circle"; c: P2; r: number };
+export type FenceMode = "inside" | "crossing" | "clip" | "outside" | "outsideCrossing" | "outsideClip";
 /** `pegax_project::SavedView`: adlandırılmış görünüm. `key`: Alt ile basılan rakam ya da boş; `hidden`: kapalı katmanların adları */
 export interface SavedView { name: string; key: string; x: number; y: number; scale: number; turn: number; hidden: string[] }
 /** `pegax_project::recovery::Found` */
@@ -676,6 +684,9 @@ export type Change =
   | { cmd: "renameLayer" | "mergeLayer"; name: string; to: string }
   | { cmd: "goto"; revision: number }
   | { cmd: "merge"; from: number; done: StepDone }
+  | { cmd: "group"; name: string; /** boşsa grup dağılır */ ids: number[] }
+  | ({ cmd: "fenceDelete"; fence: FenceShape; mode: FenceMode } & Seen)
+  | ({ cmd: "fenceMove"; fence: FenceShape; mode: FenceMode; d: P2; copy: boolean } & Seen)
   | { cmd: "arrange"; ids: number[]; front: boolean; of?: number | null }
   | { cmd: "arrangeAll"; what: "hatches" | "texts"; front: boolean }
   | { cmd: "veil"; ids: number[]; only: boolean }
@@ -701,9 +712,18 @@ export interface EditState {
   broken: number;
   /** nesnesine bağlı etiketler */
   linked: number;
+  /** canlı kümeler ve üye sayıları */
+  sets: LiveSet[];
+  groups: number;
 }
-export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING, linked: 0 };
-export type Snap = { kind: "end" | "mid" | "center" | "node" | "quadrant" | "intersection" | "perpendicular" | "nearest"; x: number; y: number; z: number };
+export interface LiveSet { name: string; count: number }
+export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING, linked: 0, sets: [] as LiveSet[], groups: 0 };
+/** Rust'un aradığı yakalama türleri (`pegax_edit::SnapKind`), sonra arayüzün izlemeyle bulduğu ikisi. */
+export const CORE_SNAPS = ["end", "intersection", "node", "insertion", "corner", "station", "center", "centroid", "mid", "quadrant", "perpendicular", "tangent", "apparent", "nearest", "surface"] as const;
+export const SNAP_KINDS = [...CORE_SNAPS, "extension", "parallel"] as const;
+export type SnapKind = (typeof SNAP_KINDS)[number];
+/** `from`: kotun geldiği yer; `dir`: nesnenin o noktadaki doğrultusu (rad), uçta dışarı doğru; `label`: nokta no, parsel köşesi, km */
+export interface Snap { kind: SnapKind | "track"; x: number; y: number; z: number; from: "object" | "surface" | null; dir: number | null; label: string | null }
 export interface Info {
   count: number;
   kinds: Record<string, number>;
@@ -711,7 +731,7 @@ export interface Info {
   color: number | null;
   length: number | null;
   area: number | null;
-  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null } | null;
+  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 /** `pegax_project::layers` */
@@ -725,13 +745,41 @@ export const layerJob = <T>(job: { do: "names" } | { do: "summary"; layer: strin
 export const layerLinetypes = () => edit<string[]>({ cmd: "linetypes" });
 export const layersOf = (ids: number[]) => edit<number[]>({ cmd: "layersOf", ids });
 export const change = (c: Change) => edit<EditState>(c);
-/** `only`: tek seferlik yakalama. */
-export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[], only: Snap["kind"] | null = null) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible, only });
+/** En yakın yakalama noktası, varsayılan türlerle. */
+export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[]) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible });
+/** Bütün adaylar, öncelik sırasıyla. `kinds` boşsa varsayılan türler; `only`: tek seferlik yakalama; `surface`: kotsuz nesnede kot yüzeyden. */
+export const editSnaps = (q: { x: number; y: number; max: number; from: P2 | null; visible: readonly boolean[]; kinds: readonly SnapKind[]; order: readonly SnapKind[]; only: SnapKind | null; surface: boolean }) => edit<Snap[]>({ cmd: "snaps", ...q });
+/** Tıklamanın adayları. `ties`: baştan kaçı birbirinden ayırt edilemez; `locked`: yalnız kilitli nesne varsa katmanı. */
+export interface Candidate { id: number; kind: string; layer: string; length: number | null }
+export interface Under { list: Candidate[]; ties: number; locked: string | null }
+export const editChoose = (q: { x: number; y: number; max: number; pixel: number; visible: readonly boolean[]; selected: number[]; fill: boolean; areas: string[] }) => edit<Under>({ cmd: "choose", ...q });
+export const editFenced = (fence: FenceShape, mode: FenceMode, visible: readonly boolean[]) => edit<number[]>({ cmd: "fenced", fence, mode, visible });
+/** Kapalı nesneden çit. */
+export const editFenceOf = (id: number) => edit<FenceShape>({ cmd: "fenceOf", id });
+/** `parts`: işlenecek parçalar, `rest`: kalanlar; `cut`: kesilen, `whole`: kesilemeyen nesne sayısı. */
+export const editFencePreview = (fence: FenceShape, mode: FenceMode, visible: readonly boolean[]) => edit<{ parts: P2[][]; rest: P2[][]; count: number; cut: number; whole: number }>({ cmd: "fencePreview", fence, mode, visible });
+export const exportFence = (fence: FenceShape, mode: FenceMode, visible: readonly boolean[], path: string) => task<number>("fence", { fence, mode, visible, path });
+/** Sorgudaki yanlışın yeri: `from`–`to` harfleri. */
+export interface QueryError { code: "empty" | "field" | "kind" | "number" | "operator" | "join" | "end" | "missing" | "quote" | "char" | "value" | "color" | "target" | "open"; from: number; to: number }
+export const editAsk = (text: string, visible: readonly boolean[], selection: number[], fence: FenceShape | null) => edit<{ ids: number[] } | { error: QueryError }>({ cmd: "ask", text, visible, selection, fence });
+/** Canlı kümeleri kurar. */
+export const editSets = (list: [string, string][]) => edit<LiveSet[]>({ cmd: "sets", list });
+export const editMembers = (name: string) => edit<number[]>({ cmd: "members", name });
+export const editGroups = () => edit<{ name: string; ids: number[] }[]>({ cmd: "groups" });
+/** Seçime üyelerin grupları da katılır. */
+export const editWithGroups = (ids: number[]) => edit<number[]>({ cmd: "withGroups", ids });
+/** Verilenlerden yaşayanlar ve değişenlerin yerine geçenler. */
+export const editHeirs = (ids: number[]) => edit<number[]>({ cmd: "heirs", ids });
+/** Adı verilen nokta. */
+export const editNamed = (name: string) => edit<[number, number, number]>({ cmd: "named", name });
+/** Eksenin yazılan km'si; `side`: sağa uzaklık. */
+export const editStation = (at: number, side: number) => edit<[number, number, number | null]>({ cmd: "station", at, side });
 export const editHistory = () => edit<History>({ cmd: "history" });
-/** Seçimle aynı tür ve katmandakiler. */
-export const editSimilar = (ids: number[], visible: readonly boolean[]) => edit<number[]>({ cmd: "similar", ids, visible });
+/** Seçimle aynı türdekilerden `by`'daki özellikleri de eşleşenler. */
+export const LIKES = ["layer", "color", "linetype", "block", "code"] as const;
+export type Like = (typeof LIKES)[number];
+export const editSimilar = (ids: number[], visible: readonly boolean[], by: readonly Like[]) => edit<number[]>({ cmd: "similar", ids, visible, by });
 export const editNarrow = (ids: number[], kind: string) => edit<number[]>({ cmd: "narrow", ids, kind });
-export const editQuery = (q: { kind: string | null; layer: string | null; color: number | null }, visible: readonly boolean[]) => edit<number[]>({ cmd: "query", ...q, visible });
 /** Panoya kopyalar; sayısını verir. */
 export const editClip = (ids: number[]) => edit<number>({ cmd: "clip", ids });
 /** Panodakilerin çizgileri, yapıştırılacak noktaya göre. */

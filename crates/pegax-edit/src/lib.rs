@@ -40,7 +40,7 @@ pub use sets::{Group, SetRow};
 pub use shown::Hidden;
 use shown::Shown;
 pub use snap::{mass_center, usual, Height, Seek, Snap, SnapKind};
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 /// Neden yapılamadı; arayüz çevirir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -550,20 +550,23 @@ impl Editor {
         Ok((made, skipped))
     }
 
-    /// Her nesneyi `f` ile değiştirir; `None` dönen olduğu gibi kalır.
+    /// Her nesneyi `f` ile değiştirir; `false` dönen olduğu gibi kalır. Blok ile öznitelikleri ardışık durur: biri değişince ötekiler de
+    /// yeniden yazılır. Dönen kimlikler yalnız değişenlerindir.
     pub fn edit(&mut self, ids: &[u32], mut f: impl FnMut(&mut Entity) -> bool) -> Result<Vec<u32>, Fault> {
-        let (mut old, mut new) = (vec![], vec![]);
+        let mut changed = BTreeMap::new();
         for id in ids.iter().copied().collect::<BTreeSet<_>>() {
             let mut e = self.entity(id)?;
             if f(&mut e) {
-                old.push(id);
-                new.push(e);
+                changed.insert(id, e);
             }
         }
-        if old.is_empty() {
+        if changed.is_empty() {
             return Err(if ids.is_empty() { Fault::Nothing } else { Fault::Unsupported });
         }
-        self.replace(old, &new)
+        let old = self.group(&changed.keys().copied().collect::<Vec<_>>());
+        let new = old.iter().map(|i| changed.get(i).cloned().map_or_else(|| self.entity(*i), Ok)).collect::<Result<Vec<_>, _>>()?;
+        let made = self.replace(old.clone(), &new)?;
+        Ok(old.iter().zip(made).filter(|(i, _)| changed.contains_key(i)).map(|(_, m)| m).collect())
     }
     /// Sırayla yerine geçen nesneler: bağlı etiketler yenisini izler. `new` daha uzun olabilir.
     fn replace(&mut self, old: Vec<u32>, new: &[Entity]) -> Result<Vec<u32>, Fault> {

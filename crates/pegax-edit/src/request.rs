@@ -173,6 +173,10 @@ pub enum Request {
     WithGroups {
         ids: Vec<u32>,
     },
+    /// verilenlerin şimdiki halleri: önceki seçime dönüş
+    Heirs {
+        ids: Vec<u32>,
+    },
     /// adı verilen noktanın yeri: x, y, kot
     Named {
         name: String,
@@ -545,6 +549,7 @@ impl Editor {
             }
             Groups => return Ok(json!(self.groups())),
             WithGroups { ids } => return Ok(json!(self.with_groups(ids))),
+            Heirs { ids } => return Ok(json!(self.heirs(&ids))),
             Named { name } => {
                 let id = self.point_named(&name).ok_or(Fault::Nothing)?;
                 let f = self.doc.entities.get(id as usize).f();
@@ -1325,7 +1330,7 @@ fn vertex(e: &mut Entity, k: usize, to: Option<P3>) -> bool {
                 e.f[at + 2] = p[2];
             } else if e.kind == Kind::LwPolyline && p[2] != old[2] {
                 // tek köşesinin kotu değişen düz çoklu çizgi 3B olur; yayı varsa olamaz
-                if e.f[1..].chunks_exact(3).any(|v| v[2] != 0.0) {
+                if e.f[1..].as_chunks::<3>().0.iter().any(|v| v[2] != 0.0) {
                     return false;
                 }
                 let mut v = v;
@@ -1398,8 +1403,8 @@ fn insert_vertex(e: &mut Entity, p: P2) -> bool {
 /// Nesneyi bir kota indirir.
 pub fn set_z(e: &mut Entity, z: f64) {
     match e.kind {
-        Kind::Line | Kind::Face3d => e.f.chunks_exact_mut(3).for_each(|p| p[2] = z),
-        Kind::Polyline => e.f.chunks_exact_mut(4).for_each(|p| p[2] = z),
+        Kind::Line | Kind::Face3d => e.f.as_chunks_mut::<3>().0.iter_mut().for_each(|p| p[2] = z),
+        Kind::Polyline => e.f.as_chunks_mut::<4>().0.iter_mut().for_each(|p| p[2] = z),
         Kind::LwPolyline | Kind::Hatch => e.f[0] = z,
         Kind::Circle | Kind::Arc | Kind::Point | Kind::Text | Kind::Attrib | Kind::MText | Kind::Insert | Kind::Ellipse => e.f[2] = z,
         _ => return,
@@ -1486,5 +1491,5 @@ pub fn centroid(v: &[P2]) -> P2 {
         .map(|(p, q)| p[0] + (q[0] - p[0]) * (c[1] - p[1]) / (q[1] - p[1]))
         .collect();
     xs.sort_by(f64::total_cmp);
-    xs.chunks_exact(2).max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0]))).map_or(c, |w| [(w[0] + w[1]) / 2.0, c[1]])
+    xs.as_chunks::<2>().0.iter().max_by(|a, b| (a[1] - a[0]).total_cmp(&(b[1] - b[0]))).map_or(c, |w| [(w[0] + w[1]) / 2.0, c[1]])
 }

@@ -407,10 +407,9 @@ async function commandTests() {
         await frames(page, 2);
       }
       void modes;
+      const track = page.locator('footer [data-command="modeTrack"]');
+      await key("F11", async () => ((await track.getAttribute("aria-pressed")) === "false" ? "" : "izleme kapanmadı"));
       await page.keyboard.press("F11");
-      await frames(page, 2);
-      need((await log()).at(-1).includes("henüz yok"), "F11");
-      missing.push("F11");
       await check("Ctrl+1", async () => { await page.keyboard.press("Control+1"); await frames(page, 3); const n = await page.locator("aside.properties:visible").count(); await page.keyboard.press("Control+1"); await frames(page, 3); const m = await page.locator("aside.properties:visible").count(); return n === 0 && m > 0 ? "" : `panel ${n} ${m}`; });
       await key("Ctrl+A", async () => ((await count()) === start.length ? "" : `${await count()} seçili`));
       await check("Delete, Ctrl+Z, Ctrl+Y", async () => {
@@ -544,7 +543,7 @@ async function commandTests() {
       const c = await menu(400, 300);
       await page.keyboard.press("Escape");
       same(c.names, ["Bitir", "Son girdiyi geri al", "Yay", "Kapat", "Tek seferlik yakalama", "İptal"], "komut");
-      same(c.subs["Tek seferlik yakalama"], ["Uç", "Orta", "Merkez", "Nokta", "Çeyrek", "Kesişim", "Dik", "En yakın"], "yakalama");
+      same(c.subs["Tek seferlik yakalama"], ["Uç", "Orta", "Merkez", "Nokta", "Çeyrek", "Kesişim", "Dik", "En yakın", "Teğet", "Görünen kesişim", "Ekleme noktası", "Ağırlık merkezi", "Parsel köşesi", "Eksende km", "Yüzey kotu", "Uzantı", "Paralel"], "yakalama");
       need((await prompt()).startsWith("Sonraki nokta"), "Esc menüyü değil komutu kapattı");
       await clean();
       await click(E + 20, N);
@@ -574,7 +573,7 @@ async function commandTests() {
       await page.keyboard.down("Shift");
       const m = await menu(...(await empty()));
       await page.keyboard.up("Shift");
-      need(m.title === "Tek seferlik yakalama" && m.names.length === 8, `${m.title}: ${m.names}`);
+      need(m.title === "Tek seferlik yakalama" && m.names.length === 17, `${m.title}: ${m.names}`);
       // merkez: imleç dairenin çevresindeyken merkez yakalanır, uç değil
       await m.box.getByText("Merkez", { exact: true }).click();
       await click(E + 70, N + 20);

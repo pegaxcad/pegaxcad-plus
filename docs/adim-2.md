@@ -13,7 +13,7 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 | T2.07 | Tekrar | geçti | Enter ve Boşluk yineler; yarıçap 7.5 varsayılan gelir |
 | T2.08 | Geçmiş | geçti | F2 ile 35 → 226 piksel; satıra tıklanınca komut yeniden başlar |
 | T2.09 | Makro | geçti | beş adım F4'e bağlandı; sonuç elle yapılanla bit bit aynı, geçmişte tek adım |
-| T2.10 | Kısayollar | **kaldı** | 46 kısayol doğru; 11'inin komutu henüz yok (aşağıda) |
+| T2.10 | Kısayollar | **kaldı** | 47 kısayol doğru; 10'unun komutu henüz yok (aşağıda) |
 | T2.11 | Kısayol çakışması | geçti | uyarı çıkar, onaysız atanmaz |
 | T2.12 | Esc | geçti | 3 parça kalır, yarım parça gider |
 | T2.13 | Geri adım | geçti | son köşe geri alınır, komut sürer |
@@ -33,7 +33,6 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 ## Komutu henüz olmayan kısayollar
 | Kısayol | Komut | Geleceği adım |
 |---|---|---|
-| F11 | yakalama izleme | 3 |
 | SPL, S, CHA, PE | spline, esnet, pah, polyline düzenle | 4 |
 | I, B, MT, DT, DIM, MLD | blok ekle, blok tanımla, yazılar, ölçü, işaret çizgisi | 6 |
 

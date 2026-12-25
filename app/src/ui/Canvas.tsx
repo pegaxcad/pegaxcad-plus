@@ -8,14 +8,15 @@ import { brighten, needsDetail, NOTHING, rgb, SCENE, type Hidden, type Layered, 
 import { area, createRenderer, resize, type Renderer } from "../render/renderer";
 import { TextPainter } from "../render/texts";
 import { MapPainter, type Convert, type TileSource } from "../render/tiles";
+import { drawGlyph, type GlyphKind } from "./glyphs";
 import { settings, useSettings, pxmm } from "./settings";
 import { monoFont, rgbOf, theme, uiFont } from "./theme";
 
 /** Araçların geçici çizimi (dünya koordinatı): seçilecek eleman, kesit hattı. */
 export interface Sketch {
-  shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** ARGB değil CSS */ fill?: string }[];
-  /** `square`: tutamak, `hot`: imlecin altındaki tutamak */
-  marks: { at: readonly [number, number]; color: string; square?: boolean; hot?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean }[];
+  shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** izleme çizgisi */ dotted?: boolean; /** ARGB değil CSS */ fill?: string }[];
+  /** `square`: tutamak, `hot`: imlecin altındaki tutamak; `glyph`: yakalama türünün işareti; `cross`: edinilmiş nokta */
+  marks: { at: readonly [number, number]; color: string; square?: boolean; hot?: boolean; glyph?: GlyphKind; cross?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean }[];
 }
 
 /** Aracın istediği: nokta, nesne ya da ikisi de. */
@@ -45,8 +46,10 @@ export interface CanvasHandle {
   /** Üzerine gelinen nesnenin çizimi. */
   hover(d: Drawing | null): void;
   want(w: Want): void;
-  /** İmlecin yanındaki yazı. */
-  badge(text: string): void;
+  /** İmlecin yanındaki yazı; `locked`: kilit simgesiyle. */
+  badge(text: string, locked?: boolean): void;
+  /** İmlecin yanındaki kutuların yeri. */
+  boxes(): HTMLElement;
   /** Bir CSS pikselinin dünyadaki boyu, m; imlecin bulunduğu pencerede. */
   pixel(): number;
   /** Nokta görünmüyorsa görünümü ona taşır; `center` ise görünse de ortalar. */
@@ -67,9 +70,27 @@ const GLIDE = 120;
 const SAME_MOVE = 500;
 /** Bundan kısa sağ tık, ayarı açıksa Enter'dır; ms. */
 const QUICK_RIGHT = 200;
-/** İmleç kolu ve ortasındaki seçim kutusu, piksel. */
-const [ARM, PICK_BOX] = [40, 6];
+/** İmleç kolu, piksel. */
+const ARM = 40;
+/** Kementin iki noktası arasındaki en az yol, piksel. */
+const LASSO_STEP = 3;
+/** Kement sayılan en az genişlik: sürüklemenin yolu bundan düzse dikdörtgen penceredir. */
+const [LASSO_WIDTH, LASSO_PART] = [12, 0.08];
+/** Çift tıklamanın iki tıkı arası, ms. */
+const DOUBLE = 400;
 export const PANES = 4;
+
+/** Basılı değiştirici tuşlar. */
+export interface Keys { shift: boolean; ctrl: boolean }
+const keysOf = (e: { shiftKey: boolean; ctrlKey: boolean; metaKey: boolean }): Keys => ({ shift: e.shiftKey, ctrl: e.ctrlKey || e.metaKey });
+/** Yol, kementin kendisi ya da (düzse) dikdörtgenin iki köşesi. */
+function lasso(path: readonly (readonly [number, number])[], scale: number): [number, number][] {
+  const [a, b] = [path[0], path.at(-1)!];
+  const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+  const wide = Math.max(...path.map((p) => (l ? Math.abs((p[0] - a[0]) * (b[1] - a[1]) - (p[1] - a[1]) * (b[0] - a[0])) / l : 0)), 0);
+  const long = Math.max(...path.map((p) => Math.hypot(p[0] - a[0], p[1] - a[1])));
+  return (path.length > 2 && wide * scale > LASSO_WIDTH && wide > LASSO_PART * long) || long > 2 * l ? path.map((p) => [p[0], p[1]]) : [[a[0], a[1]], [b[0], b[1]]];
+}
 
 /** Pencerenin gösterdikleri. */
 export interface PaneState { visible: readonly boolean[]; show: Show }
@@ -106,10 +127,11 @@ interface Props {
   /** Geçerli pencerenin görünümü değişti. */
   onView(v: View): void;
   onRenderer(kind: string): void;
-  /** Sol tık (sürüklemeden). */
-  onClick(p: { x: number; y: number }, shift: boolean): void;
-  /** Sürüklenen seçim penceresi; `turn`: görünümün dönüklüğü. */
-  onWindow(a: { x: number; y: number }, b: { x: number; y: number }, done: boolean, shift: boolean, turn: number): void;
+  /** Sol tık (sürüklemeden); `turn`: görünümün dönüklüğü. */
+  onClick(p: { x: number; y: number }, keys: Keys, turn: number): void;
+  onDouble(p: { x: number; y: number }): void;
+  /** Sürüklenen seçim: iki nokta dikdörtgenin köşeleri, çoğu kementtir. */
+  onWindow(path: [number, number][], done: boolean, keys: Keys, turn: number): void;
   /** Sağ tık bırakıldı; `quick`: kısa basış. Yer, pencere pikseli. */
   onMenu(p: { x: number; y: number }, shift: boolean, quick: boolean): void;
   /** hesap sonucu güncel değil: soluk çizilir */
@@ -139,7 +161,10 @@ export function Canvas(props: Props) {
   const badge = useRef<HTMLSpanElement>(null);
   /** sağ tuşa basıldığı an */
   const right = useRef(-Infinity);
-  const press = useRef<{ x: number; y: number; moved: boolean; pane: number } | null>(null);
+  const boxes = useRef<HTMLDivElement>(null);
+  /** `path`: sürüklenen yol, dünyada */
+  const press = useRef<{ x: number; y: number; moved: boolean; pane: number; path: [number, number][] } | null>(null);
+  const lastClick = useRef({ at: -Infinity, x: 0, y: 0 });
   const [failed, setFailed] = useState(false);
   const chosen = useSettings();
   // çizim durumu React dışında: kaydırma/yakınlaştırma yeniden render etmez
@@ -360,10 +385,12 @@ export function Canvas(props: Props) {
       c.want = w;
       point();
     },
-    badge(text) {
+    badge(text, locked = false) {
       const b = badge.current!;
       if (b.textContent !== text) b.textContent = text;
+      cursor.current!.toggleAttribute("data-locked", locked);
     },
+    boxes: () => boxes.current!,
     pixel: () => 1 / c.views[Math.min(c.over, count() - 1)].scale,
     view: () => target(act()),
     views: () => c.views.slice(0, count()).map((_, i) => target(i)),
@@ -388,10 +415,13 @@ export function Canvas(props: Props) {
     const want = c.zoom ? "point" : c.want;
     const percent = settings().cursor;
     const arm = percent ? (Math.max(c.size.width, c.size.height) * percent) / 100 : ARM;
-    const from = want === "any" ? PICK_BOX / 2 : 0;
+    const box = settings().pickBox;
+    const from = want === "any" ? box : 0;
     svg.dataset.want = c.pan ? "pan" : want;
     svg.querySelector("path")!.setAttribute("d", want === "object" ? "" : `M${-arm} 0H${-from}M${from} 0H${arm}M0 ${-arm}V${-from}M0 ${from}V${arm}`);
-    (svg.querySelector("rect") as SVGRectElement).style.display = want === "point" ? "none" : "";
+    const rect = svg.querySelector("rect")!;
+    rect.style.display = want === "point" ? "none" : "";
+    for (const [k, v] of [["x", -box], ["y", -box], ["width", 2 * box], ["height", 2 * box]] as const) rect.setAttribute(k, String(v));
   };
   useEffect(point, [chosen, drawing]);
 
@@ -556,6 +586,12 @@ export function Canvas(props: Props) {
     return { x, y, i: Math.max(0, i) };
   };
 
+  const worldOf = (i: number, e: { clientX: number; clientY: number }): [number, number] => {
+    const { x, y } = spot(e);
+    const p = toWorld(c.views[i], x, y);
+    return [p.x, p.y];
+  };
+
   // React'in wheel dinleyicisi pasif; sayfa kaymasını önlemek için doğrudan bağlanır
   useEffect(() => {
     const el = host.current!;
@@ -605,7 +641,7 @@ export function Canvas(props: Props) {
       onPointerDown={(e) => {
         e.currentTarget.setPointerCapture(e.pointerId);
         const { i } = spot(e);
-        press.current = e.button === 0 ? { x: e.clientX, y: e.clientY, moved: false, pane: i } : null;
+        press.current = e.button === 0 ? { x: e.clientX, y: e.clientY, moved: false, pane: i, path: [worldOf(i, e)] } : null;
         if (i !== c.props.active && !c.zoom) c.props.onActive(i);
         c.over = i;
         if (e.button === 2) right.current = e.timeStamp;
@@ -626,6 +662,7 @@ export function Canvas(props: Props) {
         g.style.transform = `translate(${x}px, ${y}px)`;
         g.style.visibility = "visible";
         badge.current!.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
+        boxes.current!.style.transform = `translate(${x + 14}px, ${y + 30}px)`;
         badge.current!.hidden = !settings().badge || !c.props.drawing;
         if (c.zoom) {
           c.zoom.b = [x, y];
@@ -634,8 +671,10 @@ export function Canvas(props: Props) {
         }
         // tıklamanın el titremesi çizimi kaydırmaz
         if (p?.moved && c.props.selecting && !c.zoom && !c.pan) {
-          const r = e.currentTarget.getBoundingClientRect();
-          c.props.onWindow(toWorld(v, p.x - r.left, p.y - r.top), toWorld(v, x, y), false, e.shiftKey, v.turn);
+          const at = worldOf(pane, e);
+          const last = p.path.at(-1)!;
+          if (Math.hypot(at[0] - last[0], at[1] - last[1]) * v.scale >= LASSO_STEP) p.path.push(at);
+          c.props.onWindow(lasso([...p.path, at], v.scale), false, keysOf(e), v.turn);
         } else if (dragging && e.buttons !== 2 && (!p || (p.moved && !c.zoom))) {
           // kaydıran basış çift tıklamaya sayılmaz
           if (e.movementX || e.movementY) lastMiddle.current = -Infinity;
@@ -657,9 +696,15 @@ export function Canvas(props: Props) {
         if (c.pan) return;
         const v = c.views[p.pane];
         const at = toWorld(v, x, y);
-        const r = e.currentTarget.getBoundingClientRect();
-        if (!p.moved) c.props.onClick(at, e.shiftKey);
-        else if (c.props.selecting) c.props.onWindow(toWorld(v, p.x - r.left, p.y - r.top), at, true, e.shiftKey, v.turn);
+        if (p.moved) {
+          if (c.props.selecting) c.props.onWindow(lasso([...p.path, [at.x, at.y]], v.scale), true, keysOf(e), v.turn);
+          return;
+        }
+        const l = lastClick.current;
+        const twice = e.timeStamp - l.at < DOUBLE && Math.hypot(x - l.x, y - l.y) <= CLICK_SLOP && !e.shiftKey && !e.ctrlKey;
+        lastClick.current = { at: twice ? -Infinity : e.timeStamp, x, y };
+        if (twice && c.props.selecting) c.props.onDouble(at);
+        else c.props.onClick(at, keysOf(e), v.turn);
       }}
       onPointerCancel={() => void (press.current = null)}
       onContextMenu={(e) => {
@@ -680,7 +725,8 @@ export function Canvas(props: Props) {
         <div key={i} className="pane" aria-current={i === active || undefined} style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }} />
       ))}
       {map && <span className="credit">{map.credit}</span>}
-      <svg ref={cursor} className="cursor" aria-hidden="true" width="1" height="1"><path /><rect x={-PICK_BOX / 2} y={-PICK_BOX / 2} width={PICK_BOX} height={PICK_BOX} /></svg>
+      <svg ref={cursor} className="cursor" aria-hidden="true" width="1" height="1"><path /><rect /><g className="lock"><rect x="10" y="-16" width="9" height="7" /><path d="M12 -16v-2.5a2.5 2.5 0 0 1 5 0v2.5" /></g></svg>
+      <div ref={boxes} className="boxes" />
       <span ref={badge} className="badge" aria-hidden="true" hidden />
       {failed && <p className="notice">{t("error_renderer")}</p>}
     </div>
@@ -765,10 +811,10 @@ function sketchPane(ctx: CanvasRenderingContext2D, v: View, sketches: readonly S
   const project = projector(v);
   const at = ([x, y]: readonly [number, number]) => project(x, y);
   for (const s of sketches) {
-    for (const { points, color, closed, width = 2, dashed, fill } of s.shapes) {
+    for (const { points, color, closed, width = 2, dashed, dotted, fill } of s.shapes) {
       ctx.lineWidth = width;
       ctx.strokeStyle = color;
-      ctx.setLineDash(dashed ? [6, 4] : []);
+      ctx.setLineDash(dashed ? [6, 4] : dotted ? [1, 4] : []);
       ctx.beginPath();
       points.forEach((p) => ctx.lineTo(...at(p)));
       if (closed) ctx.closePath();
@@ -809,7 +855,14 @@ function sketchPane(ctx: CanvasRenderingContext2D, v: View, sketches: readonly S
         ctx.fillRect(l, u, 8, 8);
         ctx.rect(l + 0.5, u + 0.5, 7, 7);
       }
-      else ctx.arc(x, y, 6, 0, 2 * Math.PI);
+      else if (m.glyph) drawGlyph(ctx, m.glyph, x, y);
+      else if (m.cross) {
+        ctx.lineWidth = 1;
+        ctx.moveTo(x - 4, y);
+        ctx.lineTo(x + 4, y);
+        ctx.moveTo(x, y - 4);
+        ctx.lineTo(x, y + 4);
+      } else ctx.arc(x, y, 6, 0, 2 * Math.PI);
       ctx.stroke();
       ctx.lineWidth = 2;
       if (m.label) {

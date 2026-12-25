@@ -37,7 +37,7 @@ pub struct Taken {
     pub(crate) heirs: Vec<(u32, usize)>,
 }
 
-/// Yolun, çitin iki yanındaki parçaları.
+/// Yolun, çitin iki yanındaki parçaları. Dışarıdaki yolun yalnız sınırın üstünden geçen kısmı (komşu parselin ortak kenarı) kesilmez.
 fn split(t: &Track, r: &Region) -> (Vec<Track>, Vec<Track>) {
     let n = t.els.len() as f64;
     let mut at = vec![0.0];
@@ -47,10 +47,13 @@ fn split(t: &Track, r: &Region) -> (Vec<Track>, Vec<Track>) {
     }
     // ardışık aynı yanlı aralıklar tek parçadır
     let mut runs: Vec<(f64, f64, bool)> = vec![];
+    let mut entered = false;
     for w in at.windows(2) {
         let i = (w[0] as usize).min(t.els.len() - 1);
         let mid = t.els[i].at((w[0] + w[1]) / 2.0 - i as f64);
-        let inside = r.side(mid) != Side::Out;
+        let side = r.side(mid);
+        entered |= side == Side::In;
+        let inside = side != Side::Out;
         match runs.last_mut() {
             Some(l) if l.2 == inside => l.1 = w[1],
             _ => runs.push((w[0], w[1], inside)),
@@ -58,6 +61,9 @@ fn split(t: &Track, r: &Region) -> (Vec<Track>, Vec<Track>) {
     }
     if runs.len() == 1 {
         return if runs[0].2 { (vec![t.clone()], vec![]) } else { (vec![], vec![t.clone()]) };
+    }
+    if !entered {
+        return (vec![], vec![t.clone()]);
     }
     if t.closed && runs[0].2 == runs[runs.len() - 1].2 {
         // başlangıçtan geçen parça bütündür
@@ -106,7 +112,7 @@ fn hatch(e: &Entity, r: &Region) -> Option<Cut> {
     let o = r.els[0].at(0.0);
     let local = |p: P2| [p[0] - o[0], p[1] - o[1]];
     let edge: Vec<P2> = r.els.iter().flat_map(|e| (0..rings(e)).map(move |k| e.at(k as f64 / rings(e) as f64))).map(local).collect();
-    let loops: Vec<Vec<P2>> = h.loops.iter().map(|l| l.chunks_exact(2).map(|p| local([p[0], p[1]])).collect()).collect();
+    let loops: Vec<Vec<P2>> = h.loops.iter().map(|l| l.as_chunks::<2>().0.iter().map(|p| local([p[0], p[1]])).collect()).collect();
     let side = |rule| {
         let shapes: Vec<Vec<Vec<P2>>> = FloatOverlay::<P2, i64>::from_subj_and_clip(&loops, &edge).overlay(rule, FillRule::EvenOdd);
         let made = shapes.into_iter().map(|s| {

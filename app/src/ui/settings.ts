@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { setLocale, type Locale } from "../i18n";
+import { SNAP_KINDS, type Like, type SnapKind } from "./api";
 import type { TileSource } from "../render/tiles";
 
 /** Kullanıcının bu bilgisayardaki seçimleri; projeye yazılmaz. */
@@ -32,8 +33,31 @@ export interface Settings {
   angle: "grad" | "degree";
   /** kısa sağ tık menü açmaz, Enter yerine geçer */
   quickRight: boolean;
+  /** seçim kutusunun ve yakalamanın yarı boyu, piksel */
+  pickBox: number;
+  snapReach: number;
+  /** tık yeni seçim başlatır, boş yere tık pencere açmaz (MicroStation); kapalıyken tık ekler (AutoCAD) */
+  clickNew: boolean;
+  /** üst üste nesnelerde tıklayınca liste açılır */
+  pickList: boolean;
+  /** dolu nesne içinden de seçilir */
+  pickFill: boolean;
+  /** parsel içine tıklayınca seçilir */
+  pickInside: boolean;
+  /** benzerini seçte türden başka eşleşmesi gerekenler */
+  similarBy: Like[];
+  /** açık yakalama türleri */
+  snaps: SnapKind[];
+  /** yakalama önceliği, önde gelen önce */
+  snapOrder: SnapKind[];
+  /** ilk tık noktayı gösterir, ikincisi alır */
+  tentative: boolean;
+  /** kutupsal izlemenin adımı, derece */
+  polarStep: number;
 }
-const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false };
+/** Varsayılan açık türler ve öncelik (şartname Bölüm 5). */
+export const START_SNAPS: SnapKind[] = ["end", "intersection", "node", "insertion", "center", "mid", "quadrant", "perpendicular", "nearest", "extension"];
+const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false, pickBox: 6, snapReach: 10, clickNew: false, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15 };
 const KEY = "ayarlar";
 
 const read = (): Settings => {

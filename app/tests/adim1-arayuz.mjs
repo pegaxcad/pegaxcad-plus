@@ -98,7 +98,7 @@ async function interfaceTests() {
       ]) {
         await escape();
         await click(...at);
-        const got = await quick.getByRole("button").allInnerTexts();
+        const got = await quick.locator("button:not(.picks button)").allInnerTexts(); // kip düğmeleri (T4.14) her türde aynıdır
         need(String(got) === String(want), `${name}: ${got}`);
         lists.push(`${name}: ${got.join(", ")}`);
       }
