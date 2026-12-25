@@ -27,7 +27,7 @@ Donanım [README](../README.md)'dedir (ekran kartsız). Testler: `npm run test:a
 | T8.19 | Kenarı taşıyarak alanı hedefe getirme, önizlemeli | geçti | 750 m²; kenar 2–3 önizlemeli taşındı |
 | T8.20 | Köşe tablosu: Doğu, Kuzey, Z düzenlenir; satır ile köşe birbirini gösterir | geçti | Doğu düzenlendi; satır ↔ köşe iki yönde |
 | T8.21 | Ek veri: alanlar, sorguda ve bağlı etikette; projede ve DWG'de | geçti | sorgu 1 nesne buldu; malik değişince etiket yenilendi; projede. DWG Rust: `kayit.rs` |
-| T8.22 | 10 000 katmanda yönetici 300 ms, arama 50 ms içinde | geçti | açılış en çok 141 ms, arama en çok 25 ms |
+| T8.22 | 10 000 katmanda yönetici 300 ms, arama 50 ms içinde | geçti | açılış en çok 109 ms; 36 aramanın %95'i 37 ms içinde, en uzunu 45 ms. Bir CI koşusunda tek arama 92 ms sürdü; ayrı ölçülen 144 aramada tekrarlamadı |
 | T8.23 | Donuk katman çizim ve yakalama süresine katılmaz (ölçüm) | geçti | 200 000 nesne: seçim 1539 → 2.9 ms, yakalama 7.8 → 3.0 ms (boş yerde 3.1); çizim Rust: `katman.rs` |
 | T8.24 | Ters alan 1e-6 m² içinde; bağımsız hesapla | geçti | 16 hedefte en büyük sapma 1.3e-8 m² (Gauss alanı, ayrı hesap) |
 | T8.25 | Çoklu seçimde değişen özellik tek geri alma adımı | geçti | 3 nesne, 1 adım |
