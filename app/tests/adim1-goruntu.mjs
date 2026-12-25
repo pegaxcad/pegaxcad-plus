@@ -340,8 +340,11 @@ try {
       for (let q = 0; q < p.raw.length; q += 4) if (far([p.raw[q], p.raw[q + 1], p.raw[q + 2]], ground) > 60) k++;
       return k;
     };
+    // imleç ortadaki noktanın üstünde kalmasın: vurgu, geldiği ana göre sayımı değiştirir
+    const aside = async () => { const b = await page.locator(".pane").nth(0).boundingBox(); await page.mouse.move(b.x + b.width - 30, b.y + b.height - 90); await page.waitForTimeout(250); };
+    await aside();
     const was = [await label(0), await label(1)];
-    await focus(0); await run("Nokta numaraları"); await page.waitForTimeout(200);
+    await focus(0); await run("Nokta numaraları"); await aside();
     const now = [await label(0), await label(1)];
     await run("Nokta numaraları");
     need(now[0] < was[0] - 40 && now[0] > 100 && now[1] === was[1], `${was} → ${now}`);
