@@ -69,6 +69,30 @@ export class MapPainter {
     return !!w && w.list.length > 0 && w.list.every((k) => this.tiles.get(k)?.ready && this.tiles.get(k)?.at);
   }
 
+  /** Görünümün haritası resim olarak (pafta için); karolar gelmezse `null`. */
+  static async snapshot(source: TileSource, convert: Convert, v: View, wait = 20000): Promise<string | null> {
+    const canvas = document.createElement("canvas");
+    [canvas.width, canvas.height] = [Math.round(v.width), Math.round(v.height)];
+    const ctx = canvas.getContext("2d")!;
+    const until = performance.now() + wait;
+    let wake = () => {};
+    const painter = new MapPainter(source, convert, () => wake());
+    try {
+      painter.draw(ctx, v, 0);
+      while (!painter.complete(0)) {
+        const left = until - performance.now();
+        if (left <= 0) return null;
+        await new Promise<void>((done) => ((wake = done), setTimeout(done, Math.min(left, 200))));
+      }
+      ctx.fillStyle = "#fff";
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      painter.draw(ctx, v, 0);
+      return canvas.toDataURL("image/jpeg", 0.85).split(",")[1];
+    } finally {
+      painter.destroy();
+    }
+  }
+
   private async want(v: View, pane: number) {
     const key = [v.x, v.y, v.scale, v.turn, v.width, v.height].join();
     const old = this.wanted.get(pane);

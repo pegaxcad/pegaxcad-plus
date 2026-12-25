@@ -321,22 +321,36 @@ impl Place {
     }
 }
 
-/// Bütün paftalar; gerekiyorsa önünde pafta bölümü.
-pub fn draw(pdf: &mut Pdf, s: &Settings, w: &Words, parts: &[Layered], list: &[Sheet]) {
+/// Paftanın harita penceresini kaplayan arka plan haritası.
+#[derive(Clone, Debug, Default)]
+pub struct Backdrop {
+    pub jpeg: Vec<u8>,
+    /// kaynağın istediği anma
+    pub credit: String,
+}
+
+/// Bütün paftalar; gerekiyorsa önünde pafta bölümü. `maps`: paftaların sırasında, boş olabilir.
+pub fn draw(pdf: &mut Pdf, s: &Settings, w: &Words, parts: &[Layered], list: &[Sheet], maps: Vec<Backdrop>) {
     if s.key && list.len() > 1 {
         key(pdf, s, w, parts, list);
     }
     let n = list.len();
+    let maps: Vec<_> = maps.into_iter().map(|m| pdf.image(m.jpeg).map(|i| (i, m.credit))).collect();
     for (i, sh) in list.iter().enumerate() {
         pdf.page(s.size(), |p| {
-            map(p, s, w, parts, sh);
+            map(p, s, w, parts, sh, maps.get(i).and_then(Option::as_ref));
             sheet::frame(p, s, w, "", &sheet::scale_text(s.scale), &format!("{} / {n}", i + 1));
         });
     }
 }
 
-fn map(p: &mut Page, s: &Settings, w: &Words, parts: &[Layered], sh: &Sheet) {
+fn map(p: &mut Page, s: &Settings, w: &Words, parts: &[Layered], sh: &Sheet, back: Option<&(usize, String)>) {
     let v = Place::new(sh, s);
+    if let Some((i, credit)) = back {
+        p.image(*i, v.window);
+        p.ink(0);
+        p.text([v.window[0] + 1.5, v.window[1] + 1.5], credit, Label::new(1.5));
+    }
     p.clipped(v.window, |p| parts.iter().for_each(|l| content(p, &v, s, w, l)));
     if s.grid {
         coordinates(p, &v, s.scale);
@@ -493,7 +507,7 @@ fn key(pdf: &mut Pdf, s: &Settings, w: &Words, parts: &[Layered], list: &[Sheet]
     let whole =
         Sheet { name: String::new(), center: [(b[0] + b[2]) / 2.0, (b[1] + b[3]) / 2.0], rot: 0.0, window: free(s), scale: s.scale };
     pdf.page(s.size(), |p| {
-        map(p, s, w, parts, &whole);
+        map(p, s, w, parts, &whole, None);
         let v = Place::new(&whole, s);
         for sh in list {
             let c = sh.corners().map(|q| v.at(q[0], q[1]));

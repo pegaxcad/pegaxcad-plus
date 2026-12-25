@@ -446,6 +446,13 @@ fn main() {
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?.join("kurtarma");
             app.manage(Open(Arc::new(Mutex::new(Tabs::new(folder)))));
+            // panellerin ayrı penceresi boş sayfadır, içini ana pencere doldurur; başka adres açılmaz
+            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+                .on_new_window(|url, _| match url.as_str() {
+                    "about:blank" | "" => tauri::webview::NewWindowResponse::Allow,
+                    _ => tauri::webview::NewWindowResponse::Deny,
+                })
+                .build()?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![

@@ -2055,6 +2055,7 @@ const tr = {
   note_landxmlSkipped: "Okunmayan bölümler: {0}.",
   error_too_many_layers: "Çizimde {0} katman kullanılıyor; NCZ en çok 255 katman tutar. DWG olarak kaydedin.",
   error_unknown: "Beklenmeyen hata: {0}",
+  error_map: "Arka plan haritası indirilemedi. İnternet bağlantısını denetleyin ya da Ayarlar'dan Haritayı paftaya bas seçeneğini kapatın.",
   error_renderer: "Ekran kartı çizimi başlatılamadı: WebGPU ve WebGL2 kullanılamıyor.",
 };
 
@@ -4117,6 +4118,7 @@ const en: Messages = {
   note_landxmlSkipped: "Sections not read: {0}.",
   error_too_many_layers: "The drawing uses {0} layers; NCZ holds at most 255. Save it as DWG instead.",
   error_unknown: "Unexpected error: {0}",
+  error_map: "The background map could not be downloaded. Check the internet connection, or turn off Print the map in Settings.",
   error_renderer: "Could not start GPU drawing: neither WebGPU nor WebGL2 is available.",
 };
 

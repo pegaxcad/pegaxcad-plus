@@ -10,8 +10,8 @@
     "frontendDist": "../dist"
   },
   "app": {
-    "windows": [{ "title": "PegaXCad+", "width": 1440, "height": 900, "minWidth": 720, "minHeight": 480, "theme": "Dark", "backgroundColor": "#0A0C10" }],
-    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src ipc: http://ipc.localhost" }
+    "windows": [{ "create": false, "title": "PegaXCad+", "width": 1440, "height": 900, "minWidth": 720, "minHeight": 480, "theme": "Dark", "backgroundColor": "#0A0C10" }],
+    "security": { "csp": "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: https:; connect-src ipc: http://ipc.localhost" }
   },
   "bundle": {
     "active": true,

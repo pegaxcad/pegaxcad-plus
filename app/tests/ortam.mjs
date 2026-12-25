@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
 import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { preview } from "vite";
@@ -32,10 +32,10 @@ export const menu = (page) => async (item) => {
 export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {} }) {
 
   const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
-  execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
+  execFileSync(join(root, "target/release/examples/ekran"), [resolve(root, "testdata", file), bin]);
 
   // arazi hesapları Rust çekirdeğinden gelir: satır başına bir istek, bir yanıt
-  const terrain = spawn(join(root, "target/release/examples/arazi"), [join(root, "testdata", file), join(dirname(bin), "kurtarma")], { stdio: ["pipe", "pipe", "inherit"] });
+  const terrain = spawn(join(root, "target/release/examples/arazi"), [resolve(root, "testdata", file), join(dirname(bin), "kurtarma")], { stdio: ["pipe", "pipe", "inherit"] });
   const replies = createInterface({ input: terrain.stdout })[Symbol.asyncIterator]();
   let queue = Promise.resolve();
   const ask = (q) => (queue = queue.then(async () => (terrain.stdin.write(`${JSON.stringify(q)}\n`), JSON.parse((await replies.next()).value))));

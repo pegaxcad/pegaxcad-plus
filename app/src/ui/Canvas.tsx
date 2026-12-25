@@ -607,7 +607,11 @@ export function Canvas(props: Props) {
         if (p?.moved && c.props.selecting && !c.zoom) {
           const r = e.currentTarget.getBoundingClientRect();
           c.props.onWindow(toWorld(v, p.x - r.left, p.y - r.top), toWorld(v, x, y), false, e.shiftKey, v.turn);
-        } else if (dragging && (!p || (p.moved && !c.zoom))) go(pane, pan(target(pane), e.movementX, e.movementY), { glide: false });
+        } else if (dragging && (!p || (p.moved && !c.zoom))) {
+          // kaydıran basış çift tıklamaya sayılmaz
+          if (e.movementX || e.movementY) lastMiddle.current = -Infinity;
+          go(pane, pan(target(pane), e.movementX, e.movementY), { glide: false });
+        }
         c.props.onCursor(c.props.drawing ? toWorld(c.views[pane], x, y) : null);
       }}
       onPointerUp={(e) => {

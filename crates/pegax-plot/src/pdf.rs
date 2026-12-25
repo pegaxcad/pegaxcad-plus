@@ -13,6 +13,22 @@ pub struct Pdf {
     /// kullanılan harfler
     used: BTreeMap<u16, char>,
     pages: Vec<([f64; 2], Vec<u8>)>,
+    images: Vec<(Vec<u8>, [u32; 2])>,
+}
+
+/// Üç kanallı JPEG'in eni ve boyu, piksel; başka dosyada `None`.
+pub fn jpeg_size(b: &[u8]) -> Option<[u32; 2]> {
+    let mut at = if b.starts_with(&[0xff, 0xd8]) { 2 } else { return None };
+    loop {
+        let h = b.get(at..at + 4).filter(|h| h[0] == 0xff)?;
+        // SOF0–SOF2: boy ve en
+        if (0xc0..=0xc2).contains(&h[1]) {
+            let f = b.get(at + 5..at + 10)?;
+            let n = |i: usize| u32::from(f[i]) << 8 | u32::from(f[i + 1]);
+            return (f[4] == 3 && n(0) > 0 && n(2) > 0).then(|| [n(2), n(0)]);
+        }
+        at += 2 + (usize::from(h[2]) << 8 | usize::from(h[3]));
+    }
 }
 
 /// Yazı; `h` büyük harf yüksekliği, mm. `ax`: 0 sol, 0,5 orta, 1 sağ; `ay`: 0 taban, 0,5 orta, 1 üst. Açı derece.
@@ -152,6 +168,12 @@ impl<'a> Page<'a> {
         self.op("Q");
         (self.width, self.stroke, self.fill) = state;
     }
+    /// Resim, dikdörtgeni bütünüyle kaplar.
+    pub fn image(&mut self, i: usize, [x0, y0, x1, y1]: [f64; 4]) {
+        self.op("q");
+        self.nums(&[x1 - x0, 0.0, 0.0, y1 - y0, x0, y0], 3);
+        self.op(&format!("cm /I{i} Do Q"));
+    }
     /// Büyük harf yüksekliği `h` olan yazının genişliği, mm.
     pub fn text_width(&self, s: &str, h: f64) -> f64 {
         self.font.width(s) * h / self.font.cap
@@ -206,11 +228,17 @@ impl Pdf {
         draw(&mut p);
         self.pages.push((size, p.out));
     }
+    /// Sayfalarda [`Page::image`] ile çizilecek JPEG; sırasını verir.
+    pub fn image(&mut self, jpeg: Vec<u8>) -> Option<usize> {
+        let size = jpeg_size(&jpeg)?;
+        self.images.push((jpeg, size));
+        Some(self.images.len() - 1)
+    }
     pub fn pages(&self) -> usize {
         self.pages.len()
     }
     pub fn finish(self, title: &str) -> Vec<u8> {
-        // 1 katalog, 2 sayfalar, 3 bilgi, 4 yazı tipi, 5 harf tipi, 6 tanımı, 7 dosyası, 8 metin eşlemesi, 9… sayfa ve içeriği
+        // 1 katalog, 2 sayfalar, 3 bilgi, 4 yazı tipi, 5 harf tipi, 6 tanımı, 7 dosyası, 8 metin eşlemesi, 9… sayfa ve içeriği, sonra resimler
         let (font, used) = (&self.font, &self.used);
         let mut w = Writer { out: b"%PDF-1.7\n%\xE2\xE3\xCF\xD3\n".to_vec(), at: vec![] };
         w.object("<< /Type /Catalog /Pages 2 0 R /ViewerPreferences << /PrintScaling /None /DisplayDocTitle true >> >>");
@@ -251,13 +279,26 @@ impl Pdf {
         }
         map += "endcmap CMapName currentdict /CMap defineresource pop end end\n";
         w.stream("", map.as_bytes());
+        let first = 9 + 2 * self.pages.len();
+        let images: String = (0..self.images.len()).map(|i| format!("/I{i} {} 0 R ", first + i)).collect();
+        let images = if images.is_empty() { images } else { format!(" /XObject << {images}>>") };
         for (i, (size, content)) in self.pages.iter().enumerate() {
             let [pw, ph] = size.map(|v| (v * MM * 1000.0).round() / 1000.0);
             w.object(&format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >> >> /Contents {} 0 R >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >>{images} >> /Contents {} 0 R >>",
                 10 + 2 * i
             ));
             w.stream("", content);
+        }
+        for (jpeg, [x, y]) in &self.images {
+            w.begin();
+            let _ = writeln!(
+                w.out,
+                "<< /Type /XObject /Subtype /Image /Width {x} /Height {y} /ColorSpace /DeviceRGB /BitsPerComponent 8 /Filter /DCTDecode /Length {} >>\nstream",
+                jpeg.len()
+            );
+            w.out.extend(jpeg);
+            w.out.extend(b"\nendstream\nendobj\n");
         }
         w.finish()
     }

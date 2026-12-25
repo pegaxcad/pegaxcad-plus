@@ -24,6 +24,11 @@ fn contents(pdf: &[u8]) -> Vec<Vec<String>> {
     let (mut out, mut at) = (vec![], 0);
     while let Some(s) = find(at, b"stream\n") {
         let e = find(s, b"\nendstream").unwrap();
+        // JPEG sıkıştırılmaz
+        if pdf[s + 7..].starts_with(&[0xff, 0xd8]) {
+            at = e + 10;
+            continue;
+        }
         let data = miniz_oxide::inflate::decompress_to_vec_zlib(&pdf[s + 7..e]).unwrap();
         if data.starts_with(b"2.834646 0 0 2.834646 0 0 ") {
             out.push(String::from_utf8(data).unwrap().lines().map(String::from).collect());
@@ -58,7 +63,7 @@ fn a_hundred_meters_at_one_to_a_thousand_is_ten_centimeters() {
         let parts = [Layered { drawing: &d, visible: &[] }];
         let list = plan::sheets(&s, &parts, &[]).unwrap();
         let mut pdf = Pdf::default();
-        plan::draw(&mut pdf, &s, &words(), &parts, &list);
+        plan::draw(&mut pdf, &s, &words(), &parts, &list, vec![]);
         let bytes = pdf.finish("deneme");
         let l = &lines(&contents(&bytes)[0], "0.77");
         let len = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]);
@@ -254,4 +259,30 @@ fn stations_are_written_as_kilometers() {
         assert_eq!(w.km(v), s);
     }
     assert_eq!((w.num(-0.001, 2), w.num(-0.5, 1)), ("0,00".into(), "-0,5".into()));
+}
+
+/// Arka plan haritası, haritanın çerçevesini tam kaplar ve çizimin altında kalır; JPEG dosyaya olduğu gibi girer.
+#[test]
+fn backdrop_fills_the_map_window() {
+    let d = drawing(&[[500_000.0, 4_400_000.0, 500_100.0, 4_400_050.0]]);
+    let s = Settings { scale: 1000.0, line_width: 0.77, ..Default::default() };
+    let parts = [Layered { drawing: &d, visible: &[] }];
+    let list = plan::sheets(&s, &parts, &[]).unwrap();
+    // en küçük geçerli başlık: SOI, SOF0 (boy 48, en 64, üç kanal), EOI
+    let jpeg = vec![0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 48, 0, 64, 3, 1, 0x11, 0, 2, 0x11, 0, 3, 0x11, 0, 0xff, 0xd9];
+    assert_eq!(pegax_plot::pdf::jpeg_size(&jpeg), Some([64, 48]));
+    assert_eq!(pegax_plot::pdf::jpeg_size(b"\x89PNG"), None);
+    let mut pdf = Pdf::default();
+    let map = plan::Backdrop { jpeg: jpeg.clone(), credit: "© harita".into() };
+    plan::draw(&mut pdf, &s, &words(), &parts, &list, vec![map]);
+    let bytes = pdf.finish("");
+    assert!(bytes.windows(jpeg.len()).any(|w| w == jpeg));
+    let text = String::from_utf8_lossy(&bytes);
+    assert!(text.contains("/Width 64 /Height 48"));
+    let page = &contents(&bytes)[0];
+    let at = page.iter().position(|l| l.ends_with("cm /I0 Do Q")).unwrap();
+    let m: Vec<f64> = page[at].split_whitespace().take(6).map(|v| v.parse().unwrap()).collect();
+    let window = list[0].window;
+    assert!((m[0] - window[0]).abs() < 2e-3 && (m[3] - window[1]).abs() < 2e-3 && m[1] == 0.0 && m[2] == 0.0);
+    assert!(at < page.iter().position(|l| l.ends_with("0.77 w")).unwrap());
 }

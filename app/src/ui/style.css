@@ -392,6 +392,12 @@ footer .units button:hover, .extras button:hover { color: var(--text); }
 .picker li[aria-selected="true"] .name { color: var(--accent); }
 .picker p { color: var(--muted); padding: 0 8px; }
 /* dar pencere: önce arama ve menü aralığı, sonra şerit kısalır */
+/* şerit sekmeleri katman kutusuna binmez */
+@media (max-width: 1400px) {
+  .ribbon .layerpicker > button { min-width: 110px; max-width: 150px; }
+  .ribbon .group { padding: 0 7px; }
+  .ribbontabs { padding: 0 4px; }
+}
 @media (max-width: 1240px) {
   .ribbon .group { padding: 0 6px; }
   .ribbon .group > div:first-child:not(.layerpicker) > button { min-width: 44px; padding-inline: 4px; }

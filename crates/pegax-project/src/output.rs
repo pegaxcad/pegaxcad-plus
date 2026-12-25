@@ -30,6 +30,16 @@ pub struct Job {
     /// kanal kesiti şablonu için şebeke
     #[serde(default)]
     pub utility: Option<Box<crate::UtilitySettings>>,
+    /// plan paftalarının arka plan haritaları, paftaların sırasında
+    #[serde(default)]
+    pub maps: Vec<Backdrop>,
+}
+
+#[derive(Clone, Debug, Deserialize)]
+pub struct Backdrop {
+    /// JPEG, base64
+    pub image: String,
+    pub credit: String,
 }
 
 /// Planda paftanın yeri.
@@ -77,7 +87,12 @@ impl Work {
                 out.pages = list.len() + (s.key && list.len() > 1) as usize;
                 out.sheets = list.iter().map(|s| Place { name: s.name.clone(), corners: s.corners() }).collect();
                 if write {
-                    plan::draw(&mut pdf, s, w, &parts, &list);
+                    use base64::Engine;
+                    let maps = job.maps.iter().map(|m| plan::Backdrop {
+                        jpeg: base64::engine::general_purpose::STANDARD.decode(&m.image).unwrap_or_default(),
+                        credit: m.credit.clone(),
+                    });
+                    plan::draw(&mut pdf, s, w, &parts, &list, maps.collect());
                 }
             }
             View::Profile => {

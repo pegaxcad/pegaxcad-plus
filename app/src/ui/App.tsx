@@ -1013,7 +1013,7 @@ export function App() {
           <div className="sheets" role="group" aria-label={t("sheets")}>
             <button aria-pressed={!plotOn && tool !== "solid"} onClick={() => (plotOn || tool === "solid") && close()}>{t("model")}</button>
             {(modules.plot || plotOn) && <button aria-pressed={plotOn} onClick={() => setTool("plot")}>{t("sheetTab", String((modules.plot ?? PLOT_DEFAULTS).scale))}</button>}
-            {!modules.plot && !plotOn && <button aria-label={t("sheetNew")} title={t("sheetNew")} onClick={() => setTool("plot")}>+</button>}
+            <button aria-label={t("sheetNew")} title={t("sheetNew")} onClick={() => setTool("plot")}>+</button>
             <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
           </div>
         )}
@@ -1043,7 +1043,7 @@ export function App() {
           }}
           onStakeout={() => openSurvey("points")} /></Panel>}
         {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
-          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
+          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} map={map} convert={convert} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
         {drawing && tool === "template" && <TemplateView key={`t${opened}`} revision={`${solved}/${edit.revision}`} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} plot={modules.plot} utility={modules.utility}
           onPlot={changeModule("plot")} onClose={() => setTool(fromPlot.current ? "plot" : "")} onMessage={setMessage} />}
         {drawing && <Panel id="tool"><SurveyPanel key={`s${opened}`} open={tool === "survey"} onClose={close} goto={surveyTab} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}

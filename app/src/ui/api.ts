@@ -379,7 +379,7 @@ export const pickTemplatePath = (name: string) => save({ defaultPath: `${name.re
 /** Örnek pafta ya da antet. */
 export const pickFrom = (title: string) => open({ title, multiple: false, filters: [{ name: t("drawingFiles"), extensions: ["dwg", "dxf", "ncz"] }] });
 export const confirmRemove = (text: string) => confirm(text, { title: t("template"), kind: "warning", okLabel: t("tplYes"), cancelLabel: t("unsavedKeep") });
-export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettings; words: Record<string, string>; visible: readonly boolean[]; /** kanal kesiti şablonu için */ utility?: UtilitySettings };
+export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettings; words: Record<string, string>; visible: readonly boolean[]; /** kanal kesiti şablonu için */ utility?: UtilitySettings; /** plan paftalarının arka plan haritaları: JPEG, base64 */ maps?: { image: string; credit: string }[] };
 /** `pegax_project::Output` */
 export type PlotOutput = { pages: number; sheets: { name: string; corners: P2[] }[]; fit: number | null; large: number };
 /** `path` yoksa yalnız paftaların yeri ve sayısı. */

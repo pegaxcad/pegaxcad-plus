@@ -90,7 +90,8 @@ function scene(s: Ready, index: number, v: View, look: Look, strokes: Strokes, o
   if (look.show.fills) for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", scene: index, color: look.color(f.layer, f.color), px: 0, first: f.first, count: f.count, level: f.level });
   const line = (b: Drawing["buckets"][number], scene: number, first: number, count: number) => {
     const px = (look.show.weights ? weightOf(b.lineweight, look.pxmm) : 1) + look.more;
-    out.push({ kind: px > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), px, first, count, level: b.level });
+    // ekran kartının kendi çizgisi bir aygıt pikselidir: sık pikselli ekranda ince kalır
+    out.push({ kind: px * devicePixelRatio > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), px, first, count, level: b.level });
   };
 
   // yakından kirişleri görünen yaylar

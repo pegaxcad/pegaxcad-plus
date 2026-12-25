@@ -61,9 +61,9 @@ export function drawDecor(canvas: HTMLCanvasElement, p: Paint, north: { letter: 
     ctx.translate(v.left, v.top);
     const r = drawPane(ctx, { ...v, left: 0, top: 0 }, north);
     ctx.restore();
-    return r;
+    return { ...r, view: [v.x, v.y, v.scale, v.turn, v.left, v.top, v.width, v.height] };
   });
-  // sınama ve ekran okuyucu için: kuzeyin ekrandaki doğrultusu (derece, yukarıdan saat yönünde), çubuğun boyu (m, piksel)
+  // sınama ve ekran okuyucu için: kuzeyin ekrandaki doğrultusu (derece, yukarıdan saat yönünde), çubuğun boyu (m, piksel), görünüm
   canvas.dataset.marks = JSON.stringify(said);
 }
 

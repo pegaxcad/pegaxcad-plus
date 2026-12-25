@@ -4,6 +4,9 @@ import { errorText, fileName, pickOutput, pickPdfPath, plot, showOutput, type Me
 import type { CanvasHandle } from "./Canvas";
 import { Check, Choice, Num, Text, PanelHead } from "./form";
 import { READY, useLibrary } from "./TemplateView";
+import { VIEW } from "../drawing/view";
+import { MapPainter, type Convert, type TileSource } from "../render/tiles";
+import { settings } from "./settings";
 
 /** `pegax_plot::Settings::default` */
 export const PLOT_DEFAULTS: PlotSettings = {
@@ -51,13 +54,16 @@ interface Props {
   revision: number;
   results: unknown;
   onMessage(m: Message | null): void;
+  /** arka plan haritası ve çizim koordinatına çevrilmesi */
+  map: TileSource | null;
+  convert: Convert;
   /** kanal kesitleri için altyapı ayarları */
   utility: UtilitySettings | undefined;
   /** şablon düzenleyicisi */
   onTemplate(): void;
 }
 
-export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage, utility, onTemplate }: Props) {
+export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage, map, convert, utility, onTemplate }: Props) {
   const [library] = useLibrary(open);
   const s = given ?? PLOT_DEFAULTS;
   const [view, setView] = useState<PlotJob["view"]>("plan");
@@ -106,6 +112,22 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
     show: setView,
   }));
 
+  /** Haritanın paftadaki sıklığı: 150 nokta/inç. */
+  const backdrops = async () => {
+    const source = settings().mapPlot && view === "plan" && map;
+    if (!source) return [];
+    const { sheets } = await plot(job);
+    const out: { image: string; credit: string }[] = [];
+    for (const { corners: [a, b, c] } of sheets) {
+      const [w, h] = [Math.hypot(b[0] - a[0], b[1] - a[1]), Math.hypot(c[0] - b[0], c[1] - b[1])];
+      const scale = (150 / 25.4) * (1000 / s.scale);
+      const image = await MapPainter.snapshot(source, convert, { ...VIEW, x: (a[0] + c[0]) / 2, y: (a[1] + c[1]) / 2, turn: Math.atan2(b[1] - a[1], b[0] - a[0]), scale, width: w * scale, height: h * scale });
+      if (!image) throw { code: "map", detail: "" };
+      out.push({ image, credit: source.credit });
+    }
+    return out;
+  };
+
   /** Kesitler şablonlu ise DWG olarak da yazılır. */
   const write = async (dwg = false) => {
     let name = "";
@@ -116,7 +138,8 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
       name = fileName(target);
       setWriting(true);
       onMessage(null);
-      const r = await plot(job, target);
+      const maps = dwg ? [] : await backdrops();
+      const r = await plot({ ...job, maps }, target);
       const text = [t("plotWritten", formatCount(r.pages))];
       if (r.large) text.push(t("plotLarge", formatCount(r.large)));
       onMessage({ kind: "done", title: t("saved", name), text: text.join(" ") });
