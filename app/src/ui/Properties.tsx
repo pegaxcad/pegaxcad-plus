@@ -103,7 +103,7 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
             {CLEAR.map((v) => <option key={v} value={v}>{clearText(v)}</option>)}
           </select>
         ))}
-        {s?.name && <><dt>{t("editName")}</dt><dd className="mono">{s.name}</dd></>}
+        {s?.name && !s.name.startsWith("*") && <><dt>{t("editName")}</dt><dd className="mono">{s.name}</dd></>}
         {s?.code && <><dt>{t("editCode")}</dt><dd className="mono">{s.code}</dd></>}
         {info.locked > 0 && <><dt>{t("propLocked")}</dt><dd className="mono">{formatCount(info.locked)}</dd></>}
       </dl>

@@ -27,7 +27,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[] };
 /** `live`: canlı küme, çizim değiştikçe yenilenir */
 export interface SavedQuery { name: string; text: string; live: boolean }
 export interface SavedFence { name: string; fence: FenceShape; mode: FenceMode }
@@ -643,7 +643,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {
@@ -736,7 +736,92 @@ export type Change =
   | { cmd: "arrangeAll"; what: "hatches" | "texts"; front: boolean }
   | { cmd: "veil"; ids: number[]; only: boolean }
   | { cmd: "unveil" }
-  | ({ cmd: "layer"; name: string } & LayerStyle);
+  | ({ cmd: "layer"; name: string } & LayerStyle)
+  | { cmd: "note"; job: NoteJob; /** çizimde olmayan bloğun geldiği yer */ blocks?: BlockFrom[] };
+/** Blok kütüphanesindeki yer: hazır sembol ya da dosya; `name` boşsa dosyanın bütünü. */
+export type BlockFrom = { symbol: string } | { file: { path: string; name: string } };
+/** `pegax_edit::job::DimKind` */
+export type DimKind = "auto" | "horizontal" | "vertical" | "aligned" | "rotated" | "angle" | "arcLength" | "radius" | "diameter" | "ordinate" | "baseline" | "chain";
+export type Sign = "level" | "slope" | "control";
+/** Tablonun canlı verisi. */
+export type TableData = { of: "points" | "corners" | "attributes" } | { of: "named"; name: string };
+export interface TextSearch { find: string; exact: boolean; word: boolean; ids: number[]; visible: readonly boolean[] }
+export interface Seat { p: P2; scale?: P2; rot?: number }
+/** Çizimi değiştiren yazı, ölçü ve blok işleri (`pegax_edit::job::Job`). */
+export type NoteJob =
+  | { op: "dim"; kind: DimKind; picks: { p: P2; id?: number }[]; place: P2; angle?: number; style?: string; text?: string; base?: number; layer: string }
+  | { op: "dimEdges"; ids: number[]; distance: number; style: string; layer: string }
+  | { op: "leader"; points: P2[]; text: string; block: string | null; style: string; height: number | null; layer: string }
+  | { op: "leg"; id: number; to: P2; remove?: number }
+  | { op: "symbol"; sign: Sign; points: P2[]; angle?: number; height: number; style: string; layer: string }
+  | { op: "table"; p: P2; cells: string[][]; height: number; data?: TableData; uses?: number[]; layer: string }
+  | { op: "line"; p: P2; height: number; rot: number; text: string; align: P2; style: string | null; layer: string }
+  | { op: "para"; p: P2; text: string; height: number; width: number; rot?: number; attach: number; spacing?: number; columns?: P2 | null; style: string | null; layer: string; id?: number }
+  | { op: "edit"; id: number; shape?: object; style?: string; text?: string; height?: number }
+  | { op: "reconnect" | "unpin"; ids: number[] }
+  | { op: "setTables"; tables: Tables }
+  | { op: "labelAll"; style: string; ids?: number[]; visible?: readonly boolean[] }
+  | { op: "declutter"; ids?: number[] }
+  | { op: "replace"; search: TextSearch; to: string }
+  | { op: "define"; name: string; base: P2; ids: number[]; convert: boolean; layer: string }
+  | { op: "attribute"; p: P2; height: number; rot?: number; tag: string; prompt: string; default: string; hidden: boolean; layer: string }
+  | { op: "place"; name: string; seats: Seat[]; layer: string; values: Record<string, string>; relative: boolean; tie: boolean }
+  | { op: "codes"; rules: { code: string; block: string }[]; scale: number; ids: number[]; layer: string }
+  | { op: "pin"; id: number; to: P2 }
+  | { op: "purge"; names: string[] }
+  | { op: "open"; id: number }
+  | { op: "close"; save: boolean }
+  | { op: "setAttributes"; id: number; values: Record<string, string> };
+/** Yalnız okuyan işler. */
+export type NoteQuestion =
+  | { op: "of"; id: number } | { op: "broken" | "tables" | "codeList" } | { op: "find"; search: TextSearch } | { op: "blocks"; lines?: boolean } | { op: "blockFields" | "attributeTable"; name: string };
+export interface TextStyle { name: string; font: string; big_font: string; height: number; width: number; oblique: number; flags: number; generation: number }
+export const TIPS = ["arrow", "open", "tick", "dot", "none"] as const;
+export interface DimStyle {
+  name: string; /** 1/N; boylar kâğıtta mm */ scale: number; tip: (typeof TIPS)[number]; tipSize: number; height: number; gap: number; beyond: number; offset: number; digits: number; angleDigits: number;
+  unit: "m" | "cm" | "mm" | "km"; suffix: boolean; angleUnit: "grad" | "deg" | "dms"; tolerance: P2 | null; /** yazı hep yatay */ flat: boolean; /** arazi uzunluğu */ ground: boolean; comma: boolean; color: number; textColor: number; textStyle: string | null;
+}
+export type LabelTarget = "area" | "edges" | "point" | "line";
+export interface LabelStyle { name: string; target: LabelTarget; form: string; digits: number; height: number; /** boşsa kaynağınki */ layer: string; textStyle: string | null; d: P2 }
+/** `pegax_edit::Tables`; `auto`: yeni nesne kendiliğinden etiketlenir */
+export interface Tables { texts: TextStyle[]; dims: DimStyle[]; labels: LabelStyle[]; auto: { style: string; layer: string }[] }
+export const NO_TABLES: Tables = { texts: [], dims: [], labels: [], auto: [] };
+/** `pegax_edit::Note` */
+export interface Note {
+  shape: { kind: "linear" | "aligned" | "angle" | "arcLength" | "radius" | "diameter" | "ordinate" | "leader" | "table" | "symbol" | "pin" | "field"; block?: string; cells?: string[][]; widths?: number[]; angle?: number; data?: TableData; sign?: Sign; form?: string };
+  points: P2[]; style?: string; text?: string; height?: number; broken?: boolean; uses?: number[];
+}
+export interface Para { raw: string; height: number; rot: number; width: number; spacing: number; attach: number; style: string | null; p: P2; columns: P2 | null }
+export interface NoteOf { note: Note | null; value: number | null; para: Para | null; layer: string | null }
+export interface BlockRow { name: string; count: number; dynamic: boolean; attributes: string[]; lines: P2[][] }
+export interface BlockField { tag: string; prompt: string; default: string; hidden: boolean }
+export interface TextHit { id: number; text: string; count: number; linked: boolean }
+export interface AttributeTable { tags: string[]; rows: { id: number; p: P2; values: string[] }[] }
+export const noteAsk = <T>(job: NoteQuestion) => edit<T>({ cmd: "note", job });
+/** `pegax_project::notes`: çizimin dışına bakan işler. */
+export type NotesJob =
+  | { do: "refresh"; epsg: number; fields: Record<string, string>; utility: UtilitySettings | null; words: string[] }
+  | { do: "symbols" }
+  | { do: "library"; folders: string[] }
+  | { do: "contents"; path: string }
+  | { do: "store"; name: string; path: string; replace?: boolean }
+  | { do: "spell"; search: TextSearch; languages: ("tr" | "en")[]; known: string[] }
+  | { do: "suggest"; word: string; languages: ("tr" | "en")[] };
+export const SYMBOL_GROUPS = ["control", "utility", "nature", "road", "site"] as const;
+export interface MapSymbol { name: string; tr: string; en: string; group: (typeof SYMBOL_GROUPS)[number]; codes: string[]; lines: P2[][] }
+/** Kütüphane dosyasındaki bloklar; `whole`: bloksuz dosyanın kendisi. */
+export interface LibraryFile { blocks: BlockRow[]; whole: { name: string; lines: P2[][] } | null }
+export const notesJob = <T>(job: NotesJob) => task<T>("notes", { job });
+/** Klasör seçtirir. */
+export const pickFolder = async () => {
+  const p = await open({ directory: true });
+  return typeof p === "string" ? p : null;
+};
+export const pickBlockPath = (name: string) => save({ defaultPath: `${name}.dwg`, filters: [{ name: "DWG", extensions: ["dwg"] }] });
+/** Dosyadaki bloğun üstüne yazılsın mı? */
+export const confirmReplace = (name: string) => confirm(t("libraryReplaceText", name), { title: t("libraryStore"), kind: "warning", okLabel: t("libraryReplace"), cancelLabel: t("dialogCancel") });
+/** DWG R2000'e yazılamayan dinamik blok parametreleri kayıttan önce söylenir. */
+export const confirmDynamic = (names: readonly string[]) => confirm(t("dynamicSave", names.slice(0, 12).join(", ")), { title: t("blocks"), kind: "warning", okLabel: t("dialogSave"), cancelLabel: t("dialogCancel") });
 /** `pegax_edit::LayerStyle`: yazılmayan özellik değişmez. */
 export interface LayerStyle { color?: number; lineweight?: number; linetype?: string; locked?: boolean; frozen?: boolean; plot?: boolean; transparency?: number; description?: string }
 /** Katmanın bugünkü hali. `gone`: silindi, satırı yer tutar (numaralar değişmesin). */
@@ -748,7 +833,7 @@ export interface LayerFilter { name: string; text: string; states: LayerMark[]; 
 export interface LayerGroup { name: string; layers: string[] }
 /** `pegax_project::Standard` */
 export interface LayerRule { name: string; aliases?: string[]; color?: number; linetype?: string; lineweight?: number; description?: string; kinds?: string[] }
-export interface Standard { name: string; description: string; byLayer: boolean; layers: LayerRule[] }
+export interface Standard { name: string; description: string; byLayer: boolean; layers: LayerRule[]; styles?: Tables }
 export interface StandardReport { layers: { name: string; unknown: boolean; to: string | null; props: ("color" | "linetype" | "lineweight")[] }[]; own: number; kind: number; ids: number[] }
 /** Geçmişteki adımın özeti (`pegax_edit::Done`). */
 export interface StepDone { cmd: string; count: number; value: number | null; name: string | null }
@@ -775,9 +860,15 @@ export interface EditState {
   /** canlı kümeler ve üye sayıları */
   sets: LiveSet[];
   groups: number;
+  /** yerinde düzenlenen blok */
+  opened?: string | null;
+  /** ölçü, tablo, sembol ve işaret çizgisi sayısı; bağı kopanlar */
+  notes?: P2;
   /** hizalamanın bulduğu dönüşüm */
-  report?: Fitted & { /** birleştirme ve silmede: değişmeyen nesne, silinemeyen katman */ skipped?: number; kept?: number; /** ters alanda bulunan alan */ area?: number };
+  report?: Fitted & NoteReport & { /** birleştirme ve silmede: değişmeyen nesne, silinemeyen katman */ skipped?: number; kept?: number; /** ters alanda bulunan alan */ area?: number };
 }
+/** Yazı, ölçü ve blok işlerinin raporu. `value`: ölçünün yazısı; `left`: yeri ya da sembolü bulunamayan */
+export interface NoteReport { value?: string; count?: number; left?: number; broken?: number; /** elle taşınmış, yerinde kalan etiket; yer bulamayan */ locked?: number; overlaps?: number }
 export interface Fitted { scale: number; /** derece */ rotation: number; residuals: P2[]; m0: number | null }
 /** Denenen değişikliğin sonucu; çizim değişmez (`pegax_edit::Trial`). */
 export interface Trial {
@@ -794,7 +885,7 @@ export interface Trial {
   report: { report?: Fitted; gaps?: [P2, P2][] } | null;
 }
 export interface LiveSet { name: string; count: number }
-export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, linetypeScale: 1, additions: null as Drawing | null, hidden: NOTHING, linked: 0, sets: [] as LiveSet[], groups: 0 };
+export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, linetypeScale: 1, additions: null as Drawing | null, hidden: NOTHING, linked: 0, sets: [] as LiveSet[], groups: 0, opened: null as string | null, notes: [0, 0] as P2 };
 /** Rust'un aradığı yakalama türleri (`pegax_edit::SnapKind`), sonra arayüzün izlemeyle bulduğu ikisi. */
 export const CORE_SNAPS = ["end", "intersection", "node", "insertion", "corner", "station", "center", "centroid", "mid", "quadrant", "perpendicular", "tangent", "apparent", "nearest", "surface"] as const;
 export const SNAP_KINDS = [...CORE_SNAPS, "extension", "parallel"] as const;
@@ -823,7 +914,7 @@ export interface Info {
   area: number | null;
   /** kendisi kilitli olanlar */
   locked: number;
-  single: { fill: FillStyle | null; /** sınırına bağlı tarama */ bound: boolean; cloud: P2[] | null; /** içinde olduğu dizi */ series: ArraySpec | null; width: number | null; widths: number[] | null;  kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** o yazının kalıbı */ form?: string | null; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
+  single: { fill: FillStyle | null; /** sınırına bağlı tarama */ bound: boolean; cloud: P2[] | null; /** içinde olduğu dizi */ series: ArraySpec | null; width: number | null; widths: number[] | null;  kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** o yazının kalıbı */ form?: string | null; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; note?: Note | null; /** ölçünün değeri: m ya da derece */ measured?: number | null; /** etiketin stili ve yeri */ label?: { style?: string | null; form?: string | null; at?: P2 | null; placed?: boolean } | null; /** kullanıcı bloğunun adı */ block?: string | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 /** `pegax_project::layers` */
@@ -833,7 +924,7 @@ export interface LayerLevels {
   prefix: string; prefixes: [string, number][]; texts: number; layers: string[]; repeated: number; total: number;
   items: (LayerRing & { z: number })[]; conflicts: LayerRing[]; missing: LayerRing[];
 }
-export const layerJob = <T>(job: { do: "names"; dwg?: boolean } | { do: "check"; standard: Standard } | { do: "conform"; standard: Standard; only?: string[] } | { do: "extract"; name: string } | { do: "library"; job: StandardJob } | { do: "summary"; layer: string } | { do: "levels"; layer: string; prefix: string | null } | { do: "setLevels"; layer: string; prefix: string }) => task<T>("layers", { job });
+export const layerJob = <T>(job: { do: "names"; dwg?: boolean } | { do: "check"; standard: Standard } | { do: "conform"; standard: Standard; only?: string[] } | { do: "extract"; name: string } | { do: "library"; job: StandardJob } | { do: "styles"; standard: Standard; replace?: boolean } | { do: "summary"; layer: string } | { do: "levels"; layer: string; prefix: string | null } | { do: "setLevels"; layer: string; prefix: string }) => task<T>("layers", { job });
 export type StandardJob =
   | { do: "list"; folder: string }
   | { do: "store"; folder: string; group: TemplateGroup; standard: Standard; was: [TemplateGroup, string] | null }
@@ -850,7 +941,7 @@ export const confirmNames = (list: readonly [string, string][], ncz: boolean) =>
   confirm(`${t(ncz ? "layersNcz" : "layersDwg")}\n${list.slice(0, 12).map(([a, b]) => `${a} → ${b}`).join("\n")}${list.length > 12 ? `\n${t("layersMore", formatCount(list.length - 12))}` : ""}`, { title: t("layers"), kind: "warning", okLabel: t("dialogSave"), cancelLabel: t("dialogCancel") });
 export const layerLinetypes = () => edit<string[]>({ cmd: "linetypes" });
 export const layersOf = (ids: number[]) => edit<number[]>({ cmd: "layersOf", ids });
-export const change = (c: Change) => edit<EditState>(c);
+export const change = ({ blocks, ...c }: Change & { blocks?: BlockFrom[] }) => (blocks?.length ? task<EditState>("notes", { job: { do: "place", from: blocks, request: c } }) : edit<EditState>(c));
 /** En yakın yakalama noktası, varsayılan türlerle. */
 export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[]) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible });
 /** Bütün adaylar, öncelik sırasıyla. `kinds` boşsa varsayılan türler; `only`: tek seferlik yakalama; `surface`: kotsuz nesnede kot yüzeyden. */
@@ -897,7 +988,7 @@ export const editWindow = (a: P2, b: P2, crossing: boolean, turn: number, visibl
 export const editExtent = (ids: number[]) => edit<[number, number, number, number] | null>({ cmd: "extent", ids });
 export const editAll = (visible: readonly boolean[]) => edit<number[]>({ cmd: "all", visible });
 export const editOutline = (ids: number[]) => edit<P2[][]>({ cmd: "outline", ids });
-export const editTrial = (request: Change) => edit<Trial>({ cmd: "preview", request });
+export const editTrial = ({ blocks, ...request }: Change & { blocks?: BlockFrom[] }) => (blocks?.length ? task<Trial>("notes", { job: { do: "place", from: blocks, request, preview: true } }) : edit<Trial>({ cmd: "preview", request }));
 /** Seçimin tutamakları; `limit`'ten çok nesnede yok. */
 export const editGrips = (ids: number[], limit: number) => edit<Grip[]>({ cmd: "grips", ids, limit });
 export const editPatterns = () => edit<string[]>({ cmd: "patterns" });

@@ -3,20 +3,25 @@ import { createPortal } from "react-dom";
 import { formatCount, formatExact, formatNumber, locale, parseNumber, t, type MessageKey } from "../i18n";
 import {
   crsPoints, CORE_SNAPS, editAll, editChoose, editClip, editClipOutline, editFenced, editFenceOf, editFencePreview, editGlow, editHeirs, editInfo, editNamed, editNarrow, editOutline, editSnap, editSnaps, editStation, editWindow, editWithGroups, errorText, exportFence, terrainHeights,
+  noteAsk, type BlockFrom, type NoteJob, type NoteOf, type Para, type Seat, type TableData, type Tables,
   editGrips, editPatterns, editSeriesOf, editTrial, TRAITS,
   type Angles, type ArraySpec, type Candidate, type FillStyle, type Grip, type PlineOp, type Trait, type Trial, type Change, type EditState, type FenceShape, type Info, type P2, type SavedFence, type Shape, type Snap, type SnapKind, type Under,
 } from "./api";
 import { AccuBox, type BoxHandle } from "./AccuBox";
 import { clips, handlesOf, outlineOf, reshape } from "./fence";
+import { NoteEditor } from "./NoteEditor";
+import { NoteFields, NotePart } from "./NoteParts";
 import { ObjectDialog } from "./ObjectDialog";
+import { TextEditor } from "./TextEditor";
 import { Properties, type EdgeGoal } from "./Properties";
 import { ACQUIRED, align, axes, DWELL, FREE, isFree, locked, raysOf, unit, type Acquired, type Aligned, type Lock, type Ray } from "./track";
 import { gridStep } from "../render/decor";
 import type { CanvasHandle, Keys, Sketch, Want } from "./Canvas";
 import { settings } from "./settings";
 import { theme } from "./theme";
+import { projector } from "../drawing/view";
 import { promptText, type Again, type Line, type Prompt } from "./CommandLine";
-import { BOXED, CORNERS, DRAWS, FORM, LETTERS, MEASURES, ON_OBJECT, ON_SELECTION, OPTIONS, PATHS, shapeOf, SWITCHES, THEN_POINT, WAYS, type Form, type OptionId, type Tool } from "./tools";
+import { BOXED, CORNERS, DIM_KINDS, DRAWS, FORM, LETTERS, MEASURES, NOTES, ON_OBJECT, ON_SELECTION, OPTIONS, PATHS, shapeOf, SWITCHES, THEN_POINT, WAYS, type Form, type OptionId, type Tool } from "./tools";
 import { arc3, area, azimuth, circle, ngon, distance, flatten, nextName, ortho, parseAddress, parseAngle, parseInput, parseLock, polar, tangentBulge, toGrid, type Vertex } from "./draft";
 
 type Point = { x: number; y: number };
@@ -71,6 +76,14 @@ export interface EditHandle {
   play(s: MacroStep): Promise<void>;
   /** Nesneleri seçer. */
   select(ids: number[]): void;
+  /** Aracı, alanları doldurulmuş olarak seçer. */
+  bring(tool: Tool, form: Partial<Form>, way?: OptionId): void;
+  /** Sürüklenen blok imlecin yerine konur. */
+  drop(on: boolean): void;
+  /** Seçime bağlı yazı ve blok işi. */
+  note(job: NoteJob, after?: "select" | "clear" | "keep"): Promise<EditState | null>;
+  /** Seçili nesnenin düzenleyicisini açar. */
+  modify(): void;
   quick(what: Quick): void;
 }
 export type GripAct = "move" | "add" | "delete" | "arc" | "line";
@@ -81,6 +94,7 @@ export type MacroStep =
   | { kind: "object" | "pick"; p: P2; max: number; shift: boolean; ctrl?: boolean; form: Form }
   | { kind: "window"; a: P2; b: P2; /** kement */ path?: P2[]; crossing: boolean; shift: boolean; ctrl?: boolean; turn: number }
   | { kind: "cut"; path: P2[]; shift: boolean; form: Form }
+  | { kind: "note"; job: NoteJob }
   | { kind: "finish" | "cancel" };
 export type Action = "undo" | "redo" | "delete" | "explode" | "join" | "all" | "lock" | "unlock" | "seriesBreak" | "reverse" | "decurve" | "clean";
 /** Durum çubuğundaki kipler. */
@@ -137,6 +151,10 @@ interface Props {
   surface: string;
   /** araç ve seçim yokken gösterilenler */
   summary: ReactNode;
+  /** yazı, ölçü ve etiket stilleri */
+  tables: Tables;
+  /** bağı kopan not sayısı */
+  broken: number;
   /** seçilen alan kübaj sınırı olsun */
   onBoundary(points: P2[]): void;
   /** seçilen alan kadastroda bölünsün; `at` alanın içindedir */
@@ -182,6 +200,7 @@ const EDGE_GAP = 70;
 /** Türü katmanından anlaşılan alanların adı. */
 const word = (layer: string | null) => (/parsel|parcel/i.test(layer ?? "") ? t("wordParcel") : /yap[ıi]|b[iİ]na|building/i.test(layer ?? "") ? t("wordBuilding") : "");
 const titleOf = (s: NonNullable<Info["single"]>, layer: string | null) => {
+  if (s.note && s.note.shape.kind !== "pin" && s.note.shape.kind !== "field") return t(`note_${s.note.shape.kind}`);
   const name = s.title ?? s.name ?? "";
   return [word(layer) || (name && s.title ? "" : t(`kind_${s.kind}` as MessageKey)), name].filter(Boolean).join(" ");
 };
@@ -233,7 +252,7 @@ function insideOf(p: P2[]): P2 {
 /** Nokta alınınca çözülenler. */
 const LOOSENED = { track: null, acquired: [] as Acquired[], lock: FREE, tentative: null, snaps: [] as Snap[], snapKey: "", snapAt: 0 };
 
-export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, onBoundary, onSplitArea, onSelected, onStakeout, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
+export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -243,6 +262,10 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const [useZ, setUseZ] = useState(true);
   /** çift tıklanan nesne */
   const [editor, setEditor] = useState<{ id: number; info: Info } | null>(null);
+  /** düzenlenen not: ölçü, işaret çizgisi, tablo, sembol */
+  const [noted, setNoted] = useState<{ id: number; of: NoteOf } | null>(null);
+  /** yerinde düzenlenen çok satırlı yazı; `id` null: yeni */
+  const [para, setPara] = useState<{ id: number | null; start: Omit<Para, "p">; p: P2; layer: string; at: P2; scale: number } | null>(null);
   /** üst üste nesnelerin listesi */
   const [stack, setStack] = useState<{ x: number; y: number; list: Candidate[]; keys: Keys } | null>(null);
   const [boxHost, setBoxHost] = useState<HTMLElement | null>(null);
@@ -343,6 +366,11 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     grip: -1,
     /** `ON_SELECTION`: seçim bitti */
     ready: false,
+    /** bağı kopan ölçü ve etiketlerin yeri */
+    loose: [] as { id: number; p: P2 }[],
+    /** ölçünün ikinci nesnesi; zincirin ve taban çizgisinin sürdüğü ölçü */
+    second: null as { id: number; at: P2 } | null,
+    based: null as number | null,
     /** yuvarlatma ve ötelemede ilk nesne */
     first: null as { id: number; at: P2; shape: P2[][] } | null,
     outline: [] as P2[][],
@@ -407,7 +435,12 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const wayOf = (k: Tool = c.tool): OptionId | undefined => c.way[k] ?? WAYS[k]?.[0];
   const isOn = (o: OptionId) => c.on.has(`${c.tool}.${o}`);
   /** Araç şimdi nesne mi istiyor? */
-  const picks = () => (ON_OBJECT.includes(c.tool) && !(THEN_POINT.includes(c.tool) && c.first)) || (["tangents", "object", "along"] as (OptionId | undefined)[]).includes(wayOf()) && !selecting();
+  const picks = (): boolean => (ON_OBJECT.includes(c.tool) && !(THEN_POINT.includes(c.tool) && c.first)) || ((["tangents", "object", "along"] as (OptionId | undefined)[]).includes(wayOf()) && !selecting()) || (c.tool === "leg" && isOn("dropLeg")) || (c.tool === "dim" && dimPicks());
+  const wayIs = (...l: OptionId[]) => l.includes(wayOf()!);
+  /** Ölçü şimdi yalnız nesne kabul eder. */
+  const dimPicks = () => (wayIs("arcLength", "radial", "diametral") ? !c.first : wayIs("baseline", "chain") ? c.based === null : wayIs("angular") && !!c.first && !c.second);
+  /** Ölçü nesne de nokta da kabul eder: yakalanan nokta öncedir. */
+  const dimEither = () => c.tool === "dim" && !c.points.length && !c.second && (wayIs("smart") || (!c.first && wayIs("horizontal", "vertical", "aligned", "rotated", "angular")));
   const selecting = (): boolean => c.tool === "select" ? c.grip < 0 && c.fenceGrip < 0 : ON_SELECTION.includes(c.tool) && !c.ready;
 
   /** Seçim penceresi değenleri de alır mı: yolun ortası başladığı yerin ekranda soluna düşüyorsa; Ctrl tersine çevirir. */
@@ -467,6 +500,21 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
           const w = wayOf();
           return [w === "object" ? "askRing" : w === "free" ? "askFree" : w === "corners" ? (n ? "askNext" : "askStart") : n ? "askOpposite" : "askCorner", n ? (w === "corners" ? (n > 2 ? ["close", "undo"] : ["undo"]) : []) : ways];
         }
+        case "text": return ["askPlace", []];
+        case "dim": {
+          if (dimPicks()) return [wayIs("baseline", "chain") ? "askDimBase" : wayIs("angular") ? "askDimSecond" : "askDimObject", n || c.first ? [] : ways];
+          const need = wayIs("ordinate") ? 1 : wayIs("angular") ? 3 : 2;
+          return [wayIs("baseline", "chain") ? "askNext" : c.first || c.second || n >= need ? "askDimPlace" : n ? "askNext" : wayIs("ordinate") ? "askPoint" : "askDimFirst", n || c.first ? [] : ways];
+        }
+        case "mtext": return [n ? "askOpposite" : "askCorner", []];
+        case "leader": return [n ? "askNotePlace" : "askArrow", []];
+        case "leg": return [isOn("dropLeg") ? "askLegOff" : c.first ? "askArrow" : "askLeader", c.first ? [] : switches];
+        case "symbol": return [n ? "askEnd" : wayIs("slope") ? "askStart" : "askPlace", n ? [] : ways];
+        case "table":
+        case "attribute": return ["askPlace", []];
+        case "insert": return [n ? "askAngle2" : "askPlace", n ? [] : switches];
+        case "define": return ["askBase", []];
+        case "pin": return [c.first ? "askPinTo" : "askPinBlock", []];
         case "xline":
         case "ray": return [wayOf() === "through" || c.tool === "ray" ? (n ? "askThrough" : "askStart") : "askPlace", n ? [] : ways];
         case "hatch": return [c.placing ? "askOrigin" : "askInside", ["origin"]];
@@ -782,6 +830,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       c.prompt = asked;
       onPrompt(prompt);
     }
+    for (const { p } of c.loose.slice(0, GRIPS)) s.marks.push({ at: p, color: theme("bad"), plain: true, label: `⚠ ${t("noteLoose")}`, down: 14 });
     canvas.current?.sketch(s, 1);
     if (section.current) Object.assign(section.current.dataset, { lines: String(c.trial?.lines.length ?? 0), trial: c.asking, grip: c.grip < 0 ? "" : c.gripWay });
     void tryout();
@@ -854,6 +903,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       return c.first && over ? end({ cmd: "add", shapes: [{ kind: "tangent", a: c.first.id, pa: c.first.at, b: over.id, pb: over.at, r: value ?? numberOf("radius") }], layer }) : null;
     if (c.tool === "cloud" && wayOf() === "object") return over && end({ cmd: "cloudOf", ids: [over.id], size: cloudSize(), keep: false });
     if (c.tool === "cloud" && wayOf() === "free") return c.cut && c.cut.length > 2 ? end({ cmd: "add", shapes: [{ kind: "cloud", ring: c.cut, size: cloudSize() }], layer }) : null;
+    if (c.tool === "text" && (c.form.align !== "0,0" || c.form.style || c.form.text.includes("{"))) return p && linePending(p);
     if (DRAWS.includes(c.tool)) {
       const s = shapeOf({ tool: c.tool, way: wayOf(), on: isOn, points: v, form: { size: cloudSize(), corner: numberOf("corner"), sides: sides(), width: numberOf("width"), width2: numberOf("width2") }, tail: c.tail }, p, height, value);
       const guide = c.tool === "xline" || c.tool === "ray";
@@ -878,6 +928,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       return pairs.length ? { r: { cmd: "align", ids: c.ids, pairs, scale: isOn("resize"), copy: c.copies }, done: !p } : null;
     }
     if (!p) return null;
+    if (NOTES.includes(c.tool) || c.tool === "leg" || c.tool === "pin" || c.tool === "define") return notePending(p, over);
     if (c.tool === "hatch") return c.placing ? null : end({ cmd: "hatch", at: p, area: canvas.current!.seen(), visible: c.visible, style: fillOf(), layer });
     if (THEN_POINT.includes(c.tool)) {
       if (!c.first) return null;
@@ -906,6 +957,72 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       }
     }
     return null;
+  };
+  /** Hizalı, biçemli ya da alanlı tek satır yazı. */
+  const linePending = (p: P2): { r: Change; done: boolean } | null => {
+    const [height, rot] = [parseNumber(c.form.height), parseAngle(c.form.angle || "0")];
+    if (!c.form.text.trim() || !height || !(height > 0) || Number.isNaN(rot)) return null;
+    return { r: { cmd: "note", job: { op: "line", p, height, rot, text: c.form.text, align: c.form.align.split(",").map(Number) as P2, style: c.form.style || null, layer: c.layer } }, done: true };
+  };
+  /** Ölçü, işaret çizgisi, sembol, tablo ve blok: imleç `p`'deyken tıklansa gidecek istek. */
+  const notePending = (p: P2, over: { id: number; at: P2 } | null): { r: Change; done: boolean } | null => {
+    const f = c.form;
+    const layer = c.layer;
+    const v = c.points.map((q): P2 => [q[0], q[1]]);
+    const end = (job: NoteJob, from?: BlockFrom[]) => ({ r: { cmd: "note", job, ...(from?.length ? { blocks: from } : {}) } as Change, done: true });
+    const height = parseNumber(f.height);
+    const tall = height && height > 0 ? height : null;
+    switch (c.tool) {
+      case "dim": {
+        const kind = DIM_KINDS[wayOf()!]!;
+        const extra = { ...(f.dimStyle ? { style: f.dimStyle } : {}), ...(f.dimText.trim() ? { text: f.dimText.trim() } : {}), ...(kind === "rotated" ? { angle: numberOf("turn") } : {}), layer };
+        if (kind === "baseline" || kind === "chain") return c.based === null ? null : end({ op: "dim", kind, picks: [{ p }], place: p, base: c.based, ...extra });
+        const objects = [c.first, c.second].filter((o) => o !== null).map((o) => ({ p: o.at, id: o.id }));
+        // imlecin altındaki ikinci nesneyle açı
+        if (c.first && !c.second && over && over.id !== c.first.id && wayIs("smart", "angular")) return { r: end({ op: "dim", kind, picks: [...objects, { p: over.at, id: over.id }], place: p, ...extra }).r, done: false };
+        const need = kind === "ordinate" ? 1 : kind === "angle" ? 3 : 2;
+        const ready = objects.length ? kind !== "angle" || objects.length === 2 : v.length >= need;
+        return ready ? end({ op: "dim", kind, picks: objects.length ? objects : v.slice(0, need).map((p) => ({ p })), place: p, ...extra }) : null;
+      }
+      case "leader":
+        if (!v.length || !distance(v[0], p) || !(f.leaderText.trim() || f.leaderBlock)) return null;
+        return end({ op: "leader", points: [p, v[0]], text: f.leaderText.replaceAll("\\P", "\n"), block: f.leaderBlock || null, style: f.dimStyle, height: null, layer });
+      case "leg": return c.first && end({ op: "leg", id: c.first.id, to: p });
+      case "pin": return c.first && end({ op: "pin", id: c.first.id, to: p });
+      case "symbol": {
+        const sign = ({ level: "level", slope: "slope", station: "control" } as const)[wayOf() as "level" | "slope" | "station"];
+        if (!tall || (sign === "slope" && (!v.length || !distance(v[0], p)))) return null;
+        return end({ op: "symbol", sign, points: sign === "slope" ? [v[0], p] : [p], height: tall, style: f.dimStyle, layer });
+      }
+      case "table": {
+        const of = f.table ? (JSON.parse(f.table) as { cells: string[][]; data?: TableData; uses?: number[] }) : null;
+        return of && tall ? end({ op: "table", p, height: tall, layer, ...of }) : null;
+      }
+      case "attribute": {
+        const rot = parseAngle(f.angle || "0");
+        return tall && f.tag.trim() && !Number.isNaN(rot) ? end({ op: "attribute", p, height: tall, rot, tag: f.tag.trim(), prompt: f.prompt, default: f.default, hidden: !!f.hidden, layer }) : null;
+      }
+      case "define": return c.ready && f.block.trim() ? end({ op: "define", name: f.block.trim(), base: p, ids: c.ids, convert: !!f.convert, layer }) : null;
+      case "insert": {
+        const [k, turned] = [parseNumber(f.grow), parseAngle(f.angle || "0")];
+        if (!f.block || !k || !(k > 0) || Number.isNaN(turned)) return null;
+        const aimed = isOn("aimed");
+        const rot = aimed && v.length ? (distance(v[0], p) ? (Math.atan2(p[1] - v[0][1], p[0] - v[0][0]) * 180) / Math.PI : null) : turned;
+        if (rot === null) return null;
+        const seat: Seat = { p: v[0] ?? p, scale: [isOn("flip") ? -k : k, k], rot };
+        const job: NoteJob = { op: "place", name: f.block, seats: [seat], layer, values: f.values ? (JSON.parse(f.values) as Record<string, string>) : {}, relative: isOn("relative"), tie: isOn("tie") };
+        return { r: end(job, f.from ? [JSON.parse(f.from) as BlockFrom] : []).r, done: !aimed || v.length > 0 };
+      }
+    }
+    return null;
+  };
+  /** İlk nesneden sonra imlecin altındaki, onunla ölçülebiliyorsa. */
+  const measurable = async (at: P2): Promise<Candidate | null> => {
+    const o = await underAt(at);
+    if (!o || !c.first) return o;
+    if (o.id === c.first.id) return null;
+    const r = notePending(at, { id: o.id, at });
+    return r && !r.done && (await editTrial(r.r).catch(() => null)) ? o : null;
   };
   /** Bekleyen isteği dener; imleç bu sırada kaydıysa yeniden. Aynı anda tek deneme. */
   const tryout = async () => {
@@ -1027,9 +1144,11 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         const object = c.open && at && !c.confirm && !c.box && !c.corner && (selecting() || picks());
         if (object) [c.snap, c.track] = [null, null];
         else [c.under, c.ties, c.lockedLayer] = [[], 0, ""];
-        const o = object ? await underAt(at) : null;
-        if (c.open && at && !object && wants() === "point") await resolve(at);
-        else [c.snap, c.track] = [null, null];
+        let o = object ? await underAt(at) : null;
+        if (c.open && at && !object && wants() === "point") {
+          await resolve(at);
+          if (dimEither() && (!c.snap || c.snap.kind === "nearest")) o = await measurable(at);
+        } else [c.snap, c.track] = [null, null];
         // pencere sürerken vurgu onun aldıklarıdır
         if (!c.box && !c.corner) await highlight(o?.id ?? null);
         if (!c.live) return;
@@ -1075,7 +1194,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const reset = () => {
     canvas.current?.hover(null);
     clearTimeout(c.dwell.timer);
-    Object.assign(c, { points: [], first: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false, ...LOOSENED, axis: null, under: [], ties: 0, lockedLayer: "", corner: null, preview: null, fenceGrip: -1, parts: null, confirm: null, cut: null, area2: null, gaps: [], placing: false, series: null, gripWay: "stretch", trial: null, asking: "", edge: null });
+    Object.assign(c, { points: [], first: null, second: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false, ...LOOSENED, axis: null, under: [], ties: 0, lockedLayer: "", corner: null, preview: null, fenceGrip: -1, parts: null, confirm: null, cut: null, area2: null, gaps: [], placing: false, series: null, gripWay: "stretch", trial: null, asking: "", edge: null });
     setEdge(null);
     showTrial(null);
     c.dwell = { key: "", timer: 0 };
@@ -1099,6 +1218,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     if (next === "fenceMove" || next === "fenceCopy") void showParts();
     // esnetme penceresini kendisi ister; tek kipli dizi ve tarama seçimle başlar
     if (next === "stretch") c.ready = false;
+    if (next === "dim" && (c.single?.note?.shape.kind === "linear" || c.single?.note?.shape.kind === "aligned")) c.based = c.ids[0];
     if (next === "array") void loadSeries();
     if (next === "hatch" && c.ids.length) void hatchSelection();
     if (next === "arc") void findTail();
@@ -1277,6 +1397,15 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         if (await add({ kind: "point", p: [p[0], p[1], h], name, code })) setForm((f) => ({ ...f, name: nextName(name) }));
         break;
       }
+      case "mtext": {
+        if (!v.length) {
+          v.push(q);
+          break;
+        }
+        const [a, height, rot] = [at(0), parseNumber(c.form.height) ?? 0, parseAngle(c.form.angle || "0")];
+        if (!(height > 0) || Number.isNaN(rot)) return setNote(t("edit_invalid"));
+        return write([Math.min(a[0], p[0]), Math.max(a[1], p[1])], Math.round(Math.abs(a[0] - p[0]) * 1000) / 1000, height, rot);
+      }
       case "text": {
         const height = parseNumber(c.form.height);
         const rot = parseAngle(c.form.angle || "0");
@@ -1296,10 +1425,48 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       case "array":
       case "pline": return;
       default:
+        if (!pending && noteMissing(v.length)) return setNote(noteMissing(v.length));
         // aynı yere ikinci nokta konmaz; ayrı işi olan noktalar (merkez ile kenarın başı, eşleşen çift) çakışabilir
         if (!v.length || distance(v.at(-1)!, q) || c.tool === "align" || (isOn("reference") && v.length % 2)) v.push(q);
     }
     paint();
+  };
+  /** Alanı boş kalan aracın söyleyeceği. */
+  const noteMissing = (n: number): string => {
+    const f = c.form;
+    const bad = NOTES.includes(c.tool) && !((parseNumber(f.height) ?? 0) > 0) && !["dim", "insert", "leader"].includes(c.tool);
+    if (c.tool === "leader" && !f.leaderText.trim() && !f.leaderBlock) return t("leaderFirst");
+    if (c.tool === "define") return t(f.block.trim() ? "edit_invalid" : "blockNameFirst");
+    if (c.tool === "attribute") return t(f.tag.trim() ? "edit_invalid" : "attributeFirst");
+    if (c.tool === "insert") return !f.block ? t("blockFirst") : !n && isOn("aimed") && (parseNumber(f.grow) ?? 0) > 0 ? "" : t("edit_invalid");
+    if (c.tool === "table") return t(f.table ? "edit_invalid" : "tableFirst");
+    return bad ? t("edit_invalid") : "";
+  };
+  /** Çok satırlı yazının düzenleyicisi `p`'de (sol üst) açılır. */
+  const write = (p: P2, width: number, height: number, rot = 0) => {
+    openPara(null, { raw: "", height, rot, width, spacing: 1, attach: 1, style: c.form.style || null, columns: null }, p, c.layer);
+  };
+  const openPara = (id: number | null, start: Omit<Para, "p">, p: P2, layer: string) => {
+    const r = canvas.current!.boxes().parentElement!.getBoundingClientRect();
+    const [x, y] = projector(canvas.current!.view())(p[0], p[1]);
+    setPara({ id, start, p, layer, at: [r.left + x, r.top + y], scale: 1 / canvas.current!.pixel() });
+  };
+  const savePara = async (s: Omit<Para, "p">) => {
+    const { id, p, layer } = para!;
+    setPara(null);
+    const { raw, ...rest } = s;
+    const job: NoteJob = { op: "para", p, text: raw, ...rest, layer, ...(id === null ? {} : { id }) };
+    if (id === null) onStep({ kind: "note", job });
+    await act({ cmd: "note", job }, id === null ? "keep" : "select");
+    if (id === null && c.tool === "mtext") choose("select");
+  };
+  /** Notun ya da çok satırlı yazının düzenleyicisi; başka nesnede yanlış. */
+  const editNote = async (id: number) => {
+    const of = await noteAsk<NoteOf>({ op: "of", id }).catch(() => null);
+    if (!of) return false;
+    if (of.para) return openPara(id, of.para, of.para.p, of.layer ?? c.layer), true;
+    if (of.note && of.note.shape.kind !== "pin") return setNoted({ id, of }), true;
+    return false;
   };
   /** Bekleyen isteği uygular ve aracı sıradaki işe hazırlar. */
   const commit = async (r: Change, p: P2 | null): Promise<unknown> => {
@@ -1326,9 +1493,15 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     if (r.cmd === "scale") c.past.scale = r.k;
     // yardımcı çizgi aynı noktadan yenileriyle sürer
     c.points = tool === "ray" || tool === "xline" ? points : [];
-    c.first = null;
+    [c.first, c.second] = [null, null];
     if (!ON_SELECTION.includes(tool)) {
-      await act(r, THEN_POINT.includes(tool) || DRAWS.includes(tool) ? "keep" : "clear");
+      const s = await act(r, THEN_POINT.includes(tool) || DRAWS.includes(tool) || NOTES.includes(tool) ? "keep" : "clear");
+      if (tool === "dim") {
+        if (s) c.based = s.added[0] ?? null;
+        else if (wayIs("baseline", "chain")) c.based = null;
+        if (s?.report?.value) onLog(t("dimResult", s.report.value), "result");
+      }
+      if (tool === "table" && s) return choose("select");
       if (tool === "arc") await findTail();
       return paint();
     }
@@ -1517,7 +1690,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const back = () => {
     const v = c.points;
     if (c.cut) c.cut = null;
-    if (c.first) c.first = null;
+    if (c.second) c.second = null;
+    else if (c.first) c.first = null;
     else if (c.tool === "copy" && c.made) {
       c.made--;
       void act({ cmd: "undo" }, "keep");
@@ -1562,6 +1736,31 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       case "parallel":
       case "break":
         c.first = { id, at: p, shape: await editOutline([id]) };
+        return paint();
+      case "leg": {
+        if (!isOn("dropLeg")) {
+          c.first = { id, at: p, shape: await editOutline([id]) };
+          return paint();
+        }
+        const { note } = await noteAsk<NoteOf>({ op: "of", id });
+        if (note?.shape.kind !== "leader") return setNote(t("edit_unsupported"));
+        const far = note.points.map((q, i) => (i ? distance(q, p) : Infinity));
+        await act({ cmd: "note", job: { op: "leg", id, to: p, remove: far.indexOf(Math.min(...far)) } }, "keep");
+        return;
+      }
+      case "pin":
+        c.first = { id, at: p, shape: await editOutline([id]) };
+        return paint();
+      case "dim":
+        if (wayIs("baseline", "chain")) {
+          const { note } = await noteAsk<NoteOf>({ op: "of", id });
+          if (note?.shape.kind !== "linear" && note?.shape.kind !== "aligned") return setNote(t("dimBaseOnly"));
+          c.based = id;
+        } else if (c.first) {
+          if (id === c.first.id) return setNote(t("dimSecond"));
+          c.second = { id, at: p };
+        } else c.first = { id, at: p, shape: await editOutline([id]) };
+        await highlight(null);
         return paint();
       case "match": {
         if (!c.first) {
@@ -1667,6 +1866,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     // tuş, tıklama işlenirken bırakılabilir
     if (c.grip >= 0 && keys.ctrl && !c.copies) applyOption("copy");
     await resolve(at);
+    if (dimEither() && !c.once && (!c.snap || c.snap.kind === "nearest") && (await measurable(at))) return object(at);
+    if (c.tool === "dim") await highlight(null);
     // istenen tür burada yoksa nokta alınmaz
     if (c.once && !c.snap && !c.track) return setNote(t("snapOnceNone", t(`snap_${c.once}`)));
     let q = aim();
@@ -1689,8 +1890,12 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     if (!o) return click(p, NONE);
     c.corner = null;
     await select([o.id]);
-    const found = await editInfo([o.id]);
-    if (found.single) setEditor({ id: o.id, info: found });
+    await modify(o.id);
+  };
+  const modify = async (id: number) => {
+    const found = await editInfo([id]);
+    if (found.locked || (await editNote(id)) || !found.single) return;
+    setEditor({ id, info: found });
   };
   /** Önceki seçime döner; bu arada değişen nesnenin yerine yenisi gelir. */
   const selectBack = async () => {
@@ -1861,7 +2066,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     else if (o.id === "origin") c.placing = !c.placing;
     else if (WAYS[c.tool]?.includes(o.id as OptionId)) {
       c.way[c.tool] = o.id as OptionId;
-      [c.points, c.first] = [[], null];
+      [c.points, c.first, c.second] = [[], null, null];
       if (o.id === "tangent") void findTail().then(() => c.tail || setNote(t("arcNoTail")));
     } else if (o.id !== "copy") {
       const k = `${c.tool}.${o.id}`;
@@ -2008,7 +2213,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       if (s.kind === "object") c.shift = s.shift;
       if (s.kind === "cut") await cutBy(s.path, s.shift);
       c.snap = null;
-      if (s.kind === "point") await step(s.p, s.z);
+      if (s.kind === "note") await act({ cmd: "note", job: s.job }, "keep");
+      else if (s.kind === "point") await step(s.p, s.z);
       else if (s.kind === "text") await enter(s.text);
       else if (s.kind === "option") option(s.text);
       else if (s.kind === "object") await object(s.p, s.max);
@@ -2019,6 +2225,24 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       await c.chain;
     },
     selected: () => c.ids,
+    bring(tool, form, way) {
+      setForm((c.form = { ...c.form, ...form }));
+      if (way) c.way[tool] = way;
+      choose(tool);
+    },
+    drop: (on) => then(async () => {
+      if (on && c.at) {
+        c.on.delete("insert.aimed");
+        await click({ x: c.at[0], y: c.at[1] }, NONE);
+      }
+      choose("select");
+    }),
+    note: (job, after = "keep") => {
+      const r = clicks.current.then(() => act({ cmd: "note", job }, after));
+      clicks.current = r.catch(() => {});
+      return r;
+    },
+    modify: () => then(async () => (c.ids.length === 1 ? modify(c.ids[0]) : setNote(t("editSelectFirst")))),
     select: (ids) => then(() => select(ids)),
     quick: doQuick,
     addLayer: (name, color) => void act({ cmd: "layer", name, color }, "keep").then((s) => {
@@ -2027,6 +2251,16 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     }),
   }));
 
+  // bağı kopan notlar çizimde işaretlenir
+  useEffect(() => {
+    if (!broken) {
+      if (c.loose.length) (c.loose = []), paint();
+      return;
+    }
+    let live = true;
+    noteAsk<{ id: number; p: P2 }[]>({ op: "broken" }).then((l) => live && ((c.loose = l), paint()), () => {});
+    return () => void (live = false);
+  }, [broken, revision]);
   // tarama deseni ilk gereksinimde
   useEffect(() => {
     if ((tool === "hatch" || info?.single?.fill) && patterns.length < 2) editPatterns().then((l) => c.live && setPatterns(l), () => {});
@@ -2200,6 +2434,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
           {stack.list.map((o) => <button key={o.id} role="menuitem" onPointerEnter={() => void highlight(o.id)} onClick={() => (setStack(null), then(() => pickId(o.id, stack.keys)))}><span className="name">{t(`kind_${o.kind}` as MessageKey)} · {o.layer}</span>{o.length !== null && <kbd>{formatNumber(o.length, 2)} m</kbd>}</button>)}
         </div>, document.body)}
       {editor && createPortal(<ObjectDialog id={editor.id} info={editor.info} onClose={() => setEditor(null)} onSave={(list) => void saveObject(editor.id, editor.info, list)} />, document.body)}
+      {noted && createPortal(<NoteEditor note={noted.of.note!} value={noted.of.value} tables={tables} onClose={() => setNoted(null)} onSave={(change) => (setNoted(null), void act({ cmd: "note", job: { op: "edit", id: noted.id, ...change } }, "select"))} />, document.body)}
+      {para && createPortal(<TextEditor start={para.start} at={para.at} scale={para.scale} styles={tables.texts} onClose={() => (setPara(null), c.tool === "mtext" && choose("select"))} onSave={(s) => void savePara(s)} />, document.body)}
       {tool !== "select" && (
         <section className="tooling" ref={section}>
           <h2 className="sec">{t(key(tool))}</h2>
@@ -2214,7 +2450,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
             </div>
           )}
           {chips.length > 0 && <div className="chips" role="group" aria-label={t("toolWays")}>{chips.map(({ k, on }) => <button key={k} data-command={`option:${k}`} aria-pressed={on} onClick={() => on && WAYS[tool]?.includes(k) ? undefined : applyOption(k)}>{t(`option_${k}`)}</button>)}</div>}
-          {tool === "text" && field("text", t("editText"), () => true)}
+          <NoteFields tool={tool} way={wayOf(tool)} form={form} set={(f) => setForm((c.form = { ...c.form, ...f }))} tables={tables} revision={revision} />
           {(tool === "line" || tool === "polygon" || tool === "pline") && <div className="pair">{field("width", t("editWidth"), zeroUp)}{field("width2", t("editWidth2"), zeroUp)}</div>}
           {tool === "rect" && (c.on.has("rect.round") || c.on.has("rect.bevel")) && field("corner", t("editCorner1"), positive)}
           {tool === "cloud" && field("size", t("cloudSize"), positive)}
@@ -2259,6 +2495,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
           <Properties key={ids.length === 1 ? ids[0] : "many"} info={info} title={title} kind={kind} layers={layers} fields={fields ?? []} heights={heights} surface={surface} near={near} edge={edge} scale={linetypeScale}
             onNarrow={(k) => void editNarrow(ids, k).then((l) => select(l), () => {})} onProp={setProp} onVertex={(index, to) => void act({ cmd: "vertex", id: ids[0], index, to }, "select")} onFields={onFields} onScale={(value) => void act({ cmd: "linetypeScale", value }, "keep")}
             onMark={(i) => ((c.mark = i), paint())} onShow={(at) => canvas.current?.reveal(at, true)} onEdge={aimEdge} onReach={reachArea} />
+          <NotePart info={info} id={ids[0]} tables={tables} onEdit={() => then(() => modify(ids[0]))} onNote={(job, after = "select") => void act({ cmd: "note", job }, after)} onDrop={() => (c.on.add("leg.dropLeg"), choose("leg"))} onLeg={() => (c.on.delete("leg.dropLeg"), choose("leg"), (c.first = { id: ids[0], at: [0, 0], shape: [] }), paint())} />
           <details>
             <summary>{t("propEdit")}</summary>
             <form onSubmit={(e) => (e.preventDefault(), apply1())}>

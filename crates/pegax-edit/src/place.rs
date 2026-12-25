@@ -123,12 +123,38 @@ impl Editor {
             .filter(|s| old.labels.iter().find(|o| o.name == s.name) != Some(s))
             .map(|s| (s.name.clone(), s.clone()))
             .collect();
+        let texts: BTreeSet<String> =
+            t.texts.iter().filter(|s| old.texts.iter().find(|o| o.name == s.name) != Some(s)).map(|s| s.name.clone()).collect();
         self.put_tables(t.clone());
         self.push_step(vec![], vec![], vec![]);
         self.steps[self.at - 1].tables = Some(Box::new((old, t)));
         let mut n = self.renew(|_, n| changed.contains(&n.style), |_, _| false, true);
-        n += self.restyle(&labels);
+        n += self.restyle(&labels) + self.reletter(&texts);
         Ok(n)
+    }
+    /// Yazı stili değişince o stildeki yazılar; bağlı etiketin boyu etiket stilinindir.
+    fn reletter(&mut self, styles: &BTreeSet<String>) -> usize {
+        if styles.is_empty() {
+            return 0;
+        }
+        let uses = |s: &Self, id: u32| {
+            let e = s.doc.entities.get(id as usize);
+            matches!(e.kind(), Kind::Text | Kind::MText) && !e.is_deleted() && !s.on_locked_layer(id) && !s.links.contains_key(&id)
+        };
+        let ids: Vec<u32> = (0..self.doc.entities.len() as u32).filter(|i| uses(self, *i)).collect();
+        let ids: Vec<u32> =
+            ids.into_iter().filter(|i| self.entity(*i).is_ok_and(|e| e.style.is_some_and(|s| styles.contains(&s)))).collect();
+        let tables = self.tables.clone();
+        let made = self.edit(&ids, |e| {
+            let was = e.f.clone();
+            crate::job::styled(&tables, e);
+            was != e.f
+        });
+        let n = made.map_or(0, |m| m.len());
+        if n > 0 {
+            self.absorb();
+        }
+        n
     }
     /// Stili değişen etiketler yeniden yazılır.
     fn restyle(&mut self, styles: &BTreeMap<String, LabelStyle>) -> usize {

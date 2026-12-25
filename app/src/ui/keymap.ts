@@ -3,7 +3,7 @@ import { useSyncExternalStore } from "react";
 
 /** Komut satırındaki kısa adlar. */
 const SHORT: Record<string, string> = {
-  editSegment: "l", editLine: "pl", editCircle: "c", editArc: "a", editRect: "rec", editRegular: "pol", editHatch: "h", editPoint: "po", editText: "t", editPolygon: "pg",
+  editSegment: "l", editLine: "pl", editCircle: "c", editArc: "a", editRect: "rec", editRegular: "pol", editHatch: "h", editPoint: "po", editText: "t dt", editMtext: "mt", editDim: "dim", editLeader: "mld", editInsert: "i", editDefine: "b", editPolygon: "pg",
   editDelete: "e", editMove: "m", editCopy: "co cp", editOffset: "o", editTrim: "tr", editExtend: "ex", editMirror: "mi", editRotate: "ro", editScale: "sc", editArray: "ar", editFillet: "f", editExplode: "x", editJoin: "j", editBreak: "br", editSpline: "spl", editEllipse: "el", editCloud: "revcloud", editXline: "xl", editRay: "ray", editStretch: "s", editAlign: "al", editChamfer: "cha", editPline: "pe",
   editMeasure: "di", editArea: "aa", editList: "li", editIdentify: "id", editMatch: "ma",
   layers: "la", pan: "p", zoomWindow: "z", zoomAll: "ze", editUndo: "u", selectQuery: "fi", groupMake: "g",
@@ -15,7 +15,7 @@ const KEYS: Record<string, string> = {
   "panel:side": "Ctrl+1", zoomAll: "Home", zoomPrevious: "Alt+←", zoomNext: "Alt+→",
 };
 /** Adı ayrılmış, komutu henüz olmayanlar: şartnamenin hangi adımında geleceği. */
-export const LATER: Record<string, number> = { i: 6, b: 6, mt: 6, dt: 6, dim: 6, mld: 6 };
+export const LATER: Record<string, number> = {};
 /** Aynısı tuşlar için. */
 export const LATER_KEYS: Record<string, number> = {};
 

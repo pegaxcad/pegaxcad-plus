@@ -122,6 +122,7 @@ fn modules() -> Modules {
         "layerGroups": [{ "name": "Kadastro", "layers": ["PARSEL", "ADA"] }],
         "standard": { "name": "Firma", "description": "iç kullanım", "byLayer": true, "layers": [{ "name": "YOL_*", "aliases": ["eksen*"], "color": 255, "linetype": "CENTER", "lineweight": 35, "description": "yol", "kinds": ["Line"] }], "styles": styles },
         "dataFields": ["Malik", "Pafta no"],
+        "codeRules": [{ "code": "AĞAÇ", "block": "AGAC_YAPRAKLI" }],
         "angles": { "unit": "degree", "geodetic": false }
     });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();

@@ -127,6 +127,7 @@ export function ShortcutsDialog({ commands, onClose }: { commands: readonly Comm
 const TITLES: Record<string, MessageKey> = {
   add: "menuDraw", delete: "editDelete", move: "editMove", copy: "editCopy", rotate: "editRotate", scale: "editScale", mirror: "editMirror", offset: "editOffset", trim: "editTrim", extend: "editExtend", fillet: "editFillet", chamfer: "editChamfer", stretch: "editStretch", align: "editAlign", hatch: "editHatch", cloud: "editCloud", pline: "editPline", match: "editMatch", lock: "editLock", unlock: "editUnlock", clean: "cleanDrawing",
   explode: "editExplode", join: "editJoin", split: "editSplit", vertex: "historyVertex", props: "properties", label: "editLabels", array: "editArray", paste: "editPaste", arrange: "groupOrder", layer: "layers", group: "groups", edgeArea: "edgeArea", linetypeScale: "linetypeScale", standard: "standard",
+  dim: "editDim", leader: "editLeader", symbol: "editSymbol", table: "editTable", styles: "styles", declutter: "declutter", replace: "textFind", block: "editDefine", insert: "editInsert", purge: "blocksPurge", blockEdit: "blockOpen",
 };
 /** "Ofset: 3 nesne, 2.50 m" */
 export function doneText({ cmd, count, value, name }: StepDone): string {

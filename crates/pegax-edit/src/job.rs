@@ -818,9 +818,19 @@ impl Editor {
             }
         })
     }
-    /// Yazı stilinin genişliği ve eğimi yeni yazıya geçer.
+    /// Yazı stili yeni yazıya geçer.
     fn styled(&self, e: &mut Entity) {
-        let Some(s) = e.style.as_ref().and_then(|n| self.tables.texts.iter().find(|s| s.name == *n)) else { return };
+        styled(&self.tables, e);
+    }
+}
+
+/// Stilin sabit yüksekliği, eni ve eğikliği; paragrafın yalnız yüksekliği.
+pub(crate) fn styled(t: &crate::Tables, e: &mut Entity) {
+    let Some(s) = e.style.as_ref().and_then(|n| t.texts.iter().find(|s| s.name == *n)) else { return };
+    if s.height > 0.0 {
+        e.f[3] = s.height;
+    }
+    if e.kind == Kind::Text {
         if s.width > 0.0 {
             e.f[5] = s.width;
         }

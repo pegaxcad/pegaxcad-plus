@@ -13,7 +13,7 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 | T2.07 | Tekrar | geçti | Enter ve Boşluk yineler; yarıçap 7.5 varsayılan gelir |
 | T2.08 | Geçmiş | geçti | F2 ile 35 → 226 piksel; satıra tıklanınca komut yeniden başlar |
 | T2.09 | Makro | geçti | beş adım Shift+F7'ye bağlandı; sonuç elle yapılanla bit bit aynı, geçmişte tek adım |
-| T2.10 | Kısayollar | **kaldı** | 47 kısayol doğru; 6'sının komutu henüz yok (aşağıda) |
+| T2.10 | Kısayollar | geçti | 53 kısayol doğru; son altısının komutu [Adım 6](adim-6.md)'da geldi |
 | T2.11 | Kısayol çakışması | geçti | uyarı çıkar, onaysız atanmaz |
 | T2.12 | Esc | geçti | 3 parça kalır, yarım parça gider |
 | T2.13 | Geri adım | geçti | son köşe geri alınır, komut sürer |
@@ -29,13 +29,6 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 | T17.04 | Güncel değil işareti | geçti | işaret 197 ms'de çıktı; sonuçların parlaklığı %35'e indi, bitince geri geldi. Gecikme yapaydır (2.5 s) |
 | T17.05 | Deterministik | geçti | iki açılışta bit bit aynı |
 | T17.06 | Elle ayar korunur | geçti | taşınan etiket yerinde kaldı, yazısı yenilendi |
-
-## Komutu henüz olmayan kısayollar
-| Kısayol | Komut | Geleceği adım |
-|---|---|---|
-| I, B, MT, DT, DIM, MLD | blok ekle, blok tanımla, yazılar, ölçü, işaret çizgisi | 6 |
-
-Bu adlar ayrılmıştır: yazılınca hangi adımda geleceği söylenir, başka komuta atanamaz. Tek satırlı yazı şimdi `T` iledir.
 
 ## Şartname satırları
 **Tamam:** komut girme, otomatik tamamlama, yazım düzeltme, iki dil, seçenekler, hesaplı giriş, yineleme, geçmiş, makro; profiller (çoğaltma, dışa ve içe aktarma), çakışma uyarısı; fare tablosu; ortak akış; beş sağ tık menüsü; işlem geçmişi penceresi; bağlı alan ve uzunluk etiketi; güncel değil işareti.

@@ -140,6 +140,14 @@ pub struct SavedView {
     pub hidden: Vec<String>,
 }
 
+/// Nokta kodu ile sembolünün bloğu; boş ad: sembol konmaz.
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CodeRule {
+    pub code: String,
+    pub block: String,
+}
+
 /// Öteki çalışmaların ayarları; dokunulmamışsa yok.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -195,6 +203,9 @@ pub struct Modules {
     /// ek veri alanları
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub data_fields: Vec<String>,
+    /// nokta kodunun sembolü; hazır kodlardan önce gelir
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub code_rules: Vec<CodeRule>,
     /// açı birimi ve yönü
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angles: Option<Angles>,

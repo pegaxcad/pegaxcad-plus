@@ -74,6 +74,15 @@ cargo test -p pegax-edit --test katman && cargo test -p pegax-project --test sta
 ```
 Sonuçlar: [docs/adim-5.md](docs/adim-5.md).
 
+### Şartname Adım 6 (yazı, ölçü ve bloklar)
+```bash
+cd app && npm run build && npm run test:adim6
+```
+```bash
+cargo test -p pegax-edit --test not && cargo test -p pegax-project --test not && cargo test -p pegax-dwg --test blok
+```
+Sonuçlar: [docs/adim-6.md](docs/adim-6.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

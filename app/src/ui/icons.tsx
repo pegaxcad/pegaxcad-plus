@@ -80,6 +80,13 @@ const PATHS = {
   lock: "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
   fence: "M5 5h4M12 5h4M19 5v4M19 12v4M19 19h-4M12 19H8M5 19v-4M5 12V8",
   close: "M6 6l12 12M6 18L18 6",
+  table: "M4 5h16v14H4zM4 10h16M4 14.5h16M10 5v14",
+  spell: "M4 14L8 4l4 10M5.5 11h5M12 18l3 3 6-7",
+  dim: "M4 5v14M20 5v14M4 12h16M7 9l-3 3 3 3M17 9l3 3-3 3",
+  leader: "M4 20L12 8h8M4 20l1-5M4 20l5-2",
+  level: "M6 6h12l-6 8zM12 14v5M8 19h8",
+  label: "M4 5h9l7 7-8 8-8-8zM8 9h.01",
+  block: "M4 4h16v16H4zM4 4l16 16M8 16h.01M16 8h.01",
 } as const;
 export type IconName = keyof typeof PATHS;
 

@@ -156,6 +156,8 @@ mod tests {
             width_factor: 1.0,
             oblique: 0.0,
             mtext: None,
+            flags: 0,
+            define: None,
         }
     }
 

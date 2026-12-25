@@ -99,7 +99,7 @@ const SHORTS = [
   ["E", "Sil"], ["M", "Taşı", "Nesneleri seçin"], ["CO", "Kopyala", "Nesneleri seçin"], ["O", "Ofset", "Ötelenecek çizgi"], ["TR", "Kırp", "Kırpılacak parça"], ["EX", "Uzat", "Uzatılacak uç"], ["MI", "Aynala", "Nesneleri seçin"], ["S", "Esnet", "Esnetilecek köşeleri"],
   ["RO", "Döndür", "Nesneleri seçin"], ["SC", "Ölçekle", "Nesneleri seçin"], ["AR", "Dizi", "Nesneleri seçin"], ["F", "Köşe yuvarla", "İlk çizgi"], ["CHA", "Pah", "İlk çizgi ya da pah"], ["X", "Patlat"], ["PE", "Çoklu çizgi düzenle", "Nesneleri seçin"], ["J", "Birleştir"], ["BR", "Kır", "Kırılacak nesnede"],
   ["DI", "Mesafe", "Başlangıç noktası"], ["AA", "Alan", "Başlangıç noktası"], ["LI", "Listele"], ["ID", "Koordinat oku", "Yeri"],
-  ["LA", "Katmanlar"], ["MA", "Özellik eşle", "Örnek nesne"], ["I", 6], ["B", 6], ["MT", 6], ["DT", 6], ["DIM", 6], ["MLD", 6],
+  ["LA", "Katmanlar"], ["MA", "Özellik eşle", "Örnek nesne"], ["I", "Blok ekle", "Yeri"], ["B", "Blok tanımla", "Nesneleri seçin"], ["MT", "Çok satırlı yazı", "Köşe"], ["DT", "Yazı", "Yeri"], ["DIM", "Akıllı ölçü", "Nesne ya da ilk nokta"], ["MLD", "İşaret çizgisi", "Okun ucu"],
   ["Z", "Pencereyle yakınlaştır"], ["P", "Kaydır"],
 ];
 
@@ -351,7 +351,6 @@ async function commandTests() {
     await test("T2.10", "Kısayollar", async () => {
       await clean();
       const good = [];
-      const missing = [];
       const check = async (name, f) => {
         try {
           const why = await f();
@@ -361,14 +360,6 @@ async function commandTests() {
         await calm();
       };
       for (const [s, title, ask] of SHORTS) {
-        if (typeof title === "number") {
-          await type(s);
-          const last = (await log()).at(-1);
-          await calm();
-          need(last.includes("henüz yok") && last.includes(`${title}. adımında`), `${s}: ${last}`);
-          missing.push(s);
-          continue;
-        }
         await check(s, async () => {
           await type(s);
           // araçta sondan ikinci satır, öteki işte son satır ya da ondan önceki
@@ -413,7 +404,8 @@ async function commandTests() {
       await check("Esc", async () => { await type("C"); await page.keyboard.press("Escape"); await page.waitForTimeout(80); await box.evaluate((e) => e.blur()); await page.keyboard.press("Escape"); await page.waitForTimeout(80); return (await prompt()) ? "komut sürüyor" : ""; });
       await key("Ctrl+K", async () => ((await page.locator(".palette").count()) ? "" : "arama açılmadı"));
       await check("Ctrl+S", async () => { await page.evaluate(() => (window.kayitYolu = "C:\\x\\komut.pegax")); await page.keyboard.press("Control+s"); await page.getByRole("status").getByText(/komut|Çizim dosyasını/).first().waitFor(); return ""; });
-      return { ok: false, known: !bad.length, value: `${good.length} kısayol doğru komutu başlattı; ${missing.length} kısayolun komutu henüz yok: ${missing.join(", ")}${bad.length ? `; YANLIŞ: ${bad.join("; ")}` : ""}`, note: "gelmemiş komut yazılınca hangi adımda geleceği söylenir" };
+      need(!bad.length, bad.join("; "));
+      return { value: `${good.length} kısayol doğru komutu başlattı` };
     });
 
     await test("T2.11", "Kısayol çakışması", async () => {

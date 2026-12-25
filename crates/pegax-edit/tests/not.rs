@@ -299,6 +299,30 @@ fn single_and_multi_line() {
     assert!(note(&mut e, para("  ", Value::Null)).is_err());
 }
 
+/// T10.03: sabit yükseklik yazılana ağır basar; stil değişince yazılar aynı adımda yenilenir, elle verilen boy stil değişmedikçe kalır.
+#[test]
+fn text_style_drives_all() {
+    let mut e = new();
+    let style = |height: f64| pegax_model::TextStyle { name: "BASLIK".into(), height, width: 0.8, ..Default::default() };
+    styles(&mut e, |t| t.texts = vec![style(3.0)]);
+    let line = |style: Value| json!({"op": "line", "p": [5, 5], "height": 1, "rot": 0, "text": "PAFTA", "align": [0, 0], "style": style, "layer": "Y"});
+    let a = note(&mut e, line(json!("BASLIK"))).unwrap()[0];
+    let b = note(&mut e, line(Value::Null)).unwrap()[0];
+    assert_eq!((e.entity(a).unwrap().f[3], e.entity(a).unwrap().f[5], e.entity(b).unwrap().f[3]), (3.0, 0.8, 1.0));
+    let steps = e.history().0.len();
+    styles(&mut e, |t| t.texts = vec![style(4.0)]);
+    assert_eq!(e.history().0.len(), steps + 1);
+    let heights = |e: &Editor| {
+        let mut h: Vec<f64> =
+            (0..e.doc().entities.len() as u32).filter_map(|i| e.entity(i).ok()).filter(|x| x.kind == Kind::Text).map(|x| x.f[3]).collect();
+        h.sort_by(f64::total_cmp);
+        h
+    };
+    assert_eq!(heights(&e), [1.0, 4.0]);
+    e.undo();
+    assert_eq!((heights(&e), e.tables().texts[0].height), (vec![1.0, 3.0], 3.0));
+}
+
 /// T10.05: bütün yazılarda bulur; bağlı etiketi değiştirmez; biçim kodu yazı değildir.
 #[test]
 fn find_and_replace() {

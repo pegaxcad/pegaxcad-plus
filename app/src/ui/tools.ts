@@ -1,26 +1,29 @@
 /** Çizim ve değiştirme araçları: türleri, kipleri, alanları ve çizim araçlarının isteyeceği şekil. */
-import type { P2, Shape } from "./api";
+import type { DimKind, P2, Shape } from "./api";
 import { distance, tangentBulge, type Vertex } from "./draft";
 
 export type Tool =
   | "select" | "segment" | "line" | "polygon" | "regular" | "rect" | "circle" | "arc" | "spline" | "ellipse" | "cloud" | "xline" | "ray" | "hatch" | "point" | "text"
   | "move" | "copy" | "rotate" | "scale" | "mirror" | "stretch" | "align" | "array" | "pline"
+  | "mtext" | "dim" | "leader" | "leg" | "symbol" | "table" | "insert" | "define" | "attribute" | "pin"
   | "offset" | "parallel" | "trim" | "extend" | "corner" | "fillet" | "chamfer" | "split" | "break" | "addVertex" | "above" | "match" | "paste"
   | "measure" | "area" | "azimuth" | "identify"
   | "fenceRect" | "fencePolygon" | "fenceCircle" | "fenceObject" | "fenceLine" | "fenceMove" | "fenceCopy";
 /** köşe köşe çizilenler */
 export const PATHS: readonly Tool[] = ["segment", "line", "polygon", "measure", "area", "azimuth", "fencePolygon", "fenceLine"];
 /** yanında uzaklık–açı kutuları çıkanlar */
-export const BOXED: readonly Tool[] = [...PATHS, "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "move", "copy", "mirror", "stretch", "align", "fenceRect", "fenceCircle", "fenceMove", "fenceCopy", "paste", "point", "text", "identify"];
+export const BOXED: readonly Tool[] = [...PATHS, "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "move", "copy", "mirror", "stretch", "align", "fenceRect", "fenceCircle", "fenceMove", "fenceCopy", "paste", "point", "text", "identify", "mtext", "dim", "leader", "leg", "symbol", "table", "insert", "define", "attribute", "pin"];
 /** çizime nesne eklemeyenler */
 export const MEASURES: readonly Tool[] = ["measure", "area", "azimuth", "identify"];
 export const DRAWS: readonly Tool[] = ["segment", "line", "polygon", "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "point", "text"];
 /** önce nesne seçimi isteyenler */
-export const ON_SELECTION: readonly Tool[] = ["move", "copy", "rotate", "scale", "mirror", "stretch", "align", "array", "pline"];
+export const ON_SELECTION: readonly Tool[] = ["move", "copy", "rotate", "scale", "mirror", "stretch", "align", "array", "pline", "define"];
 /** tıklanan nesnede çalışanlar */
-export const ON_OBJECT: readonly Tool[] = ["fenceObject", "offset", "parallel", "trim", "extend", "corner", "fillet", "chamfer", "split", "break", "addVertex", "above", "match"];
+export const ON_OBJECT: readonly Tool[] = ["fenceObject", "offset", "parallel", "trim", "extend", "corner", "fillet", "chamfer", "split", "break", "addVertex", "above", "match", "leg", "pin"];
 /** ilk nesneden sonra nokta isteyenler */
-export const THEN_POINT: readonly Tool[] = ["offset", "parallel", "break"];
+export const THEN_POINT: readonly Tool[] = ["offset", "parallel", "break", "leg", "pin"];
+/** yazı, ölçü ve blok koyanlar: yer gösterildikçe sürer */
+export const NOTES: readonly Tool[] = ["mtext", "dim", "leader", "symbol", "table", "insert", "attribute"];
 /** iki nesne arasında çalışanlar */
 export const CORNERS: readonly Tool[] = ["corner", "fillet", "chamfer"];
 
@@ -32,6 +35,8 @@ export const LETTERS = {
   boxed: "dr", corners: "çp", free: "sf", object: "no", horizontal: "yh", vertical: "dv",
   through: "nt", erase: "se", current: "kl", reference: "rr", resize: "ös", series: "da",
   rows: "dr", polar: "kp", along: "ya",
+  smart: "ou", aligned: "ig", rotated: "öw", angular: "an", arcLength: "be", radial: "rr", diametral: "çm", ordinate: "kq", baseline: "ts", chain: "zc", dropLeg: "kr",
+  level: "kl", slope: "es", station: "nc", flip: "af", aimed: "dt", relative: "gr", tie: "bi",
   reverse: "tr", decurve: "dd", width: "gw", clean: "çu", open: "ao", join: "bj", origin: "bo", toExtend: "ue", toTrim: "kt",
 } as const;
 export type OptionId = keyof typeof LETTERS;
@@ -43,12 +48,16 @@ export const WAYS: Partial<Record<Tool, readonly OptionId[]>> = {
   cloud: ["boxed", "corners", "free", "object"],
   xline: ["through", "horizontal", "vertical"],
   array: ["rows", "polar", "along"],
+  dim: ["smart", "horizontal", "vertical", "aligned", "rotated", "angular", "arcLength", "radial", "diametral", "ordinate", "baseline", "chain"],
+  symbol: ["level", "slope", "station"],
 };
 /** Aracın açılıp kapanan seçenekleri. */
 export const SWITCHES: Partial<Record<Tool, readonly OptionId[]>> = {
   rect: ["turned", "round", "bevel"],
   regular: ["outer"],
   spline: ["control"],
+  insert: ["flip", "aimed", "relative", "tie"],
+  leg: ["dropLeg"],
   ellipse: ["arc"],
   offset: ["through", "erase", "current"],
   parallel: ["copy"],
@@ -65,7 +74,12 @@ export const FORM = {
   width: "0", width2: "0", size: "2", corner: "1", bevel1: "1", bevel2: "1", tol: "0.001",
   rows: "2", columns: "3", dx: "10", dy: "10", count: "6", times: "1", sweep: "360", spacing: "",
   pattern: "SOLID", patternScale: "1", patternAngle: "0", transparency: "0", originX: "0", originY: "0", labelForm: "",
+  align: "0,0", style: "", dimStyle: "", dimText: "", turn: "45", leaderText: "", leaderBlock: "", block: "", from: "", values: "", grow: "1", tag: "", prompt: "", default: "", hidden: "", convert: "1", table: "",
 };
+/** Tek satır yazının dokuz hizası: [yatay 0–2, düşey 0–3]. */
+export const ALIGNS = ["0,3", "1,3", "2,3", "0,2", "1,2", "2,2", "0,0", "1,0", "2,0"] as const;
+/** Ölçü kipinin çekirdekteki türü. */
+export const DIM_KINDS: Partial<Record<OptionId, DimKind>> = { smart: "auto", horizontal: "horizontal", vertical: "vertical", aligned: "aligned", rotated: "rotated", angular: "angle", arcLength: "arcLength", radial: "radius", diametral: "diameter", ordinate: "ordinate", baseline: "baseline", chain: "chain" };
 export type Form = typeof FORM;
 
 /** Köşeleri kesilmiş ya da yuvarlatılmış çokgen; sığmayan ölçü kenarın yarısına iner. */

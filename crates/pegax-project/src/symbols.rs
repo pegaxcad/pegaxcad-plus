@@ -60,7 +60,7 @@ impl Symbol {
             .iter()
             .filter_map(|(k, v)| {
                 let n: Vec<f64> = v.iter().filter_map(Value::as_f64).collect();
-                let points: Vec<P2> = n.chunks_exact(2).map(|p| [p[0], p[1]]).collect();
+                let points: Vec<P2> = n.as_chunks::<2>().0.to_vec();
                 Some(match &k[..] {
                     "c" => Entity::new(Kind::Circle, vec![n[0], n[1], 0.0, n[2]], vec![]),
                     "f" => {
@@ -111,7 +111,7 @@ pub(crate) fn files(folders: &[PathBuf]) -> Vec<(PathBuf, String)> {
         }
     }
     folders.iter().for_each(|f| walk(f, f, DEPTH, &mut out));
-    out.sort_by(|a, b| a.1.to_lowercase().cmp(&b.1.to_lowercase()));
+    out.sort_by_cached_key(|a| a.1.to_lowercase());
     out
 }
 
