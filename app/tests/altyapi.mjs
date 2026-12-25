@@ -80,6 +80,8 @@ try {
     assert.equal(v[7], "Uygun");
   }
   await space.getByText("ICMESUYU · açıklık 0.60 m").waitFor();
+  // hiçbir değer panelden taşmaz
+  assert.deepEqual(await space.locator(".right .kv dd").evaluateAll((l) => l.filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.textContent)), []);
   if (shots) {
     await page.mouse.move(5, 5);
     await page.waitForTimeout(400);

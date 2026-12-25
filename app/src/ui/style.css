@@ -590,7 +590,9 @@ footer > button { flex: none; height: 22px; padding: 0 8px; background: none; bo
 .space.utility { --inputs: 299px; --results: 329px; }
 .space.utility .plan { flex: 0 1 343px; min-height: 220px; }
 .space.utility .right { gap: 10px; }
-.space.utility .right .kv { grid-template-columns: max-content minmax(0, 1fr); }
+/* her satır kendi başına: uzun ad bir satırda, uzun değer başka satırda */
+.space.utility .right .kv { display: block; }
+.space.utility .right .kv dt { float: left; border-bottom: 0; }
 .space.utility .right .kv dd { white-space: nowrap; }
 .space.utility .right .kv + .hint { margin-top: 10px; }
 .space .left .auto { flex: none; border-color: var(--on-line); background: none; color: var(--select-light); font-weight: 500; }
