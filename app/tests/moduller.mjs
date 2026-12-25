@@ -9,7 +9,7 @@ export async function modules({ page, file, projectFile, shot }) {
   const dismiss = () => page.getByRole("button", { name: "Kapat", exact: true }).click();
   const choose = menu(page);
   const button = (n) => choose(n === "Aç" ? "Aç…" : n);
-  const title = (n) => page.waitForFunction((n) => document.querySelector("header .file").innerText.replace(/^•\s*/, "") === n, n);
+  const title = (n) => page.waitForFunction((n) => document.querySelector("header .file")?.innerText.replace(/^•\s*/, "") === n, n);
   await answer({ cevap: "Kaydetmeden devam et" });
 
   // pafta: önizleme, sığdırma, bölme, antet, PDF, projeye kayıt
@@ -75,6 +75,8 @@ export async function modules({ page, file, projectFile, shot }) {
       await button("Aç");
       await page.waitForTimeout(500);
       if (await page.getByRole("button", { name: "Kapat", exact: true }).count()) await dismiss();
+      // her sekmenin kendi paneli vardır
+      if (!(await panel.isVisible())) await button("Pafta");
       await panel.getByRole("button", { name: "Boy kesit" }).click();
       await status.getByText(/^1 sayfa/).waitFor();
       await panel.getByRole("button", { name: "En kesit" }).click();

@@ -17,7 +17,7 @@ export const shown = (v, digits) => {
 };
 /** Menüdeki yeri. */
 const MENU = {
-  Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…"],
+  Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…", "Sonraki sekme", "Sekmeyi kapat"],
   Görünüm: ["Tümünü göster", "Katmanlar", "3B görünüm"],
   Hesap: ["Nokta / GNSS içe aktar", "Kübaj hesapla", "Yol", "Altyapı ekranı", "Temel kazısı", "Arazi düzenleme"],
   Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak", "Kesit şablonu"],
@@ -109,6 +109,9 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
             sessionStorage.removeItem("baslangic");
             return path;
           }
+          if (cmd === "tab_select") return void (await window.arazi({ cmd: "tabSelect", tab: args.tab }));
+          if (cmd === "tab_close") return void (await window.arazi({ cmd: "tabClose", tab: args.tab }));
+          if (cmd === "tabs_reset") return void (await window.arazi({ cmd: "tabsReset" }));
           if (cmd === "project_save") return window.proje("projectSave", args);
           if (cmd === "project_restore") return window.proje("projectRestore", args);
           if (cmd.startsWith("recovery_")) {
@@ -179,10 +182,10 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
             return b;
           }
           if (cmd !== "open_drawing") throw new Error(cmd);
-          if (args.path === null) return buffer("blank");
+          if (args.path === null) return buffer("blank", { tab: args.tab });
           if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
-          await window.arazi({ cmd: "open" });
+          await window.arazi({ cmd: "open", tab: args.tab });
           return (await fetch("/__cizim")).arrayBuffer();
         },
       };

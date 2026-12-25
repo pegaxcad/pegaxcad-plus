@@ -15,6 +15,13 @@ try {
   await page.getByText("Açık çizim yok").waitFor();
   await page.evaluate(() => (window.sonraki = "C:\\Projeler\\PROJE1_SINCAN.dxf"));
   await page.keyboard.press("Control+o");
+  // tasarımdaki ikinci sekme; taklit ortamda içeriği aynıdır, yalnız adı görünür
+  await page.locator(".explorer").waitFor();
+  await page.evaluate(() => (window.sonraki = "C:\\Projeler\\Kontrol_noktalari.ncz"));
+  await page.keyboard.press("Control+o");
+  await page.locator(".parked").waitFor();
+  await page.keyboard.press("Control+Tab");
+  await page.waitForFunction(() => /SINCAN/.test(document.querySelector("header .file")?.innerText));
   await page.locator(".explorer").waitFor();
   const canvas = await page.locator(".canvas").boundingBox();
   await page.keyboard.press("Home");

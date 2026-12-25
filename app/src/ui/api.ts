@@ -30,14 +30,19 @@ export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean;
 export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings };
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
-export const recoveryList = () => invoke<Found[]>("recovery_list");
+/** `tab`: sekmenin numarası; her sekmenin kendi kopyası vardır. */
+export const recoveryList = (tab: number) => invoke<Found[]>("recovery_list", { tab });
 /** Kopyayı üstlenir; açma tamamlanamazsa `recoveryRelease`. */
-export const recoveryOpen = (id: string) =>
-  invoke<{ project: Project; drawing: string | null; wanted: string; blank: boolean; file: string | null; newer: boolean }>("recovery_open", { id });
-export const recoveryRelease = () => invoke<void>("recovery_release");
-export const recoveryDiscard = (id: string) => invoke<void>("recovery_discard", { id });
-export const recoveryWrite = (file: string | null, work: WorkState) => invoke<void>("recovery_write", { file, work });
-export const recoveryClear = () => invoke<void>("recovery_clear");
+export const recoveryOpen = (id: string, tab: number) =>
+  invoke<{ project: Project; drawing: string | null; wanted: string; blank: boolean; file: string | null; newer: boolean }>("recovery_open", { id, tab });
+export const recoveryRelease = (tab: number) => invoke<void>("recovery_release", { tab });
+export const recoveryDiscard = (id: string, tab: number) => invoke<void>("recovery_discard", { id, tab });
+export const recoveryWrite = (tab: number, file: string | null, work: WorkState) => invoke<void>("recovery_write", { tab, file, work });
+export const recoveryClear = (tab: number) => invoke<void>("recovery_clear", { tab });
+export const tabSelect = (tab: number) => invoke<void>("tab_select", { tab });
+/** Temizlenmemiş kurtarma kopyası diskte kalır. */
+export const tabClose = (tab: number) => invoke<void>("tab_close", { tab });
+export const tabsReset = () => invoke<void>("tabs_reset");
 /** `path` açılırken: kurtarma kopyası mı, kayıtlı hali mi? */
 export const confirmRecover = (name: string, f: Found) =>
   confirm(`${t("recoverText", name, formatTime(f.saved))}${f.newer ? ` ${t("recoveryNewer")}` : ""}`, { title: t("recovery"), kind: "warning", okLabel: t("recoveryOpen"), cancelLabel: t("recoverNot") });
@@ -71,7 +76,8 @@ export const pickProjectPath = (path: string) =>
   save({ defaultPath: `${(path || t("untitled")).replace(/\.[^.\\/]*$/, "")}.${PROJECT}`, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });
 
 /** `path` yoksa boş çizim. */
-export const openDrawing = async (path: string | null): Promise<Drawing> => decode(await invoke<ArrayBuffer>("open_drawing", { path }));
+/** Çizimi sekmeye okur ve ona geçer. */
+export const openDrawing = async (path: string | null, tab: number): Promise<Drawing> => decode(await invoke<ArrayBuffer>("open_drawing", { path, tab }));
 
 /**
  * Biçimi uzantı belirler (`pegax_io::Format`). Öneri: NCZ çiziminde `<ad>-plus.ncz`, ötekilerde `<ad>-2000.dwg`; asıl

@@ -767,7 +767,7 @@ try {
     const first = page.locator("aside li input").first();
     await answer({ cevap: "Kaydetmeden devam et", sonraki: `C:\\Projeler\\${file}`, kayitYolu: "C:\\x\\genel.pegax" });
     await open();
-    await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
+    await page.waitForFunction((n) => document.querySelector("header .file")?.innerText === n, basename(file));
     const asked = await page.evaluate(() => window.soruldu ?? 0);
     const was = await first.isChecked();
     await first.click();
@@ -798,7 +798,7 @@ try {
     assert.equal(await header.innerText(), `tasinan.pegax — ${file}`);
     await answer({ sonraki: `C:\\Projeler\\${file}` });
     await open();
-    await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
+    await page.waitForFunction((n) => document.querySelector("header .file")?.innerText === n, basename(file));
   }
 
   // hata iletisi; açık çizim kaybolmaz
@@ -859,7 +859,7 @@ try {
     };
     await answer({ cevap: "Kaydetmeden devam et" });
     await choose("Yeni");
-    await page.waitForFunction(() => document.querySelector("header .file").innerText === "adsız");
+    await page.waitForFunction(() => document.querySelector("header .file")?.innerText === "adsız");
     await edit.waitFor();
     assert.equal(await ink(), 0);
     let n = 0;
@@ -1046,8 +1046,7 @@ try {
     // açık çizimi düzenleme: silinen ekrandan kalkar, geri gelir; projeyle saklanır
     await answer({ sonraki: `C:\\Projeler\\${file}` });
     await choose("Aç…");
-    await page.waitForFunction((n) => document.querySelector("header .file").innerText === n, basename(file));
-    if (file === "sentetik.xml") await page.getByRole("button", { name: "Kapat", exact: true }).click();
+    await page.waitForFunction((n) => document.querySelector("header .file")?.innerText === n, basename(file));
     await page.evaluate(() => (window.cizilenDuzen = 0));
     const whole = await ink();
     await page.keyboard.press("Control+a");
@@ -1065,7 +1064,7 @@ try {
     assert.equal(await inkOf((v) => v === whole), whole, "geri alınca aynı görüntü gelmeli");
     await answer({ sonraki: "C:\\x\\yeni.pegax" });
     await choose("Aç…");
-    await page.waitForFunction(() => document.querySelector("header .file").innerText === "yeni.pegax");
+    await page.waitForFunction(() => document.querySelector("header .file")?.innerText === "yeni.pegax");
     await page.waitForTimeout(200);
     assert.deepEqual(await info(await all()), kept);
     assert.ok((await ink()) > 500, "açılan yeni çizim görünmüyor");
@@ -1078,7 +1077,14 @@ try {
     const first = page.locator("aside li input").first();
     const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
     const list = page.getByRole("region", { name: "Kurtarılabilir çalışma" });
-    const header = async (text) => page.waitForFunction((n) => document.querySelector("header .file").innerText.replace(/^•\s*/, "") === n, text);
+    const header = async (text) => page.waitForFunction((n) => document.querySelector("header .file")?.innerText.replace(/^•\s*/, "") === n, text);
+    // arkada kalan kaydedilmemiş sekmeler kapanınca kopyaları da gider
+    await answer({ cevap: "Kaydetmeden devam et" });
+    for (let k = 0; !(await page.locator(".empty").count()); k++) {
+      assert.ok(k < 20, "sekmeler kapanmadı");
+      await page.keyboard.press("Control+w");
+      await page.waitForTimeout(200);
+    }
     await until((c) => !c.length, "önceki kopyalar");
     await answer({ cevap: "Kaydetmeden devam et", sonraki: "C:\\x\\genel.pegax" });
     await choose("Aç…");

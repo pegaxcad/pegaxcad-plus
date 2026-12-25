@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
+import type { View } from "../drawing/view";
 import type { Drawing, Layer } from "../drawing/wire";
 import { formatCoord, formatCount, formatDegrees, formatNumber, t, type MessageKey } from "../i18n";
 import {
   change, confirmDiscard, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryList, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, editPoints, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type Message, type Modules, type TerrainSettings,
+  projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editPoints, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type Message, type Modules, type TerrainSettings,
 } from "./api";
 import { useAutosave } from "./autosave";
 import { Canvas, type CanvasHandle } from "./Canvas";
@@ -54,6 +55,33 @@ const savedModes = (): Modes => {
 /** Aynı dosyanın yolları: Windows'ta harf büyüklüğü ve ayraç ayırmaz. */
 const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
 
+type ToolName = "" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template";
+
+/** Arkada duran sekme: dönülünce ekran bıraktığı gibi gelir. Çizimin kendisi ve geri alma geçmişi Rust'tadır (`pegax_project::tabs`). */
+interface Parked {
+  id: number;
+  title: string;
+  dirty: boolean;
+  drawing: Drawing;
+  path: string;
+  project: string;
+  layers: Layer[];
+  visible: boolean[];
+  edit: typeof NO_EDIT;
+  tool: ToolName;
+  terrain: boolean;
+  drawTool: Tool;
+  layer: string;
+  log: Line[];
+  modules: Modules;
+  work: string;
+  saved: { work: string | null; state: string; edit: number; modules: string };
+  epsg: number;
+  view: View;
+  /** kurtarma kopyasının içeriği */
+  copy: string | null;
+}
+
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
@@ -62,7 +90,14 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template">("");
+  const [tool, setTool] = useState<ToolName>("");
+  /** geçerli sekmenin numarası, arkadakiler ve sekmelerin sırası */
+  const [tab, setTab] = useState(1);
+  const [parked, setParked] = useState<Parked[]>([]);
+  const [order, setOrder] = useState([1]);
+  const lastTab = useRef(1);
+  /** geçilen sekmede bakılan yer */
+  const [view, setView] = useState<View | null>(null);
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -130,8 +165,14 @@ export function App() {
   const state = JSON.stringify([epsg, visible]);
   // proje açılmadıkça katman ve sistem değişikliği sorulmaz: yalnız çizime bakan kullanıcı uyarı görmesin
   const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || JSON.stringify(modules) !== saved.modules || (!!project && state !== saved.state));
-  const latest = useRef({ dirty, path, project, epsg, visible, terrain, work, drawing, revision: 0, saved, modules });
-  latest.current = { dirty, path, project, epsg, visible, terrain, work, drawing, revision: edit.revision, saved, modules };
+  /** tam ekran hesap ekranı açık */
+  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road" || tool === "sewer" || tool === "template";
+  const title = !drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path);
+  const lastWork = useRef("");
+  if (work !== null) lastWork.current = work;
+  const now = { dirty, path, project, epsg, visible, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space };
+  const latest = useRef(now);
+  latest.current = now;
   const autosave = useAutosave(
     dirty,
     work === null ? null : JSON.stringify([path, project, state, work, terrain, edit.revision, modules]),
@@ -144,41 +185,156 @@ export function App() {
     return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null, modules };
   };
 
-  /** Düzenlemeden sonraki hali ekrana getirir. */
-  const showEdit = async (s: EditState) => {
+  /** Düzenlemeden sonraki hali ekrana getirir. `of`: düzenlenen çizim; bu sırada başka sekmeye geçildiyse gösterilmez, dönünce gelir. */
+  const showEdit = async (s: EditState, of?: number) => {
+    const left = () => of !== undefined && of !== latest.current.opened;
+    if (left()) return;
     const d = await editView(s.stale);
+    if (left()) return;
     setLayers(s.layers);
     setVisible((v) => s.layers.map((l, i) => v[i] ?? l.visible));
     if (s.stale) setDrawing(d);
     setEdit({ ...s, additions: s.stale ? null : d, hidden: s.stale ? NO_EDIT.hidden : s.hidden });
   };
   const runEdit = useCallback(async (c: Change) => {
+    const of = latest.current.opened;
     const s = await change(c);
-    await showEdit(s);
+    await showEdit(s, of);
     return s;
   }, []);
 
   /** Modülün değiştirdiği çizimi ekrana getirir. */
-  const refresh = useCallback(async () => showEdit(await change({ cmd: "state" })), []);
+  const refresh = useCallback(async () => {
+    const of = latest.current.opened;
+    await showEdit(await change({ cmd: "state" }), of);
+  }, []);
+
+  /** Geçerli sekmeyi arkaya alınacak haliyle verir; bekleyen kurtarma kopyası yazılır. */
+  const park = async (): Promise<Parked | null> => {
+    const copy = await autosave.leave();
+    const { drawing, tab: id, title, dirty, path, project, layers, visible, edit, tool, terrain, drawTool, layer, log, modules, saved, epsg } = latest.current;
+    return drawing && { id, title, dirty, drawing, path, project, layers, visible, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, view: canvas.current!.view(), copy };
+  };
+  /** Arkadaki sekmeyi öne getirir; `kept`: yerine arkaya geçen. */
+  const show = async (p: Parked, kept: Parked | null) => {
+    await tabSelect(p.id);
+    autosave.enter(p.id, p.copy);
+    setParked((all) => [...all.filter((o) => o.id !== p.id), ...(kept ? [kept] : [])]);
+    setTab(p.id);
+    setMessage(null);
+    setOverlay(null);
+    setView(p.view);
+    setOpened((n) => n + 1);
+    setDrawing(p.drawing);
+    setLayers(p.layers);
+    setEdit(p.edit);
+    setVisible(p.visible);
+    setTool(p.tool);
+    setDrawTool(p.drawTool);
+    setLayer(p.layer);
+    setBrief(NO_TERRAIN);
+    setLog(p.log);
+    setPath(p.path);
+    setProject(p.project);
+    setInitial(p.work ? (JSON.parse(p.work) as TerrainSettings) : null);
+    setWork(p.work);
+    setModules(p.modules);
+    setTerrain(p.terrain);
+    setSaved(p.saved);
+    applyCrs(p.epsg);
+    // arkaya alınırken süren düzenleme varsa sonucu şimdi gelir
+    const s = await change({ cmd: "state" });
+    if (s.revision !== p.edit.revision) await showEdit(s);
+  };
+  /** Sekme işleri sırayla: biri sürerken ötekisi başlamaz. */
+  const onTabs = async (run: () => Promise<void>) => {
+    if (busy.current) return;
+    busy.current = true;
+    try {
+      await run();
+    } catch (e) {
+      setMessage({ kind: "error", title: t("tabs"), text: errorText(e) });
+    } finally {
+      autosave.release();
+      busy.current = false;
+    }
+  };
+  const goTab = useCallback((id: number) => onTabs(async () => {
+    const p = latest.current.parked.find((p) => p.id === id);
+    if (p) await show(p, await park());
+  }), []);
+  /** Sıradaki sekme; `by` −1 ise önceki. */
+  const stepTab = useCallback((by: number) => {
+    const { order, tab } = latest.current;
+    void goTab(order[(order.indexOf(tab) + by + order.length) % order.length]);
+  }, []);
+  const closeTab = useCallback((id: number) => onTabs(async () => {
+    const other = latest.current.parked.find((p) => p.id === id);
+    if (other && !other.dirty) {
+      await tabClose(id);
+      setParked((all) => all.filter((p) => p.id !== id));
+      return setOrder((all) => all.filter((n) => n !== id));
+    }
+    // kaydedilmemiş sekme, ne kapandığı görülsün diye öne gelir
+    if (other) await show(other, await park());
+    if (!latest.current.drawing || ((other?.dirty ?? latest.current.dirty) && !(await confirmDiscard()))) return;
+    autosave.hold();
+    await autosave.clear();
+    const { order, parked } = latest.current;
+    const rest = order.filter((n) => n !== id);
+    const next = parked.find((p) => p.id === rest[Math.min(order.indexOf(id), rest.length - 1)]);
+    setOrder(next ? rest : [id]);
+    if (next) await show(next, null);
+    else {
+      setDrawing(null);
+      setLayers([]);
+      setEdit(NO_EDIT);
+      setVisible([]);
+      setOverlay(null);
+      setBrief(NO_TERRAIN);
+      setLog([]);
+      setPath("");
+      setProject("");
+      setInitial(null);
+      setWork("");
+      setModules({});
+      setMessage(null);
+      setOpened((n) => n + 1);
+      setSaved({ work: "", state: "", edit: 0, modules: "{}" });
+    }
+    await tabClose(id);
+  }), []);
 
   /** Dosya seçtirip açar; `path` verilirse onu, `copy` verilirse kurtarma kopyasını, `blank` ise boş çizimi açar. */
   const openFile = useCallback(async ({ path: given, copy, blank }: { path?: string; copy?: Found; blank?: boolean } = {}) => {
     if (busy.current) return;
     busy.current = true;
     let name = "";
+    /** yarıda kalırsa bırakılacak yeni sekme */
+    let fresh = 0;
     let adopted = false;
+    let kept: Parked | null = null;
     try {
-      if (latest.current.dirty && !(await confirmDiscard())) return;
+      const { drawing: shown, tab: old, parked } = latest.current;
       const picked = blank ? "" : copy ? (copy.file ?? copy.drawing) : (given ?? (await pickFile()));
       if (picked === null) return;
       name = fileName(picked);
+      // açık dosya: sekmesine geçilir; zaten önündeyse diskteki hali yeniden okunur
+      const holds = (p: { project: string; path: string }) => !!picked && !copy && pathKey(p.project || p.path) === pathKey(picked);
+      const there = !(shown && holds(latest.current)) && parked.find(holds);
+      if (there) return void (await show(there, await park()));
+      const { dirty, path: at, project: of } = latest.current;
+      const replace = !shown || holds(latest.current) || (!dirty && !at && !of);
+      if (replace && dirty && !(await confirmDiscard())) return;
+      if (!replace) fresh = ++lastTab.current;
+      const tab = fresh || old;
       // çöken çalışma, dosya başlangıç ekranı görülmeden açılınca da önerilir; şimdi bırakılan çalışma önerilmez
       const same = (f: Found) => pathKey(f.file ?? f.drawing) === pathKey(picked) && !(f.own && latest.current.path);
-      const left = copy || blank ? undefined : (await recoveryList().catch(() => [])).find(same);
+      const left = copy || blank ? undefined : (await recoveryList(tab).catch(() => [])).find(same);
       if (left && (await confirmRecover(name, left))) copy = left;
       setWorking(t("loading", name));
       setMessage(null);
-      const recovered = copy && (await recoveryOpen(copy.id));
+      const recovered = copy && (await recoveryOpen(copy.id, tab));
       adopted = !!copy;
       const found = recovered ?? (isProject(picked) ? await projectOpen(picked) : null);
       let path: string | null = picked;
@@ -188,7 +344,8 @@ export function App() {
         if (!path) return setMessage({ kind: "error", title: t("errorTitle", name), text: t("projectNoDrawing", found.wanted) });
       }
       autosave.hold();
-      const d = await openDrawing(path || null);
+      if (fresh) kept = await park();
+      const d = await openDrawing(path || null, tab);
       const restored = found && (await projectRestore(found.project));
       const edited = found && (await change({ cmd: "state" }));
       const visible = restored?.visible ?? d.layers.map((l) => l.visible);
@@ -196,6 +353,14 @@ export function App() {
       const open = found ? found.project.terrainOpen : latest.current.terrain;
       const work = workOf(restored?.terrain ?? null);
       const modules = restored?.modules ?? {};
+      if (fresh) {
+        autosave.enter(tab, null);
+        setTab(tab);
+        setOrder((all) => [...all, tab]);
+        if (kept) setParked((all) => [...all, kept!]);
+        fresh = 0;
+      }
+      setView(null);
       setOverlay(null);
       setOpened((n) => n + 1);
       setDrawing(d);
@@ -228,8 +393,10 @@ export function App() {
     } catch (e) {
       setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
     } finally {
-      // açılamayan kopya yerinde kalsın
-      if (adopted) await recoveryRelease().catch(() => {});
+      // açılamayan kopya yerinde kalsın; öndeki çizim önde kalsın
+      if (fresh) await tabClose(fresh).catch(() => {});
+      else if (adopted) await recoveryRelease(latest.current.tab).catch(() => {});
+      if (fresh && kept) await tabSelect(kept.id).catch(() => {});
       autosave.release();
       busy.current = false;
       setWorking("");
@@ -266,8 +433,10 @@ export function App() {
   // pencere kapanırken kaydedilmemiş çalışma sorulur
   useEffect(() => {
     const stop = getCurrentWindow().onCloseRequested(async (e) => {
-      if (latest.current.dirty && !(await confirmDiscard())) return e.preventDefault();
+      const { dirty, parked } = latest.current;
+      if ((dirty || parked.some((p) => p.dirty)) && !(await confirmDiscard())) return e.preventDefault();
       await autosave.clear();
+      for (const p of parked) await recoveryClear(p.id).catch(() => {});
     });
     return () => void stop.then((f) => f());
   }, []);
@@ -305,6 +474,12 @@ export function App() {
       } else if (e.ctrlKey && e.key.toLowerCase() === "s") {
         e.preventDefault();
         void (e.shiftKey ? saveFile() : saveProject(e.altKey));
+      } else if (e.ctrlKey && e.key.toLowerCase() === "w") {
+        e.preventDefault();
+        if (!latest.current.space) void closeTab(latest.current.tab);
+      } else if (e.ctrlKey && e.key === "Tab") {
+        e.preventDefault();
+        if (!latest.current.space) stepTab(e.shiftKey ? -1 : 1);
       } else if (e.key === "Home" && !(e.target instanceof HTMLInputElement)) zoomAll();
     };
     addEventListener("keydown", key);
@@ -377,12 +552,10 @@ export function App() {
       saveModes(next);
       return next;
     });
-  const changeModule = <K extends keyof Modules>(k: K) => (v: Modules[K]) => setModules((m) => ({ ...m, [k]: v }));
+  const changeModule = <K extends keyof Modules>(k: K) => (v: Modules[K]) => void (latest.current.opened === opened && setModules((m) => ({ ...m, [k]: v })));
 
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
-  /** tam ekran hesap ekranı açık */
-  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road" || tool === "sewer" || tool === "template";
   // bu ekranlar zemine dayanır; yüzey, arazi paneli ilk açıldığında kurulur
   useEffect(() => {
     if ((["volume", "pit", "grading", "sewer"].includes(tool) || (tool === "template" && work)) && !brief.ground) setTerrain(true);
@@ -433,6 +606,9 @@ export function App() {
       command(t("projectSave"), () => void saveProject(), { hint: t("projectSaveTitle"), keys: "Ctrl+S", names: "kaydet save" }),
       command(t("projectSaveAs"), () => void saveProject(true), { hint: t("projectSaveAsTitle"), keys: "Ctrl+Alt+S" }),
       command(t("save"), () => void saveFile(), { hint: t("saveTitle"), keys: "Ctrl+Shift+S", names: "saveas dwg dxf ncz" }),
+      null,
+      command(t("tabNext"), () => stepTab(1), { hint: t("tabNextTitle"), keys: "Ctrl+Tab", names: "sekme tab", disabled: !!working || !parked.length }),
+      command(t("tabClose"), () => void closeTab(tab), { keys: "Ctrl+W", names: "kapat close" }),
     ] },
     { title: t("menuEdit"), items: [
       act("editUndo", "undo", "u undo", { keys: "Ctrl+Z", disabled: off || !edit.canUndo }),
@@ -522,10 +698,23 @@ export function App() {
   return (
     <>
       <Header menus={menus} commands={commands}>
-        <div className="file" title={path}>
-          {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
-          <span className="name">{working || (!drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path))}</span>
-        </div>
+        {order.map((id) => {
+          const p = parked.find((p) => p.id === id);
+          const close = <button className="shut" aria-label={t("tabClose")} title={t("tabClose")} onClick={() => void closeTab(id)} />;
+          if (p) return (
+            <div key={id} className="parked">
+              <button title={p.path || p.project} onClick={() => void goTab(id)}>{p.title}{p.dirty && <span role="img" aria-label={t("tabUnsaved")}>●</span>}</button>
+              {close}
+            </div>
+          );
+          return id === tab && (
+            <div key={id} className="file" title={path}>
+              {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
+              <span className="name">{working || title}</span>
+              {drawing && !working && close}
+            </div>
+          );
+        })}
       </Header>
       <Ribbon disabled={off} tool={editing ? drawTool : ""} layers={layers} layer={layer} onPick={pickRibbon} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
       <main>
@@ -533,7 +722,7 @@ export function App() {
           modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} />}
         <div className="center">
         <div className="stage" ref={setStage}>
-          <Canvas ref={canvas} drawing={drawing} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} grid={modes.grid} onCursor={showCursor} onRenderer={setRenderer}
+          <Canvas ref={canvas} drawing={drawing} start={view} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} grid={modes.grid} onCursor={showCursor} onRenderer={setRenderer}
             onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : tool === "plot" ? plotPanel.current?.click(p) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
             onFinish={() => (editing ? editPanel.current?.finish() : !tool && terrainPanel.current?.finish())} />
           <div ref={setBar} className="quickplace" />
@@ -545,7 +734,7 @@ export function App() {
                 <button className="primary" onClick={() => void openFile()}>{t("open")}</button>
                 <button onClick={() => void openFile({ blank: true })}>{t("newDrawing")}</button>
               </div>
-              <Recovery onOpen={(copy) => void openFile({ copy })} onMessage={setMessage} />
+              <Recovery tab={tab} onOpen={(copy) => void openFile({ copy })} onMessage={setMessage} />
             </div>
           )}
           {drawing && path && !drawing.view && !edit.additions?.view && <p className="notice">{t("emptyDrawing")}</p>}

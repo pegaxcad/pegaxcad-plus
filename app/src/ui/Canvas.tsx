@@ -23,6 +23,7 @@ export interface CanvasHandle {
   pixel(): number;
   /** Nokta görünmüyorsa görünümü ona taşır. */
   reveal(p: readonly [number, number]): void;
+  view(): View;
   /** Noktaların hepsi görünecek kadar uzaklaşır ya da yaklaşır. */
   frame(points: readonly (readonly [number, number])[]): void;
 }
@@ -32,6 +33,8 @@ const CLICK_SLOP = 4;
 
 interface Props {
   drawing: Drawing | null;
+  /** `opened` değişince gösterilecek yer; yoksa bütün çizim */
+  start: View | null;
   /** değişince bütün çizim gösterilir; `drawing` yalnız yenilenince görünüm oynamaz */
   opened: number;
   /** düzenlemede eklenenler ve çizimin gizlenen parçaları */
@@ -56,7 +59,7 @@ interface Props {
   onFinish(): void;
 }
 
-export function Canvas({ drawing, opened, additions, hidden, selecting, overlay, visible, grid, ref, onCursor, onRenderer, onClick, onWindow, onFinish }: Props) {
+export function Canvas({ drawing, start, opened, additions, hidden, selecting, overlay, visible, grid, ref, onCursor, onRenderer, onClick, onWindow, onFinish }: Props) {
   const host = useRef<HTMLDivElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
   const overlayTexts = useRef<HTMLCanvasElement>(null);
@@ -102,6 +105,7 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
       redraw();
     },
     pixel: () => 1 / s.current.view.scale,
+    view: () => s.current.view,
     frame(points) {
       if (!points.length) return;
       const [xs, ys] = [points.map((p) => p[0]), points.map((p) => p[1])];
@@ -209,7 +213,12 @@ export function Canvas({ drawing, opened, additions, hidden, selecting, overlay,
     redraw();
   }, [drawing, hidden]);
 
-  useEffect(zoomAll, [opened]);
+  useEffect(() => {
+    if (!start) return zoomAll();
+    const { width, height } = s.current.view;
+    s.current.view = { ...start, width, height };
+    redraw();
+  }, [opened]);
 
   useEffect(() => {
     s.current.overlay = overlay;

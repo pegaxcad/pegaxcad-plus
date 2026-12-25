@@ -3,6 +3,7 @@
 
 use pegax_edit::Request;
 use pegax_project::recovery::{Found, Recovered, Recovery};
+use pegax_project::tabs::Tabs;
 use pegax_project::{Opened, Project, Restored, State, Task, TaskError, Work};
 use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Tool};
 use serde::Serialize;
@@ -11,18 +12,20 @@ use std::sync::{Arc, Mutex};
 use tauri::ipc::Response;
 use tauri::Manager;
 
-#[derive(Default)]
-struct Open(Arc<Mutex<Option<Arc<Work>>>>);
+/// Pencerede açık çizimler; istekler geçerli sekmeye gider.
+struct Open(Arc<Mutex<Tabs>>);
 
 impl Open {
+    fn tabs(&self) -> std::sync::MutexGuard<'_, Tabs> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner())
+    }
     fn get(&self) -> Result<Arc<Work>, CommandError> {
-        let work = self.0.lock().unwrap_or_else(|e| e.into_inner()).clone();
-        work.ok_or(CommandError { code: "internal", detail: "açık çizim yok".into() })
+        self.tabs().current().ok_or_else(no_drawing)
     }
 }
-
-/// Bu pencerenin kurtarma yuvası.
-struct Slot(Arc<Mutex<Recovery>>);
+fn no_drawing() -> CommandError {
+    CommandError { code: "internal", detail: "açık çizim yok".into() }
+}
 
 /// Programın açılması istenen dosya: çift tıklama, "birlikte aç" ya da komut satırı.
 struct Startup(Mutex<Option<PathBuf>>);
@@ -108,19 +111,37 @@ fn startup_file(state: tauri::State<'_, Startup>) -> Option<PathBuf> {
     state.0.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
-/// Çizimi okur (`path` yoksa boş çizim); ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
+/// Çizimi okuyup sekmeye koyar (`path` yoksa boş çizim); ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
+/// Okunamazsa geçerli sekme değişmez.
 #[tauri::command]
-async fn open_drawing(path: Option<PathBuf>, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+async fn open_drawing(path: Option<PathBuf>, tab: u32, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let open = state.0.clone();
     blocking(move || {
         let (work, bytes) = match path {
             Some(p) => Work::open(p)?,
             None => Work::blank(),
         };
-        *open.lock().unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(work));
+        open.lock().unwrap_or_else(|e| e.into_inner()).put(tab, work);
         Ok(Response::new(bytes))
     })
     .await
+}
+
+/// Sekmeye geçer.
+#[tauri::command]
+fn tab_select(tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
+    state.tabs().select(tab).then_some(()).ok_or_else(no_drawing)
+}
+
+#[tauri::command]
+fn tab_close(tab: u32, state: tauri::State<'_, Open>) {
+    state.tabs().close(tab);
+}
+
+/// Arayüz yüklendi: önceki yüklemeden kalan sekme yoktur.
+#[tauri::command]
+fn tabs_reset(state: tauri::State<'_, Open>) {
+    state.tabs().reset();
 }
 
 /// Düzenleme isteği (`pegax_edit::Request`).
@@ -197,12 +218,13 @@ async fn project_save(path: PathBuf, work: State, state: tauri::State<'_, Open>)
     blocking(move || pegax_project::save(&path, &open.origin(), work).map_err(|e| pegax_io::SaveError::Io(e).into())).await
 }
 
-/// Kurtarma yuvasında çalışır; istekler sırayla, arayüzü durdurmadan.
+/// Sekmenin kurtarma yuvasında çalışır; istekler sırayla, arayüzü durdurmadan.
 async fn in_slot<T: Send + 'static>(
-    slot: tauri::State<'_, Slot>,
+    state: tauri::State<'_, Open>,
+    tab: u32,
     f: impl FnOnce(&mut Recovery) -> Result<T, CommandError> + Send + 'static,
 ) -> Result<T, CommandError> {
-    let slot = slot.0.clone();
+    let slot = state.tabs().recovery(tab);
     blocking(move || f(&mut slot.lock().unwrap_or_else(|e| e.into_inner()))).await
 }
 fn write_error(e: std::io::Error) -> CommandError {
@@ -211,37 +233,32 @@ fn write_error(e: std::io::Error) -> CommandError {
 
 /// Kaydedilmemiş çalışmanın kurtarma kopyasını yazar. `file`: açık proje dosyası.
 #[tauri::command]
-async fn recovery_write(
-    file: Option<PathBuf>,
-    work: State,
-    state: tauri::State<'_, Open>,
-    slot: tauri::State<'_, Slot>,
-) -> Result<(), CommandError> {
-    let open = state.get()?;
-    in_slot(slot, move |r| r.write(&open.origin(), file, work).map_err(write_error)).await
+async fn recovery_write(file: Option<PathBuf>, work: State, tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
+    let open = state.tabs().get(tab).ok_or_else(no_drawing)?;
+    in_slot(state, tab, move |r| r.write(&open.origin(), file, work).map_err(write_error)).await
 }
 
 /// Çalışma kaydedildi ya da bırakıldı.
 #[tauri::command]
-async fn recovery_clear(slot: tauri::State<'_, Slot>) -> Result<(), CommandError> {
-    in_slot(slot, |r| r.clear().map_err(write_error)).await
+async fn recovery_clear(tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
+    in_slot(state, tab, |r| r.clear().map_err(write_error)).await
 }
 
 /// Önceki çalışmalardan kalan, sahipsiz kopyalar.
 #[tauri::command]
-async fn recovery_list(slot: tauri::State<'_, Slot>) -> Result<Vec<Found>, CommandError> {
-    in_slot(slot, |r| Ok(r.list())).await
+async fn recovery_list(tab: u32, state: tauri::State<'_, Open>) -> Result<Vec<Found>, CommandError> {
+    in_slot(state, tab, |r| Ok(r.list())).await
 }
 
 /// Kopyayı okur ve üstlenir; ardından `open_drawing`, `project_restore`. Tamamlanamazsa `recovery_release`.
 #[tauri::command]
-async fn recovery_open(id: String, slot: tauri::State<'_, Slot>) -> Result<Recovered, CommandError> {
-    in_slot(slot, move |r| Ok(r.open(&id)?)).await
+async fn recovery_open(id: String, tab: u32, state: tauri::State<'_, Open>) -> Result<Recovered, CommandError> {
+    in_slot(state, tab, move |r| Ok(r.open(&id)?)).await
 }
 
 #[tauri::command]
-async fn recovery_release(slot: tauri::State<'_, Slot>) -> Result<(), CommandError> {
-    in_slot(slot, |r| {
+async fn recovery_release(tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
+    in_slot(state, tab, |r| {
         r.release();
         Ok(())
     })
@@ -250,8 +267,8 @@ async fn recovery_release(slot: tauri::State<'_, Slot>) -> Result<(), CommandErr
 
 /// Kullanıcının istemediği kopyayı siler.
 #[tauri::command]
-async fn recovery_discard(id: String, slot: tauri::State<'_, Slot>) -> Result<(), CommandError> {
-    in_slot(slot, move |r| r.discard(&id).map_err(write_error)).await
+async fn recovery_discard(id: String, tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
+    in_slot(state, tab, move |r| r.discard(&id).map_err(write_error)).await
 }
 
 /// Çizimdeki yüzey kaynakları.
@@ -392,16 +409,18 @@ fn main() {
     let file = file.map(|f| std::path::absolute(&f).unwrap_or(f));
     tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
-        .manage(Open::default())
         .manage(Startup(Mutex::new(file)))
         .setup(|app| {
             let folder = app.path().app_local_data_dir()?.join("kurtarma");
-            app.manage(Slot(Arc::new(Mutex::new(Recovery::new(folder)))));
+            app.manage(Open(Arc::new(Mutex::new(Tabs::new(folder)))));
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             startup_file,
             open_drawing,
+            tab_select,
+            tab_close,
+            tabs_reset,
             save_drawing,
             edit,
             edit_view,

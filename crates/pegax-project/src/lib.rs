@@ -11,6 +11,7 @@ pub mod recovery;
 mod road;
 mod site;
 mod survey;
+pub mod tabs;
 mod task;
 mod template;
 mod utility;

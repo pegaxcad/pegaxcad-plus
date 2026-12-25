@@ -16,20 +16,35 @@ use std::io::{BufRead, Write};
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     let path = std::env::args_os().nth(1).ok_or("kullanım: arazi <çizim>")?;
-    let mut w = Work::open((&path).into())?.0;
-    let mut recovery = pegax_project::recovery::Recovery::new(std::env::args_os().nth(2).unwrap_or_default().into());
+    let mut tabs = pegax_project::tabs::Tabs::new(std::env::args_os().nth(2).unwrap_or_default().into());
+    tabs.put(0, Work::open((&path).into())?.0);
+    // arayüz bir çizim açmadan önce sorulanlar
+    let first = tabs.current().ok_or("çizim")?;
     for line in std::io::stdin().lock().lines() {
         let mut q: Value = serde_json::from_str(&line?)?;
+        let tab = q["tab"].as_u64().unwrap_or(0) as u32;
+        let w = tabs.current().unwrap_or_else(|| first.clone());
+        let slot = tabs.recovery(tab);
+        let mut recovery = slot.lock().map_err(|e| e.to_string())?;
         let out = match q["cmd"].as_str() {
             // çizim yeniden açılınca çalışma da baştan kurulur
             Some("open") => {
-                w = Work::open((&path).into())?.0;
+                tabs.put(tab, Work::open((&path).into())?.0);
                 json!(true)
             }
             Some("blank") => {
                 let (new, bytes) = Work::blank();
                 std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
-                w = new;
+                tabs.put(tab, new);
+                json!(true)
+            }
+            Some("tabSelect") => json!(tabs.select(tab)),
+            Some("tabClose") => {
+                tabs.close(tab);
+                json!(true)
+            }
+            Some("tabsReset") => {
+                tabs.reset();
                 json!(true)
             }
             Some("edit") => match w.edit(serde_json::from_value(q["request"].take())?) {
@@ -92,7 +107,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             },
             Some("projectRestore") => serde_json::to_value(w.restore(&serde_json::from_value(q["project"].take())?))?,
             Some("recoveryWrite") => {
-                recovery.write(&w.origin(), serde_json::from_value(q["file"].take())?, serde_json::from_value(q["work"].take())?)?;
+                recovery.write(
+                    &tabs.get(tab).ok_or("sekme")?.origin(),
+                    serde_json::from_value(q["file"].take())?,
+                    serde_json::from_value(q["work"].take())?,
+                )?;
                 json!(true)
             }
             Some("recoveryList") => serde_json::to_value(recovery.list())?,

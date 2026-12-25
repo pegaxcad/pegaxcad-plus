@@ -68,6 +68,8 @@ jobs:
         working-directory: app
       - run: npm run test:sablon
         working-directory: app
+      - run: npm run test:sekme
+        working-directory: app
       - run: npm run test:sayfa
         working-directory: app
       - run: npm test
