@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import { appLocalDataDir, join } from "@tauri-apps/api/path";
 import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { decodeScene } from "../drawing/scene";
 import { decode, type Drawing } from "../drawing/wire";
@@ -318,8 +319,46 @@ export interface PlotSettings {
   /** çizimde kalınlığı yazılmamış çizgi, mm */
   lineWidth: number;
   project: string; title: string; owner: string; drawn: string; checked: string; approved: string; date: string;
+  /** en kesit şablonu, bütünüyle */
+  template?: Template | null;
 }
-export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettings; words: Record<string, string>; visible: readonly boolean[] };
+/** `pegax_plot::template` */
+export interface TemplateBand {
+  title: string; value: string; format: string; feet: boolean;
+  /** yazı ve satır yüksekliği, mm */
+  text: number; height: number;
+  vertical: boolean; layer: string; breaks: boolean; toes: boolean; ground: boolean; every: number | null;
+}
+export interface Template {
+  name: string; kind: "road" | "sewer"; version: number; paper: Paper; landscape: boolean; scale: number; title: string; note: string; boxes: string[];
+  ground: boolean; design: boolean; hatch: boolean; slopes: boolean; bands: TemplateBand[];
+  block?: { size: P2; lines: P2[][]; texts: [P2, string, number, number][] } | null;
+  feet: boolean; decimal: string;
+}
+export type TemplateMark =
+  | { kind: "line"; points: P2[]; width: number; color: number; dash: number[]; layer: string }
+  | { kind: "area"; points: P2[]; color: number; layer: string }
+  | { kind: "text"; at: P2; text: string; h: number; rot: number; align: P2; color: number; layer: string };
+export type TemplatePreview = {
+  count: number; /** çizimde kesit yok, örnek gösteriliyor */ sample: boolean; name: string; size: P2; marks: TemplateMark[]; bands: [number, number, number, number][];
+  /** yazı tipinde büyük harf / em */
+  cap: number; layout: { pages: number; columns: number; rows: number; first: number; large: number };
+};
+export type TemplateGroup = "company" | "client";
+export type TemplateJob =
+  | { do: "preview"; template: Template; settings: PlotSettings; words: Record<string, string>; at: number; utility: UtilitySettings | null }
+  | { do: "list"; folder: string } | { do: "store"; folder: string; group: TemplateGroup; template: Template; was: [TemplateGroup, string] | null } | { do: "remove"; folder: string; group: TemplateGroup; name: string }
+  | { do: "write"; path: string; template: Template } | { do: "read"; path: string } | { do: "extract"; path: string } | { do: "title"; path: string; unit: number };
+export const templateJob = <T>(job: TemplateJob) => task<T>("template", { job });
+export const templateFolder = async () => join(await appLocalDataDir(), "sablonlar");
+const TEMPLATE = "pegaxkesit";
+const templateFiles = () => [{ name: t("tplFiles"), extensions: [TEMPLATE] }];
+export const pickTemplate = () => open({ title: t("tplRead"), multiple: false, filters: templateFiles() });
+export const pickTemplatePath = (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${TEMPLATE}`, filters: templateFiles() });
+/** Örnek pafta ya da antet. */
+export const pickFrom = (title: string) => open({ title, multiple: false, filters: [{ name: t("drawingFiles"), extensions: ["dwg", "dxf", "ncz"] }] });
+export const confirmRemove = (text: string) => confirm(text, { title: t("template"), kind: "warning", okLabel: t("tplYes"), cancelLabel: t("unsavedKeep") });
+export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettings; words: Record<string, string>; visible: readonly boolean[]; /** kanal kesiti şablonu için */ utility?: UtilitySettings };
 /** `pegax_project::Output` */
 export type PlotOutput = { pages: number; sheets: { name: string; corners: P2[] }[]; fit: number | null; large: number };
 /** `path` yoksa yalnız paftaların yeri ve sayısı. */

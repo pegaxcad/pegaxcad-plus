@@ -1346,6 +1346,77 @@ impl Work {
     }
 }
 
+/// Kanal kesitlerinin borudaki aralığı ve zeminin eksenden iki yana okunduğu boy, m.
+const EVERY: f64 = 20.0;
+const ASIDE: f64 = 6.0;
+
+impl Work {
+    /// Hendek kesitleri: her borunun başında ve 20 m'de bir, akış yönüne bakılarak. Hendek düşey cidarlıdır.
+    pub(crate) fn trenches(&self, net: Net, settings: &Settings) -> Result<Vec<pegax_plot::section::Cross>, TaskError> {
+        let g = settings.gravity(net)?;
+        let terrain = self.current_terrain();
+        let e = self.editor();
+        let mut land = Land { editor: &e, arcs: Arcs::default() };
+        if g.layer.is_empty() {
+            return Ok(vec![]);
+        }
+        let (Gravitated::Done(s), Some(tin)) = (gravitate(&mut land, terrain, net, g, None)?, terrain.ground()) else {
+            return Err(TaskError::new("util_ground", ""));
+        };
+        let trench = g.trench();
+        let mut out = vec![];
+        for (k, p) in s.pipes.iter().enumerate() {
+            let (el, length) = (&s.base.layout.spans[k].el, s.reaches[k].length);
+            let name = format!("{}–{}", s.base.names[p.from], s.base.names[p.to]);
+            let outer = p.d * g.outer;
+            let half = trench.breadth(p.d) / 2.0;
+            for i in 0..=((length - 1e-6) / EVERY) as usize {
+                let x = i as f64 * EVERY;
+                let place = |x: f64| el.at(if p.back { 1.0 - x / length } else { x / length });
+                // doğrultu: borunun o yerindeki teğeti
+                let h = 1e-3 * length;
+                let (a, b) = (place((x - h).max(0.0)), place((x + h).min(length)));
+                let l = pegax_geom::math::hypot(b[0] - a[0], b[1] - a[1]);
+                let right = [(b[1] - a[1]) / l, (a[0] - b[0]) / l];
+                let at = place(x);
+                let aside = |d: f64| [at[0] + right[0] * d, at[1] + right[1] * d];
+                let ground: Vec<[f64; 2]> =
+                    pegax_tin::analysis::ground_line(&tin, aside(-ASIDE), aside(ASIDE)).into_iter().map(|q| [q[0] - ASIDE, q[1]]).collect();
+                let invert = p.up - p.slope * x;
+                let bottom = invert - (outer - p.d) / 2.0 - trench.bed;
+                let edge = |d: f64| pegax_plot::section::value(&ground, d);
+                // zeminin hendek içindeki kırıkları ve iki kenarı
+                let mut top: Vec<[f64; 2]> = ground.iter().filter(|q| q[0].abs() < half).copied().collect();
+                top.insert(0, [-half, edge(-half)]);
+                top.push([half, edge(half)]);
+                if top.iter().any(|q| q[1].is_nan() || q[1] <= bottom) {
+                    continue;
+                }
+                let cut: f64 = top.windows(2).map(|w| (w[1][0] - w[0][0]) * ((w[0][1] + w[1][1]) / 2.0 - bottom)).sum();
+                let bore = std::f64::consts::PI * outer * outer / 4.0;
+                let sand = 2.0 * half * (trench.bed + outer + trench.sand);
+                out.push(pegax_plot::section::Cross {
+                    name: name.clone(),
+                    ground: ground.clone(),
+                    design: vec![[-half, edge(-half)], [-half, bottom], [half, bottom], [half, edge(half)]],
+                    areas: [cut, (cut - sand).max(0.0), 0.0],
+                    stations: vec![x],
+                    pipe: Some([invert, p.d, outer]),
+                    extra: vec![
+                        ("CAP", p.d * 1000.0),
+                        ("AKAR_KOTU", invert),
+                        ("HENDEK_DERINLIGI", edge(0.0) - bottom),
+                        ("HENDEK_GENISLIGI", 2.0 * half),
+                        ("KUM_ALANI", (sand.min(cut) - bore).max(0.0)),
+                    ],
+                    ..Default::default()
+                });
+            }
+        }
+        Ok(out)
+    }
+}
+
 /// Üç boyutlu görünümdeki boru çapı en az bu kadardır, m: ince boru uzaktan da seçilsin.
 const SEEN: f64 = 0.1;
 /// Bacanın dış yarıçapı, m.

@@ -25,8 +25,8 @@ function useEscape(onClose: () => void) {
   }, [onClose]);
 }
 
-export function Workspace({ className = "", name, crumbs, badge, tabs, actions, left, right, children, leftLabel, wide, onClose }: {
-  className?: string; name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; wide?: boolean; onClose(): void;
+export function Workspace({ className = "", name, crumbs, badge, tabs, actions, left, right, children, leftLabel, rightLabel, wide, onClose }: {
+  className?: string; name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; rightLabel?: string; wide?: boolean; onClose(): void;
 }) {
   useEscape(onClose);
   return (
@@ -41,7 +41,7 @@ export function Workspace({ className = "", name, crumbs, badge, tabs, actions, 
       </header>
       <aside className="left" aria-label={leftLabel}>{left}</aside>
       <div className="middle">{children}</div>
-      <aside className={wide ? "right wide" : "right"} aria-label={t("spaceResults")}>{right}</aside>
+      <aside className={wide ? "right wide" : "right"} aria-label={rightLabel ?? t("spaceResults")}>{right}</aside>
     </div>
   );
 }

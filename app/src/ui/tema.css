@@ -48,6 +48,14 @@
   --existing: #4c8dff;
   --existing-text: #8fb4ff;
   --street: #1e252e;
+  /* kesit şablonu: beyaz kâğıt ve üstündeki seçim */
+  --on-tree: #16303b;
+  --sheet: 860px;
+  --sheet-font: "Liberation Sans", Arial, sans-serif;
+  --sheet-white: #ffffff;
+  --sheet-select: #1ba7d6;
+  --sheet-cell: #d9dee3;
+  --sheet-block: #b8c0c8;
   /* üç boyutlu görünüm: tasarımdaki 3B simülasyonun renkleri */
   --solid-ground: #465c3e;
   --solid-road: #969ca4;

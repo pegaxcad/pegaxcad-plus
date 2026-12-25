@@ -20,6 +20,7 @@ import { Header } from "./Header";
 import { Ribbon, type RibbonItem } from "./Ribbon";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
 import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
+import { TemplateView } from "./TemplateView";
 import { UtilityView } from "./UtilityView";
 import { JunctionPanel, type JunctionHandle } from "./JunctionPanel";
 import { GradingView } from "./GradingView";
@@ -61,7 +62,7 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template">("");
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -82,6 +83,8 @@ export function App() {
   const commandInput = useRef<HTMLInputElement>(null);
   const height = useRef<HTMLOutputElement>(null);
   const plotPanel = useRef<PlotHandle>(null);
+  /** şablon düzenleyicisi pafta panelinden açıldı; kapanınca oraya dönülür */
+  const fromPlot = useRef(false);
   const cadastrePanel = useRef<CadastreHandle>(null);
   const utilityPanel = useRef<UtilityHandle>(null);
   const junctionPanel = useRef<JunctionHandle>(null);
@@ -379,10 +382,10 @@ export function App() {
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
   /** tam ekran hesap ekranı açık */
-  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road" || tool === "sewer";
+  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road" || tool === "sewer" || tool === "template";
   // bu ekranlar zemine dayanır; yüzey, arazi paneli ilk açıldığında kurulur
   useEffect(() => {
-    if (["volume", "pit", "grading", "sewer"].includes(tool) && !brief.ground) setTerrain(true);
+    if ((["volume", "pit", "grading", "sewer"].includes(tool) || (tool === "template" && work)) && !brief.ground) setTerrain(true);
   }, [tool]);
   const go = (what: typeof tool) => setTool((v) => (v === what ? "" : what));
   const openSurvey = (tab: SurveyTab) => {
@@ -462,6 +465,7 @@ export function App() {
     { title: t("menuModules"), items: [
       command(t("terrain"), () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
       panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"),
+      command(t("template"), () => ((fromPlot.current = false), setTool("template")), { hint: t("templateTitle"), on: tool === "template", names: "sablon en kesit bant antet template" }),
     ] },
     { title: t("menuHelp"), items: [
       command(t("helpShortcuts"), () => setMessage({ kind: "done", title: t("helpShortcuts"), text: t("helpShortcutsText") }), { disabled: false, names: "yardim help" }),
@@ -574,7 +578,9 @@ export function App() {
             cadastrePanel.current?.split(name, at);
           }} />}
         {drawing && <PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
-          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} />}
+          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} />}
+        {drawing && tool === "template" && <TemplateView key={`t${opened}`} revision={`${solved}/${edit.revision}`} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} plot={modules.plot} utility={modules.utility}
+          onPlot={changeModule("plot")} onClose={() => setTool(fromPlot.current ? "plot" : "")} onMessage={setMessage} />}
         {drawing && <SurveyPanel key={`s${opened}`} open={tool === "survey"} onClose={close} goto={surveyTab} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}
           onChange={changeModule("survey")} onDrawn={refresh} onMessage={setMessage} />}
         {drawing && <CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} settings={modules.cadastre}

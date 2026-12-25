@@ -12,6 +12,7 @@ mod road;
 mod site;
 mod survey;
 mod task;
+mod template;
 mod utility;
 mod work;
 

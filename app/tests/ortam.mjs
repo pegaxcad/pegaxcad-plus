@@ -20,7 +20,7 @@ const MENU = {
   Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…"],
   Görünüm: ["Tümünü göster", "Katmanlar", "3B görünüm"],
   Hesap: ["Nokta / GNSS içe aktar", "Kübaj hesapla", "Yol", "Altyapı ekranı", "Temel kazısı", "Arazi düzenleme"],
-  Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak"],
+  Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak", "Kesit şablonu"],
 };
 /** Menüden bir iş. */
 export const menu = (page) => async (item) => {
@@ -66,7 +66,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     return cmd === "projectSave" ? args.path : r;
   });
   // modüllerin yazdığı dosyalar da geçici klasöre gider
-  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job?.path && { job: { ...q.job, path: projectFile(q.job.path) } }) } }));
+  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...((q.job?.path || q.job?.folder) && { job: { ...q.job, ...(q.job.path && { path: projectFile(q.job.path) }), ...(q.job.folder && { folder: join(dirname(bin), "sablonlar") }) } }) } }));
   /** Diskteki kurtarma kopyaları. */
   const copies = () => {
     const dir = join(dirname(bin), "kurtarma");
@@ -141,6 +141,8 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
           if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
           if (cmd === "terrain_heights") return window.arazi({ cmd: "heights", ...args });
+          if (cmd === "plugin:path|resolve_directory") return "C:\\veri";
+          if (cmd === "plugin:path|join") return args.paths.join("\\");
           if (cmd === "plugin:app|version") return "0.0.0";
           if (cmd === "terrain_pick") return window.arazi({ cmd: "pick", ...args });
           if (cmd === "drawing_notes") return window.arazi({ cmd: "notes" });

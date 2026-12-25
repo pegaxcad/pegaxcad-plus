@@ -1,8 +1,8 @@
 //! Modüllerin tek kapısı: arayüzün isteği (`{"module": …}`) açık çalışmada yürütülür, yanıtı JSON'dur.
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
-use crate::output::{Job, PlotError};
-use crate::{cadastre, junction, layers, road, site, survey, utility, Work};
+use crate::output::{Job, PlotError, View};
+use crate::{cadastre, junction, layers, road, site, survey, template, utility, Work};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -13,6 +13,8 @@ use std::path::PathBuf;
 pub enum Task {
     /// `path` yoksa yalnız paftaların yeri ve sayısı
     Plot { job: Box<Job>, path: Option<PathBuf> },
+    /// en kesit şablonları
+    Template { job: Box<template::Job> },
     /// ölçü ve nokta işleri
     Survey { job: Box<survey::Job> },
     /// kadastro ve imar
@@ -60,6 +62,10 @@ pub(crate) fn value(v: impl Serialize) -> Result<Value, TaskError> {
 impl Work {
     pub fn run(&self, task: Task) -> Result<Value, TaskError> {
         match task {
+            Task::Plot { job, path } if job.view == View::Cross && job.settings.template.is_some() => {
+                value(self.plot_template(&job, path.as_deref())?)
+            }
+            Task::Template { job } => self.template(*job),
             Task::Plot { job, path: None } => value(self.plot(&job, false).map_err(fault)?.1),
             Task::Plot { job, path: Some(path) } => value(self.plot_to(&job, &path).map_err(|e| match e {
                 PlotError::Plot(f) => fault(f),

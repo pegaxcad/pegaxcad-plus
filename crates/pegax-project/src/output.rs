@@ -1,6 +1,6 @@
 //! Pafta ve PDF çıktısı: açık çizim, arazi sonuçları ve yol `pegax-plot`'un girdisine çevrilir.
 
-use crate::Work;
+use crate::{TaskError, Work};
 use pegax_calc::earthwork::cross_section;
 use pegax_calc::station::multiples;
 use pegax_plot::pdf::Pdf;
@@ -27,6 +27,9 @@ pub struct Job {
     /// katmanların görünürlüğü, çizimin sırasında
     #[serde(default)]
     pub visible: Vec<bool>,
+    /// kanal kesiti şablonu için şebeke
+    #[serde(default)]
+    pub utility: Option<Box<crate::UtilitySettings>>,
 }
 
 /// Planda paftanın yeri.
@@ -104,15 +107,7 @@ impl Work {
                 }
             }
             View::Cross => {
-                let list = match &road {
-                    Some(r) => road_sections(r, w),
-                    None => {
-                        let c = terrain.charts()[1].clone().ok_or(Fault::Empty)?;
-                        let line = |z: &[f64]| c.d.iter().zip(z).map(|(d, z)| [*d, *z]).collect();
-                        let a = pegax_terrain::section::area(&c).unwrap_or_default();
-                        vec![Cross { ground: line(&c.z), design: line(&c.reference), areas: [a.cut, a.fill, 0.0], ..Default::default() }]
-                    }
-                };
+                let list = self.crosses(w)?;
                 // sayfa sayısı yerleşimden çıkar
                 out.large = section::cross(&mut pdf, s, w, &list);
                 out.pages = pdf.pages();
@@ -120,6 +115,48 @@ impl Work {
         }
         let title = [&s.project, &s.title].into_iter().map(|t| t.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join(" — ");
         Ok((if write { pdf.finish(&title) } else { vec![] }, out))
+    }
+
+    /// En kesitler: yolun kübaj kesitleri; yol yoksa çizilen kesit çizgisi.
+    pub(crate) fn crosses(&self, w: &Words) -> Result<Vec<Cross>, Fault> {
+        let terrain = self.current_terrain();
+        if let Some(r) = terrain.works() {
+            return Ok(road_sections(&r, w));
+        }
+        let c = terrain.charts()[1].clone().ok_or(Fault::Empty)?;
+        let line = |z: &[f64]| c.d.iter().zip(z).map(|(d, z)| [*d, *z]).collect();
+        let a = pegax_terrain::section::area(&c).unwrap_or_default();
+        Ok(vec![Cross { ground: line(&c.z), design: line(&c.reference), areas: [a.cut, a.fill, 0.0], ..Default::default() }])
+    }
+    /// Şablonlu en kesit paftaları; PDF ya da uzantısı DWG ise DWG. `path` yoksa yalnız sayılır.
+    pub(crate) fn plot_template(&self, job: &Job, path: Option<&Path>) -> Result<Output, TaskError> {
+        let (s, w) = (&job.settings, &job.words);
+        let Some(t) = s.template.as_deref().filter(|_| s.valid()) else { return Err(TaskError::new("invalid", "")) };
+        let list = crate::template::sections(self, t, w, job.utility.as_deref())?;
+        let Some(path) = path else {
+            let l = pegax_plot::template::layout(t, s, &list);
+            return Ok(Output { pages: l.pages, large: l.large, ..Default::default() });
+        };
+        let mut pdf = Pdf::default();
+        let l = if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("dwg")) {
+            let (pages, l) = pegax_plot::template::sheets(t, s, w, &pdf.font, &list);
+            let own = std::fs::canonicalize(&self.origin().path);
+            if own.is_ok_and(|p| std::fs::canonicalize(path).is_ok_and(|q| p == q)) {
+                return Err(TaskError::new("in_place", ""));
+            }
+            pegax_io::save(path, &crate::template::document(t, &pages, s.black)).map_err(|e| match e {
+                pegax_io::SaveError::Io(e) => TaskError::new("save_io", e),
+                pegax_io::SaveError::TooLarge => TaskError::new("too_large", ""),
+                pegax_io::SaveError::TooManyLayers(n) => TaskError::new("too_many_layers", n),
+            })?;
+            l
+        } else {
+            let l = pegax_plot::template::write(&mut pdf, t, s, w, &list);
+            let bytes = pdf.finish(&s.title);
+            pegax_io::replace(path, |f| std::io::Write::write_all(f, &bytes)).map_err(|e| TaskError::new("save_io", e))?;
+            l
+        };
+        Ok(Output { pages: l.pages, large: l.large, ..Default::default() })
     }
 
     pub fn plot_to(&self, job: &Job, path: &Path) -> Result<Output, PlotError> {
@@ -159,12 +196,16 @@ fn road_sections(r: &RoadWorks, w: &Words) -> Vec<Cross> {
         let mut names: Vec<String> =
             regions.iter().filter(|r| at >= r.from - 1e-6 && at <= r.to + 1e-6).map(|r| w.km(r.shown(at))).collect();
         names.dedup();
+        let stations = regions.iter().filter(|r| at >= r.from - 1e-6 && at <= r.to + 1e-6).map(|r| r.shown(at)).collect();
         Cross {
+            stations,
+            axis: Some(d.profile.z(at)),
             name: names.join(" = "),
             ground: c.ground,
             design: c.design,
             stripped: c.stripped,
             areas: [c.area.cut, c.area.fill, c.area.strip],
+            ..Default::default()
         }
     };
     r.works.table.rows.iter().map(one).collect()

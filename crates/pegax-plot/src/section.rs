@@ -59,6 +59,14 @@ pub struct Cross {
     pub stripped: Vec<[f64; 2]>,
     /// kazı, dolgu, sıyırma alanı, m²
     pub areas: [f64; 3],
+    /// yazılan istasyon; eşitlik yerinde iki tane. Yoksa `name` kullanılır
+    pub stations: Vec<f64>,
+    /// eksendeki proje kotu (kırmızı çizgi)
+    pub axis: Option<f64>,
+    /// eksendeki boru: akar kotu, iç ve dış çap
+    pub pipe: Option<[f64; 3]>,
+    /// şablonun öteki değişkenleri
+    pub extra: Vec<(&'static str, f64)>,
 }
 
 const GROUND: u32 = 0x2e7d32;

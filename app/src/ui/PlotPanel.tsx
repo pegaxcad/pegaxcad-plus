@@ -1,8 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { formatCount, formatNumber, locale, t, type MessageKey } from "../i18n";
-import { errorText, fileName, pickPdfPath, plot, showOutput, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings } from "./api";
+import { errorText, fileName, pickOutput, pickPdfPath, plot, showOutput, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings, type Template, type UtilitySettings } from "./api";
 import type { CanvasHandle } from "./Canvas";
 import { Check, Choice, Num, Text, PanelHead } from "./form";
+import { READY, useLibrary } from "./TemplateView";
 
 /** `pegax_plot::Settings::default` */
 export const PLOT_DEFAULTS: PlotSettings = {
@@ -50,9 +51,14 @@ interface Props {
   revision: number;
   results: unknown;
   onMessage(m: Message | null): void;
+  /** kanal kesitleri için altyapı ayarları */
+  utility: UtilitySettings | undefined;
+  /** şablon düzenleyicisi */
+  onTemplate(): void;
 }
 
-export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage }: Props) {
+export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage, utility, onTemplate }: Props) {
+  const [library] = useLibrary(open);
   const s = given ?? PLOT_DEFAULTS;
   const [view, setView] = useState<PlotJob["view"]>("plan");
   const [found, setFound] = useState<PlotOutput | null>(null);
@@ -64,7 +70,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
   const set = (c: Partial<PlotSettings>) => onChange({ ...s, ...c });
 
   const words = plotWords(system);
-  const job: PlotJob = { view, settings: { ...s, date: s.date || today() }, words, visible };
+  const job: PlotJob = { view, settings: { ...s, date: s.date || today() }, words, visible, ...(s.template?.kind === "sewer" && utility && { utility }) };
   const key = JSON.stringify(job);
 
   // önizleme: paftaların yeri ve sayısı
@@ -100,10 +106,12 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
     show: setView,
   }));
 
-  const write = async () => {
+  /** Kesitler şablonlu ise DWG olarak da yazılır. */
+  const write = async (dwg = false) => {
     let name = "";
     try {
-      const target = await pickPdfPath(path, t(`plotSuffix${capital(view)}` as MessageKey));
+      const suffix = t(`plotSuffix${capital(view)}` as MessageKey);
+      const target = await (dwg ? pickOutput(path, suffix, ["dwg"]) : pickPdfPath(path, suffix));
       if (!target) return;
       name = fileName(target);
       setWriting(true);
@@ -112,7 +120,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
       const text = [t("plotWritten", formatCount(r.pages))];
       if (r.large) text.push(t("plotLarge", formatCount(r.large)));
       onMessage({ kind: "done", title: t("saved", name), text: text.join(" ") });
-      if (show) await showOutput(target);
+      if (show && !dwg) await showOutput(target);
     } catch (e) {
       onMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {
@@ -123,16 +131,21 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
   const scale = (k: "scale" | "profileScale" | "profileHeight" | "crossScale") => (
     <Num label={t(`plot${capital(k)}` as MessageKey)} value={s[k]} min={1} max={1e6} list={SCALES} onChange={(v) => v && set({ [k]: v })} />
   );
+  // projedeki şablon kitaplıktakinden ayrı kalabilir: listede kendisi de durur
+  const same = (x: Template) => JSON.stringify(x) === JSON.stringify(s.template);
+  const known = [...READY, ...library.map((l) => l.template)];
+  const templates = s.template && !known.some(same) ? [s.template, ...known.filter((x) => x.name !== s.template!.name)] : known;
+  const template = s.template ? String(templates.findIndex(same)) : "";
   return (
     <aside className="terrain plot" hidden={!open} aria-label={t("plot")}>
       <PanelHead title={t("plot")} onClose={onClose} />
       <div className="tabs" role="group" aria-label={t("plotView")}>
         {VIEWS.map((v) => <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>{t(`plot${capital(v)}` as MessageKey)}</button>)}
       </div>
-      <div className="pair">
+      {!(view === "cross" && s.template) && <div className="pair">
         <Choice label={t("plotPaper")} value={s.paper} options={PAPERS.map((p) => [p, p] as const)} onChange={(paper) => set({ paper })} />
         <Choice label={t("plotDirection")} value={s.landscape ? "1" : "0"} options={[["1", t("plotLandscape")], ["0", t("plotPortrait")]]} onChange={(v) => set({ landscape: v === "1" })} />
-      </div>
+      </div>}
       {view === "plan" && (
         <>
           <div className="pair">
@@ -157,7 +170,15 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
         </>
       )}
       {view === "profile" && <div className="pair">{scale("profileScale")}{scale("profileHeight")}</div>}
-      {view === "cross" && scale("crossScale")}
+      {view === "cross" && (
+        <>
+          <Choice label={t("plotTemplate")} value={template} options={[["", t("plotTemplateNone")], ...templates.map((x, i) => [String(i), x.name] as [string, string])]}
+            onChange={(v) => set({ template: v === "" ? null : templates[Number(v)] })} />
+          {!s.template && scale("crossScale")}
+          {s.template && <p className="hint">{t("plotTemplateHint", s.template.paper, String(s.template.scale))}</p>}
+          <div className="tools"><button onClick={onTemplate}>{t("plotTemplateEdit")}</button></div>
+        </>
+      )}
       {view !== "plan" && <p className="hint">{t("plotSectionHint")}</p>}
       {fault ? <p className="warn" role="status">{fault}</p> : found && <p role="status">{t("plotPages", formatCount(found.pages))}{found.large > 0 && ` ${t("plotLarge", formatCount(found.large))}`}</p>}
       <h2>{t("plotTitles")}</h2>
@@ -165,6 +186,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
       <Text label={word("date")} value={s.date} placeholder={today()} onChange={(date) => set({ date })} />
       <div className="tools">
         <button className="primary" disabled={writing || !found} onClick={() => void write()}>{t("plotWrite")}</button>
+        {view === "cross" && s.template && <button disabled={writing || !found} title={t("plotWriteDwgTitle")} onClick={() => void write(true)}>{t("plotWriteDwg")}</button>}
       </div>
       <Check label={t("plotShow")} title={t("plotShowTitle")} value={show} onChange={(v) => (setShow(v), localStorage.setItem("ciktiyiAc", v ? "1" : "0"))} />
     </aside>

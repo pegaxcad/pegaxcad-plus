@@ -52,6 +52,9 @@ pub struct Settings {
     pub profile_scale: f64,
     pub profile_height: f64,
     pub cross_scale: f64,
+    /// en kesit şablonu, bütünüyle: kitaplıktaki değişse de projenin paftası aynı kalır
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub template: Option<Box<crate::Template>>,
     /// antet
     pub project: String,
     pub title: String,
@@ -79,6 +82,7 @@ impl Default for Settings {
             profile_scale: 1000.0,
             profile_height: 100.0,
             cross_scale: 200.0,
+            template: None,
             project: none(),
             title: none(),
             owner: none(),
@@ -94,6 +98,7 @@ impl Settings {
     pub fn valid(&self) -> bool {
         [self.scale, self.profile_scale, self.profile_height, self.cross_scale].iter().all(|s| (1.0..=1e6).contains(s))
             && (0.0..=5.0).contains(&self.line_width)
+            && self.template.as_ref().is_none_or(|t| t.valid())
             && self.center.is_none_or(|c| c.iter().all(|v| v.is_finite()))
     }
     /// Kâğıdın eni ve boyu, mm.

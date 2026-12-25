@@ -44,6 +44,15 @@ fn modules() -> Modules {
     let plot = json!({
         "paper": "A1", "landscape": false, "scale": 500.0, "split": "grid", "center": [1.0 / 3.0, 2.5], "grid": false, "pointLabels": true,
         "black": true, "terrain": false, "key": false, "lineWidth": 0.25, "profileScale": 2000.0, "profileHeight": 200.0, "crossScale": 100.0,
+        "template": {
+            "name": "Müşteri A", "kind": "road", "version": 3, "paper": "A3", "landscape": true, "scale": 100.0, "title": "km {KM}", "note": "Ölçek {OLCEK}",
+            "boxes": ["KAZI A = {KAZI_ALANI} m²"], "ground": true, "design": true, "hatch": false, "slopes": true, "feet": false, "decimal": ",",
+            "bands": [{
+                "title": "Zemin kotu", "value": "{ZEMIN_KOTU}", "format": "0.00", "feet": true, "text": 2.0, "vertical": true, "height": 11.0, "layer": "KESIT_BANT",
+                "breaks": true, "toes": false, "ground": true, "every": 5.0,
+            }],
+            "block": { "size": [180.0, 20.0], "lines": [[[0.0, 0.0], [180.0, 0.0]]], "texts": [[[1.0, 2.0], "{PAFTA_NO}", 2.5, 0.0]] },
+        },
         "project": "İş", "title": "Vaziyet", "owner": "İdare", "drawn": "A", "checked": "B", "approved": "C", "date": "1.2.2026"
     });
     let survey = json!({
