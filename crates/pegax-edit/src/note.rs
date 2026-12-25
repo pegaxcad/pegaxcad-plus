@@ -400,6 +400,9 @@ pub struct Tables {
     pub dims: Vec<DimStyle>,
     pub labels: Vec<LabelStyle>,
     pub auto: Vec<Auto>,
+    /// çizimin ölçeği, 1:N: kâğıtta mm verilen boylar çizime bununla geçer
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scale: Option<f64>,
 }
 
 type Level = Arc<dyn Fn(P2) -> Option<f64> + Send + Sync>;

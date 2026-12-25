@@ -83,6 +83,15 @@ cargo test -p pegax-edit --test not && cargo test -p pegax-project --test not &&
 ```
 Sonuçlar: [docs/adim-6.md](docs/adim-6.md).
 
+### Şartname Adım 7 (harita nesneleri, veri alışverişi, ölçme, koordinat)
+```bash
+cd app && npm run build && npm run test:adim7
+```
+```bash
+cargo test -p pegax-project -p pegax-survey -p pegax-crs -p pegax-exchange
+```
+Sonuçlar: [docs/adim-7.md](docs/adim-7.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

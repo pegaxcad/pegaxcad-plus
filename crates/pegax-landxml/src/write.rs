@@ -25,6 +25,26 @@ pub struct Route<'a> {
     pub sections: &'a mut dyn Iterator<Item = CrossSection>,
 }
 
+/// Nokta listesi: ad, [sağa, yukarı, kot], kod.
+pub fn write_points(out: &mut impl Write, stamp: [&str; 2], points: &[(&str, [f64; 3], &str)]) -> Result<usize> {
+    header(out, stamp, "")?;
+    out.write_all(b"  <CgPoints>\n")?;
+    for (name, [x, y, z], code) in points {
+        let mut s = format!("    <CgPoint name=\"{}\"", escape(name));
+        if !code.is_empty() {
+            let _ = write!(s, " code=\"{}\"", escape(code));
+        }
+        let _ = write!(s, ">{y} {x}");
+        if z.is_finite() {
+            let _ = write!(s, " {z}");
+        }
+        s.push_str("</CgPoint>\n");
+        out.write_all(s.as_bytes())?;
+    }
+    out.write_all(b"  </CgPoints>\n</LandXML>\n")?;
+    Ok(points.len())
+}
+
 /// `date`, `time`: "2026-01-31", "13:05:00". Yazılan üçgen ve güzergâh elemanı sayısını verir.
 pub fn write(out: &mut impl Write, [date, time]: [&str; 2], surfaces: &[(&str, &TinModel)], routes: &mut [Route]) -> Result<usize> {
     header(out, [date, time], "")?;

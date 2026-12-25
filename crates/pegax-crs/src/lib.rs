@@ -4,11 +4,15 @@
 //! birimli ~4000 sistemlik kütüphane (`kaynak/data/crslib.bin`; [`library`], [`proj`]). Coğrafi koordinat WGS84 enlem ve
 //! boylamdır (derece), ızgara koordinatı sağa (doğu) ve yukarı (kuzey) değerdir (m).
 
+pub mod area;
+pub mod datum;
 pub mod library;
 pub mod proj;
 pub mod tm;
+mod wkt;
 
-pub use library::{library, Def};
+pub use library::{library, Def, Helmert};
+pub use wkt::GEOGRAPHIC as WGS84_WKT;
 
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
@@ -20,6 +24,8 @@ pub struct Crs {
     pub epsg: i32,
     pub name: String,
     kind: Kind,
+    /// kütüphanedekinin yerine seçilen datum dönüşümü
+    shift: Option<Helmert>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -30,7 +36,8 @@ enum Kind {
 
 /// ITRF96 TM27…TM45, sonra WGS84 UTM 1N…60N, 1S…60S. Sıra Kotlin'deki `Crs.list` ile aynıdır.
 pub fn builtin() -> Vec<Crs> {
-    let tm = |name: String, epsg: i32, cm: f64, k0: f64, fn_: f64| Crs { epsg, name, kind: Kind::Builtin(Tm::new(cm, k0, fn_)) };
+    let tm =
+        |name: String, epsg: i32, cm: f64, k0: f64, fn_: f64| Crs { epsg, name, kind: Kind::Builtin(Tm::new(cm, k0, fn_)), shift: None };
     let turef = (0..7).map(|k| tm(format!("ITRF96 TM{}", 27 + 3 * k), 5253 + k, (27 + 3 * k) as f64, 1.0, 0.0));
     let utm = |south: bool| {
         (1..=60).map(move |z| {
@@ -47,7 +54,7 @@ pub fn systems() -> &'static [Crs] {
     ALL.get_or_init(|| {
         let mut out = builtin();
         let have: HashSet<i32> = out.iter().map(|c| c.epsg).collect();
-        let of = |d: &'static Def| Crs { epsg: d.epsg, name: d.name.clone(), kind: Kind::Library(d) };
+        let of = |d: &'static Def| Crs { epsg: d.epsg, name: d.name.clone(), kind: Kind::Library(d), shift: None };
         out.extend(library().iter().filter(|d| !have.contains(&d.epsg)).map(of));
         out
     })
@@ -60,6 +67,31 @@ pub fn by_epsg(epsg: i32) -> Option<&'static Crs> {
 }
 
 impl Crs {
+    /// Datumu WGS84'e verilen parametrelerle bağlanan aynı sistem. WGS84'ün kendisinde (yerleşik sistemler) etkisizdir.
+    pub fn with_shift(&self, h: Helmert) -> Crs {
+        Crs { shift: Some(h), ..self.clone() }
+    }
+    /// Geçerli datum dönüşümü; WGS84 ile aynı sayılan datumda yoktur.
+    pub fn shift(&self) -> Option<&Helmert> {
+        let own = match self.kind {
+            Kind::Library(d) => self.shift.as_ref().or(d.helmert.as_ref()),
+            Kind::Builtin(_) => None,
+        };
+        own.filter(|h| !h.is_null())
+    }
+    /// Sistemin kendi datumunda enlem ve boylam (derece).
+    pub fn own_place(&self, e: f64, n: f64) -> [f64; 2] {
+        match &self.kind {
+            Kind::Builtin(t) => t.inverse(e, n),
+            Kind::Library(d) => d.local(e, n),
+        }
+    }
+    pub(crate) fn ellipsoid(&self) -> (f64, f64) {
+        match &self.kind {
+            Kind::Builtin(_) => library::WGS84,
+            Kind::Library(d) => (d.a, d.rf),
+        }
+    }
     /// EPSG kaydı (alan, datum). WGS84 UTM dilimleri kütüphanede yoktur.
     pub fn def(&self) -> Option<&'static Def> {
         match self.kind {
@@ -79,14 +111,14 @@ impl Crs {
     pub fn forward(&self, lat: f64, lon: f64) -> [f64; 2] {
         match &self.kind {
             Kind::Builtin(t) => t.forward(lat, lon),
-            Kind::Library(d) => d.forward(lat, lon),
+            Kind::Library(d) => d.forward_by(self.shift.as_ref().or(d.helmert.as_ref()), lat, lon),
         }
     }
     /// (doğu, kuzey) → [enlem, boylam]
     pub fn inverse(&self, e: f64, n: f64) -> [f64; 2] {
         match &self.kind {
             Kind::Builtin(t) => t.inverse(e, n),
-            Kind::Library(d) => d.inverse(e, n),
+            Kind::Library(d) => d.inverse_by(self.shift.as_ref().or(d.helmert.as_ref()), e, n),
         }
     }
     /// Grid kuzeyinin coğrafi kuzeyden saat yönünde farkı (yakınsama açısı), radyan.

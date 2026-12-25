@@ -7,10 +7,10 @@ use pegax_geom::math::{atan2, cos, sin, to_degrees, to_radians};
 use pegax_geom::{Affine, Nurbs};
 use pegax_model::color::aci;
 use pegax_model::document::BY_BLOCK;
-use pegax_model::export::{block_name, det, java_order, sym_name, Color, Ent, Model, Shape, Space, Text};
+use pegax_model::export::{block_name, det, java_order, sym_name, Color, Ent, Model, Shape, Space, Text, POINT_FIELDS};
 use pegax_model::hatch::Hatch;
 use pegax_model::text::{eq_ignore_case, sym_key};
-use pegax_model::{Kind, LineTypeRecord, NameId, TextStyle};
+use pegax_model::{EntityTable, Kind, LineTypeRecord, NameId, TextStyle};
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -1072,7 +1072,8 @@ fn attribute_tag(s: &str) -> String {
 /// Genişletilmiş verisi yazılacak uygulamalar; yoksa dosya hakeminkiyle aynı kalır.
 fn apps(m: &Model) -> Vec<(u64, &'static str)> {
     let mut out = vec![];
-    if [&m.doc.entities, &m.doc.block_entities].iter().any(|t| t.has_own()) {
+    let named = |t: &&EntityTable| m.curves && t.iter().any(|e| e.kind() == Kind::Point && e.str(0).or(e.str(1)).is_some());
+    if [&m.doc.entities, &m.doc.block_entities].iter().any(|t| t.has_own() || named(t)) {
         out.push((ids::APPID_OWN, "PEGAXCAD"));
     }
     if m.layers.iter().any(|l| l.more.transparency > 0) {
@@ -1103,7 +1104,8 @@ fn short_text(s: &str) -> Vec<u8> {
 /// R2000'de alanı olmayan saydamlık ve kullanıcı alanları, programın kendi genişletilmiş verisinde.
 fn own_data(e: &Ent) -> Vec<(u64, Vec<u8>)> {
     let mut v = e.transparency.map_or(vec![], |t| long(opacity(t)));
-    for (k, x) in e.data {
+    let names = e.point.into_iter().flat_map(|i| POINT_FIELDS.into_iter().zip([i.name, i.code])).filter(|f| !f.1.is_empty());
+    for (k, x) in names.chain(e.data.iter().map(|(k, x)| (k.as_str(), x.as_str()))) {
         let t = short_text(&format!("{k}={x}"));
         // bir nesnenin genişletilmiş verisi 16 KB'ı aşamaz
         if v.len() + t.len() > 16_000 {

@@ -107,8 +107,11 @@ impl Editor {
         if old == t {
             return Err(Fault::Nothing);
         }
-        let dim =
-            |n: &str| old.dims.iter().find(|s| s.name == n) != t.dims.iter().find(|s| s.name == n) || old.dims.first() != t.dims.first();
+        let dim = |n: &str| {
+            old.dims.iter().find(|s| s.name == n) != t.dims.iter().find(|s| s.name == n)
+                || old.dims.first() != t.dims.first()
+                || old.scale != t.scale
+        };
         let changed: BTreeSet<String> = t
             .dims
             .iter()

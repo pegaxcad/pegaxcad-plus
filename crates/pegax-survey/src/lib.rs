@@ -43,6 +43,28 @@ pub fn mean_angle(a: &[f64]) -> f64 {
     let first = a[0];
     (first + a.iter().map(|v| wrap(v - first)).sum::<f64>() / a.len() as f64).rem_euclid(TAU)
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Encoding {
+    Utf8,
+    Windows1254,
+}
+/// Dosyanın kodlaması: UTF-8 olarak okunabiliyorsa o, değilse Windows Türkçe.
+pub fn encoding(bytes: &[u8]) -> Encoding {
+    if std::str::from_utf8(bytes).is_ok() {
+        Encoding::Utf8
+    } else {
+        Encoding::Windows1254
+    }
+}
+/// Seçilen kodlamayla; seçilmezse tahminle.
+pub fn decode_as(bytes: &[u8], e: Option<Encoding>) -> String {
+    let e = match e.unwrap_or_else(|| encoding(bytes)) {
+        Encoding::Utf8 => encoding_rs::UTF_8,
+        Encoding::Windows1254 => encoding_rs::WINDOWS_1254,
+    };
+    e.decode(bytes).0.into_owned()
+}
 /// Dosyadaki metin: UTF-8, değilse Windows Türkçe (CP1254).
 pub fn decode(bytes: &[u8]) -> String {
     match std::str::from_utf8(bytes) {

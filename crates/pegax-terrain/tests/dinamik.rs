@@ -1,7 +1,7 @@
 //! Arazi çalışması gerçek çizimlerde: kaynaklar, zincirin yalnız etkilenen kısmının hesaplanması, sonuçların tutarlılığı.
 
 use pegax_model::document::{Common, Document, Kind, NameId};
-use pegax_terrain::{Reference, Settings, Source, Terrain};
+use pegax_terrain::{Reference, Settings, Shade, Source, Terrain};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -49,6 +49,24 @@ fn only_affected_results_change() {
     s.show_triangles = true;
     t.update(&s);
     assert_eq!(t.overlay().segment_count(), n + 981 + 529 + 1 - 2, "Euler: kenar = üçgen + köşe − 1 (tek parça, deliksiz yüzey)");
+    // boyama: yalnız bindirme; sınıfların alanı yüzeyin alanıdır ve dolgular onlarla aynıdır
+    for shade in [Shade::Slope, Shade::Aspect] {
+        s.shade = shade;
+        let r = t.update(&s);
+        let i = r.surface.unwrap();
+        let areas = if shade == Shade::Slope { i.slope_areas.to_vec() } else { i.aspect_areas.to_vec() };
+        assert!(r.overlay_changed && (areas.iter().sum::<f64>() - i.area).abs() < 1e-6 * i.area);
+        let d = t.overlay();
+        for (k, a) in areas.iter().enumerate() {
+            let tris = d.fills.iter().filter(|f| f.layer == 5 + k as u32).flat_map(|f| &f.tris);
+            let sum: f64 =
+                tris.map(|t| t.map(f64::from)).map(|[a, b, c, d, e, f]| ((c - a) * (f - b) - (e - a) * (d - b)).abs() / 2.0).sum();
+            assert!((sum - a).abs() < 1e-3 * i.area, "{shade:?} {k}: {sum} ≠ {a}");
+        }
+    }
+    s.shade = Shade::None;
+    t.update(&s);
+    assert!(t.overlay().fills.is_empty());
     s.quality = true;
     let q = t.update(&s).quality.unwrap();
     assert!(q.thin > 0 && !t.overlay().fills[0].tris.is_empty());

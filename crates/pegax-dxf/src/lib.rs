@@ -1,10 +1,12 @@
-//! DXF okuma: metin → kayıtlar ([`record`]) → [`pegax_model::Document`] ([`reader`]).
+//! DXF okuma ve yazma ([`write`](mod@write)): metin → kayıtlar ([`record`]) → [`pegax_model::Document`] ([`reader`]).
 //! Şartname: `kaynak/kotlin/DxfParser.kt`.
 
 mod num;
 mod reader;
 mod record;
+pub mod write;
 
+pub use num::fixed6;
 pub use record::{extra, Builder, Sink};
 
 use pegax_model::Document;

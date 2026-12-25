@@ -108,7 +108,8 @@ impl Editor {
     }
     pub fn dim_style(&self, name: &str) -> DimStyle {
         let list = &self.tables.dims;
-        list.iter().find(|s| s.name == name).or(list.first()).cloned().unwrap_or_default()
+        let plain = || DimStyle { scale: self.drawing_scale(), ..Default::default() };
+        list.iter().find(|s| s.name == name).or(list.first()).cloned().unwrap_or_else(plain)
     }
 
     /// `p`'deki nesne ve oradaki yeri: köşe, orta ve merkez, çizginin herhangi bir yerinden önce gelir.
@@ -575,12 +576,7 @@ fn turned(n: &mut Note, t: &Affine) {
     match &mut n.shape {
         Shape::Linear { angle } => *angle = if mirrored { deg - *angle } else { *angle + deg }.rem_euclid(180.0),
         Shape::Symbol { angle, .. } if !mirrored => *angle += deg,
-        Shape::Table { angle, widths, .. } => {
-            if !mirrored {
-                *angle += deg;
-            }
-            widths.iter_mut().for_each(|w| *w *= scale);
-        }
+        Shape::Table { angle, .. } if !mirrored => *angle += deg,
         // aynada yayın başı ile sonu yer değiştirir
         Shape::ArcLength if mirrored => {
             n.points.swap(1, 2);
@@ -588,8 +584,15 @@ fn turned(n: &mut Note, t: &Affine) {
         }
         _ => {}
     }
-    if (scale - 1.0).abs() > 1e-12 {
-        n.height = n.height.map(|h| h * scale);
+    sized(n, scale);
+}
+/// Notun boyu `k` katına çıkar.
+pub(crate) fn sized(n: &mut Note, k: f64) {
+    if (k - 1.0).abs() > 1e-12 {
+        n.height = n.height.map(|h| h * k);
+        if let Shape::Table { widths, .. } = &mut n.shape {
+            widths.iter_mut().for_each(|w| *w *= k);
+        }
     }
 }
 /// Sütunların yazıya yeten eni.

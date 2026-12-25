@@ -18,6 +18,7 @@ fn layouts_are_guessed() {
         ("1,4204000.5,465000.12,101.2,yol\n2,4204001,465001,,\n", Comma, vec![Name, North, East, Z, Code], 0),
         ("1;465000,12;4204000,5;101,2\n", Semicolon, vec![Name, East, North, Z], 0),
         ("Nokta No;Yukarı (X);Sağa (Y);Kot;Açıklama\n1;4204000,5;465000,12;101,2;yol\n", Semicolon, vec![Name, North, East, Z, Code], 1),
+        ("No;Y;X;Kot;Kod;Açıklama\n1;465000,12;4204000,5;101,2;AG;ince\n", Semicolon, vec![Name, East, North, Z, Code, Note], 1),
         ("465000.12\t4204000.5\t101.2\n", Tab, vec![East, North, Z], 0),
         ("Ad,Enlem,Boylam,Ellipsoidal Height\nG1,39.5,32.25,1000.1\n", Comma, vec![Name, Lat, Lon, Height], 1),
         ("G1;39°30'0.5\";32°15'0\";1000.1\n", Semicolon, vec![Name, Lat, Lon, Height], 0),

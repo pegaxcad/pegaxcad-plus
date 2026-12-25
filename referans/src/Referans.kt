@@ -25,6 +25,7 @@ fun main(args: Array<String>) {
     if (args.firstOrNull() == "--koordinat") return koordinat(args.drop(1))
     if (args.firstOrNull() == "--yol") return yol(args[1])
     if (args.firstOrNull() == "--landxml") return landxml(args.drop(1))
+    if (args.firstOrNull() == "--kml") return args.drop(2).forEach { File(args[1], File(it).name + ".kml.dxf").writeText(KmlReader(File(it).readBytes(), 30.0).toDxf()) }
     if (args.firstOrNull() == "--yuzey") return yuzey(args.drop(1))
     require(args.size >= 2) { "kullanım: <çıktı klasörü> <dosya>…" }
     val out = File(args[0]).apply { mkdirs() }
@@ -34,6 +35,7 @@ fun main(args: Array<String>) {
         if (f.name.endsWith(".rust.ncz")) continue   // Rust'ın yazdığı NCZ: yalnız okunur
         val ad = f.name + ".r2000.dwg"; val dwg = DwgWriter2000(model(b)).write()
         File(out, ad).writeBytes(dwg)
+        File(out, f.name + ".r2000.dxf").outputStream().use { model(b).writeDxf(it) }
         if (!eskiDwg(b)) cevir(out, ad, dwg)
     }
 }

@@ -7,14 +7,14 @@ export type Tool =
   | "move" | "copy" | "rotate" | "scale" | "mirror" | "stretch" | "align" | "array" | "pline"
   | "mtext" | "dim" | "leader" | "leg" | "symbol" | "table" | "insert" | "define" | "attribute" | "pin"
   | "offset" | "parallel" | "trim" | "extend" | "corner" | "fillet" | "chamfer" | "split" | "break" | "addVertex" | "above" | "match" | "paste"
-  | "measure" | "area" | "azimuth" | "identify"
+  | "measure" | "area" | "azimuth" | "identify" | "angle" | "around"
   | "fenceRect" | "fencePolygon" | "fenceCircle" | "fenceObject" | "fenceLine" | "fenceMove" | "fenceCopy";
 /** köşe köşe çizilenler */
-export const PATHS: readonly Tool[] = ["segment", "line", "polygon", "measure", "area", "azimuth", "fencePolygon", "fenceLine"];
+export const PATHS: readonly Tool[] = ["segment", "line", "polygon", "measure", "area", "azimuth", "angle", "fencePolygon", "fenceLine"];
 /** yanında uzaklık–açı kutuları çıkanlar */
 export const BOXED: readonly Tool[] = [...PATHS, "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "move", "copy", "mirror", "stretch", "align", "fenceRect", "fenceCircle", "fenceMove", "fenceCopy", "paste", "point", "text", "identify", "mtext", "dim", "leader", "leg", "symbol", "table", "insert", "define", "attribute", "pin"];
 /** çizime nesne eklemeyenler */
-export const MEASURES: readonly Tool[] = ["measure", "area", "azimuth", "identify"];
+export const MEASURES: readonly Tool[] = ["measure", "area", "azimuth", "identify", "angle", "around"];
 export const DRAWS: readonly Tool[] = ["segment", "line", "polygon", "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "point", "text"];
 /** önce nesne seçimi isteyenler */
 export const ON_SELECTION: readonly Tool[] = ["move", "copy", "rotate", "scale", "mirror", "stretch", "align", "array", "pline", "define"];
@@ -36,6 +36,7 @@ export const LETTERS = {
   through: "nt", erase: "se", current: "kl", reference: "rr", resize: "ös", series: "da",
   rows: "dr", polar: "kp", along: "ya",
   smart: "ou", aligned: "ig", rotated: "öw", angular: "an", arcLength: "be", radial: "rr", diametral: "çm", ordinate: "kq", baseline: "ts", chain: "zc", dropLeg: "kr",
+  plus: "eb", minus: "çs", lines: "dl",
   level: "kl", slope: "es", station: "nc", flip: "af", aimed: "dt", relative: "gr", tie: "bi",
   reverse: "tr", decurve: "dd", width: "gw", clean: "çu", open: "ao", join: "bj", origin: "bo", toExtend: "ue", toTrim: "kt",
 } as const;
@@ -50,6 +51,8 @@ export const WAYS: Partial<Record<Tool, readonly OptionId[]>> = {
   array: ["rows", "polar", "along"],
   dim: ["smart", "horizontal", "vertical", "aligned", "rotated", "angular", "arcLength", "radial", "diametral", "ordinate", "baseline", "chain"],
   symbol: ["level", "slope", "station"],
+  angle: ["three", "lines"],
+  area: ["corners", "object"],
 };
 /** Aracın açılıp kapanan seçenekleri. */
 export const SWITCHES: Partial<Record<Tool, readonly OptionId[]>> = {

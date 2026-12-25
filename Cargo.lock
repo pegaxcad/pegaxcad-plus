@@ -2136,6 +2136,7 @@ dependencies = [
  "pegax-crs",
  "pegax-dwg",
  "pegax-dxf",
+ "pegax-exchange",
  "pegax-geoid",
  "pegax-geom",
  "pegax-io",
@@ -2179,6 +2180,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pegax-exchange"
+version = "0.1.0"
+dependencies = [
+ "encoding_rs",
+ "miniz_oxide 0.9.1",
+ "quick-xml",
+ "serde_json",
+]
+
+[[package]]
 name = "pegax-geoid"
 version = "0.1.0"
 dependencies = [
@@ -2202,8 +2213,10 @@ name = "pegax-io"
 version = "0.1.0"
 dependencies = [
  "memmap2",
+ "pegax-crs",
  "pegax-dwg",
  "pegax-dxf",
+ "pegax-exchange",
  "pegax-landxml",
  "pegax-model",
  "pegax-ncz",
@@ -2273,6 +2286,7 @@ dependencies = [
  "pegax-calc",
  "pegax-crs",
  "pegax-edit",
+ "pegax-exchange",
  "pegax-geoid",
  "pegax-geom",
  "pegax-io",

@@ -18,3 +18,5 @@ pegax-dxf.workspace = true
 pegax-dwg.workspace = true
 pegax-ncz.workspace = true
 memmap2.workspace = true
+pegax-crs.workspace = true
+pegax-exchange.workspace = true

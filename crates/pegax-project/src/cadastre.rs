@@ -404,7 +404,11 @@ impl Work {
         let mut land = Land { editor: &e, arcs: Arcs::default() };
         let parcels = land.parcels(&s.parcels, &s.names, s.network)?;
         let (gone, added, answer) = match job {
-            Job::List { .. } => (vec![], vec![], list(&parcels, &s)),
+            Job::List { .. } => {
+                let mut answer = list(&parcels, &s);
+                answer["flaws"] = json!(flaws(&parcels));
+                (vec![], vec![], answer)
+            }
             Job::Split { at, line, near, way, by, sizes, draw, .. } => {
                 let p = holding(&parcels, at)?;
                 let line = line.unwrap_or_else(|| edge(&p.shape, at, near));
@@ -618,13 +622,108 @@ fn list(parcels: &[Parcel], s: &Settings) -> Value {
             let title = known.get(&p.name).map(|t| t.area);
             // tapu alanı 0,01 m²'ye yuvarlıdır
             let ok = title.map(|t| t >= range[0] - 0.005 && t <= range[1] + 0.005);
-            json!({ "name": p.name, "named": p.named, "area": p.area, "title": title, "range": range, "ok": ok, "at": p.shape.label() })
+            json!({ "name": p.name, "named": p.named, "area": p.area, "round": round(&p.shape), "title": title, "range": range, "ok": ok, "at": p.shape.label() })
         })
         .collect();
     let names: HashSet<&str> = parcels.iter().map(|p| &p.name[..]).collect();
     let mut unknown: Vec<&String> = known.keys().filter(|n| !names.contains(&n[..])).collect();
     unknown.sort();
     json!({ "rows": rows, "count": parcels.len(), "area": parcels.iter().map(|p| p.area).sum::<f64>(), "bad": bad, "unknown": unknown })
+}
+
+/// Çevre, adalar dahil; yay kirişlerle.
+fn round(s: &Shape) -> f64 {
+    s.0.iter().flat_map(|r| r.iter().zip(r.iter().cycle().skip(1))).map(|(a, b)| hypot(b[0] - a[0], b[1] - a[1])).sum()
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Flaw {
+    /// komşuların arasında kalan boşluk; değilse bindirme
+    gap: bool,
+    area: f64,
+    at: P2,
+    names: Vec<String>,
+    rings: Vec<Vec<P2>>,
+}
+
+/// Noktanın halkanın kenarlarına uzaklığı.
+fn to_ring(r: &[P2], p: P2) -> f64 {
+    let ends = r.iter().zip(r.iter().cycle().skip(1));
+    ends.map(|(a, b)| {
+        let d = [b[0] - a[0], b[1] - a[1]];
+        let l = d[0] * d[0] + d[1] * d[1];
+        let t = if l > 0.0 { (((p[0] - a[0]) * d[0] + (p[1] - a[1]) * d[1]) / l).clamp(0.0, 1.0) } else { 0.0 };
+        hypot(a[0] + t * d[0] - p[0], a[1] + t * d[1] - p[1])
+    })
+    .fold(f64::INFINITY, f64::min)
+}
+
+/// Dış sınıra yalnız bir köşede değen boşluklar: sınır o köşeden iki kez geçer, aradaki halka ters yönlüdür.
+fn pockets(r: &[P2]) -> Vec<Vec<P2>> {
+    let bits = |p: &P2| [p[0].to_bits(), p[1].to_bits()];
+    let turn = polygon_area(r) > 0.0;
+    let mut out = vec![];
+    let mut path: Vec<P2> = vec![];
+    let mut at: HashMap<[u64; 2], usize> = HashMap::new();
+    for p in r {
+        if let Some(k) = at.get(&bits(p)).copied() {
+            let ring: Vec<P2> = path.drain(k..).collect();
+            for q in &ring {
+                at.remove(&bits(q));
+            }
+            if (polygon_area(&ring) > 0.0) != turn {
+                out.push(ring);
+            }
+        }
+        at.insert(bits(p), path.len());
+        path.push(*p);
+    }
+    out
+}
+
+/// Parsellerin topolojisi: ikisinin de saydığı alan ve hiçbirinin saymadığı, çevresi kapalı alan. Alanın eşdeğer kalınlığı
+/// (2·alan / çevre) çizim toleransını aşmıyorsa sayı yuvarlamasıdır.
+fn flaws(parcels: &[Parcel]) -> Vec<Flaw> {
+    let thick = |s: &Shape| s.area() * 2.0 > TOL * round(s);
+    let boxes: Vec<Box4> = parcels.iter().map(|p| p.shape.bounds()).collect();
+    let mut out = vec![];
+    let mut left = VERTICES;
+    let mut keep = |gap: bool, s: &Shape, names: Vec<String>| {
+        let s = std::slice::from_ref(s);
+        out.push(Flaw { gap, area: total(s), at: s[0].label(), names, rings: outline(s, &mut left) });
+    };
+    for (a, b) in meets(&boxes, &boxes) {
+        if a < b {
+            let both = common(&parcels[a].shape, &parcels[b].shape);
+            both.iter().filter(|s| thick(s)).for_each(|s| keep(false, s, vec![parcels[a].name.clone(), parcels[b].name.clone()]));
+        }
+    }
+    let shapes: Vec<Shape> = parcels.iter().map(|p| p.shape.clone()).collect();
+    let united = overlay(&shapes, &[], Op::Union);
+    let holes = united.iter().flat_map(|s| s.0[1..].iter().cloned().chain(pockets(&s.0[0])));
+    for hole in holes {
+        let Some(s) = Shape::new(vec![hole]).filter(thick) else { continue };
+        let b = s.bounds();
+        let wide = [b[0] - TOL, b[1] - TOL, b[2] + TOL, b[3] + TOL];
+        let hole = &s.0[0];
+        // yalnız köşesiyle değen parsel komşu değildir: ortak kenarın iki ucu vardır
+        let shares = |r: &[P2]| {
+            let mut ends: Vec<P2> = hole.iter().filter(|p| to_ring(r, **p) <= TOL).copied().collect();
+            for p in r.iter().filter(|p| to_ring(hole, **p) <= TOL) {
+                if ends.iter().all(|q| hypot(p[0] - q[0], p[1] - q[1]) > 2.0 * TOL) {
+                    ends.push(*p);
+                }
+            }
+            ends.len() > 1
+        };
+        let near = parcels.iter().zip(&boxes).filter(|(p, k)| !apart(k, &wide) && p.shape.0.iter().any(|r| shares(r)));
+        let names = near.map(|(p, _)| p.name.clone()).collect();
+        keep(true, &s, names);
+    }
+    out.sort_by(|a, b| b.area.total_cmp(&a.area));
+    out.truncate(ROWS);
+    out
 }
 
 fn arranged(land: &mut Land, parcels: &[Parcel], s: &Settings, draw: Option<&str>) -> Result<(Value, Vec<Entity>), TaskError> {

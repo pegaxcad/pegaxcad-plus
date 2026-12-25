@@ -101,6 +101,13 @@ export function parseAngle(text: string): number {
 
 /** `a`'dan `b`'ye semt, grad: kuzeyden saat yönünde. */
 export const azimuth = (a: P2, b: P2) => ((Math.atan2(b[0] - a[0], b[1] - a[1]) / Math.PI) * 200 + 400) % 400;
+/** `o` köşesinde `a`'dan `b`'ye saat yönünde açı, grad. */
+export const turnAt = (o: P2, a: P2, b: P2) => (azimuth(o, b) - azimuth(o, a) + 400) % 400;
+/** `a`–`b` ve `c`–`d` doğrularının arasındaki küçük açı, grad. */
+export const lineAngle = (a: P2, b: P2, c: P2, d: P2) => {
+  const g = Math.abs(azimuth(a, b) - azimuth(c, d)) % 200;
+  return Math.min(g, 200 - g);
+};
 export const distance = (a: readonly number[], b: readonly number[]) => Math.hypot(b[0] - a[0], b[1] - a[1]);
 
 /** Son parçanın çıkış doğrultusuna teğet yayın kabarıklığı; önceki parça yoksa 0. */

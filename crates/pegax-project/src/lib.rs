@@ -5,8 +5,10 @@
 
 mod aim;
 mod cadastre;
+pub mod exchange;
 mod junction;
 mod layers;
+pub mod measure;
 mod notes;
 mod output;
 pub mod recovery;
@@ -100,7 +102,7 @@ pub struct Origin {
 impl Origin {
     /// Çizimi okur ve özetini çıkarır.
     pub fn read(path: &Path) -> Result<(Document, Stamp), pegax_io::Error> {
-        pegax_io::with_bytes(path, |b| Ok((pegax_io::read(b)?, Stamp::of(b))))?
+        pegax_io::with_bytes(path, |b| Ok((pegax_io::read_named(path, b)?, Stamp::of(b))))?
     }
     pub fn new(path: PathBuf, stamp: Stamp, drawing: &Drawing) -> Origin {
         Origin { path, stamp, layers: drawing.layers.iter().map(|l| (l.name.clone(), l.visible)).collect(), changes: Changes::default() }
@@ -209,6 +211,9 @@ pub struct Modules {
     /// açı birimi ve yönü
     #[serde(skip_serializing_if = "Option::is_none")]
     pub angles: Option<Angles>,
+    /// seçilen datum dönüşüm parametreleri, EPSG işlem kodları; verilmeyen datumda kütüphanenin seçimi
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shifts: Vec<i32>,
 }
 
 /// Katman durumu: görünürlük ve özelliklerin adlı kopyası.
@@ -244,6 +249,9 @@ pub struct SavedQuery {
     /// canlı küme: çizim değiştikçe yenilenir
     #[serde(default)]
     pub live: bool,
+    /// nokta grubu: üyeleri çizimde bu renkle işaretlenir
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<String>,
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct SavedFence {

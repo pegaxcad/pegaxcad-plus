@@ -25,9 +25,9 @@ fn list_goes_into_the_drawing_and_out() {
     assert_eq!((&r["count"], &r["bad"], &r["format"]["columns"]), (&json!(4), &json!([5]), &json!(["name", "north", "east", "z", "code"])));
     assert_eq!((&r["repeats"][0]["name"], &r["rows"][0][4]), (&json!("N1"), &json!("ağaç")));
     let import = |average: bool| json!({ "do": "import", "path": path, "crs": 5254, "geoid": true, "average": average, "layer": "NOKTA" });
-    assert_eq!(run(&w, import(true)).unwrap(), json!({ "added": 3, "replaced": 0, "missing": 0 }));
+    assert_eq!(run(&w, import(true)).unwrap(), json!({ "added": 3, "replaced": 0, "missing": 0, "skipped": 0, "renamed": 0 }));
     // yeniden alınan liste eskisinin yerine geçer; tek adımda geri alınır
-    assert_eq!(run(&w, import(false)).unwrap(), json!({ "added": 4, "replaced": 3, "missing": 0 }));
+    assert_eq!(run(&w, import(false)).unwrap(), json!({ "added": 4, "replaced": 3, "missing": 0, "skipped": 0, "renamed": 0 }));
     assert_eq!(count(&w), 4);
     w.edit(serde_json::from_value::<Request>(json!({ "cmd": "undo" })).unwrap()).unwrap();
     assert_eq!(count(&w), 3);
@@ -52,7 +52,7 @@ fn gnss_list_is_projected() {
     let w = Work::blank().0;
     let r = run(&w, json!({ "do": "import", "path": sample("gnss.csv"), "crs": 5254, "geoid": true, "average": true, "layer": "GNSS" }))
         .unwrap();
-    assert_eq!(r, json!({ "added": 2, "replaced": 0, "missing": 0 }));
+    assert_eq!(r, json!({ "added": 2, "replaced": 0, "missing": 0, "skipped": 0, "renamed": 0 }));
     let e = w.editor();
     let f = e.entity(0).unwrap().f;
     let want = pegax_crs::by_epsg(5254).unwrap().forward(37.95, 29.98);
@@ -139,8 +139,8 @@ fn list_is_checked_before_it_is_taken() {
     let odd = r["levels"].as_array().unwrap();
     assert_eq!((odd.len(), &odd[0]["name"]), (1, &json!("P1102")));
     assert!((odd[0]["dz"].as_f64().unwrap() + 14.0).abs() < 0.3);
-    // uyarılı satırlar ve komşuları; önizleme on iki satıra tamamlanır
-    assert_eq!(r["rows"].as_array().unwrap().len(), 12);
+    // uyarılı satırlar ve komşuları; önizleme elli satıra tamamlanır
+    assert_eq!(r["rows"].as_array().unwrap().len(), 50);
     let states: Vec<_> = r["rows"].as_array().unwrap().iter().filter(|r| r["state"] != "good").map(|r| r["name"].clone()).collect();
     assert_eq!(states, [json!("P0457"), json!("P0457"), json!("P1102")]);
     let import = |merge: Value, skip: Value| {

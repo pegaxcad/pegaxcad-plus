@@ -3,6 +3,10 @@
 
   proj_ornek.py koordinat > crates/pegax-crs/tests/proj.txt      epsg enlem boylam doğu kuzey
   proj_ornek.py uzunluk > crates/pegax-crs/tests/uzunluk.txt      epsg doğu kuzey doğu kuzey h arazi uzunluğu
+  proj_ornek.py parametre > crates/pegax-crs/src/donusum.txt      EPSG'deki datum dönüşümleri (`datum.rs`)
+  proj_ornek.py datum > crates/pegax-crs/tests/datum.txt      kod epsg doğu kuzey (kendi datumunda) enlem boylam (WGS84)
+  proj_ornek.py alan > crates/pegax-crs/tests/alan.txt      epsg elipsoit_alanı doğu kuzey …
+  proj_ornek.py olcek > crates/pegax-crs/tests/olcek.txt      epsg doğu kuzey ölçek
   proj_ornek.py geoit us_nga_egm08_25.tif > crates/pegax-geoid/tests/egm2008.txt      enlem boylam N
 
 Girdi WGS84'tür; datum kayması kütüphanedeki Helmert ile, ama PROJ'un kendi işlemiyle uygulanır. Izgara tanımı (yöntem,
@@ -88,5 +92,90 @@ def geoit(path):
         print(repr(90 - i / 12), repr(-180 + j / 12), f"{grid[2 * i, 2 * j]:.4f}")
 
 
+def islemler():
+    import sqlite3
+    from pyproj import datadir
+
+    c = sqlite3.connect(os.path.join(datadir.get_data_dir(), "proj.db"))
+    return c.execute("""select g.name, t.code, t.name, t.method_name, t.tx, t.ty, t.tz, t.rx, t.ry, t.rz, t.scale_difference, t.accuracy,
+        min(e.south_lat), max(e.north_lat), e.west_lon, e.east_lon, e.description
+      from helmert_transformation t
+      join geodetic_crs g on g.auth_name = t.source_crs_auth_name and g.code = t.source_crs_code
+      join usage u on u.object_table_name = 'helmert_transformation' and u.object_auth_name = t.auth_name and u.object_code = t.code
+      join extent e on e.auth_name = u.extent_auth_name and e.code = u.extent_code
+      where t.auth_name = 'EPSG' and t.target_crs_auth_name = 'EPSG' and t.target_crs_code = '4326' and t.deprecated = 0
+        and t.translation_uom_code = '9001' and coalesce(t.rotation_uom_code, 9104) = 9104
+        and coalesce(t.scale_difference_uom_code, 9202) = 9202
+        and (t.method_name like 'Geocentric%' or t.method_name like 'Position%' or t.method_name like 'Coordinate Frame rotation (%')
+      group by t.code order by g.name, t.code""").fetchall()
+
+
+def parametre():
+    # yalnız kütüphanedeki datumlar
+    ham = zlib.decompress(open(os.path.join(KOK, "crslib.bin"), "rb").read()[4:]).decode().split("\n")
+    datum = {l.split("|")[9] for l in ham if l.count("|") >= 9}
+    for d, kod, ad, yontem, *v, dogruluk, s, n, w, e, alan in islemler():
+        if d in datum:
+            tur = {"G": "T", "P": "PV", "C": "CF"}[yontem[0]]
+            print(d, kod, ad, tur, ",".join(f"{x or 0:g}" if round(x or 0, 6) == float(f"{x or 0:g}") else repr(x) for x in v), dogruluk or -1,
+                  f"{s},{n},{w},{e}", alan.replace("|", "/"), sep="|")
+
+
+def datum():
+    """Aynı ızgara noktası, seçilen parametreyle WGS84'e: datumun coğrafi koordinatı, sonra PROJ'un helmert işlemi."""
+    from pyproj import CRS, Transformer
+
+    tablo = {str(r[1]): r for r in islemler()}
+    for epsg, kodlar, e, n in [(2320, "1784 1810 1133 1087 1998", 5.4e5, 4.42e6), (2321, "1784 1612", 4.6e5, 4.51e6), (2319, "1784 1145", 5.2e5, 4.2e6),
+                               (27700, "1314 1195", 4e5, 3e5), (31467, "1777 1673", 3.5e6, 5.5e6)]:
+        c = CRS.from_epsg(epsg)
+        ell = c.ellipsoid
+        x, y = Transformer.from_crs(c, c.geodetic_crs, always_xy=True).transform(e, n)
+        for kod in kodlar.split():
+            r = tablo[kod]
+            v = " ".join(f"+{k}={q or 0}" for k, q in zip("x y z rx ry rz s".split(), r[4:11]))
+            conv = "coordinate_frame" if r[3][0] == "C" else "position_vector"
+            lon, lat, _ = Transformer.from_pipeline(
+                f"+proj=pipeline +step +proj=unitconvert +xy_in=deg +xy_out=rad +step +proj=cart +a={ell.semi_major_metre} "
+                f"+rf={ell.inverse_flattening} +step +proj=helmert {v} +convention={conv} +step +inv +proj=cart +ellps=WGS84 "
+                "+step +proj=unitconvert +xy_in=rad +xy_out=deg").transform(x, y, 0)
+            print(kod, epsg, e, n, f"{lat:.12f} {lon:.12f}")
+
+
+def alan():
+    """Kenarları ızgarada düz olan çokgen: kenarlar 50 m'lik parçalara bölünüp Karney'nin jeodezik çokgen alanı alınır."""
+    import math
+    from pyproj import CRS, Transformer
+
+    kare = lambda e, n, a: [(e, n), (e + a, n), (e + a, n + a), (e, n + a)]
+    for epsg, p in [(5254, kare(499500, 4399500, 1000)), (5254, kare(6.2e5, 4.4e6, 1000)), (5257, kare(4.3e5, 4.55e6, 1000)),
+                    (32635, kare(7.6e5, 4.1e6, 1000)), (2320, kare(5.4e5, 4.42e6, 1000)), (2154, kare(7e5, 6.6e6, 1000)), (32733, kare(2.6e5, 6.3e6, 1000)),
+                    (5254, [(5.1e5, 4.41e6), (5.103e5, 4.4101e6), (5.1025e5, 4.4104e6), (5.0995e5, 4.41035e6), (5.1008e5, 4.4102e6)]),
+                    (5254, kare(4.6e5, 4.3e6, 20000))]:
+        c = CRS.from_epsg(epsg)
+        back = Transformer.from_crs(c, c.geodetic_crs, always_xy=True)
+        pm = c.prime_meridian.longitude
+        q = []
+        for a, b in zip(p, p[1:] + p[:1]):
+            m = math.ceil(math.dist(a, b) / 50)
+            q += [(a[0] + (b[0] - a[0]) * k / m, a[1] + (b[1] - a[1]) * k / m) for k in range(m)]
+        lon, lat = back.transform([x for x, _ in q], [y for _, y in q])
+        s, _ = c.get_geod().polygon_area_perimeter([v + pm for v in lon], lat)
+        print(epsg, f"{abs(s):.6f}", " ".join(f"{x!r} {y!r}" for x, y in p))
+
+
+def olcek():
+    """Noktanın meridyen doğrultusundaki ölçeği (PROJ'un kendi türevi)."""
+    from pyproj import CRS, Proj
+
+    for epsg in (5254, 5253, 5255, 32635, 32636, 2320):
+        p = Proj(CRS.from_epsg(epsg))
+        cm = {5253: 27, 5255: 33, 32635: 27, 32636: 33}.get(epsg, 30)
+        for d in (0, 0.5, 1, 1.5) + ((3,) if epsg > 32000 else ()):
+            for lat in (36.5, 39, 41.5):
+                e, n = p(cm + d, lat)
+                print(epsg, f"{e:.6f} {n:.6f} {p.get_factors(cm + d, lat).meridional_scale:.13f}")
+
+
 if __name__ == "__main__":
-    {"koordinat": koordinat, "uzunluk": uzunluk}.get(sys.argv[1], lambda: geoit(sys.argv[2]))()
+    {"koordinat": koordinat, "uzunluk": uzunluk, "parametre": parametre, "datum": datum, "alan": alan, "olcek": olcek}.get(sys.argv[1], lambda: geoit(sys.argv[2]))()

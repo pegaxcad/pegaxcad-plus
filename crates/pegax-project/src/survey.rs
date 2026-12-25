@@ -1,21 +1,36 @@
 //! Ölçü modülünün açık çizimle bağı: nokta alma ve verme, defter, dengeleme, poligon, dönüşüm.
 
+use crate::exchange::{extension, system, write_bytes, Scope};
 use crate::task::{value, write_text, TaskError};
 use crate::Work;
 use pegax_crs::Crs;
+use pegax_exchange::{nmea, xlsx};
 use pegax_geom::math::{cos, hypot, sin};
 use pegax_geom::Affine;
 use pegax_model::{Entity, Kind};
 use pegax_survey::points::{self, Repeat};
 use pegax_survey::solve::Kind as Role;
-use pegax_survey::{book, gsi, solve, transform, traverse, Format, Listed, Settings, Solution, P2};
+use pegax_survey::{book, gsi, solve, transform, traverse, Column, Encoding, Format, Listed, Settings, Solution, P2};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 /// Önizlemede gösterilen satır.
-const ROWS: usize = 12;
+const ROWS: usize = 50;
+/// Noktanın kullanıcı alanları: açıklama, ölçüm kaynağı ve elipsoit yüksekliği olduğu gibi alınan kotun işareti.
+pub const NOTE: &str = "ACIKLAMA";
+pub const SOURCE: &str = "KAYNAK";
+pub const LEVEL: [&str; 2] = ["KOT", "ELIPSOIT"];
+
+/// Projede aynı numaralı nokta varsa.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Clash {
+    Skip,
+    Replace,
+    Renumber,
+}
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
@@ -42,6 +57,15 @@ pub enum Job {
         /// alınmayacak noktaların listedeki sırası
         #[serde(default)]
         skip: HashSet<usize>,
+        /// verilmezse yalnız hedef katmandaki aynı adlının yerini alır
+        #[serde(default)]
+        clash: Option<Clash>,
+        /// alınanların ekleneceği grup
+        #[serde(default)]
+        group: Option<String>,
+        /// seçilen datum parametreleri
+        #[serde(default)]
+        shifts: Vec<i32>,
     },
     /// Almadan önce denetler: dönüştürülmüş noktalar, yinelenen adlar, kot sapmaları, sistemin dışında kalanlar.
     Check {
@@ -50,6 +74,8 @@ pub enum Job {
         source: Option<i32>,
         crs: i32,
         geoid: bool,
+        #[serde(default)]
+        shifts: Vec<i32>,
     },
     /// Çizimin görünen noktalarını yazar.
     Export {
@@ -57,6 +83,20 @@ pub enum Job {
         format: Format,
         crs: i32,
         visible: Vec<bool>,
+        /// verilirse yalnız bunlar
+        #[serde(default)]
+        scope: Option<Scope>,
+        #[serde(default)]
+        to: Option<i32>,
+        #[serde(default)]
+        shifts: Vec<i32>,
+        /// ilk satıra yazılacak sütun adları
+        #[serde(default)]
+        head: Vec<String>,
+    },
+    /// Numara projede başka bir noktada kullanılıyor mu; sıradaki boş numara.
+    Name {
+        name: String,
     },
     /// Defterde koordinatı bilinmeyen noktalardan çizimde olanlar, `K` satırları olarak.
     Known {
@@ -96,25 +136,68 @@ struct Preview {
     rows: Vec<Vec<String>>,
     count: usize,
     bad: Vec<usize>,
+    faults: Vec<points::Fault>,
+    /// sağa ve yukarı değer yer değiştirmiş görünüyor
+    swapped: bool,
+    encoding: Encoding,
     repeats: Vec<Repeat>,
     /// alet dosyasıysa defter metni ve açı birimi
     #[serde(skip_serializing_if = "Option::is_none")]
     book: Option<(String, pegax_survey::Angle)>,
 }
 
-fn load(path: &Path) -> Result<String, TaskError> {
-    std::fs::read(path).map(|b| pegax_survey::decode(&b)).map_err(|e| TaskError::new("io", e))
+/// Dosyanın noktaları.
+struct Source {
+    list: points::List,
+    format: Format,
+    /// önizleme satırları
+    rows: Vec<Vec<String>>,
+    raw: Option<gsi::Raw>,
+    encoding: Encoding,
 }
-fn system(epsg: i32) -> Result<&'static Crs, TaskError> {
-    pegax_crs::by_epsg(epsg).ok_or_else(|| TaskError::new("invalid", epsg))
-}
-/// Dosyadaki noktalar: alet dosyasında aletin yazdığı koordinatlar.
-fn list(text: &str, format: Option<Format>) -> (points::List, Format) {
-    if let Some(raw) = gsi::read(text) {
-        return (points::List { points: raw.points, bad: raw.book.bad }, format.unwrap_or_default());
-    }
-    let f = format.unwrap_or_else(|| points::sniff(text));
-    (points::read(text, &f), f)
+/// Alet dosyasında aletin yazdığı koordinatlar; XLSX'te ilk sayfa; NMEA'da epoklar; ötekilerde metin tablosu.
+fn load(path: &Path, format: Option<Format>) -> Result<Source, TaskError> {
+    let read = |bytes: &[u8]| -> Result<Source, TaskError> {
+        if nmea::is_nmea(bytes) {
+            let log = nmea::read(bytes);
+            let one = |(k, f): (usize, &nmea::Fix)| Listed {
+                name: format!("{}", k + 1),
+                at: [f.lat, f.lon],
+                z: Some(f.ellipsoidal()).filter(|z| z.is_finite()),
+                code: f.solution().to_owned(),
+                note: f.utc.clone(),
+                source: "GNSS".to_owned(),
+                geographic: true,
+                ellipsoidal: true,
+            };
+            let points: Vec<Listed> = log.fixes.iter().enumerate().map(one).collect();
+            let columns = vec![Column::Name, Column::Lat, Column::Lon, Column::Height, Column::Code, Column::Note];
+            let row = |p: &Listed| {
+                let z = p.z.map_or(String::new(), |z| format!("{z:.3}"));
+                vec![p.name.clone(), format!("{:.9}", p.at[0]), format!("{:.9}", p.at[1]), z, p.code.clone(), p.note.clone()]
+            };
+            let rows = points.iter().take(ROWS).map(row).collect();
+            let list = points::List { points, bad: (1..=log.bad).collect(), faults: vec![] };
+            return Ok(Source { list, format: Format { columns, ..Default::default() }, rows, raw: None, encoding: Encoding::Utf8 });
+        }
+        let wanted = format.as_ref().and_then(|f| f.encoding);
+        let text = if xlsx::is_xlsx(bytes) {
+            let rows = xlsx::read(bytes).map_err(|e| TaskError::new("exchange", e))?;
+            let clean = |c: &xlsx::Cell| c.text().replace(['\t', '\n', '\r'], " ");
+            rows.iter().map(|r| r.iter().map(clean).collect::<Vec<_>>().join("\t") + "\n").collect()
+        } else {
+            pegax_survey::decode_as(bytes, wanted)
+        };
+        let encoding = wanted.unwrap_or_else(|| pegax_survey::encoding(bytes));
+        if let Some(raw) = gsi::read(&text) {
+            let list = points::List { points: raw.points.clone(), bad: raw.book.bad.clone(), faults: vec![] };
+            return Ok(Source { list, format: format.clone().unwrap_or_default(), rows: vec![], raw: Some(raw), encoding });
+        }
+        let f = format.clone().unwrap_or_else(|| points::sniff(&text));
+        let rows = text.lines().skip(f.skip).filter(|l| !l.trim().is_empty()).take(ROWS).map(|l| points::split(l, f.separator)).collect();
+        Ok(Source { list: points::read(&text, &f), format: f, rows, raw: None, encoding })
+    };
+    pegax_io::with_bytes(path, read).map_err(|e| TaskError::new("io", e))?
 }
 /// Denetim tablosundaki satır ve haritadaki nokta sayısının sınırı.
 const TABLE: usize = 200;
@@ -129,6 +212,7 @@ fn ground(p: &mut Listed, source: &Crs, crs: &Crs, geoid: bool) -> bool {
         p.at = crs.forward(place[0], place[1]);
     }
     if let (Some(h), true) = (p.z, p.ellipsoidal && geoid) {
+        p.ellipsoidal = false;
         p.z = pegax_geoid::undulation(place[0], place[1]).map(|(n, _)| h - n);
         return p.z.is_some();
     }
@@ -139,26 +223,30 @@ impl Work {
     pub(crate) fn survey(&self, job: Job) -> Result<Value, TaskError> {
         match job {
             Job::Read { path, format } => {
-                let text = load(&path)?;
-                let raw = gsi::read(&text);
-                let (l, format) = list(&text, format);
-                let rows =
-                    text.lines().skip(format.skip).filter(|l| !l.trim().is_empty()).take(ROWS).map(|l| points::split(l, format.separator));
-                let mut repeats = points::average(&l.points).1;
+                let s = load(&path, format)?;
+                let mut repeats = points::average(&s.list.points).1;
                 repeats.sort_by(|a, b| b.spread.total_cmp(&a.spread));
                 value(Preview {
-                    rows: rows.collect(),
-                    count: l.points.len(),
-                    bad: l.bad,
+                    rows: s.rows,
+                    count: s.list.points.len(),
+                    swapped: points::swapped(&s.list.points),
+                    bad: s.list.bad,
+                    faults: s.list.faults,
                     repeats,
-                    format,
-                    book: raw.map(|r| (book::write(&r.book, r.angle), r.angle)),
+                    format: s.format,
+                    encoding: s.encoding,
+                    book: s.raw.map(|r| (book::write(&r.book, r.angle), r.angle)),
                 })
             }
-            Job::Import { path, format, crs, geoid, average, layer, source, merge, skip } => {
-                let crs = system(crs)?;
-                let source = source.map_or(Ok(crs), system)?;
-                let mut l = list(&load(&path)?, format).0;
+            Job::Name { name } => {
+                let used: HashSet<String> = self.listed(&[]).into_iter().map(|p| p.name).collect();
+                let next = if used.contains(name.trim()) { Numbers::default().free(name.trim(), &used) } else { name.trim().to_owned() };
+                Ok(json!({ "taken": used.contains(name.trim()), "next": next }))
+            }
+            Job::Import { path, format, crs, geoid, average, layer, source, merge, skip, clash, group, shifts } => {
+                let crs = &system(crs, &shifts)?;
+                let source = &source.map_or_else(|| Ok(crs.clone()), |s| system(s, &shifts))?;
+                let mut l = load(&path, format)?.list;
                 let missing = l.points.iter_mut().filter_map(|p| (!ground(p, source, crs, geoid)).then_some(())).count();
                 l.points = l.points.into_iter().enumerate().filter(|(i, _)| !skip.contains(i)).map(|(_, p)| p).collect();
                 if let Some(names) = merge {
@@ -171,21 +259,23 @@ impl Work {
                 if l.points.iter().any(|p| !p.at.iter().all(|v| v.is_finite())) {
                     return Err(TaskError::new("survey_crs", ""));
                 }
-                let (added, replaced) = self.place(&l.points, &layer)?;
-                Ok(json!({ "added": added, "replaced": replaced, "missing": missing }))
+                let p = self.place(l.points, &layer, clash, group.as_deref())?;
+                Ok(json!({ "added": p.added, "replaced": p.replaced, "missing": missing, "skipped": p.skipped, "renamed": p.renamed }))
             }
-            Job::Check { path, format, source, crs, geoid } => {
-                let crs = system(crs)?;
-                let source = source.map_or(Ok(crs), system)?;
-                let bytes = std::fs::read(&path).map_err(|e| TaskError::new("io", e))?;
-                let (l, format) = list(&pegax_survey::decode(&bytes), format);
+            Job::Check { path, format, source, crs, geoid, shifts } => {
+                let crs = &system(crs, &shifts)?;
+                let source = &source.map_or_else(|| Ok(crs.clone()), |s| system(s, &shifts))?;
+                let Source { list: l, format, rows: sample, encoding, .. } = load(&path, format)?;
+                let have: HashSet<String> = self.listed(&[]).into_iter().map(|p| p.name).collect();
+                let taken = l.points.iter().filter(|p| !p.name.is_empty() && have.contains(&p.name)).count();
                 let mut placed = l.points.clone();
                 let missing = placed.iter_mut().filter_map(|p| (!ground(p, source, crs, geoid)).then_some(())).count();
                 let unseen = |p: &Listed| {
                     let g = crs.inverse(p.at[0], p.at[1]);
                     !p.at.iter().all(|v| v.is_finite()) || !crs.contains(g[0], g[1])
                 };
-                let far: HashSet<usize> = (0..placed.len()).filter(|i| unseen(&placed[*i])).collect();
+                let far = points::parallel(placed.len(), |r| r.filter(|i| unseen(&placed[*i])).collect::<Vec<_>>());
+                let far: HashSet<usize> = far.into_iter().flatten().collect();
                 let mut repeats = points::average(&placed).1;
                 repeats.sort_by(|a, b| b.spread.total_cmp(&a.spread));
                 let again: HashSet<&str> = repeats.iter().map(|r| &r.name[..]).collect();
@@ -209,28 +299,58 @@ impl Work {
                 let level = |(i, dz): &(usize, f64)| json!({ "index": i, "name": placed[*i].name, "at": placed[*i].at, "dz": dz });
                 let finite = |p: &P2| p.iter().all(|v| v.is_finite());
                 Ok(json!({
-                    "utf8": std::str::from_utf8(&bytes).is_ok(), "format": format, "count": placed.len(), "bad": l.bad, "missing": missing,
+                    "utf8": encoding == Encoding::Utf8, "encoding": encoding, "swapped": points::swapped(&l.points), "faults": l.faults, "taken": taken,
+                    "sample": sample, "format": format, "count": placed.len(), "bad": l.bad, "missing": missing,
                     "geographic": l.points.iter().any(|p| p.geographic), "ellipsoidal": l.points.iter().any(|p| p.ellipsoidal),
                     "repeats": repeats, "outside": far.len(), "levels": odd.iter().map(level).collect::<Vec<_>>(),
                     "rows": rows.into_iter().map(row).collect::<Vec<_>>(),
                     "points": placed.iter().step_by(placed.len().div_ceil(MAPPED).max(1)).map(|p| p.at).filter(finite).collect::<Vec<_>>(),
                 }))
             }
-            Job::Export { path, format, crs, visible } => {
-                let good = path.extension().is_some_and(|e| ["txt", "csv", "ncn", "xyz"].iter().any(|k| e.eq_ignore_ascii_case(k)));
-                if !good {
+            Job::Export { path, format, crs, visible, scope, to, shifts, head } => {
+                let ext = extension(&path);
+                if !["txt", "csv", "ncn", "xyz", "xlsx"].contains(&&ext[..]) {
                     return Err(TaskError::new("save_io", path.display()));
                 }
-                let crs = system(crs)?;
-                let list = self.listed(&visible);
+                let crs = &system(crs, &shifts)?;
+                let to = to.filter(|t| *t != crs.epsg).map(|t| system(t, &shifts)).transpose()?;
+                let mut list = match scope {
+                    Some(s) => listed(&self.scoped(&s, &visible)?),
+                    None => self.listed(&visible),
+                };
                 if list.is_empty() {
                     return Err(TaskError::new("survey_points", ""));
                 }
+                if let Some(to) = &to {
+                    list.iter_mut().for_each(|p| p.at = crs.transform(to, p.at[0], p.at[1]));
+                }
+                let own = to.as_ref().unwrap_or(crs);
                 let earth = |p: &Listed| {
-                    let g = crs.inverse(p.at[0], p.at[1]);
-                    (g, p.z.and_then(|z| Some(z + pegax_geoid::undulation(g[0], g[1])?.0)))
+                    let g = own.inverse(p.at[0], p.at[1]);
+                    let n = || pegax_geoid::undulation(g[0], g[1]).map(|n| n.0);
+                    (g, p.z.and_then(|z| Some(if p.ellipsoidal { z } else { z + n()? })))
                 };
-                write_text(&path, &points::write(&list, &format, earth))?;
+                if ext == "xlsx" {
+                    let cell = |c: points::Cell| match c {
+                        points::Cell::Text(s) => xlsx::Cell::Text(s),
+                        points::Cell::Number(v, d) => xlsx::Cell::Number(v, d),
+                        points::Cell::Empty => xlsx::Cell::Empty,
+                    };
+                    let rows = list.iter().map(|p| points::cells(p, &format, &earth).into_iter().map(cell).collect());
+                    let first = (!head.is_empty()).then(|| head.iter().map(|s| xlsx::Cell::Text(s.clone())).collect());
+                    let rows: Vec<Vec<xlsx::Cell>> = first.into_iter().chain(rows).collect();
+                    let name = path.file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+                    write_bytes(&path, &xlsx::write(&name, usize::from(!head.is_empty()), &rows))?;
+                } else {
+                    let by = match format.separator {
+                        points::Separator::Tab => "\t",
+                        points::Separator::Semicolon => ";",
+                        points::Separator::Comma => ",",
+                        points::Separator::Space => " ",
+                    };
+                    let title = if head.is_empty() { String::new() } else { head.join(by) + "\r\n" };
+                    write_text(&path, &(title + &points::write(&list, &format, earth)))?;
+                }
                 Ok(json!(list.len()))
             }
             Job::Known { settings, visible } => {
@@ -271,12 +391,12 @@ impl Work {
                 let known: HashSet<String> =
                     book::parse(&settings.book, settings.angle).known.into_iter().filter(|k| k.at.is_some()).map(|k| k.name).collect();
                 list.retain(|p| !(known.contains(&p.name) && have.contains(&p.name)));
-                let (added, replaced) = self.place(&list, &layer)?;
-                Ok(json!({ "added": added, "replaced": replaced, "missing": 0 }))
+                let p = self.place(list, &layer, None, None)?;
+                Ok(json!({ "added": p.added, "replaced": p.replaced, "missing": 0 }))
             }
             Job::Traverse { settings } => value(passed(&settings)?),
             Job::Scale { settings, crs } => {
-                let crs = system(crs)?;
+                let crs = &system(crs, &[])?;
                 let b = book::parse(&settings.book, settings.angle);
                 let known: Vec<(P2, Option<f64>)> = b.known.iter().filter_map(|k| Some((k.at?, k.z))).collect();
                 if known.is_empty() {
@@ -309,24 +429,14 @@ impl Work {
     }
 
     /// Çizimin görünen katmanlarındaki noktalar.
-    fn listed(&self, visible: &[bool]) -> Vec<Listed> {
+    pub(crate) fn listed(&self, visible: &[bool]) -> Vec<Listed> {
         let e = self.editor();
         let t = &e.doc().entities;
-        let of = |i: u32| {
-            let r = t.get(i as usize);
-            let f = r.f();
-            (r.kind() == Kind::Point).then(|| Listed {
-                name: r.str(0).unwrap_or("").to_owned(),
-                at: [f[0], f[1]],
-                z: Some(f[2]).filter(|z| !z.is_nan()),
-                code: r.str(1).unwrap_or("").to_owned(),
-                ..Default::default()
-            })
-        };
-        e.on_layers(visible).into_iter().filter_map(of).collect()
+        e.on_layers(visible).into_iter().filter_map(|i| point_of(&t.get(i as usize))).collect()
     }
-    /// Noktaları tek adımda ekler; katmandaki aynı adlı noktalar silinir. Eklenen ve değiştirilen sayısı.
-    fn place(&self, list: &[Listed], layer: &str) -> Result<(usize, usize), TaskError> {
+    /// Noktaları tek adımda ekler. `clash` verilmezse hedef katmandaki aynı adlı noktalar silinir; verilirse numara bütün
+    /// projede tekil kalır.
+    fn place(&self, mut list: Vec<Listed>, layer: &str, clash: Option<Clash>, group: Option<&str>) -> Result<Placed, TaskError> {
         let layer = layer.trim();
         if list.is_empty() {
             return Err(TaskError::new("survey_points", ""));
@@ -338,9 +448,30 @@ impl Work {
         let mut old: HashMap<String, Vec<u32>> = HashMap::new();
         for i in e.on_layers(&[]) {
             let r = e.doc().entities.get(i as usize);
-            if r.kind() == Kind::Point && e.doc().name(r.layer()).is_some_and(|n| n.eq_ignore_ascii_case(layer)) {
+            if r.kind() == Kind::Point && (clash.is_some() || e.doc().name(r.layer()).is_some_and(|n| n.eq_ignore_ascii_case(layer))) {
                 if let Some(n) = r.str(0).filter(|n| !n.is_empty()) {
                     old.entry(n.to_owned()).or_default().push(i);
+                }
+            }
+        }
+        let mut out = Placed::default();
+        if let Some(rule) = clash {
+            let before = list.len();
+            if rule == Clash::Skip {
+                list.retain(|p| p.name.is_empty() || !old.contains_key(&p.name));
+                out.skipped = before - list.len();
+                if list.is_empty() {
+                    return Ok(out);
+                }
+            }
+            // dosyadaki yinelenenler de ayrı numara alır
+            let mut used: HashSet<String> = if rule == Clash::Renumber { old.keys().cloned().collect() } else { HashSet::new() };
+            let taken: HashSet<String> = old.keys().cloned().chain(list.iter().map(|p| p.name.clone())).collect();
+            let mut numbers = Numbers::default();
+            for p in list.iter_mut().filter(|p| !p.name.is_empty()) {
+                if !used.insert(p.name.clone()) {
+                    p.name = numbers.free(&p.name, &taken);
+                    out.renamed += 1;
                 }
             }
         }
@@ -351,14 +482,74 @@ impl Work {
                 let mut e = Entity::new(Kind::Point, vec![p.at[0], p.at[1], p.z.unwrap_or(f64::NAN)], vec![]);
                 e.s = vec![some(&p.name), some(&p.code)];
                 e.layer = Some(layer.to_owned());
+                let level = (p.ellipsoidal && p.z.is_some()).then(|| LEVEL[1].to_owned());
+                let data = [(NOTE, some(&p.note)), (SOURCE, some(&p.source)), (LEVEL[0], level)];
+                e.data = data.into_iter().filter_map(|(k, v)| Some((k.to_owned(), v?))).collect();
                 e
             })
             .collect();
         let mut gone: Vec<u32> = list.iter().filter_map(|p| old.remove(&p.name)).flatten().collect();
         gone.sort_unstable();
-        let replaced = gone.len();
-        Ok((e.commit(gone, &added)?.len(), replaced))
+        out.replaced = gone.len();
+        let from = e.revision();
+        let ids = e.commit(gone, &added)?;
+        out.added = ids.len();
+        if let Some(g) = group.map(str::trim).filter(|g| !g.is_empty()) {
+            let mut all: Vec<u32> = e.groups().into_iter().find(|x| x.name == g).map_or(vec![], |x| x.ids);
+            all.extend(&ids);
+            e.set_group(g, &all)?;
+            e.merge(from, Default::default());
+        }
+        Ok(out)
     }
+}
+
+#[derive(Default)]
+struct Placed {
+    added: usize,
+    replaced: usize,
+    skipped: usize,
+    renamed: usize,
+}
+
+/// Sıradaki boş numara: sondaki sayı artar, basamak sayısı korunur (`P009` → `P010`).
+#[derive(Default)]
+struct Numbers(HashMap<(String, usize), u64>);
+impl Numbers {
+    fn free(&mut self, name: &str, taken: &HashSet<String>) -> String {
+        let digits = name.len() - name.bytes().rev().take_while(u8::is_ascii_digit).count().min(18);
+        let (stem, number) = name.split_at(digits);
+        let stem = if number.is_empty() { format!("{stem}-") } else { stem.to_owned() };
+        let next = self.0.entry((stem.clone(), number.len())).or_insert_with(|| number.parse().unwrap_or(0));
+        loop {
+            *next += 1;
+            let s = format!("{stem}{:0w$}", *next, w = number.len());
+            if !taken.contains(&s) {
+                return s;
+            }
+        }
+    }
+}
+
+fn point_of(r: &pegax_model::EntRef) -> Option<Listed> {
+    if r.kind() != Kind::Point {
+        return None;
+    }
+    let f = r.f();
+    let data = |k: &str| r.data().iter().find(|d| d.0 == k).map_or("", |d| &d.1[..]);
+    Some(Listed {
+        name: r.str(0).unwrap_or("").to_owned(),
+        at: [f[0], f[1]],
+        z: Some(f[2]).filter(|z| !z.is_nan()),
+        code: r.str(1).unwrap_or("").to_owned(),
+        note: data(NOTE).to_owned(),
+        source: data(SOURCE).to_owned(),
+        ellipsoidal: data(LEVEL[0]) == LEVEL[1],
+        ..Default::default()
+    })
+}
+fn listed(doc: &pegax_model::Document) -> Vec<Listed> {
+    doc.entities.iter().filter(|e| !e.is_hidden() && !e.is_paper()).filter_map(|e| point_of(&e)).collect()
 }
 
 fn solved(s: &Settings) -> Result<Solution, TaskError> {
@@ -414,7 +605,6 @@ pub fn grid_scale(crs: &Crs, at: P2, z: f64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use pegax_survey::Column;
 
     #[test]
     fn scale_matches_the_closed_form() {

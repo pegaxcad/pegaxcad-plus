@@ -68,6 +68,18 @@ pub enum Reference {
     },
 }
 
+/// Yüzeyin planda boyanışı.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Shade {
+    #[default]
+    None,
+    /// eğim sınıfları
+    Slope,
+    /// eğimin yönü
+    Aspect,
+}
+
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", default)]
 pub struct Settings {
@@ -82,6 +94,7 @@ pub struct Settings {
     /// kazı ve dolgunun sınırı: kapalı çokgen; boşsa iki yüzeyin ortak alanının bütünü
     pub boundary: Vec<[f64; 2]>,
     pub show_triangles: bool,
+    pub shade: Shade,
     pub quality: bool,
     /// yapılış sırasıyla düzeltmeler
     pub edits: Vec<SourceEdit>,
@@ -128,6 +141,11 @@ pub struct SurfaceInfo {
     pub z_max: f64,
     /// eğim sınıflarının (%0–5, 5–15, 15–30, 30+) plan alanı
     pub slope_areas: [f64; 4],
+    /// yönlerin plan alanı: düz, sonra kuzeyden saat yönünde sekiz yön
+    pub aspect_areas: [f64; 9],
+    /// eğim sınıflarının ve yönlerin plandaki renkleri (`0xRRGGBB`)
+    pub slope_colors: [u32; 4],
+    pub aspect_colors: [u32; 9],
     /// aynı yerde farklı kotlu, ayıklanan nokta
     pub duplicates: usize,
     /// başka hatla kesiştiği için eklenemeyen kırıklık hattı parçası
@@ -321,6 +339,7 @@ enum Value {
     Interval(Option<f64>),
     Level(Option<f64>),
     Flag(bool),
+    Shade(Shade),
     Ground(Option<Arc<Ground>>),
     Info(Option<SurfaceInfo>),
     Quality(Option<Arc<Quality>>),
@@ -353,6 +372,7 @@ impl PartialEq for Value {
             (Spec(a), Spec(b)) => a == b,
             (Interval(a), Interval(b)) | (Level(a), Level(b)) => a == b,
             (Flag(a), Flag(b)) => a == b,
+            (Shade(a), Shade(b)) => a == b,
             (Ground(a), Ground(b)) => same(a, b),
             (Info(a), Info(b)) => a == b,
             (Quality(a), Quality(b)) => same(a, b),
@@ -390,6 +410,7 @@ struct Nodes {
     level: NodeId,
     boundary: NodeId,
     show_triangles: NodeId,
+    shade: NodeId,
     check_quality: NodeId,
     ground_edits: NodeId,
     reference_edits: NodeId,
@@ -432,6 +453,7 @@ impl Work {
         let interval = g.input(Value::Interval(None));
         let level = g.input(Value::Level(None));
         let show_triangles = g.input(Value::Flag(false));
+        let shade = g.input(Value::Shade(Shade::None));
         let check_quality = g.input(Value::Flag(false));
 
         let build = |v: &[&Value]| Value::Ground(get!(v[0], Base).surface(get!(v[1], Spec)).map(Arc::new));
@@ -476,10 +498,10 @@ impl Work {
                 Design::None => None,
             })
         });
-        let overlay = g.computed(&[base, ground, contours, quality, show_triangles], |v| {
+        let overlay = g.computed(&[base, ground, contours, quality, show_triangles, shade], |v| {
             let (Some(g), Some(c)) = (get!(v[1], Ground), get!(v[2], Contours)) else { return Value::Overlay(None) };
             let q = get!(v[3], Quality).as_deref();
-            Value::Overlay(Some(Arc::new(overlay(get!(v[0], Base).origin, &g.tin, &c.lines, q, *get!(v[4], Flag)))))
+            Value::Overlay(Some(Arc::new(overlay(get!(v[0], Base).origin, &g.tin, &c.lines, q, *get!(v[4], Flag), *get!(v[5], Shade)))))
         });
         let road = g.input(Value::Road(None));
         let station = g.input(Value::Level(None));
@@ -526,6 +548,7 @@ impl Work {
             level,
             boundary,
             show_triangles,
+            shade,
             check_quality,
             ground_edits,
             reference_edits,
@@ -565,6 +588,7 @@ impl Work {
             (n.interval, Value::Interval(s.interval)),
             (n.level, Value::Level(level)),
             (n.show_triangles, Value::Flag(s.show_triangles)),
+            (n.shade, Value::Shade(s.shade)),
             (n.check_quality, Value::Flag(s.quality)),
             (n.ground_edits, Value::Edits(edits(s.ground).map(|e| e.1).collect())),
             (n.reference_edits, Value::Edits(edits(source).map(|e| e.1).collect())),
@@ -883,6 +907,10 @@ fn design<'a>(reference: &'a Value, level: &Value) -> Design<'a> {
 
 fn info(g: &Ground) -> SurfaceInfo {
     let t = &g.tin;
+    let mut aspect_areas = [0.0; 9];
+    for k in 0..t.m.triangle_count() {
+        aspect_areas[analysis::aspect_class(t.m.slope_at(k))] += t.m.plan_area_of(k);
+    }
     SurfaceInfo {
         triangles: t.m.triangle_count(),
         vertices: t.m.x.len(),
@@ -890,6 +918,9 @@ fn info(g: &Ground) -> SurfaceInfo {
         z_min: t.min[2],
         z_max: t.max[2],
         slope_areas: analysis::slope_areas(&t.m),
+        aspect_areas,
+        slope_colors: SLOPE_COLORS,
+        aspect_colors: ASPECT_COLORS,
         duplicates: g.duplicates,
         failed_breaklines: g.failed_breaklines,
     }
@@ -912,8 +943,15 @@ const PROBLEM: u32 = 1;
 const MINOR: u32 = 2;
 const MAJOR: u32 = 3;
 const SPIKE: u32 = 4;
+/// Boyamanın katmanı ilk sınıfta budur; sınıflar sırayla sürer.
+const SHADE: u32 = 5;
+/// Boyamanın opaklığı: altındaki çizim okunur kalır.
+const SHADE_ALPHA: u32 = 0x8C00_0000;
+const SLOPE_COLORS: [u32; 4] = [0x3A_4350, 0x6D_5C3C, 0xB2_7D2C, 0xFF_C04D];
+/// Düz; kuzeyden saat yönünde. Karşı yönler renkçe de karşıttır (kuzey soğuk, güney sıcak).
+const ASPECT_COLORS: [u32; 9] = [0x5A_6470, 0x3F_6FD9, 0x2F_A3C7, 0x2F_B58A, 0x8D_B53A, 0xE0_B030, 0xE0_7838, 0xCC_4A6A, 0x8A_55C8];
 
-fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>, triangles: bool) -> Drawing {
+fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>, triangles: bool, shade: Shade) -> Drawing {
     let layer = |(name, color): (&str, u32)| DrawLayer {
         name: name.into(),
         color: color as i32,
@@ -922,7 +960,12 @@ fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>,
         count: 0,
         locked: false,
     };
-    let layers: Vec<DrawLayer> = LAYERS.into_iter().map(layer).collect();
+    let shades: &[u32] = match shade {
+        Shade::None => &[],
+        Shade::Slope => &SLOPE_COLORS,
+        Shade::Aspect => &ASPECT_COLORS,
+    };
+    let layers: Vec<DrawLayer> = LAYERS.into_iter().chain(shades.iter().map(|c| ("boyama", 0xFF00_0000 | c))).map(layer).collect();
     let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
     let vertex = |v: usize| local([t.m.world(v)[0], t.m.world(v)[1]]);
     let segment = |a: [f32; 2], b: [f32; 2]| [a[0], a[1], b[0], b[1]];
@@ -936,17 +979,28 @@ fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>,
     }
     let mut d = Drawing::from_lines(origin, layers, lines);
     d.texts = labels(t, contours);
+    let tri = |k: usize| {
+        let [a, b, c] = t.m.corners(k).map(vertex);
+        [a[0], a[1], b[0], b[1], c[0], c[1]]
+    };
+    let mut fill = |layer: u32, color: u32, tris: Vec<[f32; 6]>| {
+        let source = Runs::single(-1, tris.len() as u32);
+        d.fills.push(Fill { layer, color: color as i32, solid: true, keep: true, tris, source, level: 0 });
+    };
+    let mut classes = vec![vec![]; shades.len()];
+    for k in 0..if shades.is_empty() { 0 } else { t.m.triangle_count() } {
+        let s = t.m.slope_at(k);
+        let i = if shade == Shade::Slope { analysis::slope_class(s[0]) } else { analysis::aspect_class(s) };
+        classes[i].push(tri(k));
+    }
+    for (i, (tris, c)) in classes.into_iter().zip(shades).enumerate().filter(|(_, (t, _))| !t.is_empty()) {
+        fill(SHADE + i as u32, SHADE_ALPHA | c, tris);
+    }
     if let Some(q) = q {
         let mut bad: Vec<usize> = [&q.long_edge, &q.thin, &q.steep].into_iter().flatten().copied().collect();
         bad.sort_unstable();
         bad.dedup();
-        let tri = |k: &usize| {
-            let [a, b, c] = t.m.corners(*k).map(vertex);
-            [a[0], a[1], b[0], b[1], c[0], c[1]]
-        };
-        let tris: Vec<[f32; 6]> = bad.iter().map(tri).collect();
-        let source = Runs::single(-1, tris.len() as u32);
-        d.fills = vec![Fill { layer: PROBLEM, color: LAYERS[PROBLEM as usize].1 as i32, solid: true, keep: true, tris, source, level: 0 }];
+        fill(PROBLEM, LAYERS[PROBLEM as usize].1, bad.into_iter().map(tri).collect());
         for v in &q.spikes {
             let [x, y, _] = t.m.world(*v);
             d.points.xy.push([x, y]);

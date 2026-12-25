@@ -105,3 +105,6 @@ export function Table({ head, rows, warn, onPick }: { head: string[]; rows: Reac
 const separator = () => (locale === "tr" ? ";" : ",");
 export const csv = (rows: (string | number | null)[][], SEP = separator()) =>
   rows.map((r) => r.map((c) => (c === null ? "" : typeof c === "number" ? String(c) : /[";,\n]/.test(c) && (c.includes(SEP) || /["\n]/.test(c)) ? `"${c.replaceAll('"', '""')}"` : c)).join(SEP)).join("\r\n") + "\r\n";
+
+/** `0xRRGGBB` → `#rrggbb` */
+export const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;

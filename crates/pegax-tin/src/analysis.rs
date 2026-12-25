@@ -371,6 +371,18 @@ pub fn slope_class(percent: f64) -> usize {
     SLOPE_CLASSES.iter().filter(|c| percent >= **c).count()
 }
 
+/// Bu eğimin (%) altı düz sayılır: yönü yoktur.
+pub const FLAT: f64 = 0.3;
+
+/// Üçgenin baktığı yön (suyun aktığı): 0 düz, 1–8 kuzeyden saat yönünde kuzey, kuzeydoğu, doğu …
+pub fn aspect_class([percent, azimuth]: [f64; 2]) -> usize {
+    if percent >= FLAT {
+        1 + ((azimuth + 25.0) / 50.0).floor() as usize % 8
+    } else {
+        0
+    }
+}
+
 /// Eğim sınıflarının plan alanları, m².
 pub fn slope_areas(m: &TinModel) -> [f64; 4] {
     let mut out = [0.0; 4];
@@ -404,7 +416,7 @@ pub fn flow(t: &Tin, max_arrows: usize) -> (Vec<Arrow>, Vec<[f64; 3]>) {
         let Some([gx, gy]) = m.gradient(k) else { continue };
         let l = hypot(gx, gy);
         let slope = l * 100.0;
-        if slope < 0.3 || !taken.insert(((cx / cell).floor() as i64, (cy / cell).floor() as i64)) {
+        if slope < FLAT || !taken.insert(((cx / cell).floor() as i64, (cy / cell).floor() as i64)) {
             continue;
         }
         arrows.push(Arrow { at: [cx + m.origin[0], cy + m.origin[1], mean(&m.z)], dir: [-gx / l, -gy / l], slope });

@@ -184,3 +184,44 @@ fn expropriation_along_the_road() {
     assert!(length > 200.0 && (a / sum - 1.0).abs() < 0.01, "{a} {sum}");
     assert!((b - a - 4.0 * length).abs() < 0.01 * a, "{} {length}", b - a);
 }
+
+/// T6.12, T6.13: çizilen parsellerdeki boşluk ve bindirme, alanıyla ve komşularıyla bulunur; ortak köşe taşınınca oluşmaz.
+#[test]
+fn gaps_and_overlaps_are_marked() {
+    let w = Work::blank().0;
+    let edit = |r: Value| w.edit(serde_json::from_value(r).unwrap()).unwrap();
+    let draw = |name: &str, p: &[[f64; 2]]| {
+        let v: Vec<[f64; 4]> = p.iter().map(|p| [465_000.0 + p[0], 4_204_000.0 + p[1], 0.0, 0.0]).collect();
+        let mid = [
+            465_000.0 + p.iter().map(|p| p[0]).sum::<f64>() / p.len() as f64,
+            4_204_000.0 + p.iter().map(|p| p[1]).sum::<f64>() / p.len() as f64,
+            0.0,
+        ];
+        edit(
+            json!({ "cmd": "add", "layer": "P", "shapes": [{ "kind": "path", "points": v, "closed": true }, { "kind": "text", "p": mid, "height": 1, "text": name }] }),
+        );
+    };
+    let list = || run(&w, json!({ "do": "list", "settings": { "parcels": "P" } })).unwrap();
+    draw("1/1", &[[0.0, 0.0], [50.0, 0.0], [50.0, 40.0], [0.0, 40.0]]);
+    draw("1/2", &[[50.0, 0.0], [100.0, 0.0], [100.0, 40.0], [50.0, 40.0]]);
+    let r = list();
+    assert_eq!(r["flaws"], json!([]));
+    near(&r["area"], 4000.0);
+    near(&r["rows"][0]["round"], 180.0);
+    // ortak köşe taşınır: iki parsel birlikte değişir
+    let id = w.editor().on_layers(&[])[0];
+    edit(json!({ "cmd": "vertex", "id": id, "index": 1, "to": [465_055.0, 4_204_000.0, 0], "shared": true }));
+    let r = list();
+    assert_eq!(r["flaws"], json!([]));
+    near(&r["area"], 4000.0);
+    // 1/3, 1/1'e 0,5 m biner; 1/4 ile 1/2 arasında üçgen boşluk kalır
+    draw("1/3", &[[0.0, 39.5], [50.0, 39.5], [50.0, 80.0], [0.0, 80.0]]);
+    draw("1/4", &[[50.0, 40.0], [75.0, 42.0], [100.0, 40.0], [100.0, 80.0], [50.0, 80.0]]);
+    let r = list();
+    let f = r["flaws"].as_array().unwrap();
+    assert_eq!(f.len(), 2, "{f:?}");
+    assert_eq!((&f[0]["gap"], &f[0]["names"]), (&json!(true), &json!(["1/2", "1/4"])));
+    near(&f[0]["area"], 50.0);
+    assert_eq!((&f[1]["gap"], &f[1]["names"]), (&json!(false), &json!(["1/1", "1/3"])));
+    near(&f[1]["area"], 25.0);
+}

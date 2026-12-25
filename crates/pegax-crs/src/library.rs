@@ -108,7 +108,11 @@ impl Def {
     }
     /// (enlem, boylam) WGS84 → [doğu, kuzey]
     pub fn forward(&self, lat: f64, lon: f64) -> [f64; 2] {
-        let g = match self.shift() {
+        self.forward_by(self.helmert.as_ref(), lat, lon)
+    }
+    /// Kütüphanedekinin yerine verilen datum dönüşümüyle.
+    pub fn forward_by(&self, h: Option<&Helmert>, lat: f64, lon: f64) -> [f64; 2] {
+        let g = match h.filter(|h| !h.is_null()) {
             None => [lat, lon],
             Some(h) => from_xyz(h.inverse(to_xyz(lat, lon, WGS84)), (self.a, self.rf)),
         };
@@ -116,8 +120,11 @@ impl Def {
     }
     /// (doğu, kuzey) → [enlem, boylam] WGS84
     pub fn inverse(&self, e: f64, n: f64) -> [f64; 2] {
+        self.inverse_by(self.helmert.as_ref(), e, n)
+    }
+    pub fn inverse_by(&self, h: Option<&Helmert>, e: f64, n: f64) -> [f64; 2] {
         let [lat, lon] = self.projection().inverse(e, n).map(to_degrees);
-        match self.shift() {
+        match h.filter(|h| !h.is_null()) {
             None => [lat, lon],
             Some(h) => from_xyz(h.forward(to_xyz(lat, lon, (self.a, self.rf))), WGS84),
         }
@@ -126,12 +133,13 @@ impl Def {
     pub(crate) fn local(&self, e: f64, n: f64) -> [f64; 2] {
         self.projection().inverse(e, n).map(to_degrees)
     }
-    fn shift(&self) -> Option<&Helmert> {
-        self.helmert.as_ref().filter(|h| h.t != [0.0; 3] || h.r != [0.0; 3] || h.ds != 0.0)
-    }
 }
 
 impl Helmert {
+    /// Bütün parametreleri sıfır: dönüşüm uygulanmaz.
+    pub fn is_null(&self) -> bool {
+        self.t == [0.0; 3] && self.r == [0.0; 3] && self.ds == 0.0
+    }
     fn rotation(&self) -> ([f64; 3], f64) {
         let s = std::f64::consts::PI / 648000.0;
         (self.r.map(|r| if self.frame { -(r * s) } else { r * s }), 1.0 + self.ds * 1e-6)

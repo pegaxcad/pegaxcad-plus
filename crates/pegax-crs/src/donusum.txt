@@ -1,0 +1,686 @@
+AGD66|1108|AGD66 to WGS 84 (1)|T|-133,-48,148,0,0,0,0|6.0|-43.7,-9.86,112.85,153.69|Australia - Australian Capital Territory; New South Wales; Northern Territory; Queensland; South Australia; Tasmania; Western Australia; Victoria.
+AGD66|1665|AGD66 to WGS 84 (12)|CF|-129.193,-41.212,130.73,-0.246,-0.374,-0.329,-2.955|3.0|-35.93,-35.12,148.76,149.4|Australia - Australian Capital Territory.
+AGD66|1666|AGD66 to WGS 84 (13)|CF|-119.353,-48.301,139.484,-0.415,-0.26,-0.437,-0.613|3.0|-39.2,-28.15,140.96,153.69|Australia - New South Wales and Victoria.
+AGD66|1667|AGD66 to WGS 84 (14)|CF|-120.271,-64.543,161.632,-0.217,0.067,0.129,2.499|3.0|-43.7,-39.52,143.77,148.55|Australia - Tasmania including islands - onshore.
+AGD66|1668|AGD66 to WGS 84 (15)|CF|-124.133,-42.003,137.4,0.008,-0.557,-0.178,-1.854|3.0|-26.01,-10.86,128.99,138.0|Australia - Northern Territory.
+AGD66|5841|AGD66 to WGS 84 (19)|T|-124,-60,154,0,0,0,0|2.0|-8.28,-5.59,142.24,144.75|Papua New Guinea - Papuan fold and thrust belt.
+AGD66|6905|AGD66 to WGS 84 (20)|T|-128,-52,153,0,0,0,0|9.0|-43.7,-9.86,112.85,153.69|Australia - Australian Capital Territory; New South Wales; Northern Territory; Queensland; South Australia; Tasmania; Western Australia; Victoria.
+AGD66|6943|AGD66 to WGS 84 (21)|T|-129,-58,152,0,0,0,0|5.0|-10.76,-2.53,140.85,150.96|Papua New Guinea - mainland onshore.
+AGD66|6944|AGD66 to WGS 84 (22)|T|-131.3,-55.3,151.8,0,0,0,0|4.0|-8.28,-5.59,142.24,144.75|Papua New Guinea - Papuan fold and thrust belt.
+AGD66|6945|AGD66 to WGS 84 (23)|T|-137.4,-58.9,150.4,0,0,0,0|4.0|-6.6,-5.05,140.89,141.54|Papua New Guinea - North Fly area (between 5°04'S and 6°36'S and west of 141°32'E).
+AGD66|15788|AGD66 to WGS 84 (16)|T|-127.8,-52.3,152.9,0,0,0,0|5.0|-43.7,-9.86,112.85,153.69|Australia - Australian Capital Territory; New South Wales; Northern Territory; Queensland; South Australia; Tasmania; Western Australia; Victoria.
+AGD66|15980|AGD66 to WGS 84 (18)|CF|-117.808,-51.536,137.784,-0.303,-0.446,-0.234,-0.29|3.0|-47.2,-8.88,109.23,163.2|Australia - offshore including EEZ.
+AGD84|1109|AGD84 to WGS 84 (1)|T|-134,-48,149,0,0,0,0|4.0|-38.53,-9.37,109.23,153.61|Australia - Queensland, South Australia, Western Australia, federal areas offshore west of 129°E.
+AGD84|1236|AGD84 to WGS 84 (2)|CF|-116,-50.47,141.69,-0.23,-0.39,-0.344,0.0983|5.0|-38.53,-9.37,109.23,153.61|Australia - Queensland, South Australia, Western Australia, federal areas offshore west of 129°E.
+AGD84|1669|AGD84 to WGS 84 (7)|CF|-117.763,-51.51,139.061,-0.292,-0.443,-0.277,-0.191|3.0|-38.53,-9.37,109.23,153.61|Australia - Queensland, South Australia, Western Australia, federal areas offshore west of 129°E.
+AGD84|15789|AGD84 to WGS 84 (8)|T|-128.5,-53,153.4,0,0,0,0|5.0|-38.53,-9.37,109.23,153.61|Australia - Queensland, South Australia, Western Australia, federal areas offshore west of 129°E.
+Abidjan 1987|1470|Abidjan 1987 to WGS 84 (1)|T|-124.76,53,466.79,0,0,0,0|2.0|1.02,10.74,-8.61,-2.48|Côte d'Ivoire (Ivory Coast) - onshore and offshore.
+Abidjan 1987|6872|Abidjan 1987 to WGS 84 (2)|T|-123.1,53.2,465.4,0,0,0,0|2.0|1.02,5.19,-7.55,-3.11|Côte d'Ivoire (Ivory Coast) - offshore.
+Accra|1569|Accra to WGS 84 (1)|T|-199,32,322,0,0,0,0|25.0|1.4,11.16,-3.79,2.1|Ghana - onshore and offshore.
+Accra|6896|Accra to WGS 84 (4)|T|-170,33,326,0,0,0,0|6.0|4.67,11.16,-3.25,1.23|Ghana - onshore.
+Accra|15495|Accra to WGS 84 (3)|PV|-171.16,17.29,325.21,0,0,0.814,-0.38|25.0|1.4,6.06,-3.79,2.1|Ghana - offshore.
+Adindan|1100|Adindan to WGS 84 (1)|T|-166,-15,204,0,0,0,0|9.0|3.4,22.24,21.82,47.99|Eritrea; Ethiopia; South Sudan; Sudan.
+Adindan|1101|Adindan to WGS 84 (2)|T|-118,-14,218,0,0,0,0|44.0|9.39,15.09,-5.53,2.4|Burkina Faso.
+Adindan|1102|Adindan to WGS 84 (3)|T|-134,-2,210,0,0,0,0|44.0|1.65,13.09,8.45,16.21|Cameroon - onshore.
+Adindan|1103|Adindan to WGS 84 (4)|T|-165,-11,206,0,0,0,0|6.0|3.4,14.89,32.99,47.99|Ethiopia.
+Adindan|1104|Adindan to WGS 84 (5)|T|-123,-20,220,0,0,0,0|44.0|10.14,25.01,-12.25,4.26|Mali.
+Adindan|1105|Adindan to WGS 84 (6)|T|-128,-18,224,0,0,0,0|44.0|12.29,16.7,-17.59,-11.36|Senegal - onshore.
+Adindan|1106|Adindan to WGS 84 (7)|T|-161,-14,205,0,0,0,0|7.0|3.49,22.24,21.82,38.66|South Sudan. Sudan - onshore.
+Afgooye|1107|Afgooye to WGS 84 (1)|T|-43,-163,45,0,0,0,0|44.0|-1.71,12.03,40.98,51.47|Somalia - onshore.
+Ain el Abd|1055|Ain el Abd to WGS 84 (3)|T|-145.7,-249.1,1.5,0,0,0,0|1.0|28.53,30.09,46.54,48.48|Kuwait - onshore.
+Ain el Abd|1056|Ain el Abd to WGS 84 (4)|CF|-85.645,-273.077,-79.708,-2.289,1.421,-2.532,3.194|1.0|28.53,30.09,46.54,48.48|Kuwait - onshore.
+Ain el Abd|1057|Ain el Abd to WGS 84 (5)|CF|-202.234,-168.351,-63.51,-3.545,-0.659,1.945,2.1|1.0|29.1,30.09,46.54,48.42|Kuwait - onshore north of a line between Al Jahra' and the Kuwait/Iraq/Saudi Arabia border tripoint.
+Ain el Abd|1058|Ain el Abd to WGS 84 (6)|CF|-18.944,-379.364,-24.063,-0.04,0.764,-6.431,3.657|1.0|28.53,29.45,46.54,48.48|Kuwait - onshore south of a line between Al Jahra' and the Kuwait/Iraq/Saudi Arabia border tripoint.
+Ain el Abd|1110|Ain el Abd to WGS 84 (1)|T|-150,-250,-1,0,0,0,0|44.0|25.53,26.34,50.39,50.85|Bahrain - onshore.
+Ain el Abd|1111|Ain el Abd to WGS 84 (2)|T|-143,-236,7,0,0,0,0|18.0|16.37,32.16,34.51,55.67|Saudi Arabia - onshore.
+Albanian 1987|7834|Albanian 1987 to WGS 84 (1)|CF|-44.183,-0.58,-38.489,-2.3867,-2.7072,3.5196,-8.2703|1.0|39.64,42.67,19.22,21.06|Albania - onshore.
+Antigua 1943|1441|Antigua 1943 to WGS 84 (1)|T|-255,-15,71,0,0,0,0|10.0|16.94,17.22,-61.95,-61.61|Antigua island - onshore.
+Antigua 1943|15811|Antigua 1943 to WGS 84 (2)|T|-270,13,62,0,0,0,0|44.0|16.94,17.22,-61.95,-61.61|Antigua island - onshore.
+Aratu|1550|Aratu to WGS 84 (2)|T|-139.62,290.53,-150.29,0,0,0,0|5.0|-9.8,-8.39,-39.04,-37.09|Brazil - Tucano basin north.
+Aratu|1551|Aratu to WGS 84 (3)|T|-141.15,293.44,-150.56,0,0,0,0|5.0|-10.61,-9.79,-39.14,-37.99|Brazil - Tucano basin central.
+Aratu|1552|Aratu to WGS 84 (4)|T|-142.48,296.03,-149.74,0,0,0,0|5.0|-12.27,-10.6,-39.07,-37.98|Brazil - Tucano basin south.
+Aratu|5051|Aratu to WGS 84 (13)|T|-157.84,308.54,-146.6,0,0,0,0|1.0|-35.71,-22.66,-53.38,-40.2|Brazil - offshore - Santos and Pelotas basins.
+Aratu|5053|Aratu to WGS 84 (14)|T|-160.31,314.82,-142.25,0,0,0,0|1.0|-25.91,-20.45,-42.04,-37.11|Brazil - offshore - Campos basin.
+Aratu|5055|Aratu to WGS 84 (15)|T|-161.11,310.25,-144.64,0,0,0,0|1.0|-22.04,-17.59,-40.37,-35.18|Brazil - offshore - Espirito Santo and Mucuri basins.
+Aratu|5057|Aratu to WGS 84 (16)|T|-160.4,302.29,-144.19,0,0,0,0|1.0|-17.7,-13.01,-39.22,-34.6|Brazil - offshore - Cumuruxatiba, Jequitinhonha and Camamu-Almada basins.
+Aratu|5059|Aratu to WGS 84 (17)|T|-153.54,302.33,-152.37,0,0,0,0|1.0|-13.57,-11.18,-39.09,-35.31|Brazil - offshore - Reconcavo and Jacuipe basins.
+Aratu|5061|Aratu to WGS 84 (18)|T|-151.5,300.09,-151.15,0,0,0,0|1.0|-12.27,-8.39,-39.14,-37.09|Brazil - Tucano North, Tucano Central, Tucano South and Jatoba basins.
+Aratu|5063|Aratu to WGS 84 (19)|T|-156.8,298.41,-147.41,0,0,0,0|1.0|-13.58,-8.73,-37.34,-32.01|Brazil - offshore - Sergipe and Alagoas basins.
+Aratu|5065|Aratu to WGS 84 (20)|T|-157.4,295.05,-150.19,0,0,0,0|1.0|-10.17,-4.6,-35.1,-29.13|Brazil - offshore - Paraiba-Pernambuco basin.
+Aratu|5067|Aratu to WGS 84 (21)|T|-151.99,287.04,-147.45,0,0,0,0|1.0|-6.5,4.26,-44.79,-26.0|Brazil - offshore - Potiguar, Ceara and Barreirinhas basins.
+Aratu|10089|Aratu to WGS 84 (5)|T|-163.466,317.396,-147.538,0,0,0,0|7.0|-28.41,-22.66,-48.8,-40.2|Brazil - offshore - Santos basin.
+Aratu|10090|Aratu to WGS 84 (6)|T|-170,305,-145,0,0,0,0|7.0|-25.91,-20.45,-42.04,-37.11|Brazil - offshore - Campos basin.
+Aratu|10091|Aratu to WGS 84 (7)|T|-162.904,312.531,-137.109,0,0,0,0|7.0|-22.04,-17.59,-40.37,-35.18|Brazil - offshore - Espirito Santo and Mucuri basins.
+Aratu|10092|Aratu to WGS 84 (8)|T|-158,309,-151,0,0,0,0|7.0|-35.71,-28.11,-53.38,-44.71|Brazil - offshore - Pelotas basin.
+Aratu|10093|Aratu to WGS 84 (9)|T|-161,308,-142,0,0,0,0|15.0|-34.0,-18.0,-53.38,-35.19|Brazil - offshore between 18°S and 34°S.
+Aratu|15710|Aratu to WGS 84 (10)|T|-160,315,-142,0,0,0,0|5.0|-25.91,-20.45,-42.04,-37.11|Brazil - offshore - Campos basin.
+Aratu|15711|Aratu to WGS 84 (11)|T|-158,309,-147,0,0,0,0|5.0|-28.41,-22.66,-48.8,-40.2|Brazil - offshore - Santos basin.
+Aratu|15712|Aratu to WGS 84 (12)|T|-161,310,-145,0,0,0,0|5.0|-22.04,-17.59,-40.37,-35.18|Brazil - offshore - Espirito Santo and Mucuri basins.
+Aratu|15754|Aratu to WGS 84 (1)|T|-158,315,-148,0,0,0,0|10.0|-28.41,-17.59,-48.8,-35.18|Brazil - offshore - Campos; Espirito Santo and Santos basins.
+Arc 1950|1113|Arc 1950 to WGS 84 (1)|T|-143,-90,-294,0,0,0,0|44.0|-30.66,-8.19,19.99,35.93|Botswana; Eswatini (Swaziland); Lesotho; Malawi; Zambia; Zimbabwe.
+Arc 1950|1114|Arc 1950 to WGS 84 (2)|T|-138,-105,-289,0,0,0,0|7.0|-26.88,-17.78,19.99,29.38|Botswana.
+Arc 1950|1116|Arc 1950 to WGS 84 (4)|T|-125,-108,-295,0,0,0,0|10.0|-30.66,-28.57,27.01,29.46|Lesotho.
+Arc 1950|1117|Arc 1950 to WGS 84 (5)|T|-161,-73,-317,0,0,0,0|27.0|-17.14,-9.37,32.68,35.93|Malawi.
+Arc 1950|1118|Arc 1950 to WGS 84 (6)|T|-134,-105,-295,0,0,0,0|26.0|-27.32,-25.72,30.79,32.14|Eswatini (Swaziland).
+Arc 1950|1120|Arc 1950 to WGS 84 (8)|T|-147,-74,-283,0,0,0,0|41.0|-18.08,-8.19,21.99,33.71|Zambia.
+Arc 1950|1121|Arc 1950 to WGS 84 (9)|T|-142,-96,-293,0,0,0,0|15.0|-22.42,-15.61,25.23,33.08|Zimbabwe.
+Arc 1950|6904|Arc 1950 to WGS 84 (11)|T|-179,-81,-314,0,0,0,0|29.0|-17.14,-9.37,32.68,35.93|Malawi.
+Arc 1950|6906|Arc 1950 to WGS 84 (10)|T|-145,-97,-292,0,0,0,0|17.0|-22.42,-15.61,25.23,33.08|Zimbabwe.
+Arc 1960|1122|Arc 1960 to WGS 84 (1)|T|-160,-6,-302,0,0,0,0|35.0|-11.75,4.63,29.34,41.91|Kenya; Tanzania.
+Arc 1960|1284|Arc 1960 to WGS 84 (2)|T|-157,-2,-299,0,0,0,0|6.0|-4.72,4.63,33.9,41.91|Kenya - onshore.
+Arc 1960|1285|Arc 1960 to WGS 84 (3)|T|-175,-23,-303,0,0,0,0|15.0|-11.75,-0.99,29.34,40.48|Tanzania - onshore.
+Arc 1960|3998|Arc 1960 to WGS 84 (4)|T|-153,-5,-292,0,0,0,0|35.0|-4.45,-2.3,28.98,30.86|Burundi.
+Astro DOS 71|7894|Astro DOS 71 to WGS 84 (2)|T|-323.65,551.39,-491.22,0,0,0,0|1.0|-16.08,-15.85,-5.85,-5.59|St Helena, Ascension and Tristan da Cunha - St Helena Island - onshore.
+Astro DOS 71|15798|Astro DOS 71 to WGS 84 (1)|T|-320,550,-494,0,0,0,0|44.0|-16.08,-15.85,-5.85,-5.59|St Helena, Ascension and Tristan da Cunha - St Helena Island - onshore.
+Azores Central 1948|1886|Azores Central 1948 to WGS 84 (1)|T|-104,167,-38,0,0,0,0|6.0|38.32,39.14,-28.9,-26.97|Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+Azores Central 1995|1972|Azores Central 1995 to WGS 84 (2)|T|-106.301,166.27,-37.916,0,0,0,0|5.0|38.57,38.86,-27.44,-26.97|Portugal - central Azores - Terceira island onshore.
+Azores Central 1995|1973|Azores Central 1995 to WGS 84 (3)|CF|-105.854,165.589,-38.312,0.003,0.026,-0.024,-0.048|1.0|38.57,38.86,-27.44,-26.97|Portugal - central Azores - Terceira island onshore.
+Azores Central 1995|1974|Azores Central 1995 to WGS 84 (4)|T|-106.248,166.244,-37.845,0,0,0,0|5.0|38.46,38.7,-28.9,-28.54|Portugal - central Azores - Faial island onshore.
+Azores Central 1995|1975|Azores Central 1995 to WGS 84 (5)|CF|-104,162.924,-38.882,0.075,0.071,-0.051,-0.338|1.0|38.46,38.7,-28.9,-28.54|Portugal - central Azores - Faial island onshore.
+Azores Central 1995|1976|Azores Central 1995 to WGS 84 (6)|T|-106.044,166.655,-37.876,0,0,0,0|5.0|38.32,38.61,-28.61,-27.98|Portugal - central Azores - Pico island onshore.
+Azores Central 1995|1977|Azores Central 1995 to WGS 84 (7)|CF|-95.323,166.098,-69.942,0.215,1.031,-0.047,1.922|1.0|38.32,38.61,-28.61,-27.98|Portugal - central Azores - Pico island onshore.
+Azores Central 1995|1978|Azores Central 1995 to WGS 84 (8)|T|-106.253,166.239,-37.854,0,0,0,0|5.0|38.48,38.8,-28.37,-27.71|Portugal - central Azores - Sao Jorge island onshore.
+Azores Central 1995|1979|Azores Central 1995 to WGS 84 (9)|CF|-100.306,161.246,-48.761,0.192,0.385,-0.076,0.131|1.0|38.48,38.8,-28.37,-27.71|Portugal - central Azores - Sao Jorge island onshore.
+Azores Central 1995|1980|Azores Central 1995 to WGS 84 (10)|T|-106.226,166.366,-37.893,0,0,0,0|5.0|38.32,39.14,-28.9,-26.97|Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+Azores Central 1995|1981|Azores Central 1995 to WGS 84 (11)|CF|-103.088,162.481,-28.276,-0.167,-0.082,-0.168,-1.504|1.0|38.32,39.14,-28.9,-26.97|Portugal - central Azores onshore - Faial, Graciosa, Pico, Sao Jorge, Terceira.
+Azores Occidental 1939|1887|Azores Occidental 1939 to WGS 84 (1)|T|-425,-169,81,0,0,0,0|35.0|39.3,39.77,-31.34,-31.02|Portugal - western Azores onshore - Flores, Corvo.
+Azores Occidental 1939|1982|Azores Occidental 1939 to WGS 84 (2)|T|-422.651,-172.995,84.02,0,0,0,0|5.0|39.3,39.77,-31.34,-31.02|Portugal - western Azores onshore - Flores, Corvo.
+Azores Oriental 1940|1885|Azores Oriental 1940 to WGS 84 (1)|T|-203,141,53,0,0,0,0|44.0|36.87,37.96,-25.92,-24.72|Portugal - eastern Azores onshore - Sao Miguel, Santa Maria, Formigas.
+Azores Oriental 1995|1968|Azores Oriental 1995 to WGS 84 (2)|T|-204.633,140.216,55.199,0,0,0,0|5.0|37.65,37.96,-25.92,-25.08|Portugal - eastern Azores - Sao Miguel island onshore.
+Azores Oriental 1995|1969|Azores Oriental 1995 to WGS 84 (3)|CF|-211.939,137.626,58.3,0.089,-0.251,-0.079,0.384|1.0|37.65,37.96,-25.92,-25.08|Portugal - eastern Azores - Sao Miguel island onshore.
+Azores Oriental 1995|1970|Azores Oriental 1995 to WGS 84 (4)|T|-204.619,140.176,55.226,0,0,0,0|5.0|36.87,37.96,-25.92,-24.72|Portugal - eastern Azores onshore - Sao Miguel, Santa Maria, Formigas.
+Azores Oriental 1995|1971|Azores Oriental 1995 to WGS 84 (5)|CF|-208.719,129.685,52.092,0.195,0.014,-0.327,0.198|1.0|36.87,37.96,-25.92,-24.72|Portugal - eastern Azores onshore - Sao Miguel, Santa Maria, Formigas.
+BBT2000|10478|BBT2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|46.45,47.33,11.04,11.91|Austria and Italy - on or related to the Brenner Base Tunnel rail route from Innsbruck to Fortezza (Franzensfeste).
+BD72|1609|BD72 to WGS 84 (1)|CF|-99.059,53.322,-112.486,-0.419,0.83,-1.885,-1|1.0|49.5,51.51,2.5,6.4|Belgium - onshore.
+BD72|1610|BD72 to WGS 84 (2)|T|-125.8,79.9,-100.5,0,0,0,0|5.0|49.5,51.51,2.5,6.4|Belgium - onshore.
+BD72|15929|BD72 to WGS 84 (3)|CF|-106.8686,52.2978,-103.7239,-0.3366,0.457,-1.8422,-1.2747|1.0|49.5,51.51,2.5,6.4|Belgium - onshore.
+BDA2000|15971|BDA2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|28.91,35.73,-68.83,-60.7|Bermuda - onshore and offshore.
+BGS2005|8890|BGS2005 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|41.24,44.23,22.36,31.35|Bulgaria - onshore and offshore.
+BH_ETRS89|10333|BH_ETRS89 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|42.56,45.27,15.74,19.62|Bosnia and Herzegovina.
+Barbados 1938|15793|Barbados 1938 to WGS 84 (1)|T|31.95,300.99,419.19,0,0,0,0|3.0|13.0,13.39,-59.71,-59.37|Barbados - onshore.
+Batavia|1813|Batavia to WGS 84 (2)|T|-378.873,676.002,-46.255,0,0,0,0|5.0|-6.89,-4.07,105.77,110.01|Indonesia - southern Java Sea offshore northwest Java.
+Batavia|1814|Batavia to WGS 84 (3)|T|-377.7,675.1,-52.2,0,0,0,0|5.0|-8.46,-6.8,112.8,117.01|Indonesia - offshore Madura Strait and western Bali Sea.
+Batavia|8452|Batavia to WGS 84 (1)|T|-377,681,-50,0,0,0,0|6.0|-8.91,5.97,95.16,115.77|Indonesia - onshore - Bali, Java and western Sumatra.
+Beduaram|15849|Beduaram to WGS 84 (2)|T|-106,-87,188,0,0,0,0|15.0|12.8,16.7,7.81,14.9|Niger - southeast
+Beijing 1954|15918|Beijing 1954 to WGS 84 (1)|T|12.646,-155.176,-80.863,0,0,0,0|1.0|35.0,39.0,107.0,110.01|China - Ordos basin.
+Beijing 1954|15919|Beijing 1954 to WGS 84 (2)|PV|15.53,-113.82,-41.38,0,0,0.814,-0.38|15.0|31.23,37.4,119.23,125.06|China - offshore - Huang Hai (Yellow Sea).
+Beijing 1954|15920|Beijing 1954 to WGS 84 (3)|PV|31.4,-144.3,-74.8,0,0,0.814,-0.38|15.0|18.31,22.89,110.13,116.76|China - offshore South China Sea - Pearl River basin.
+Beijing 1954|15921|Beijing 1954 to WGS 84 (4)|T|15.8,-154.4,-82.3,0,0,0,0|1.0|37.0,41.99,77.45,88.0|China - south and west Tarim basin.
+Beijing 1954|15935|Beijing 1954 to WGS 84 (5)|PV|18,-136.8,-73.7,0,0,0.814,-0.38|10.0|17.81,21.69,107.15,110.17|China - offshore - Bei Bu Wan (Gulf of Tonkin).
+Beijing 1954|15936|Beijing 1954 to WGS 84 (6)|T|11.911,-154.833,-80.079,0,0,0,0|1.0|35.0,39.0,107.0,110.01|China - Ordos basin.
+Bermuda 1957|1124|Bermuda 1957 to WGS 84 (1)|T|-73,213,296,0,0,0,0|35.0|32.21,32.43,-64.89,-64.61|Bermuda - onshore.
+Bermuda 1957|15970|Bermuda 1957 to WGS 84 (2)|CF|-292.295,248.758,429.447,-4.9971,-2.99,-6.6906,1.0289|1.0|32.21,32.43,-64.89,-64.61|Bermuda - onshore.
+Bissau|1547|Bissau to WGS 84 (1)|T|-173,253,27,0,0,0,0|25.0|10.87,12.69,-16.77,-13.64|Guinea-Bissau - onshore.
+Bogota 1975|1125|Bogota 1975 to WGS 84 (1)|T|307,304,-318,0,0,0,0|10.0|-4.23,13.68,-79.1,-66.87|Colombia - mainland and offshore Caribbean.
+Bogota 1975|1597|Bogota 1975 to WGS 84 (2)|T|304.5,306.5,-318.1,0,0,0,0|0.2|4.75,5.68,-73.0,-72.25|Colombia - Casanare province BP Cusiana/Cupiagua field areas. Also used by Total in Rivera and Gatanas blocks.
+CGRS93|7721|CGRS93 to WGS 84 (1)|CF|8.846,-4.394,-1.122,0.00237,0.146528,-0.130428,0.783926|1.0|34.59,35.74,32.2,34.65|Cyprus - onshore.
+CH1903|1766|CH1903 to WGS 84 (2)|T|674.374,15.056,405.346,0,0,0,0|1.5|45.81,47.81,5.95,10.5|Liechtenstein; Switzerland.
+CH1903+|1676|CH1903+ to WGS 84 (1)|T|674.374,15.056,405.346,0,0,0,0|1.0|45.81,47.81,5.95,10.5|Liechtenstein; Switzerland.
+CR05|5376|CR05 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.5|2.15,11.77,-90.45,-81.43|Costa Rica - onshore and offshore.
+CR05|9752|CR05 to WGS 84 (2)|CF|-0.16959,0.35312,0.51846,-0.03385,0.16325,-0.03446,0.03693|1.0|2.15,11.77,-90.45,-81.43|Costa Rica - onshore and offshore.
+CSG67|1906|CSG67 to WGS 84 (1)|T|-186,230,110,0,0,0,0|10.0|3.43,5.81,-54.45,-51.61|French Guiana - coastal area.
+CSRN epoch 2025.0 (NAD83 2011)|10930|CSRN2025.0 (NAD83 2011) to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|32.53,42.01,-124.45,-114.12|United States (USA) - California.
+Cadastre 1997|4290|Cadastre 1997 to WGS 84 (1)|T|-381.788,-57.501,-256.673,0,0,0,0|1.0|-13.05,-12.61,44.98,45.35|Mayotte - onshore.
+Camacupa 1948|1318|Camacupa 1948 to WGS 84 (1)|T|-42.01,-332.21,-229.75,0,0,0,0|10.0|-8.59,-7.75,12.58,13.4|Angola - offshore block 5.
+Camacupa 1948|1319|Camacupa 1948 to WGS 84 (2)|T|-40,-354,-224,0,0,0,0|25.0|-7.01,-6.01,12.08,12.84|Angola - offshore block 2.
+Camacupa 1948|1320|Camacupa 1948 to WGS 84 (3)|PV|-37.2,-370.6,-224,0,0,0.554,0.219|10.0|-7.26,-6.03,11.08,12.09|Angola - offshore blocks 1 and 16.
+Camacupa 1948|1321|Camacupa 1948 to WGS 84 (4)|T|-41.8,-342.2,-228.2,0,0,0,0|10.0|-17.26,-6.01,8.2,13.86|Angola - offshore blocks 7 and 8. Also used rounded to integer metre in offshore block 24 and for GSI/HGS/Western Geophysical speculative seismic data throughout offshore Angola.
+Camacupa 1948|1322|Camacupa 1948 to WGS 84 (5)|T|-55.5,-348,-229.2,0,0,0,0|3.0|-7.34,-6.66,11.74,12.5|Angola - offshore block 3.
+Camacupa 1948|1323|Camacupa 1948 to WGS 84 (6)|T|-43,-337,-233,0,0,0,0|8.0|-10.09,-9.41,12.66,13.39|Angola - offshore block 7.
+Camacupa 1948|1324|Camacupa 1948 to WGS 84 (7)|T|-48,-345,-231,0,0,0,0|3.0|-10.09,-6.03,10.83,13.39|Angola - offshore blocks 3, 7,15 and 17.
+Camacupa 1948|1325|Camacupa 1948 to WGS 84 (8)|T|-48.6,-345.1,-230.8,0,0,0,0|3.0|-7.01,-6.01,12.08,12.84|Angola - offshore block 2.
+Camacupa 1948|1326|Camacupa 1948 to WGS 84 (9)|PV|-41.057,-374.564,-226.287,0,0,0.554,0.219|10.0|-8.34,-6.03,11.08,12.75|Angola - offshore blocks 1, 16 and 18.
+Camacupa 1948|1327|Camacupa 1948 to WGS 84 (10)|T|-50.9,-347.6,-231,0,0,0,0|5.0|-8.59,-6.01,10.41,12.84|Angola - offshore blocks 2, 3, 17, 18, 31, 32 and 33.
+Campo Inchauspe|1127|Campo Inchauspe to WGS 84 (1)|T|-148,136,90,0,0,0,0|9.0|-54.93,-21.78,-73.59,-53.65|Argentina - mainland onshore and Atlantic offshore Tierra del Fuego.
+Campo Inchauspe|1527|Campo Inchauspe to WGS 84 (2)|T|-154.5,150.7,100.4,0,0,0,0|0.5|-38.75,-37.5,-69.5,-68.25|Argentina - Neuquen province - Auca Mahuida area.
+Cape|1128|Cape to WGS 84 (1)|T|-136,-108,-292,0,0,0,0|9.0|-34.88,-22.13,16.45,32.95|South Africa - mainland onshore.
+Cape|1129|Cape to WGS 84 (2)|T|-134.73,-110.92,-292.66,0,0,0,0|15.0|-34.88,-22.13,16.45,32.95|South Africa - mainland onshore.
+Carthage|1130|Carthage to WGS 84 (1)|T|-263,6,431,0,0,0,0|14.0|30.23,38.41,7.49,13.67|Tunisia - onshore and offshore.
+Carthage|1538|Carthage to WGS 84 (2)|T|-260.1,5.5,432.2,0,0,0,0|1.0|33.22,38.41,7.81,13.67|Tunisia - offshore.
+Chatham Islands 1971|1080|CI1971 to WGS 84 (1)|T|175,-38,113,0,0,0,0|26.0|-44.64,-43.3,-177.25,-175.54|New Zealand - Chatham Islands group - onshore.
+Chatham Islands 1979|1081|CI1979 to WGS 84 (1)|CF|174.05,-25.49,112.57,0,0,-0.554,0.2263|2.0|-44.64,-43.3,-177.25,-175.54|New Zealand - Chatham Islands group - onshore.
+Chos Malal 1914|9257|Chos Malal 1914 to WGS 84 (2)|T|8.88,184.86,106.69,0,0,0,0|2.5|-36.37,-31.96,-69.4,-66.42|Argentina - Mendoza province - Cuyo basin.
+Chos Malal 1914|9258|Chos Malal 1914 to WGS 84 (3)|T|15.75,164.93,126.18,0,0,0,0|2.5|-40.17,-34.26,-71.19,-66.52|Argentina - Neuquen province.
+Chua|1131|Chua to WGS 84 (1)|T|-134,229,-29,0,0,0,0|12.0|-22.0,-19.29,-62.57,-57.81|Paraguay - north of 22°S.
+Chua|3972|Chua to WGS 84 (2)|T|-143.87,243.37,-33.52,0,0,0,0|5.0|-15.94,-15.37,-48.1,-47.1|Brazil - Distrito Federal.
+Chua|4834|Chua to WGS 84 (3)|T|-144.35,242.88,-33.2,0,0,0,0|5.0|-15.94,-15.37,-48.1,-47.1|Brazil - Distrito Federal.
+Combani 1950|1916|Combani 1950 to WGS 84 (1)|T|-382,-59,-262,0,0,0,0|10.0|-13.05,-12.61,44.98,45.35|Mayotte - onshore.
+Conakry 1905|1517|Conakry 1905 to WGS 84 (1)|T|-23,259,-9,0,0,0,0|30.0|7.19,12.68,-15.13,-7.65|Guinea - onshore.
+Corrego Alegre 1970-72|1132|Corrego Alegre 1970-72 to WGS 84 (1)|T|-206,172,-6,0,0,0,0|8.0|-33.78,-2.68,-58.16,-34.74|Brazil - onshore - west of 54°W and south of 18°S; also south of 15°S between 54°W and 42°W; also east of 42°W.
+Corrego Alegre 1970-72|6192|Corrego Alegre 1970-72 to WGS 84 (3)|T|-205.57,168.77,-4.12,0,0,0,0|5.0|-33.78,-2.68,-58.16,-34.74|Brazil - onshore - west of 54°W and south of 18°S; also south of 15°S between 54°W and 42°W; also east of 42°W.
+Corrego Alegre 1970-72|6194|Corrego Alegre 1970-72 to WGS 84 (4)|T|-206.05,168.28,-3.82,0,0,0,0|5.0|-33.78,-2.68,-58.16,-34.74|Brazil - onshore - west of 54°W and south of 18°S; also south of 15°S between 54°W and 42°W; also east of 42°W.
+DGN95|15912|DGN95 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-13.95,7.79,92.01,141.46|Indonesia - onshore and offshore.
+DHDN|1673|DHDN to WGS 84 (1)|CF|582,105,414,-1.04,-0.35,3.08,8.3|5.0|47.27,55.09,5.86,13.84|Germany - states of former West Germany onshore - Baden-Wurtemberg, Bayern, Bremen, Hamburg, Hessen, Niedersachsen, Nordrhein-Westfalen, Rheinland-Pfalz, Saarland, Schleswig-Holstein.
+DHDN|1777|DHDN to WGS 84 (2)|PV|598.1,73.7,418.2,0.202,0.045,-2.455,6.7|3.0|47.27,55.09,5.86,13.84|Germany - states of former West Germany onshore - Baden-Wurtemberg, Bayern, Bremen, Hamburg, Hessen, Niedersachsen, Nordrhein-Westfalen, Rheinland-Pfalz, Saarland, Schleswig-Holstein.
+DHDN|15869|DHDN to WGS 84 (3)|PV|612.4,77,440.2,-0.054,0.057,-2.797,2.55|2.0|50.2,54.74,9.92,15.04|Germany - states of former East Germany - Berlin, Brandenburg; Mecklenburg-Vorpommern; Sachsen; Sachsen-Anhalt; Thuringen.
+DRUKREF 03|5267|DRUKREF 03 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|26.7,28.33,88.74,92.13|Bhutan.
+Dabola 1981|1518|Dabola 1981 to WGS 84 (1)|T|-83,37,124,0,0,0,0|25.0|7.19,12.68,-15.13,-7.65|Guinea - onshore.
+Datum 73|1658|Datum 73 to WGS 84 (1)|PV|-238.2,85.2,29.9,0.166,0.046,1.248,2.03|2.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Datum 73|1983|Datum 73 to WGS 84 (3)|T|-223.237,110.193,36.649,0,0,0,0|5.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Datum 73|1987|Datum 73 to WGS 84 (4)|CF|-239.749,88.181,30.488,-0.263,-0.082,-1.211,2.229|1.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Dealul Piscului 1930|1995|Dealul Piscului 1930 to WGS 84 (1)|T|103.25,-100.4,-307.19,0,0,0,0|10.0|43.62,48.27,20.26,29.74|Romania - onshore.
+Deir ez Zor|1586|Deir ez Zor to WGS 84 (3)|PV|-175.09,1.218,238.831,-0.047,0.019,0.808,0.1698|999.0|35.33,35.9,39.15,40.41|Syria - Al Whaleed area
+Deir ez Zor|1587|Deir ez Zor to WGS 84 (4)|T|-191.77,15.01,235.07,0,0,0,0|1.0|35.79,36.5,40.5,41.39|Syria - Shaddadeh area (36°N, 41°E)
+Deir ez Zor|15741|Deir ez Zor to WGS 84 (2)|T|-187.5,14.1,237.6,0,0,0,0|5.0|34.49,35.9,39.3,40.81|Syria - Deir area (35°22'N, 40°06'E)
+Deir ez Zor|15742|Deir ez Zor to WGS 84 (5)|T|-190.421,8.532,238.69,0,0,0,0|5.0|32.31,37.3,35.61,42.38|Syria - onshore.
+Deir ez Zor|15743|Deir ez Zor to WGS 84 (6)|PV|-83.58,-397.54,458.78,-17.595,-2.847,4.256,3.225|0.5|34.49,35.9,39.3,40.81|Syria - Deir area (35°22'N, 40°06'E)
+Dominica 1945|1442|Dominica 1945 to WGS 84 (1)|T|725,685,536,0,0,0,0|10.0|15.14,15.69,-61.55,-61.2|Dominica - onshore.
+Douala 1948|15873|Douala 1948 to WGS 84 (1)|T|-206.1,-174.7,-87.7,0,0,0,0|10.0|2.16,4.99,8.45,10.4|Cameroon - coastal area.
+ED50|1075|ED50 to WGS 84 (38)|T|-89.05,-87.03,-124.56,0,0,0,0|10.0|31.35,43.45,28.03,41.47|Israel and Palestine - offshore Mediterranean Sea; Türkiye (Turkey) - offshore Black Sea.
+ED50|1087|ED50 to WGS 84 (37)|T|-112,-110.3,-140.2,0,0,0,0|2.5|29.18,33.38,34.88,39.31|Jordan.
+ED50|1133|ED50 to WGS 84 (1)|T|-87,-98,-121,0,0,0,0|10.0|34.88,71.24,-9.56,31.59|Austria; Belgium; Denmark; Finland; Faroe islands; France; Germany (west); Gibraltar; Greece; Italy; Luxembourg; Netherlands; Norway; Portugal; Spain; Sweden; Switzerland.
+ED50|1134|ED50 to WGS 84 (2)|T|-87,-96,-120,0,0,0,0|6.0|42.33,57.8,-4.87,17.17|Austria; Denmark; France; Germany (west); Netherlands; Switzerland.
+ED50|1135|ED50 to WGS 84 (3)|T|-103,-106,-141,0,0,0,0|999.0|16.37,37.39,34.17,55.67|Iraq, Israel, Jordan, Lebanon, Kuwait, Saudi Arabia and Syria - onshore.
+ED50|1136|ED50 to WGS 84 (4)|T|-104,-101,-140,0,0,0,0|26.0|32.88,36.21,29.95,35.2|Cyprus - onshore and offshore.
+ED50|1137|ED50 to WGS 84 (5)|T|-130,-117,-151,0,0,0,0|13.0|25.71,31.68,24.7,30.0|Egypt - Western Desert.
+ED50|1138|ED50 to WGS 84 (6)|T|-86,-96,-120,0,0,0,0|6.0|49.11,60.9,-10.56,1.84|Channel islands - onshore. Ireland - onshore. Isle of Man - onshore. United Kingdom (UK) - onshore - England; Scotland; Wales; Northern Ireland.
+ED50|1139|ED50 to WGS 84 (7)|T|-87,-95,-120,0,0,0,0|7.0|57.9,71.24,4.39,31.59|Finland and Norway - onshore.
+ED50|1140|ED50 to WGS 84 (8)|T|-84,-95,-130,0,0,0,0|44.0|34.88,41.75,19.57,28.3|Greece - onshore.
+ED50|1142|ED50 to WGS 84 (10)|T|-97,-103,-120,0,0,0,0|44.0|38.82,41.31,8.08,9.89|Italy - Sardinia onshore.
+ED50|1143|ED50 to WGS 84 (11)|T|-97,-88,-135,0,0,0,0|35.0|36.59,38.35,12.36,15.71|Italy - Sicily onshore.
+ED50|1144|ED50 to WGS 84 (12)|T|-107,-88,-149,0,0,0,0|44.0|35.74,36.05,14.27,14.63|Malta - onshore.
+ED50|1145|ED50 to WGS 84 (13)|T|-84,-107,-120,0,0,0,0|9.0|35.26,43.82,-9.56,3.39|Portugal; Spain - mainland.
+ED50|1245|ED50 to WGS 84 (16)|T|-112,-77,-145,0,0,0,0|44.0|30.23,38.41,7.49,13.67|Tunisia - onshore and offshore.
+ED50|1275|ED50 to WGS 84 (17)|T|-84,-97,-117,0,0,0,0|2.0|41.15,51.56,-9.86,10.38|France - onshore and offshore, mainland and Corsica (France métropolitaine including Corsica).
+ED50|1311|ED50 to WGS 84 (18)|PV|-89.5,-93.8,-123.1,0,0,-0.156,1.2|1.0|47.42,63.89,-16.1,10.86|Denmark - offshore North Sea; Ireland - offshore; Netherlands - offshore; United Kingdom - UKCS offshore.
+ED50|1440|ED50 to WGS 84 (19)|T|-86,-92.2,-127.5,0,0,0,0|999.0|34.88,41.75,19.57,28.3|Greece - onshore.
+ED50|1612|ED50 to WGS 84 (23)|PV|-116.641,-56.931,-110.559,0.893,0.921,-0.917,-3.52|1.0|62.0,84.73,-3.35,38.01|Norway - offshore north of 62°N. Also Svalbard - onshore and offshore.
+ED50|1613|ED50 to WGS 84 (24)|PV|-90.365,-101.13,-123.384,0.333,0.077,0.894,1.994|1.0|56.08,62.01,1.37,10.81|Norway - offshore south of 62°N - North Sea.
+ED50|1627|ED50 to WGS 84 (25)|PV|-81.1,-89.4,-115.8,0.485,0.024,0.413,-0.54|1.0|54.5,57.81,7.98,15.28|Denmark - onshore.
+ED50|1629|ED50 to WGS 84 (26)|T|-116.8,-106.4,-154.4,0,0,0,0|1.0|36.0,36.16,-5.42,-4.89|Gibraltar - onshore and offshore.
+ED50|1631|ED50 to WGS 84 (27)|PV|-181.5,-90.3,-187.2,0.144,0.492,-0.394,17.57|1.5|38.59,40.15,1.12,4.39|Spain - Balearic Islands.
+ED50|1633|ED50 to WGS 84 (28)|PV|-131,-100.3,-163.4,-1.244,-0.02,-1.144,9.39|1.5|35.26,43.56,-7.54,3.39|Spain - onshore mainland except northwest (north of 41°30'N and west of 4°30'W).
+ED50|1635|ED50 to WGS 84 (29)|PV|-178.4,-83.2,-221.3,0.54,-0.532,-0.126,21.2|1.5|41.5,43.82,-9.37,-4.5|Spain - onshore mainland north of 41°30'N and west of 4°30' W.
+ED50|1784|ED50 to WGS 84 (30)|PV|-84.1,-101.8,-129.7,0,0,0.468,1.05|2.0|34.42,43.45,25.62,44.83|Türkiye (Turkey) - onshore and offshore.
+ED50|1810|ED50 to WGS 84 (31)|PV|-84,-103,-122.5,0,0,0.554,0.2263|15.0|25.71,31.68,24.7,30.0|Egypt - Western Desert.
+ED50|1853|ED50 to WGS 84 (39)|T|-82.31,-95.23,-114.96,0,0,0,0|5.0|53.75,55.76,-12.5,-9.49|Ireland - offshore - Corrib and Errigal fields.
+ED50|1985|ED50 to WGS 84 (33)|T|-87.987,-108.639,-121.593,0,0,0,0|5.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+ED50|1989|ED50 to WGS 84 (34)|CF|-74.292,-135.889,-104.967,0.524,0.136,-0.61,-3.761|1.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+ED50|1998|ED50 to WGS 84 (36)|PV|-157.89,-17.16,-78.41,2.118,2.697,-1.434,-5.38|1.0|53.58,55.92,3.34,8.88|Germany - offshore North Sea.
+ED50|15964|ED50 to WGS 84 (42)|T|-86.277,-108.879,-120.181,0,0,0,0|5.0|34.91,41.88,-13.87,-7.24|Portugal - mainland - offshore.
+ED50(ED77)|1141|ED50(ED77) to WGS 84 (2)|T|-117,-132,-164,0,0,0,0|19.0|23.34,39.78,44.03,63.34|Iran - onshore and offshore.
+ED50(ED77)|1514|ED50(ED77) to WGS 84 (1)|PV|-110.33,-97.73,-119.85,0.3423,1.1634,0.2715,0.063|1.0|23.34,39.78,44.03,63.34|Iran - onshore and offshore.
+ED50(ED77)|1856|ED50(ED77) to WGS 84 (3)|T|-122.89,-159.08,-168.74,0,0,0,0|0.5|26.58,26.71,52.07,52.28|Iran - South Pars field phases 2 and 3.
+ED50(ED77)|1857|ED50(ED77) to WGS 84 (4)|T|-84.78,-107.55,-137.25,0,0,0,0|0.5|26.21,26.87,52.49,53.43|Iran - Lavan Island and Balal field.
+ED50(ED77)|1858|ED50(ED77) to WGS 84 (5)|T|-123.92,-155.515,-157.721,0,0,0,0|0.5|29.16,29.39,50.22,50.42|Iran - Kharg Island.
+ED50(ED77)|15745|ED50(ED77) to WGS 84 (6)|T|-123.02,-158.95,-168.47,0,0,0,0|0.2|26.46,26.64,52.22,52.41|Iran - South Pars field phase 11.
+ELD79|1859|ELD79 to WGS 84 (1)|T|-69.06,-90.71,-142.56,0,0,0,0|20.0|27.32,27.67,18.37,18.72|Libya - Murzuq and En Naga fields.
+ELD79|1860|ELD79 to WGS 84 (2)|T|-113.997,-97.076,-152.312,0,0,0,0|0.5|27.32,27.67,18.37,18.72|Libya - Murzuq and En Naga fields.
+ELD79|1861|ELD79 to WGS 84 (3)|T|-114.5,-96.1,-151.9,0,0,0,0|2.0|29.61,30.07,17.13,17.51|Libya - Mabruk field.
+ELD79|1862|ELD79 to WGS 84 (4)|PV|-194.513,-63.978,-25.759,-3.4027,3.756,-3.352,-0.9175|0.5|29.61,30.07,17.13,17.51|Libya - Mabruk field.
+ELD79|1863|ELD79 to WGS 84 (5)|CF|-389.691,64.502,210.209,-0.086,-14.314,6.39,0.9264|6.0|29.61,30.07,17.13,17.51|Libya - Mabruk field.
+ELD79|15707|ELD79 to WGS 84 (6)|T|-118.996,-111.177,-198.687,0,0,0,0|10.0|29.1,29.8,20.8,21.4|Libya - Amal field.
+ELD79|15778|ELD79 to WGS 84 (7)|T|-114.7,-98.5,-150.7,0,0,0,0|0.5|27.5,28.07,21.25,21.59|Libya - Sirte Basin licence NC192.
+ELD79|15909|ELD79 to WGS 84 (8)|T|-115.8543,-99.0583,-152.4616,0,0,0,0|5.0|19.5,33.23,9.31,25.21|Libya - onshore.
+ELD79|15923|ELD79 to WGS 84 (9)|T|-117.7,-100.3,-152.4,0,0,0,0|2.0|32.0,32.8,22.49,23.0|Libya - Cyrenaica area 42, blocks 2 and 4.
+EST92|1333|EST92 to WGS 84 (1)|CF|0.055,-0.541,-0.185,-0.0183,0.0003,0.007,-0.014|0.5|57.52,59.75,21.74,28.2|Estonia - onshore.
+EST97|1649|EST97 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|57.52,60.0,20.37,28.2|Estonia - onshore and offshore.
+ETRF2000-PL|9772|ETRF2000-PL to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|49.0,55.93,14.14,24.15|Poland - onshore and offshore.
+ETRS89|1149|ETRS89 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|33.26,84.73,-16.1,38.01|Europe - onshore and offshore: Albania; Andorra; Austria; Belgium; Bosnia and Herzegovina; Bulgaria; Croatia; Czechia; Denmark; Estonia; Faroe Islands; Finland; France; Germany; Gibraltar; Greece; Hungary; Ireland; Italy; Kosovo; Latvia; Liechtenstein; Lithuania; Luxembourg; Malta; Moldova; Monaco; Montenegro; Netherlands; North Macedonia; Norway including Svalbard and Jan Mayen; Poland; Portugal - mainland; Romania; San Marino; Serbia; Slovakia; Slovenia; Spain - mainland and Balearic islands; Sweden; Switzerland; United Kingdom (UK) including Channel Islands and Isle of Man; Vatican City State.
+ETRS89-NOR [EUREF89]|11028|ETRS89-NOR [EUREF89] to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|56.08,84.73,-3.35,38.01|Norway including Svalbard - onshore and offshore.
+EUREF-FIN|10701|EUREF-FIN to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|58.84,70.09,19.08,31.59|Finland - onshore and offshore.
+Egypt 1907|1148|Egypt 1907 to WGS 84 (1)|T|-130,110,-13,0,0,0,0|11.0|21.89,33.82,24.7,37.91|Egypt - onshore and offshore.
+Egypt Gulf of Suez S-650 TL|15846|Egypt Gulf of Suez S-650 TL to WGS 84 (2)|T|-146.21,112.63,4.05,0,0,0,0|5.0|27.19,30.01,32.34,34.27|Egypt - Gulf of Suez.
+FD58|1513|FD58 to WGS 84 (1)|T|-241.54,-163.64,396.06,0,0,0,0|0.5|27.3,28.2,51.8,53.01|Iran - Kangan district.
+FD58|1854|FD58 to WGS 84 (2)|T|-239.1,-170.02,397.5,0,0,0,0|0.5|26.21,26.87,52.49,53.43|Iran - Lavan Island and Balal field.
+FD58|1855|FD58 to WGS 84 (3)|T|-244.72,-162.773,400.75,0,0,0,0|0.5|29.16,29.39,50.22,50.42|Iran - Kharg Island.
+FEH2010|5599|FEH2010 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|54.33,54.83,10.66,12.01|Fehmarnbelt area of Denmark and Germany.
+Fahud|1256|Fahud to WGS 84 (1)|T|-346,-1,224,0,0,0,0|10.0|16.59,26.42,51.99,59.91|Oman - mainland onshore.
+Fahud|1438|Fahud to WGS 84 (2)|PV|-333.102,-11.02,230.69,0,0,0.554,0.219|25.0|16.59,26.42,51.99,59.91|Oman - mainland onshore.
+Fahud|6908|Fahud to WGS 84 (3)|T|-345,3,223,0,0,0,0|7.0|16.59,26.42,51.99,59.91|Oman - mainland onshore.
+Fatu Iva 72|8842|Fatu Iva 72 to WGS 84 (2)|PV|347.175,1077.618,2623.677,33.9058,-70.6776,9.4013,186.0647|2.0|-10.6,-10.36,-138.75,-138.54|French Polynesia - Marquesas Islands - Fatu Hiva.
+Fiji 1956|15875|Fiji 1956 to WGS 84 (1)|T|265.025,384.929,-194.046,0,0,0,0|7.0|-19.22,-16.1,176.81,-179.77|Fiji - onshore - Vanua Levu, Taveuni, Viti Levu and and immediately adjacent smaller islands of Yasawa and Kandavu groups.
+Fiji 1986|15876|Fiji 1986 to WGS 84 (1)|PV|0,0,4.5,0,0,0.554,0.2263|2.0|-20.81,-12.42,176.81,-178.15|Fiji - onshore. Includes Viti Levu, Vanua Levu, Taveuni, the Yasawa Group, the Kadavu Group, the Lau Islands and Rotuma Islands.
+Fiji 1986|15877|Fiji 1986 to WGS 84 (2)|CF|-35.173,136.571,-36.964,1.37,-0.842,-4.718,-1.537|40.0|-19.22,-16.1,176.81,-179.77|Fiji - onshore - Vanua Levu, Taveuni, Viti Levu and and immediately adjacent smaller islands of Yasawa and Kandavu groups.
+Fort Marigot|1903|Fort Marigot to WGS 84 (1)|T|137,248,-430,0,0,0,0|10.0|17.82,18.17,-63.21,-62.73|Guadeloupe - onshore - St Martin and St Barthélemy islands.
+GDA2020|8450|GDA2020 to WGS 84 (2)|T|0,0,0,0,0,0,0|3.0|-60.55,-8.47,93.41,173.34|Australia including Lord Howe Island, Macquarie Island, Ashmore and Cartier Islands, Christmas Island, Cocos (Keeling) Islands, Norfolk Island. All onshore and offshore.
+GDA94|1150|GDA94 to WGS 84 (1)|T|0,0,0,0,0,0,0|3.0|-60.55,-8.47,93.41,173.34|Australia including Lord Howe Island, Macquarie Island, Ashmore and Cartier Islands, Christmas Island, Cocos (Keeling) Islands, Norfolk Island. All onshore and offshore.
+GDBD2009|6701|GDBD2009 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|4.01,6.31,112.37,115.37|Brunei Darussalam - onshore and offshore.
+GDM2000|10543|GDM2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|0.85,7.81,98.02,119.61|Malaysia - onshore and offshore. Includes peninsular Malayasia, Sabah and Sarawak.
+GGRS87|1272|GGRS87 to WGS 84 (1)|T|-199.87,74.79,246.62,0,0,0,0|1.0|34.88,41.75,19.57,28.3|Greece - onshore.
+GR96|15879|GR96 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|56.38,87.02,-75.0,7.99|Greenland - onshore and offshore.
+GSK-2011|9773|GSK-2011 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|39.87,85.19,18.92,-168.97|Russian Federation - onshore and offshore.
+Grand Comoros|5521|Grand Comoros to WGS 84 (1)|T|-963,510,-359,0,0,0,0|999.0|-11.99,-11.31,43.16,43.55|Comoros - Njazidja (Grande Comore).
+Grenada 1953|1443|Grenada 1953 to WGS 84 (1)|T|72,213.7,93,0,0,0,0|10.0|11.94,12.29,-61.84,-61.54|Grenada - main island - onshore.
+Guadeloupe 1948|1904|Guadeloupe 1948 to WGS 84 (1)|T|-467,-16,-300,0,0,0,0|10.0|15.8,16.55,-61.85,-60.97|Guadeloupe - onshore - Basse-Terre, Grande-Terre, La Desirade, Marie-Galante, Les Saintes.
+Guadeloupe 1948|1905|Guadeloupe 1948 to WGS 84 (2)|PV|-472.29,-5.63,-304.12,0.4362,-0.8374,0.2563,1.8984|0.1|15.8,16.55,-61.85,-60.97|Guadeloupe - onshore - Basse-Terre, Grande-Terre, La Desirade, Marie-Galante, Les Saintes.
+Gulshan 303|9679|Gulshan 303 to WGS 84 (2)|T|283.729,735.942,261.143,0,0,0,0|1.0|18.56,26.64,88.01,92.67|Bangladesh - onshore and offshore.
+Gulshan 303|15779|Gulshan 303 to WGS 84 (1)|T|283.7,735.9,261.1,0,0,0,0|1.0|18.56,26.64,88.01,92.67|Bangladesh - onshore and offshore.
+HD72|1242|HD72 to WGS 84 (4)|T|52.17,-71.82,-14.9,0,0,0,0|1.0|45.74,48.58,16.11,22.9|Hungary.
+HD72|1448|HD72 to WGS 84 (3)|CF|52.684,-71.194,-13.975,0.312,0.1063,0.3729,1.0191|1.0|45.74,48.58,16.11,22.9|Hungary.
+HD72|1830|HD72 to WGS 84 (1)|CF|56,-75.77,-15.31,0.37,0.2,0.21,1.01|1.0|45.74,48.58,16.11,22.9|Hungary.
+HD72|1831|HD72 to WGS 84 (2)|T|57.01,-69.97,-9.29,0,0,0,0|1.0|45.74,48.58,16.11,22.9|Hungary.
+HTRS96|15967|HTRS96 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|41.62,46.54,13.0,19.43|Croatia - onshore and offshore.
+Hanoi 1972|1544|Hanoi 1972 to WGS 84 (1)|T|-17.51,-108.32,-62.39,0,0,0,0|5.0|9.03,11.04,105.49,107.58|Vietnam - onshore Vung Tau area.
+Hartebeesthoek94|1505|Hartebeesthoek94 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-50.32,-22.13,13.33,42.85|Eswatini (Swaziland); Lesotho; South Africa - onshore and offshore.
+Hito XVIII 1963|1529|Hito XVIII to WGS 84 (1)|PV|18.38,192.45,96.82,0.056,-0.142,-0.2,-0.0013|0.5|-55.11,-52.59,-68.64,-63.73|Argentina - Tierra del Fuego onshore.
+Hito XVIII 1963|1892|Hito XVIII 1963 to WGS 84 (2)|T|16,196,93,0,0,0,0|44.0|-55.96,-51.99,-74.83,-66.33|Chile - Tierra del Fuego onshore.
+Hito XVIII 1963|9263|Hito XVIII 1963 to WGS 84 (3)|T|18.2,190.7,100.9,0,0,0,0|2.5|-55.11,-52.59,-68.64,-63.73|Argentina - Tierra del Fuego onshore.
+Hjorsey 1955|1951|Hjorsey 1955 to WGS 84 (1)|T|-73,46,-86,0,0,0,0|7.0|63.34,66.59,-24.66,-13.38|Iceland - mainland.
+Hjorsey 1955|6909|Hjorsey 1955 to WGS 84 (2)|T|-73,47,-83,0,0,0,0|7.0|63.34,66.59,-24.66,-13.38|Iceland - mainland.
+Hong Kong 1980|1825|Hong Kong 1980 to WGS 84 (1)|CF|-162.619,-276.959,-161.764,-0.067753,2.243648,1.158828,-1.094246|1.0|22.13,22.58,113.76,114.51|Hong Kong - onshore and offshore.
+Hu Tzu Shan 1950|1152|Hu Tzu Shan 1950 to WGS 84 (1)|T|-637,-549,-203,0,0,0,0|26.0|21.87,25.34,119.25,122.06|Taiwan, Republic of China - onshore - Taiwan Island, Penghu (Pescadores) Islands.
+ID74|1248|ID74 to WGS 84 (1)|T|-24,-15,5,0,0,0,0|44.0|-10.98,5.97,95.16,141.01|Indonesia - onshore.
+ID74|1832|ID74 to WGS 84 (2)|PV|2.691,-14.757,4.724,0,0,0.774,-0.6|25.0|-10.98,5.97,95.16,141.01|Indonesia - onshore.
+ID74|1833|ID74 to WGS 84 (3)|CF|-1.977,-13.06,-9.993,-0.364,-0.254,-0.689,-1.037|3.0|-10.98,5.97,95.16,141.01|Indonesia - onshore.
+IGCB 1955|15787|IGCB 1955 to WGS 84 (1)|T|-79.9,-158,-168.9,0,0,0,0|5.0|-6.04,-4.28,12.17,16.28|The Democratic Republic of the Congo (Zaire) - Lower Congo (Bas Congo)
+IGM95|1099|IGM95 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|34.76,47.1,5.93,18.99|Italy - onshore and offshore; San Marino, Vatican City State.
+IGN 1962 Kerguelen|15850|IGN 1962 Kerguelen to WGS 84 (1)|T|145,-187,103,0,0,0,0|10.0|-49.78,-48.6,68.69,70.62|French Southern Territories - Kerguelen onshore.
+IGN53 Mare|1928|IGN53 Mare to WGS 84 (1)|PV|-408.809,366.856,-412.987,1.8842,-0.5308,2.1655,-121.0993|1.0|-21.71,-21.32,167.75,168.19|New Caledonia - Loyalty Islands - Mare.
+IGN53 Mare|15783|IGN53 Mare to WGS 84 (2)|T|287,178,-136,0,0,0,0|5.0|-21.71,-21.32,167.75,168.19|New Caledonia - Loyalty Islands - Mare.
+IGN53 Mare|15901|IGN53 Mare to WGS 84 (3)|T|287.58,177.78,-135.41,0,0,0,0|2.0|-21.71,-21.32,167.75,168.19|New Caledonia - Loyalty Islands - Mare.
+IGN56 Lifou|1917|IGN56 Lifou to WGS 84 (1)|T|336,223,-231,0,0,0,0|10.0|-21.24,-20.62,166.98,167.52|New Caledonia - Loyalty Islands - Lifou.
+IGN56 Lifou|1927|IGN56 Lifou to WGS 84 (2)|PV|137.092,131.66,91.475,-1.9436,-11.5993,-4.3321,-7.4824|1.0|-21.24,-20.62,166.98,167.52|New Caledonia - Loyalty Islands - Lifou.
+IGN56 Lifou|15902|IGN56 Lifou to WGS 84 (3)|T|335.47,222.58,-230.94,0,0,0,0|1.0|-21.24,-20.62,166.98,167.52|New Caledonia - Loyalty Islands - Lifou.
+IGN63 Hiva Oa|8844|IGN63 Hiva Oa to WGS 84 (3)|PV|410.793,54.542,80.501,-2.5596,-2.3517,-0.6594,17.3218|2.0|-9.89,-9.64,-139.23,-138.75|French Polynesia - Marquesas Islands - Hiva Oa.
+IGN63 Hiva Oa|8846|IGN63 Hiva Oa to WGS 84 (4)|PV|374.787,-58.914,-1.202,-16.1928,-11.4629,-5.5287,-0.5502|2.0|-10.08,-9.86,-139.19,-138.98|French Polynesia - Marquesas Islands - Tahuata.
+IGN72 Grande Terre|1962|IGN72 Grande Terre to WGS 84 (1)|T|-13,-348,292,0,0,0,0|10.0|-22.45,-20.03,163.92,167.09|New Caledonia - Grande Terre.
+IGN72 Grande Terre|1963|IGN72 Grande Terre to WGS 84 (2)|PV|97.295,-263.247,310.882,-1.5999,0.8386,3.1409,13.3259|1.0|-22.45,-20.03,163.92,167.09|New Caledonia - Grande Terre.
+IGN72 Grande Terre|15903|IGN72 Grande Terre to WGS 84 (3)|T|-11.64,-348.6,291.98,0,0,0,0|2.0|-22.45,-20.03,163.92,167.09|New Caledonia - Grande Terre.
+IGN72 Nuku Hiva|1914|IGN72 Nuku Hiva to WGS 84 (1)|T|84,274,65,0,0,0,0|10.0|-9.57,-8.72,-140.31,-139.44|French Polynesia - Marquesas Islands - Nuku Hiva, Ua Huka and Ua Pou.
+IGN72 Nuku Hiva|8848|IGN72 Nuku Hiva to WGS 84 (5)|PV|165.804,216.213,180.26,-0.6251,-0.4515,-0.0721,7.4111|1.0|-9.01,-8.72,-140.31,-139.96|French Polynesia - Marquesas Islands - Nuku Hiva.
+IGN72 Nuku Hiva|8850|IGN72 Nuku Hiva to WGS 84 (6)|PV|1363.857,1362.18,398.566,-4.5139,-6.7582,-1.0504,268.3517|2.0|-9.0,-8.81,-139.66,-139.44|French Polynesia - Marquesas Islands - Ua Huka.
+IGN72 Nuku Hiva|8852|IGN72 Nuku Hiva to WGS 84 (7)|PV|259.623,297.105,197.588,1.5049,2.1221,0.4682,27.0156|1.0|-9.57,-9.27,-140.21,-139.95|French Polynesia - Marquesas Islands - Ua Pou.
+IGRS|3894|IGRS to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|29.06,37.39,38.79,48.75|Iraq - onshore and offshore.
+IRENET95|1678|IRENET95 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|51.39,55.43,-10.56,-5.34|Ireland - onshore. United Kingdom (UK) - Northern Ireland (Ulster) - onshore.
+ISN2004|5327|ISN2004 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|59.96,69.59,-30.87,-5.55|Iceland - onshore and offshore.
+ISN2016|9291|ISN2016 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|59.96,69.59,-30.87,-5.55|Iceland - onshore and offshore.
+ISN93|1952|ISN93 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|59.96,69.59,-30.87,-5.55|Iceland - onshore and offshore.
+Indian 1954|1153|Indian 1954 to WGS 84 (1)|T|217,823,299,0,0,0,0|21.0|5.63,20.46,97.34,105.64|Thailand - onshore.
+Indian 1960|1542|Indian 1960 to WGS 84 (2)|T|198,881,317,0,0,0,0|44.0|14.0,18.01,105.61,109.36|Vietnam - onshore between 14°N and 18°N.
+Indian 1960|1543|Indian 1960 to WGS 84 (3)|T|182,915,344,0,0,0,0|44.0|8.57,8.83,106.48,106.8|Vietnam - Con Son Island.
+Indian 1975|1154|Indian 1975 to WGS 84 (1)|T|209,818,290,0,0,0,0|5.0|5.63,20.46,97.34,105.64|Thailand - onshore plus offshore Gulf of Thailand.
+Indian 1975|1304|Indian 1975 to WGS 84 (2)|T|210,814,289,0,0,0,0|5.0|5.63,20.46,97.34,105.64|Thailand - onshore plus offshore Gulf of Thailand.
+Indian 1975|1537|Indian 1975 to WGS 84 (3)|T|204.64,834.74,293.8,0,0,0,0|1.0|6.74,8.16,102.16,103.05|Thailand - Bongkot field.
+Indian 1975|1812|Indian 1975 to WGS 84 (4)|PV|293,836,318,0.5,1.6,-2.8,2.1|3.0|5.63,20.46,97.34,105.64|Thailand - onshore.
+Israel 1993|1073|Israel 1993 to WGS 84 (1)|T|-48,55,52,0,0,0,0|2.0|29.45,33.28,34.17,35.69|Israel - onshore; Palestine onshore.
+Israel 1993|9676|Israel 1993 to WGS 84 (2)|CF|23.772,17.49,17.859,0.3132,1.85274,-1.67299,-5.4262|0.5|29.45,33.28,34.17,35.69|Israel - onshore; Palestine onshore.
+JAD2001|15925|JAD2001 to WGS 84 (1)|T|0,0,0,0,0,0,0|-1|14.08,19.36,-80.6,-74.51|Jamaica - onshore and offshore. Includes Morant Cays and Pedro Cays.
+JAD69|1084|JAD69 to WGS 84 (1)|T|70,207,389.5,0,0,0,0|5.0|17.64,18.58,-78.43,-76.17|Jamaica - onshore.
+JAD69|1085|JAD69 to WGS 84 (2)|T|65.334,212.46,387.63,0,0,0,0|2.0|17.64,18.58,-78.43,-76.17|Jamaica - onshore.
+JAD69|15927|JAD69 to WGS 84 (3)|CF|-33.722,153.789,94.959,8.581,4.478,-4.54,8.95|1.0|17.64,18.58,-78.43,-76.17|Jamaica - onshore.
+JGD2000|1826|JGD2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|17.09,46.05,122.38,157.65|Japan - onshore and offshore, excluding northern prefectures of 'main province' (see remarks).
+JGD2011|9936|JGD2011 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|17.09,46.05,122.38,157.65|Japan - onshore and offshore.
+KGD2002|15831|KGD2002 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|28.6,40.27,122.71,134.28|Republic of Korea (South Korea) - onshore and offshore.
+KKJ|1639|KKJ to WGS 84 (1)|PV|-90.7,-106.1,-119.2,4.09,0.218,-1.05,1.37|1.5|59.75,70.09,19.24,31.59|Finland - onshore.
+KKJ|10099|KKJ to WGS 84 (2)|CF|-96.062,-82.428,-121.753,-4.801,-0.345,1.376,1.496|1.0|59.75,70.09,19.24,31.59|Finland - onshore.
+KOC|1059|KOC to WGS 84 (1)|T|-294.7,-200.1,525.5,0,0,0,0|1.0|28.53,30.09,46.54,48.48|Kuwait - onshore.
+KOSOVAREF01|9144|KOSOVAREF01 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|41.85,43.25,19.97,21.8|Kosovo.
+KUDAMS|1061|Kudams to WGS 84 (1)|T|-20.8,11.3,2.4,0,0,0,0|1.0|29.17,29.45,47.78,48.16|Kuwait - Kuwait City.
+KUDAMS|1062|Kudams to WGS 84 (2)|CF|226.702,-193.337,-35.371,2.229,4.391,-9.238,0.9798|1.0|29.17,29.45,47.78,48.16|Kuwait - Kuwait City.
+Kalianpur 1937|1155|Kalianpur 1937 to WGS 84 (1)|T|282,726,254,0,0,0,0|18.0|20.52,26.64,88.01,92.67|Bangladesh - onshore.
+Kalianpur 1937|1533|Kalianpur 1937 to WGS 84 (2)|T|214,804,268,0,0,0,0|5.0|9.48,17.87,93.94,99.66|Myanmar (Burma) - Moattama area.
+Kalianpur 1962|1247|Kalianpur 1962 to WGS 84 (1)|T|283,682,231,0,0,0,0|999.0|23.64,37.07,60.86,77.83|Pakistan - onshore.
+Kalianpur 1962|9234|Kalianpur 1962 to WGS 84 (5)|CF|230.25,632.76,161.03,-1.114,1.115,1.212,12.584|3.0|24.16,28.61,68.27,71.14|Pakistan - East Sind.
+Kalianpur 1962|15494|Kalianpur 1962 to WGS 84 (6)|T|274.164,677.282,226.704,0,0,0,0|3.0|25.88,27.67,68.24,69.3|Pakistan - Gambat.
+Kalianpur 1962|15701|Kalianpur 1962 to WGS 84 (2)|T|275.57,676.78,229.6,0,0,0,0|1.0|21.05,25.39,64.0,68.24|Pakistan - offshore Indus fan.
+Kalianpur 1962|15702|Kalianpur 1962 to WGS 84 (3)|T|278.9,684.39,226.05,0,0,0,0|3.0|24.0,25.64,67.74,69.87|Pakistan - Badin and Mehran blocks.
+Kalianpur 1962|15703|Kalianpur 1962 to WGS 84 (4)|T|271.905,669.593,231.495,0,0,0,0|3.0|24.69,25.76,66.83,68.0|Pakistan - Karachi licence area.
+Kalianpur 1975|1156|Kalianpur 1975 to WGS 84 (1)|T|295,736,257,0,0,0,0|22.0|8.02,35.51,68.13,97.42|India - mainland onshore; Nepal.
+Kandawala|1157|Kandawala to WGS 84 (1)|T|-97,787,86,0,0,0,0|35.0|5.86,9.88,79.64,81.95|Sri Lanka - onshore.
+Karbala 1979|5078|Karbala 1979 to WGS 84 (2)|T|70.995,-335.916,262.898,0,0,0,0|1.0|29.06,37.39,38.79,48.61|Iraq - onshore.
+Karbala 1979|15872|Karbala 1979 to WGS 84 (1)|T|84.1,-320.1,218.7,0,0,0,0|5.0|29.87,31.09,46.46,48.61|Iraq - Basra area.
+Katanga 1955|4066|Katanga 1955 to WGS 84 (1)|T|-103.746,-9.614,-255.95,0,0,0,0|1.5|-12.01,-11.13,26.38,27.75|The Democratic Republic of the Congo (Zaire) - Katanga - Likasi-Lubumbashi area.
+Kertau 1968|1158|Kertau 1968 to WGS 84 (1)|T|-11,851,5,0,0,0,0|15.0|1.13,7.81,99.59,105.82|Malaysia - West Malaysia onshore and offshore east coast; Singapore - onshore and offshore.
+Kyrg-06|9768|Kyrg-06 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|39.19,43.22,69.24,80.29|Kyrgyzstan.
+LGD2006|15908|LGD2006 to WGS 84 (1)|T|-208.4058,-109.8777,-2.5764,0,0,0,0|0.1|19.5,35.23,9.31,26.21|Libya - onshore and offshore.
+LKS-2020|10840|LKS-2020 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|55.67,58.09,19.06,28.24|Latvia - onshore and offshore.
+LKS-92|1958|LKS-92 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|55.67,58.09,19.06,28.24|Latvia - onshore and offshore.
+LKS94|1283|LKS94 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|53.89,56.45,19.02,26.82|Lithuania - onshore and offshore.
+LUREF|1643|LUREF to WGS 84 (1)|PV|-193,13.7,-39.3,-0.41,-2.933,2.688,0.43|1.0|49.44,50.19,5.73,6.53|Luxembourg.
+LUREF|5486|LUREF to WGS 84 (3)|CF|-189.6806,18.3463,-42.7695,0.33746,3.09264,-2.53861,0.4598|1.0|49.44,50.19,5.73,6.53|Luxembourg.
+La Canoa|1516|La Canoa to WGS 84 (18)|T|-273.5,110.6,-357.9,0,0,0,0|2.5|3.56,10.8,-67.49,-59.8|Venezuela - east - Delta Amacuro; Anzoategui; Bolivar; Monagas; Sucre states.
+Le Pouce 1934|15784|Le Pouce 1934 to WGS 84 (1)|T|-770.1,158.4,-498.2,0,0,0,0|2.0|-20.57,-19.94,57.25,57.85|Mauritius - mainland onshore.
+Leigon|1159|Leigon to WGS 84 (1)|T|-130,29,364,0,0,0,0|5.0|1.4,11.16,-3.79,2.1|Ghana - onshore and offshore.
+LibRef21|10803|LibRef21 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|1.02,8.52,-13.59,-7.36|Liberia - onshore and offshore.
+Lisbon|1656|Lisbon to WGS 84 (1)|PV|-280.9,-89.8,130.2,-1.721,0.355,-0.371,-5.92|3.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Lisbon|1984|Lisbon to WGS 84 (3)|T|-304.046,-60.576,103.64,0,0,0,0|5.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Lisbon|1988|Lisbon to WGS 84 (4)|CF|-288.885,-91.744,126.244,1.691,-0.41,0.211,-4.598|2.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Lisbon|6898|Lisbon to WGS 84 (5)|T|-306,-62,105,0,0,0,0|43.0|36.95,42.16,-9.56,-6.19|Portugal - mainland - onshore.
+Locodjo 1965|1469|Locodjo 1965 to WGS 84 (1)|T|-125,53,467,0,0,0,0|15.0|5.15,5.54,-4.22,-3.85|Côte d'Ivoire (Ivory Coast) - Abidjan area.
+Luzon 1911|1161|Luzon 1911 to WGS 84 (1)|T|-133,-77,-51,0,0,0,0|17.0|7.75,19.45,116.89,125.88|Philippines - onshore excluding Mindanao.
+Luzon 1911|1162|Luzon 1911 to WGS 84 (2)|T|-133,-79,-72,0,0,0,0|44.0|4.99,10.52,119.76,126.65|Philippines - Mindanao onshore.
+M'poraloko|1163|M'poraloko to WGS 84 (1)|T|-74,-130,42,0,0,0,0|44.0|-6.37,2.32,7.03,14.52|Gabon - onshore and offshore.
+M'poraloko|1532|M'poraloko to WGS 84 (2)|T|-80.7,-132.5,41.1,0,0,0,0|0.5|-6.37,2.32,7.03,14.52|Gabon - onshore and offshore.
+MAGNA-SIRGAS|15738|MAGNA-SIRGAS to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-4.23,15.51,-84.77,-66.87|Colombia - onshore and offshore. Includes San Andres y Providencia, Malpelo Islands, Roncador Bank, Serrana Bank and Serranilla Bank.
+MAGNA-SIRGAS 2018|10149|MAGNA-SIRGAS 2018 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-4.23,15.51,-84.77,-66.87|Colombia - onshore and offshore. Includes San Andres y Providencia, Malpelo Islands, Roncador Bank, Serrana Bank and Serranilla Bank.
+MARGEN|5374|MARGEN to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-22.91,-9.67,-69.66,-57.52|Bolivia.
+MGI|1194|MGI to WGS 84 (8)|CF|601.705,84.263,485.227,-4.7354,-1.3145,-5.393,-2.3887|0.5|46.64,47.84,13.58,16.17|Austria - Styria.
+MGI|1618|MGI to WGS 84 (3)|PV|577.326,90.129,463.919,5.137,1.474,5.297,2.4232|1.5|46.4,49.02,9.53,17.17|Austria.
+MGI 1901|3915|MGI 1901 to WGS 84 (5)|PV|426.9,142.6,460.1,4.91,4.49,-12.42,17.1|1.0|45.42,46.88,13.38,16.61|Slovenia - onshore.
+MGI 1901|3917|MGI 1901 to WGS 84 (9)|CF|409.545,72.164,486.872,-3.085957,-5.46911,11.020289,17.919665|1.0|45.42,46.88,13.38,16.61|Slovenia - onshore.
+MGI 1901|3962|MGI 1901 to WGS 84 (1)|T|682,-203,480,0,0,0,0|5.0|40.85,46.88,13.38,23.04|Bosnia and Herzegovina; Croatia - onshore; Kosovo; Montenegro - onshore; North Macedonia; Serbia; Slovenia - onshore.
+MGI 1901|3964|MGI 1901 to WGS 84 (4)|PV|551.7,162.9,467.9,6.04,1.96,-11.38,-4.82|1.0|42.34,46.54,13.43,19.43|Croatia - onshore.
+MGI 1901|3965|MGI 1901 to WGS 84 (6)|T|695.5,-216.6,491.1,0,0,0,0|10.0|41.79,43.56,18.45,20.38|Montenegro - onshore.
+MGI 1901|6206|MGI 1901 to WGS 84 (10)|CF|521.748,229.489,590.921,-4.029,-4.488,15.521,-9.78|2.0|40.85,42.36,20.45,23.04|North Macedonia.
+MGI 1901|7676|MGI 1901 to WGS 84 (11)|CF|577.88891,165.22205,391.18289,-4.9145,0.94729,13.05098,7.78664|1.0|42.23,46.19,18.81,23.01|Serbia including Vojvodina.
+MGI 1901|8688|MGI 1901 to WGS 84 (16)|CF|476.08,125.947,417.81,-4.610862,-2.388137,11.942335,9.896638|1.0|45.42,46.88,13.38,16.61|Slovenia - onshore.
+MGI 1901|8823|MGI 1901 to WGS 84 (13)|PV|489.88,183.912,533.711,5.76545,4.69994,-12.58211,1.00646|1.0|42.56,45.27,15.74,19.62|Bosnia and Herzegovina.
+MGI 1901|9143|MGI 1901 to WGS 84 (14)|PV|628.54052,192.2538,498.43507,-13.79189,-0.81467,41.21533,-17.40368|1.0|41.85,43.25,19.97,21.8|Kosovo.
+MGI 1901|9486|MGI 1901 to WGS 84 (15)|CF|577.84843,165.45019,390.43652,-4.93131,0.96052,13.05072,7.86546|1.0|42.23,46.19,18.81,23.01|Serbia including Vojvodina.
+MMN|9261|MMN to WGS 84 (1)|T|-9.5,122.9,138.2,0,0,0,0|2.5|-55.11,-52.59,-68.64,-63.73|Argentina - Tierra del Fuego onshore.
+MMS|9262|MMS to WGS 84 (1)|T|-78.1,101.6,133.3,0,0,0,0|2.5|-55.11,-52.59,-68.64,-63.73|Argentina - Tierra del Fuego onshore.
+MOLDREF99|5585|MOLDREF99 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|45.44,48.47,26.63,30.13|Moldova.
+MOP78|15847|MOP78 to WGS 84 (2)|T|253,-132,-127,0,0,0,0|10.0|-13.41,-13.16,-176.25,-176.07|Wallis and Futuna - Wallis.
+MTRF-2000|8822|MTRF-2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|16.29,32.16,34.44,55.67|Saudi Arabia - onshore and offshore.
+Makassar|1837|Makassar to WGS 84 (1)|T|-587.8,519.75,145.76,0,0,0,0|999.0|-6.54,-1.88,118.71,120.78|Indonesia - south west Sulawesi.
+Malongo 1987|1330|Malongo 1987 to WGS 84 (1)|T|-252.95,-4.11,-96.38,0,0,0,0|10.0|-6.04,-5.05,10.53,12.37|Angola (Cabinda) - offshore; The Democratic Republic of the Congo (Zaire) - offshore.
+Malongo 1987|1557|Malongo 1987 to WGS 84 (2)|T|-254.1,-5.36,-100.29,0,0,0,0|5.0|-6.04,-5.05,10.53,12.37|Angola (Cabinda) - offshore; The Democratic Republic of the Congo (Zaire) - offshore.
+Malongo 1987|15791|Malongo 1987 to WGS 84 (3)|T|-259.99,-5.28,-97.09,0,0,0,0|10.0|-6.04,-5.05,10.53,12.37|Angola (Cabinda) - offshore; The Democratic Republic of the Congo (Zaire) - offshore.
+Manoca 1962|1796|Manoca 1962 to WGS 84 (1)|T|-70.9,-151.8,-41.4,0,0,0,0|0.5|2.16,4.99,8.45,10.4|Cameroon - coastal area.
+Martinique 1938|1909|Martinique 1938 to WGS 84 (1)|T|186,482,151,0,0,0,0|10.0|14.35,14.93,-61.29,-60.76|Martinique - onshore.
+Martinique 1938|1910|Martinique 1938 to WGS 84 (2)|PV|126.93,547.94,130.41,-2.7867,5.1612,-0.8584,13.8227|0.1|14.35,14.93,-61.29,-60.76|Martinique - onshore.
+Massawa|1165|Massawa to WGS 84 (1)|T|639,405,60,0,0,0,0|44.0|12.36,18.1,36.44,43.31|Eritrea - onshore and offshore.
+Maupiti 83|8853|Maupiti 83 to WGS 84 (2)|PV|217.109,86.452,23.711,0.0183,-0.0003,0.007,-0.0093|1.0|-16.57,-16.34,-152.39,-152.14|French Polynesia - Society Islands - Maupiti.
+Mauritania 1999|15860|Mauritania 1999 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|14.72,27.3,-20.04,-4.8|Mauritania - onshore and offshore.
+Merchich|1166|Merchich to WGS 84 (1)|T|31,146,47,0,0,0,0|7.0|27.66,35.97,-13.24,-1.01|Morocco - onshore.
+Mexico ITRF2008|6373|Mexico ITRF2008 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|12.1,32.72,-122.19,-84.64|Mexico - onshore and offshore.
+Mexico ITRF92|4832|Mexico ITRF92 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|12.1,32.72,-122.19,-84.64|Mexico - onshore and offshore.
+Minna|1067|Minna to WGS 84 (11)|T|-92.1,-89.9,114.9,0,0,0,0|8.0|3.24,5.54,4.41,6.29|Nigeria - offshore blocks OPL 210, 213, 217 and 218.
+Minna|1167|Minna to WGS 84 (1)|T|-81,-84,115,0,0,0,0|44.0|1.65,13.09,8.45,16.21|Cameroon - onshore.
+Minna|1168|Minna to WGS 84 (2)|T|-92,-93,122,0,0,0,0|15.0|1.92,13.9,2.66,14.65|Nigeria - onshore and offshore.
+Minna|1754|Minna to WGS 84 (3)|PV|-111.92,-87.85,114.5,1.875,0.202,0.219,0.032|5.0|4.22,6.95,4.35,9.45|Nigeria - onshore south.
+Minna|1818|Minna to WGS 84 (4)|PV|-89,-112,125.9,0,0,0.814,-0.38|12.0|1.92,6.14,2.66,7.82|Nigeria - offshore beyond continental shelf.
+Minna|1820|Minna to WGS 84 (6)|T|-93.2,-93.31,121.156,0,0,0,0|12.0|3.25,5.54,4.01,6.96|Nigeria - offshore blocks OPL 209, 219 and 220.
+Minna|1821|Minna to WGS 84 (7)|T|-88.98,-83.23,113.55,0,0,0,0|6.0|3.25,4.51,7.16,8.25|Nigeria - offshore blocks OML 99-102 and OPL 222 and 223.
+Minna|1822|Minna to WGS 84 (8)|T|-92.726,-90.304,115.735,0,0,0,0|10.0|4.22,6.31,3.83,5.17|Nigeria - offshore blocks OPL 209-213 and 316.
+Minna|1823|Minna to WGS 84 (9)|T|-93.134,-86.647,114.196,0,0,0,0|8.0|3.24,3.86,5.58,8.0|Nigeria - offshore blocks OPL 217-223.
+Minna|1824|Minna to WGS 84 (10)|T|-93,-94,124,0,0,0,0|25.0|8.78,11.63,9.41,12.13|Nigeria - onshore - Gongola Basin
+Minna|6196|Minna to WGS 84 (16)|T|-93.179,-87.124,114.338,0,0,0,0|5.0|5.56,5.74,6.72,6.97|Nigeria - onshore - block OML 124 (formerly OPL 118).
+Minna|15493|Minna to WGS 84 (15)|T|-94.031,-83.317,116.708,0,0,0,0|5.0|3.99,5.01,5.99,8.01|Nigeria - 4°N to 5°N and 6°E to 8°E.
+Minna|15705|Minna to WGS 84 (12)|PV|-83.13,-104.95,114.63,0,0,0.554,0|8.0|3.25,4.23,5.02,7.31|Nigeria - offshore blocks OPL 215 and 221.
+Minna|15706|Minna to WGS 84 (13)|T|-93.6,-83.7,113.8,0,0,0,0|7.0|1.92,6.14,2.66,7.82|Nigeria - offshore beyond continental shelf.
+Minna|15755|Minna to WGS 84 (14)|T|-90.2,-87.32,114.17,0,0,0,0|7.0|5.05,5.36,6.53,6.84|Nigeria - block OML 58.
+Monte Mario|1088|Monte Mario to WGS 84 (5)|T|-223.7,-67.38,1.34,0,0,0,0|10.0|43.62,45.73,12.22,13.96|Italy - offshore - Adriatic Sea - North Ancona.
+Monte Mario|1089|Monte Mario to WGS 84 (6)|T|-225.4,-67.7,7.85,0,0,0,0|10.0|41.95,44.04,13.61,16.14|Italy - offshore - Adriatic Sea - South Ancona and North Gargano.
+Monte Mario|1090|Monte Mario to WGS 84 (7)|T|-227.1,-68.1,14.4,0,0,0,0|10.0|40.72,42.28,15.95,18.63|Italy - offshore - Adriatic Sea - South Gargano.
+Monte Mario|1091|Monte Mario to WGS 84 (8)|T|-231.61,-68.21,13.93,0,0,0,0|10.0|39.77,41.03,17.95,18.99|Italy - offshore - Otranto channel.
+Monte Mario|1092|Monte Mario to WGS 84 (9)|T|-225.06,-67.37,14.61,0,0,0,0|10.0|37.67,40.47,16.55,18.93|Italy - offshore - north Ionian Sea.
+Monte Mario|1093|Monte Mario to WGS 84 (10)|T|-229.08,-65.73,20.21,0,0,0,0|10.0|35.22,37.48,13.0,15.16|Italy - offshore - Strait of Sicily - east of 13°E (of Greenwich).
+Monte Mario|1094|Monte Mario to WGS 84 (11)|T|-230.47,-56.08,22.43,0,0,0,0|10.0|35.28,38.45,10.68,13.01|Italy - offshore - Strait of Sicily - west of 13°E (of Greenwich).
+Monte Mario|1169|Monte Mario to WGS 84 (1)|T|-225,-65,9,0,0,0,0|44.0|38.82,41.31,8.08,9.89|Italy - Sardinia onshore.
+Monte Mario|1660|Monte Mario to WGS 84 (4)|PV|-104.1,-49.1,-9.9,0.971,-2.917,0.714,-11.68|4.0|37.86,47.1,6.62,18.58|Italy - mainland including San Marino and Vatican City State.
+Monte Mario|1662|Monte Mario to WGS 84 (2)|PV|-168.6,-34,38.6,-0.374,-0.679,-1.379,-9.48|4.0|38.82,41.31,8.08,9.89|Italy - Sardinia onshore.
+Monte Mario|1664|Monte Mario to WGS 84 (3)|PV|-50.2,-50.4,84.8,-0.69,-2.012,0.459,-28.08|4.0|36.59,38.35,12.36,15.71|Italy - Sicily onshore.
+Montserrat 1958|1444|Montserrat 1958 to WGS 84 (1)|T|174,359,365,0,0,0,0|44.0|16.62,16.87,-62.29,-62.08|Montserrat - onshore.
+Moorea 87|8832|Moorea 87 to WGS 84 (2)|PV|218.769,150.75,176.75,3.5231,2.0037,1.288,10.9817|1.0|-17.63,-17.41,-150.0,-149.73|French Polynesia - Society Islands - Moorea.
+Moznet|1302|Moznet to WGS 84 (1)|CF|0,0,0,0,0,0,0|1.0|-27.71,-10.09,30.21,43.03|Mozambique - onshore and offshore.
+NAD27|1170|NAD27 to WGS 84 (1)|T|-3,142,183,0,0,0,0|16.0|13.0,23.25,-85.01,-59.37|Antigua; Barbados; Barbuda; Cuba; Dominican Republic; Grand Cayman; Jamaica; Turks and Caicos Islands. Note: does not include other islands within this geographic area.
+NAD27|1171|NAD27 to WGS 84 (2)|T|0,125,194,0,0,0,0|10.0|7.98,18.49,-92.29,-82.53|Onshore Belize, Costa Rica, El Salvador, Guatemala, Honduras and Nicaragua.
+NAD27|1172|NAD27 to WGS 84 (3)|T|-10,158,187,0,0,0,0|20.0|40.0,83.17,-141.01,-44.0|Canada - onshore - Alberta; British Columbia; Manitoba; New Brunswick; Newfoundland and Labrador; Northwest Territories; Nova Scotia; Nunavut; Ontario; Prince Edward Island; Quebec; Saskatchewan; Yukon; offshore east coast west of 44°W and north of 40°N.
+NAD27|1173|NAD27 to WGS 84 (4)|T|-8,160,176,0,0,0,0|10.0|24.41,49.38,-124.79,-66.91|United States (USA) - CONUS onshore - Alabama; Arizona; Arkansas; California; Colorado; Connecticut; Delaware; Florida; Georgia; Idaho; Illinois; Indiana; Iowa; Kansas; Kentucky; Louisiana; Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana; Nebraska; Nevada; New Hampshire; New Jersey; New Mexico; New York; North Carolina; North Dakota; Ohio; Oklahoma; Oregon; Pennsylvania; Rhode Island; South Carolina; South Dakota; Tennessee; Texas; Utah; Vermont; Virginia; Washington; West Virginia; Wisconsin; Wyoming.
+NAD27|1174|NAD27 to WGS 84 (5)|T|-9,161,179,0,0,0,0|11.0|24.41,49.38,-97.22,-66.91|United States (USA) - CONUS east of Mississippi River - onshore - including entire states of Louisiana; Missouri; Minnesota as well as Alabama; Connecticut; Delaware; Florida; Georgia; Illinois; Indiana; Kentucky; Maine; Maryland; Massachusetts; Michigan; Mississippi; New Hampshire; New Jersey; New York; North Carolina; Ohio; Pennsylvania; Rhode Island; South Carolina; Tennessee; Vermont; Virginia; West Virginia; Wisconsin.
+NAD27|1175|NAD27 to WGS 84 (6)|T|-8,159,175,0,0,0,0|7.0|25.83,49.05,-124.79,-89.64|United States (USA) - CONUS west of Mississippi River - onshore - excludes those states covered under Area 2389 - Includes Arizona; Arkansas; California; Colorado; Idaho; Iowa; Kansas; Montana; Nebraska; Nevada; New Mexico; North Dakota; Oklahoma; Oregon; South Dakota; Texas; Utah; Washington; Wyoming.
+NAD27|1176|NAD27 to WGS 84 (7)|T|-5,135,172,0,0,0,0|12.0|54.34,71.4,-168.26,-129.99|United States (USA) - Alaska mainland.
+NAD27|1177|NAD27 to WGS 84 (8)|T|-4,154,178,0,0,0,0|8.0|20.86,27.29,-79.04,-72.68|Bahamas - onshore southwest of a line from 27°30'N, 77°30'W through 23°15'N, 74°30'W to 22°30'N, 72°30'W.
+NAD27|1178|NAD27 to WGS 84 (9)|T|1,140,165,0,0,0,0|44.0|23.9,24.19,-74.6,-74.37|Bahamas (San Salvador Island) - onshore.
+NAD27|1179|NAD27 to WGS 84 (10)|T|-7,162,188,0,0,0,0|13.0|48.25,60.01,-139.04,-109.98|Canada - Alberta; British Columbia.
+NAD27|1180|NAD27 to WGS 84 (11)|T|-9,157,184,0,0,0,0|12.0|41.67,60.01,-102.0,-74.35|Canada - Manitoba; Ontario.
+NAD27|1181|NAD27 to WGS 84 (12)|T|-22,160,190,0,0,0,0|9.0|43.41,62.62,-79.85,-52.54|Canada - onshore - New Brunswick; Newfoundland and Labrador; Nova Scotia; Prince Edward Island; Quebec.
+NAD27|1182|NAD27 to WGS 84 (13)|T|4,159,188,0,0,0,0|8.0|49.0,83.17,-136.46,-60.72|Canada - Northwest Territories; Nunavut; Saskatchewan.
+NAD27|1183|NAD27 to WGS 84 (14)|T|-7,139,181,0,0,0,0|10.0|59.99,69.7,-141.01,-123.91|Canada - Yukon.
+NAD27|1184|NAD27 to WGS 84 (15)|T|0,125,201,0,0,0,0|35.0|8.82,9.45,-80.07,-79.46|Panama - Canal Zone.
+NAD27|1185|NAD27 to WGS 84 (16)|T|-9,152,178,0,0,0,0|44.0|19.77,23.25,-85.01,-74.07|Cuba - onshore.
+NAD27|1186|NAD27 to WGS 84 (17)|T|11,114,195,0,0,0,0|44.0|75.86,79.2,-73.29,-60.98|Greenland - Hayes Peninsula.
+NAD27|1187|NAD27 to WGS 84 (18)|T|-12,130,190,0,0,0,0|12.0|14.51,32.72,-118.47,-86.68|Mexico - onshore.
+NAD27|1249|NAD27 to WGS 84 (21)|T|-2,152,149,0,0,0,0|15.0|51.54,54.34,-178.3,-164.84|United States (USA) - Alaska - Aleutian Islands onshore east of 180°E.
+NAD27|1250|NAD27 to WGS 84 (22)|T|2,204,105,0,0,0,0|18.0|51.3,53.07,172.42,179.86|United States (USA) - Alaska - Aleutian Islands onshore west of 180°W.
+NAD27|1530|NAD27 to WGS 84 (30)|T|-4.2,135.4,181.9,0,0,0,0|3.0|18.83,25.51,-87.01,-73.57|Cuba - onshore and offshore.
+NAD27|7698|NAD27 to WGS 84 (89)|CF|-32.3841359,180.4090461,120.8442577,2.1545854,0.149878,-0.574291,8.1049164|1.0|7.15,9.68,-83.04,-77.19|Panama - onshore.
+NAD27|15699|NAD27 to WGS 84 (87)|T|-2,124.7,196,0,0,0,0|5.0|17.85,20.89,-94.79,-89.75|Mexico - offshore Gulf of Mexico (GoM) - Bay of Campeche southeast.
+NAD27|15852|NAD27 to WGS 84 (80)|T|-3,154,177,0,0,0,0|5.0|23.82,30.25,-87.25,-81.17|United States (USA) - offshore Gulf of Mexico (GoM) east of approximately 87°15'W - protraction areas Gainesville, Tarpon Springs, St Petersburg, Charlotte Harbor, Pulley Ridge, Dry Tortugas, Tortugas Valley, Miami, Key West, Apalachicola, Florida Middle Ground, The Elbow, Vernon Basin, Howell Hook, Rankin and Campeche Escarpment. Also for protraction areas Pensacola, Destin Dome, Desoto Canyon, Lloyd Ridge, Henderson and Florida Plain - east of 87°15'W.
+NAD27|15853|NAD27 to WGS 84 (81)|T|-7,151,175,0,0,0,0|5.0|25.61,30.23,-95.0,-87.25|United States (USA) - offshore Gulf of Mexico (GoM) between approximately 95°W and 87°15'W - protraction areas High Island (including all additions and extensions), Sabine Pass, West Cameron (including west and south additions), East Cameron (including south addition), Vermillion (including south addition), South Marsh Island (including north and south additions), Eugene Island (including south addition), Ship Shoal (including south addition), South Timbalier (including south addition), Grand Isle (including south addition), West Delta (including south addition), South Pass (including south and east additions), Main Pass (including south and east addition), Breton Sound, Chandeleur (including east addition), Mobile, Viosca Knoll, Mississippi Canyon, Atwater Valley, Lund, Lund South, Ewing Bank, Green Canyon, Walker Ridge, Amery Terrace, Garden Banks, Keathley Canyon and Sigsbee Escarpment. Also for protraction areas Galveston (including south addition), East Breaks and Aliminos Canyon - east of 95°W; for protraction areas Pensacola, Destin Dome, Desoto Canyon, Lloyd Ridge, Henderson and Florida Plain - west of 87°15'W.
+NAD27|15854|NAD27 to WGS 84 (82)|T|-7,151,178,0,0,0,0|5.0|25.97,28.97,-97.22,-95.0|United States (USA) - offshore Gulf of Mexico (GoM) west of approximately 95°W - protraction areas Brazos (including south addition), Matagorda Island, Mustang Island (including east addition); North Padre Island (including east addition), South Padre Island (including east addition), Corpus Christi and Port Isabel. Also protraction areas Galveston (including south addition), East Breaks and Aliminos Canyon - west of 95°W.
+NAD27|15855|NAD27 to WGS 84 (83)|T|-8,125,190,0,0,0,0|5.0|21.51,22.75,-98.1,-96.89|Mexico - offshore Gulf of Mexico (GoM) - Tampico area.
+NAD27|15856|NAD27 to WGS 84 (84)|T|-7,158,172,0,0,0,0|8.0|23.82,30.25,-97.22,-81.17|United States (USA) - offshore Gulf of Mexico outer continental shelf (GoM OCS) - protraction areas South Padre Island; North Padre Island; Mustang Island; Matagorda Island; Brazos; Galveston; High Island; Sabine Pass; West Cameron; East Cameron; Vermilion; South Marsh Island; Eugene Island; Ship Shoal; South Pelto; Bay Marchand; South Timbalier; Grand Isle; West Delta; South Pass; Main Pass; Breton Sound; Chandeleur; Corpus Christi; Port Isabel; East Breaks; Alaminos Canyon; Garden Banks; Keathley Canyon; Sigsbee Escarpment; Ewing Bank; Green Canyon; Walker Ridge; Amery Terrace; Mobile; Viosca Knoll; Mississippi Canyon; Atwater Valley; Lund; Lund South; Pensacola; Destin Dome; De Soto Canyon; Lloyd Ridge; Henderson; Florida Plain; Campeche Escarpment; Apalachicola; Florida Middle Ground; The Elbow; Vernon Basin; Howell Hook; Rankin; Gainesville; Tarpon Springs; St Petersburg; Charlotte Harbor; Pulley Ridge; Dry Tortugas; Tortugas Valley; Miami; Key West.
+NAD27|15913|NAD27 to WGS 84 (86)|T|0,125,196,0,0,0,0|5.0|20.87,23.01,-94.33,-88.67|Mexico - offshore Gulf of Mexico (GoM) - Bay of Campeche northeast.
+NAD27|15978|NAD27 to WGS 84 (88)|CF|2.478,149.752,197.726,-0.526,-0.498,0.501,0.685|1.0|18.83,25.51,-87.01,-73.57|Cuba - onshore and offshore.
+NAD83|1188|NAD83 to WGS 84 (1)|T|0,0,0,0,0,0,0|4.0|23.81,86.46,-172.54,-47.74|North America - onshore and offshore: Canada - Alberta; British Columbia; Manitoba; New Brunswick; Newfoundland and Labrador; Northwest Territories; Nova Scotia; Nunavut; Ontario; Prince Edward Island; Quebec; Saskatchewan; Yukon. United States (USA) - Alabama; Alaska (mainland); Arizona; Arkansas; California; Colorado; Connecticut; Delaware; Florida; Georgia; Idaho; Illinois; Indiana; Iowa; Kansas; Kentucky; Louisiana; Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana; Nebraska; Nevada; New Hampshire; New Jersey; New Mexico; New York; North Carolina; North Dakota; Ohio; Oklahoma; Oregon; Pennsylvania; Rhode Island; South Carolina; South Dakota; Tennessee; Texas; Utah; Vermont; Virginia; Washington; West Virginia; Wisconsin; Wyoming.
+NAD83|1251|NAD83 to WGS 84 (2)|T|-2,0,4,0,0,0,0|8.0|51.3,54.34,172.42,-164.84|United States (USA) - Alaska - Aleutian Islands onshore.
+NAD83|1252|NAD83 to WGS 84 (3)|T|1,1,-1,0,0,0,0|4.0|15.56,25.58,-163.74,-151.27|United States (USA) - Hawaii - main islands onshore and offshore.
+NAD83(2011)|9774|NAD83(2011) to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|14.92,74.71,167.65,-63.88|Puerto Rico - onshore and offshore. United States (USA) onshore and offshore - Alabama; Alaska; Arizona; Arkansas; California; Colorado; Connecticut; Delaware; Florida; Georgia; Idaho; Illinois; Indiana; Iowa; Kansas; Kentucky; Louisiana; Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana; Nebraska; Nevada; New Hampshire; New Jersey; New Mexico; New York; North Carolina; North Dakota; Ohio; Oklahoma; Oregon; Pennsylvania; Rhode Island; South Carolina; South Dakota; Tennessee; Texas; Utah; Vermont; Virginia; Washington; West Virginia; Wisconsin; Wyoming. US Virgin Islands - onshore and offshore.
+NAD83(CSRS)|1842|NAD83(CSRS) to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|38.21,86.46,-141.01,-40.73|Canada - onshore and offshore - Alberta; British Columbia; Manitoba; New Brunswick; Newfoundland and Labrador; Northwest Territories; Nova Scotia; Nunavut; Ontario; Prince Edward Island; Quebec; Saskatchewan; Yukon.
+NAD83(HARN)|1580|NAD83(HARN) to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|-14.59,71.4,144.58,-64.51|American Samoa - onshore - Tutuila, Aunu'u, Ofu, Olesega, Ta'u and Rose islands. Guam - onshore. Northern Mariana Islands - onshore. Puerto Rico - onshore. United States (USA) - onshore Alabama, Alaska, Arizona, Arkansas, California, Colorado, Connecticut, Delaware, Florida, Georgia, Hawaii, Idaho, Illinois, Indiana, Iowa, Kansas, Kentucky, Louisiana, Maine, Maryland, Massachusetts, Michigan, Minnesota, Mississippi, Missouri, Montana, Nebraska, Nevada, New Hampshire, New Jersey, New Mexico, New York, North Carolina, North Dakota, Ohio, Oklahoma, Oregon, Pennsylvania, Rhode Island, South Carolina, South Dakota, Tennessee, Texas, Utah, Vermont, Virginia, Washington, West Virginia, Wisconsin and Wyoming; offshore Gulf of Mexico continental shelf (GoM OCS). US Virgin Islands - onshore.
+NAD83(NSRS2007)|15931|NAD83(NSRS2007) to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|14.92,74.71,167.65,-63.88|Puerto Rico - onshore and offshore. United States (USA) onshore and offshore - Alabama; Alaska; Arizona; Arkansas; California; Colorado; Connecticut; Delaware; Florida; Georgia; Idaho; Illinois; Indiana; Iowa; Kansas; Kentucky; Louisiana; Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana; Nebraska; Nevada; New Hampshire; New Jersey; New Mexico; New York; North Carolina; North Dakota; Ohio; Oklahoma; Oregon; Pennsylvania; Rhode Island; South Carolina; South Dakota; Tennessee; Texas; Utah; Vermont; Virginia; Washington; West Virginia; Wisconsin; Wyoming. US Virgin Islands - onshore and offshore.
+NATRF2022|10969|NATRF2022 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|23.81,86.46,167.65,-40.73|North America - onshore and offshore: Canada - Alberta; British Columbia; Manitoba; New Brunswick; Newfoundland and Labrador; Northwest Territories; Nova Scotia; Nunavut; Ontario; Prince Edward Island; Quebec; Saskatchewan; Yukon. United States (USA) - Alabama; Alaska; Arizona; Arkansas; California; Colorado; Connecticut; Delaware; Florida; Georgia; Idaho; Illinois; Indiana; Iowa; Kansas; Kentucky; Louisiana; Maine; Maryland; Massachusetts; Michigan; Minnesota; Mississippi; Missouri; Montana; Nebraska; Nevada; New Hampshire; New Jersey; New Mexico; New York; North Carolina; North Dakota; Ohio; Oklahoma; Oregon; Pennsylvania; Rhode Island; South Carolina; South Dakota; Tennessee; Texas; Utah; Vermont; Virginia; Washington; West Virginia; Wisconsin; Wyoming
+NEA74 Noumea|15904|NEA74 Noumea to WGS 84 (2)|T|-10.18,-350.43,291.37,0,0,0,0|1.0|-22.37,-22.19,166.35,166.54|New Caledonia - Grande Terre - Noumea district.
+NGN|1060|NGN to WGS 84 (1)|T|-3.2,-5.7,2.8,0,0,0,0|1.0|28.53,30.09,46.54,48.48|Kuwait - onshore.
+NZGD2000|1565|NZGD2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-55.95,-25.88,160.6,-171.2|New Zealand - onshore and offshore. Includes Antipodes Islands, Auckland Islands, Bounty Islands, Chatham Islands, Cambell Island, Kermadec Islands, Raoul Island and Snares Islands.
+NZGD49|1151|NZGD49 to WGS 84 (1)|T|84,-22,209,0,0,0,0|8.0|-47.65,-33.89,165.87,179.27|New Zealand - North Island, South Island, Stewart Island - onshore and nearshore.
+NZGD49|1564|NZGD49 to WGS 84 (2)|CF|59.47,-5.04,187.44,-0.47,0.1,-1.024,-4.5993|4.0|-47.65,-33.89,165.87,179.27|New Zealand - North Island, South Island, Stewart Island - onshore and nearshore.
+NZGD49|15975|NZGD49 to WGS 84 (4)|T|54.4,-20.1,183.1,0,0,0,0|5.0|-47.65,-33.89,165.87,179.27|New Zealand - North Island, South Island, Stewart Island - onshore and nearshore.
+Nahrwan 1934|7033|Nahrwan 1934 to WGS 84 (6)|T|-242.2,-144.9,370.3,0,0,0,0|30.0|29.06,37.39,38.79,48.61|Iraq - onshore.
+Nahrwan 1967|1189|Nahrwan 1967 to WGS 84 (1)|T|-247,-148,369,0,0,0,0|44.0|20.12,20.74,58.58,59.01|Oman - Masirah Island.
+Nahrwan 1967|1190|Nahrwan 1967 to WGS 84 (2)|T|-243,-192,477,0,0,0,0|35.0|24.63,28.57,47.95,50.81|Saudi Arabia - onshore Arabian Gulf coastal area.
+Nahrwan 1967|1191|Nahrwan 1967 to WGS 84 (3)|T|-249,-156,381,0,0,0,0|44.0|22.63,26.27,51.5,57.13|United Arab Emirates (UAE) - onshore and offshore. Abu Dhabi, Dubai, Sharjah, Umm al Qaywayn, Al Fujairah, Ras al Khaymah.
+Nahrwan 1967|1531|Nahrwan 1967 to WGS 84 (4)|T|-245,-153.9,382.8,0,0,0,0|0.5|25.33,25.54,53.03,53.4|United Arab Emirates (UAE) - Abu Dhabi offshore - Abu al Bu Khoosh.
+Nahrwan 1967|1536|Nahrwan 1967 to WGS 84 (5)|T|-250.2,-153.09,391.7,0,0,0,0|1.0|24.64,27.05,50.55,53.04|Qatar - offshore.
+Nahrwan 1967|6998|Nahrwan 1967 to WGS 84 (11)|CF|-233.4,-160.7,381.5,0,0,-0.554,0.2263|5.0|22.63,25.64,51.5,56.03|United Arab Emirates (UAE) - Abu Dhabi onshore and offshore.
+Nahrwan 1967|6999|Nahrwan 1967 to WGS 84 (12)|CF|-253.4392,-148.452,386.5267,-0.15605,-0.43,0.1013,-0.0424|0.15|22.63,24.95,51.56,56.03|United Arab Emirates (UAE) - Abu Dhabi onshore.
+Nahrwan 1967|7002|Nahrwan 1967 to WGS 84 (13)|CF|-246.1633,-152.9047,382.6047,-0.0989,-0.1382,-0.0768,2.1e-06|1.0|24.24,24.64,54.2,54.71|United Arab Emirates (UAE) - Abu Dhabi island.
+Nahrwan 1967|7003|Nahrwan 1967 to WGS 84 (14)|CF|-242.8907,-149.0671,384.416,-0.19044,-0.24987,-0.13925,0.0001746|1.0|22.76,24.32,51.56,54.01|United Arab Emirates (UAE) - Abu Dhabi onshore west of 54°E.
+Nahrwan 1967|7004|Nahrwan 1967 to WGS 84 (15)|CF|-246.734,-153.4345,382.1477,0.116617,0.165167,0.091327,1.94e-05|1.0|22.63,24.95,53.99,56.03|United Arab Emirates (UAE) - Abu Dhabi onshore east of 54°E.
+Nahrwan 1967|15937|Nahrwan 1967 to WGS 84 (7)|T|-245.8,-152.2,382.9,0,0,0,0|2.0|24.0,25.64,51.5,54.85|United Arab Emirates (UAE) - Abu Dhabi offshore.
+Nahrwan 1967|15938|Nahrwan 1967 to WGS 84 (8)|PV|-225.4,-158.7,380.8,0,0,0.814,-0.38|5.0|24.0,25.64,51.5,54.85|United Arab Emirates (UAE) - Abu Dhabi offshore.
+Nahrwan 1967|15952|Nahrwan 1967 to WGS 84 (9)|T|-244.2,-149.8,379.3,0,0,0,0|5.0|24.94,25.8,54.06,55.3|United Arab Emirates (UAE) - Dubai offshore - Falah, Fateh and Rashid oilfields.
+Nahrwan 1967|15953|Nahrwan 1967 to WGS 84 (10)|T|-250.7,-157.9,380.4,0,0,0,0|5.0|24.85,25.34,54.84,55.55|United Arab Emirates (UAE) - Dubai municipality.
+Nakhl-e Ghanem|15746|Nakhl-e Ghanem to WGS 84 (6)|T|0,-0.15,0.68,0,0,0,0|0.2|27.63,27.81,52.09,52.26|Iran - Tombak LNG plant.
+Naparima 1955|1555|Naparima 1955 to WGS 84 (2)|T|-0.465,372.095,171.736,0,0,0,0|1.0|9.99,10.9,-61.98,-60.85|Trinidad and Tobago - Trinidad - onshore.
+Naparima 1955|1556|Naparima 1955 to WGS 84 (3)|T|-2,374,172,0,0,0,0|26.0|9.99,10.9,-61.98,-60.85|Trinidad and Tobago - Trinidad - onshore.
+Naparima 1972|1192|Naparima 1972 to WGS 84 (1)|T|-10,375,165,0,0,0,0|33.0|11.08,11.41,-60.9,-60.44|Trinidad and Tobago - Tobago - onshore.
+Naparima 1972|1307|Naparima 1972 to WGS 84 (3)|T|-2,374,172,0,0,0,0|26.0|11.08,11.41,-60.9,-60.44|Trinidad and Tobago - Tobago - onshore.
+Nord Sahara 1959|1253|Nord Sahara 1959 to WGS 84 (1)|T|-186,-93,310,0,0,0,0|44.0|18.97,37.14,-8.67,11.99|Algeria - onshore.
+Nord Sahara 1959|1255|Nord Sahara 1959 to WGS 84 (2)|T|-123,-206,219,0,0,0,0|44.0|31.99,37.14,-2.95,9.09|Algeria - onshore north of 32°N.
+Nord Sahara 1959|1815|Nord Sahara 1959 to WGS 84 (4)|PV|-152.9,43.8,358.3,2.714,1.386,-2.788,-6.743|5.0|25.0,32.0,1.0,3.3|Algeria - District 3 (In Salah).
+Nord Sahara 1959|1816|Nord Sahara 1959 to WGS 84 (5)|T|-95.7,10.2,158.9,0,0,0,0|100.0|27.5,28.3,8.83,9.92|Algeria - In Amenas block.
+Nord Sahara 1959|1817|Nord Sahara 1959 to WGS 84 (6)|T|-165.914,-70.607,305.009,0,0,0,0|100.0|31.75,32.42,7.16,8.0|Algeria - Hassi Bir Reikaz.
+Nord Sahara 1959|5630|Nord Sahara 1959 to WGS 84 (8)|T|-168.52,-72.05,304.3,0,0,0,0|5.0|26.06,27.51,1.24,2.92|Algeria - Ahnet licence area.
+Nord Sahara 1959|5660|Nord Sahara 1959 to WGS 84 (9)|PV|-209.3622,-87.8162,404.6198,0.0046,3.4784,0.5805,-1.4547|1.0|18.97,38.8,-8.67,11.99|Algeria - onshore and offshore.
+Nord Sahara 1959|7442|Nord Sahara 1959 to WGS 84 (10)|T|-181.7,64.7,247.2,0,0,0,0|100.0|27.4,28.1,7.66,8.27|Algeria - Ain Tsila field.
+Nord Sahara 1959|10296|Nord Sahara 1959 to WGS 84 (11)|PV|-267.407,-47.068,446.357,-0.179423,5.577661,-1.27762,1.204866|1.0|18.97,38.8,-8.67,11.99|Algeria - onshore and offshore.
+Nord Sahara 1959|15874|Nord Sahara 1959 to WGS 84 (7)|T|-169.559,-72.34,303.102,0,0,0,0|5.0|29.25,31.0,0.0,1.25|Algeria - Hassi Mouina licence area.
+ONGD14|7443|ONGD14 to WGS 84 (2)|T|0,0,0,0,0,0,0|2.0|14.33,26.74,51.99,63.38|Oman - onshore and offshore.
+OSGB36|1195|OSGB36 to WGS 84 (1)|T|375,-111,431,0,0,0,0|21.0|49.79,60.94,-8.82,1.92|United Kingdom (UK) - Great Britain - England and Wales onshore, Scotland onshore and Western Isles nearshore including Sea of the Hebrides and The Minch; Isle of Man onshore.
+OSGB36|1196|OSGB36 to WGS 84 (2)|T|371,-112,434,0,0,0,0|10.0|49.81,55.85,-6.5,1.84|United Kingdom (UK) - England onshore.
+OSGB36|1197|OSGB36 to WGS 84 (3)|T|371,-111,434,0,0,0,0|21.0|49.81,55.85,-6.5,1.84|United Kingdom (UK) - England and Wales; Isle of Man - onshore.
+OSGB36|1198|OSGB36 to WGS 84 (4)|T|384,-111,425,0,0,0,0|18.0|54.57,60.9,-8.74,-0.65|United Kingdom (UK) - Scotland (including Orkney and Shetland Islands), onshore and nearshore.
+OSGB36|1199|OSGB36 to WGS 84 (5)|T|370,-108,434,0,0,0,0|35.0|51.28,53.48,-5.34,-2.65|United Kingdom (UK) - Wales onshore.
+OSGB36|1314|OSGB36 to WGS 84 (6)|PV|446.448,-125.157,542.06,0.15,0.247,0.842,-20.489|2.0|49.79,60.94,-8.82,1.92|United Kingdom (UK) - Great Britain - England and Wales onshore, Scotland onshore and Western Isles nearshore including Sea of the Hebrides and The Minch; Isle of Man onshore.
+OSGB36|5622|OSGB36 to WGS 84 (8)|T|370.936,-108.938,435.682,0,0,0,0|3.0|50.53,50.8,-2.2,-1.68|United Kingdom (UK) - Wytch Farm area - onshore and offshore.
+OSNI 1952|1955|OSNI 1952 to WGS 84 (1)|PV|482.5,-130.6,564.6,-1.042,-0.214,-0.631,8.15|1.0|53.96,55.36,-8.18,-5.34|United Kingdom (UK) - Northern Ireland (Ulster) - onshore.
+Ocotepeque 1935|5470|Ocotepeque 1935 to WGS 84 (1)|T|213.11,9.37,-74.95,0,0,0,0|8.0|7.98,11.22,-85.97,-82.53|Costa Rica - onshore.
+Ocotepeque 1935|6891|Ocotepeque 1935 to WGS 84 (3)|T|205,96,-98,0,0,0,0|14.0|7.98,17.83,-92.29,-82.53|Costa Rica; El Salvador; Guatemala; Honduras; Nicaragua.
+PN68|9743|PN68 to WGS 84 (1)|T|-307,-92,127,0,0,0,0|44.0|27.58,29.47,-18.22,-13.37|Spain - Canary Islands onshore.
+PN84|15815|PN84 to WGS 84 (1)|T|-307,-92,127,0,0,0,0|44.0|27.58,28.9,-18.22,-16.08|Spain - Canary Islands - El Hierro, La Gomera, La Palma and Tenerife - onshore.
+PNG94|5553|PNG94 to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|-14.75,2.58,139.2,162.81|Papua New Guinea - onshore and offshore. Includes Bismark archipelago, Louisade archipelago, Admiralty Islands, d'Entrecasteaux Islands, northern Solomon Islands, Trobriand Islands, New Britain, New Ireland, Woodlark, and associated islands.
+POSGAR 2007|5351|POSGAR 2007 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-58.41,-21.78,-73.59,-52.63|Argentina - onshore and offshore.
+POSGAR 2007|9264|POSGAR 2007 to WGS 84 (2)|T|-0.41,0.46,-0.35,0,0,0,0|0.5|-58.41,-21.78,-73.59,-52.63|Argentina - onshore and offshore.
+POSGAR 94|1210|POSGAR 94 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-58.41,-21.78,-73.59,-52.63|Argentina - onshore and offshore.
+POSGAR 98|1773|POSGAR 98 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-58.41,-21.78,-73.59,-52.63|Argentina - onshore and offshore.
+PRS92|15708|PRS92 to WGS 84 (1)|CF|-127.62,-67.24,-47.04,3.068,-4.903,-1.578,-1.06|0.05|3.0,22.18,116.04,129.95|Philippines - onshore and offshore.
+PSAD56|1201|PSAD56 to WGS 84 (1)|T|-288,175,-376,0,0,0,0|42.0|-43.5,12.25,-81.41,-56.47|Bolivia; Chile - onshore north of 43°30'S; Ecuador - mainland onshore; Guyana - onshore; Peru - onshore; Venezuela - onshore.
+PSAD56|1202|PSAD56 to WGS 84 (2)|T|-270,188,-388,0,0,0,0|19.0|-22.91,-9.67,-69.66,-57.52|Bolivia.
+PSAD56|1203|PSAD56 to WGS 84 (3)|T|-270,183,-390,0,0,0,0|44.0|-21.51,-17.5,-70.49,-68.18|Chile - onshore north of 21°30'S.
+PSAD56|1204|PSAD56 to WGS 84 (4)|T|-305,243,-442,0,0,0,0|35.0|-43.5,-38.99,-74.48,-71.38|Chile - onshore between 39°S and 43°30'S.
+PSAD56|1205|PSAD56 to WGS 84 (5)|T|-282,169,-371,0,0,0,0|26.0|-4.23,12.52,-79.1,-66.87|Colombia - mainland onshore.
+PSAD56|1206|PSAD56 to WGS 84 (6)|T|-278,171,-367,0,0,0,0|7.0|-5.01,1.45,-81.03,-75.21|Ecuador - mainland - onshore.
+PSAD56|1207|PSAD56 to WGS 84 (7)|T|-298,159,-369,0,0,0,0|17.0|1.18,10.7,-61.39,-55.77|Guyana - onshore and offshore.
+PSAD56|1208|PSAD56 to WGS 84 (8)|T|-279,175,-379,0,0,0,0|16.0|-18.35,-0.03,-81.41,-68.67|Peru - onshore.
+PSAD56|1209|PSAD56 to WGS 84 (9)|T|-295,173,-371,0,0,0,0|23.0|0.64,12.25,-73.38,-59.8|Venezuela - onshore.
+PSAD56|1582|PSAD56 to WGS 84 (10)|T|-259.73,173.12,-398.27,0,0,0,0|3.0|-14.43,-13.56,-68.96,-67.79|Bolivia - Madidi.
+PSAD56|1583|PSAD56 to WGS 84 (11)|T|-307.7,265.3,-363.5,0,0,0,0|0.5|-21.71,-21.09,-63.44,-62.95|Bolivia - Block 20.
+PSAD56|1811|PSAD56 to WGS 84 (12)|T|-291.87,106.37,-364.52,0,0,0,0|10.0|-1.05,5.6,-51.64,-48.0|Brazil - offshore shelf - Amazon cone.
+PSAD56|3990|PSAD56 to WGS 84 (14)|CF|-60.31,245.935,31.008,-12.324,-3.755,7.37,0.447|5.0|-5.01,1.45,-81.03,-75.21|Ecuador - mainland - onshore.
+PSAD56|6971|PSAD56 to WGS 84 (15)|T|-302,272,-360,0,0,0,0|17.0|-26.0,-17.5,-70.79,-67.0|Chile - onshore north of 26°S.
+PSAD56|6972|PSAD56 to WGS 84 (16)|T|-328,340,-329,0,0,0,0|17.0|-36.0,-26.0,-72.87,-68.28|Chile - onshore between 26°S and 36°S.
+PSAD56|6973|PSAD56 to WGS 84 (17)|T|-352,403,-287,0,0,0,0|17.0|-43.5,-35.99,-74.48,-70.39|Chile - onshore between 36°S and 43°30'S.
+PSD93|1439|PSD93 to WGS 84 (1)|PV|-180.624,-225.516,173.919,-0.81,-1.898,8.336,16.71006|0.5|16.59,26.58,51.99,59.91|Oman - onshore. Includes Musandam and the Kuria Muria (Al Hallaniyah) islands.
+PSD93|1617|PSD93 to WGS 84 (3)|PV|-191.808,-250.512,167.861,-0.792,-1.653,8.558,20.703|0.5|19.58,21.17,56.5,59.02|Oman - block 4.
+PTRA08|4905|PTRA08 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|29.24,43.07,-35.58,-12.48|Portugal - Azores and Madeira island groups and surrounding EEZ - Flores, Corvo; Graciosa, Terceira, Sao Jorge, Pico, Faial; Sao Miguel, Santa Maria; Madeira, Porto Santo, Desertas; Selvagens.
+Palestine 1923|1074|Palestine 1923 to WGS 84 (1)|PV|-275.7224,94.7824,340.8944,-8.001,-4.42,-11.821,1|2.0|29.45,33.28,34.17,35.69|Israel - onshore; Palestine onshore.
+Pampa del Castillo|9259|Pampa del Castillo to WGS 84 (2)|T|-233.43,6.65,173.64,0,0,0,0|2.5|-47.5,-43.99,-72.36,-63.24|Argentina - Chubut province south of approximately 44°S and Santa Cruz province north of approximately 47°30'S - Golfo San Jorge basin onshore and offshore.
+Peru96|5378|Peru96 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-21.05,-0.03,-84.68,-68.67|Peru - onshore and offshore.
+Pitcairn 1967|15819|Pitcairn 1967 to WGS 84 (1)|T|185,165,42,0,0,0,0|44.0|-25.14,-25.0,-130.16,-130.01|Pitcairn - Pitcairn Island.
+Pitcairn 2006|15972|Pitcairn 2006 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-25.14,-25.0,-130.16,-130.01|Pitcairn - Pitcairn Island.
+Pointe Noire|1200|Pointe Noire to WGS 84 (1)|T|-148,51,-291,0,0,0,0|44.0|-6.91,3.72,8.84,18.65|Congo - onshore and offshore.
+Pointe Noire|1801|Pointe Noire to WGS 84 (2)|T|-145,52.7,-291.6,0,0,0,0|4.0|-6.91,-3.55,8.84,12.34|Congo - coastal area and offshore.
+Pointe Noire|1802|Pointe Noire to WGS 84 (3)|PV|-178.3,-316.7,-131.5,5.278,6.077,10.979,19.166|0.15|-6.91,-3.55,8.84,12.34|Congo - coastal area and offshore.
+Porto Santo|1888|Porto Santo to WGS 84 (1)|T|-499,-249,314,0,0,0,0|44.0|32.35,33.15,-17.31,-16.23|Portugal - Madeira, Porto Santo and Desertas islands - onshore.
+Porto Santo 1995|1966|Porto Santo 1995 to WGS 84 (2)|T|-502.862,-247.438,312.724,0,0,0,0|5.0|32.58,33.15,-17.31,-16.23|Portugal - Madeira and Porto Santo islands onshore.
+Porto Santo 1995|1967|Porto Santo 1995 to WGS 84 (3)|CF|-210.502,-66.902,-48.476,-2.094,15.067,5.817,0.485|1.0|32.58,33.15,-17.31,-16.23|Portugal - Madeira and Porto Santo islands onshore.
+Puerto Rico|1893|Puerto Rico to WGS 84 (3)|T|11,72,-101,0,0,0,0|6.0|17.62,18.78,-67.97,-64.25|Puerto Rico, US Virgin Islands and British Virgin Islands - onshore.
+Pulkovo 1942|1254|Pulkovo 1942 to WGS 84 (1)|T|28,-130,-95,0,0,0,0|999.0|41.19,81.91,19.58,-168.97|Russian Federation - onshore.
+Pulkovo 1942|1267|Pulkovo 1942 to WGS 84 (17)|CF|23.92,-141.27,-80.9,0,-0.35,-0.82,-0.12|4.0|41.19,81.91,19.58,-168.97|Russian Federation - onshore.
+Pulkovo 1942|1290|Pulkovo 1942 to WGS 84 (6)|T|24,-124,-82,0,0,0,0|4.0|55.67,58.09,20.87,28.24|Latvia - onshore.
+Pulkovo 1942|1291|Pulkovo 1942 to WGS 84 (7)|T|15,-130,-84,0,0,0,0|44.0|40.59,55.45,46.49,87.35|Kazakhstan - onshore and offshore, including Caspian Sea.
+Pulkovo 1942|1303|Pulkovo 1942 to WGS 84 (10)|PV|43.822,-108.842,-119.585,1.455,-0.761,0.737,0.549|2.0|41.15,46.97,48.9,53.15|Kazakhstan - Caspian Sea.
+Pulkovo 1942|1334|Pulkovo 1942 to WGS 84 (12)|CF|21.58719,-97.54127,-60.92546,-1.01378,-0.58117,-0.2348,-4.6121|9.0|57.52,59.75,21.74,28.2|Estonia - onshore.
+Pulkovo 1942|1679|Pulkovo 1942 to WGS 84 (2)|CF|-40.595,-18.55,-69.339,-2.508,-1.832,2.611,-4.299|9.0|53.89,56.45,20.86,26.82|Lithuania - onshore.
+Pulkovo 1942|1807|Pulkovo 1942 to WGS 84 (13)|PV|27,-135,-84.5,0,0,0.554,0.2263|10.0|37.89,42.59,44.77,51.73|Azerbaijan - onshore and offshore.
+Pulkovo 1942|1808|Pulkovo 1942 to WGS 84 (14)|PV|686.1,-123.5,-574.4,8.045,-23.366,10.791,-2.926|5.0|37.89,43.59,39.99,51.73|Azerbaijan (including Caspian) and Georgia onshore.
+Pulkovo 1942|1809|Pulkovo 1942 to WGS 84 (15)|PV|926.4,-715.9,-186.4,-10.364,-20.78,26.452,-7.224|2.0|38.31,40.33,48.93,50.4|Azerbaijan - coastal area Baku to Astara.
+Pulkovo 1942|5044|Pulkovo 1942 to WGS 84 (20)|CF|23.57,-140.95,-79.8,0,-0.35,-0.79,-0.22|3.0|41.19,81.91,19.58,-168.97|Russian Federation - onshore.
+Pulkovo 1942|6899|Pulkovo 1942 to WGS 84 (21)|T|22,-126,-85,0,0,0,0|5.0|57.52,59.75,21.74,28.2|Estonia - onshore.
+Pulkovo 1942|15865|Pulkovo 1942 to WGS 84 (16)|CF|25,-141,-78.5,0,-0.35,-0.736,0|4.5|35.14,81.91,19.57,-168.97|Armenia; Azerbaijan; Belarus; Estonia - onshore; Georgia - onshore; Kazakhstan; Kyrgyzstan; Latvia - onshore; Lithuania - onshore; Moldova; Russian Federation - onshore; Tajikistan; Turkmenistan; Ukraine - onshore; Uzbekistan.
+Pulkovo 1942(58)|1645|Pulkovo 1942(58) to WGS 84 (1)|PV|33.4,-146.6,-76.3,-0.359,-0.053,0.844,-0.84|1.0|49.0,54.89,14.14,24.15|Poland - onshore.
+Pulkovo 1942(58)|7835|Pulkovo 1942(58) to WGS 84 (22)|T|74.5,-112.5,-44.3,0,0,0,0|2.0|41.3,42.67,19.14,20.63|Albania - north of 41°18'N and east of 19°09'E, onshore and offshore.
+Pulkovo 1942(58)|15496|Pulkovo 1942(58) to WGS 84 (18)|T|44.107,-116.147,-54.648,0,0,0,0|10.0|43.44,48.27,20.26,31.41|Romania - onshore and offshore.
+Pulkovo 1942(58)|15497|Pulkovo 1942(58) to WGS 84 (9)|T|28,-121,-77,0,0,0,0|7.0|43.44,48.27,20.26,31.41|Romania - onshore and offshore.
+Pulkovo 1942(58)|15995|Pulkovo 1942(58) to WGS 84 (19)|CF|2.329,-147.042,-92.08,0.309,-0.325,-0.497,5.69|3.0|43.44,48.27,20.26,31.41|Romania - onshore and offshore.
+Pulkovo 1942(58)|15997|Pulkovo 1942(58) to WGS 84 (4)|T|23,-124,-82,0,0,0,0|6.0|49.0,54.89,14.14,24.15|Poland - onshore.
+Pulkovo 1942(58)|15999|Pulkovo 1942(58) to WGS 84 (8)|T|24,-130,-92,0,0,0,0|6.0|39.64,42.67,19.22,21.06|Albania - onshore.
+Pulkovo 1942(83)|1675|Pulkovo 1942(83) to WGS 84 (1)|CF|24,-123,-94,-0.02,0.25,0.13,1.1|2.0|50.2,54.74,9.92,15.04|Germany - states of former East Germany - Berlin, Brandenburg; Mecklenburg-Vorpommern; Sachsen; Sachsen-Anhalt; Thuringen.
+Pulkovo 1942(83)|15996|Pulkovo 1942(83) to WGS 84 (3)|T|28,-121,-77,0,0,0,0|4.0|45.74,48.58,16.11,22.9|Hungary.
+Pulkovo 1942(83)|15998|Pulkovo 1942(83) to WGS 84 (5)|T|26,-121,-78,0,0,0,0|5.0|47.73,51.06,12.09,22.56|Czechia; Slovakia.
+Pulkovo 1995|1281|Pulkovo 1995 to WGS 84 (1)|CF|24.82,-131.21,-82.66,0,0,-0.16,-0.12|1.0|39.87,85.19,18.92,-168.97|Russian Federation - onshore and offshore.
+Pulkovo 1995|5043|Pulkovo 1995 to WGS 84 (2)|CF|24.47,-130.89,-81.56,0,0,-0.13,-0.22|1.0|39.87,85.19,18.92,-168.97|Russian Federation - onshore and offshore.
+QND95|1840|QND95 to WGS 84 (1)|PV|-119.4248,-303.65872,-11.00061,1.164298,0.174458,1.096259,3.657065|-1|24.55,26.2,50.69,51.68|Qatar - onshore.
+Qatar 1974|1561|Qatar 1974 to WGS 84 (1)|T|-128,-283,22,0,0,0,0|35.0|24.55,26.2,50.69,51.68|Qatar - onshore.
+Qatar 1974|1562|Qatar 1974 to WGS 84 (2)|T|-128.16,-282.42,21.93,0,0,0,0|1.0|24.64,27.05,50.55,53.04|Qatar - offshore.
+Qatar 1974|1563|Qatar 1974 to WGS 84 (3)|T|-128.033,-283.697,21.052,0,0,0,0|1.0|24.55,26.2,50.69,51.68|Qatar - onshore.
+QazTRF-23|10965|QazTRF-23 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|40.59,55.45,46.49,87.35|Kazakhstan - onshore and offshore, including Caspian Sea.
+Qoornoq 1927|1797|Qoornoq 1927 to WGS 84 (1)|T|164,138,-189,0,0,0,0|48.0|59.74,79.0,-73.29,-42.52|Greenland - west coast onshore.
+Qoornoq 1927|1798|Qoornoq 1927 to WGS 84 (2)|PV|163.511,127.533,-159.789,0,0,0.814,-0.6|1.0|59.74,79.0,-73.29,-42.52|Greenland - west coast onshore.
+RDN2008|6711|RDN2008 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|34.76,47.1,5.93,18.99|Italy - onshore and offshore.
+REGCAN95|4084|REGCAN95 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|24.6,32.76,-21.93,-11.75|Spain - Canary Islands onshore and offshore.
+REGVEN|1768|REGVEN to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|0.64,16.75,-73.38,-58.95|Venezuela - onshore and offshore.
+RGAF09|5501|RGAF09 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|14.08,18.54,-63.66,-57.52|French Antilles onshore and offshore - Guadeloupe (including Grande Terre, Basse Terre, Marie Galante, Les Saintes, Iles de la Petite Terre, La Desirade); Martinique; St Barthélemy; St Martin.
+RGF93 v1|1671|RGF93 v1 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|41.15,51.56,-9.86,10.38|France - onshore and offshore, mainland and Corsica (France métropolitaine including Corsica).
+RGF93 v2|9791|RGF93 v2 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|41.15,51.56,-9.86,10.38|France - onshore and offshore, mainland and Corsica (France métropolitaine including Corsica).
+RGF93 v2b|9792|RGF93 v2b to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|41.15,51.56,-9.86,10.38|France - onshore and offshore, mainland and Corsica (France métropolitaine including Corsica).
+RGFG95|4840|RGFG95 to WGS 84 (2)|T|0,0,0,0,0,0,0|1.0|2.11,8.88,-54.61,-49.45|French Guiana - onshore and offshore.
+RGM04|4476|RGM04 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-14.49,-11.33,43.68,46.7|Mayotte - onshore and offshore.
+RGM23|10684|RGM23 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-14.49,-11.33,43.68,46.7|Mayotte - onshore and offshore.
+RGNC15|10324|RGNC15 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-26.45,-14.83,156.25,174.28|New Caledonia - onshore and offshore. Isle de Pins, Loyalty Islands, Huon Islands, Belep archipelago, Chesterfield Islands, and Walpole.
+RGNC91-93|15880|RGNC91-93 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-26.45,-14.83,156.25,174.28|New Caledonia - onshore and offshore. Isle de Pins, Loyalty Islands, Huon Islands, Belep archipelago, Chesterfield Islands, and Walpole.
+RGPF|8828|RGPF to WGS 84 (1)|PV|0.072,-0.507,-0.245,0.0183,-0.0003,0.007,-0.0093|0.5|-31.24,-4.52,-158.13,-131.97|French Polynesia - onshore and offshore. Includes Society archipelago, Tuamotu archipelago, Marquesas Islands, Gambier Islands and Austral Islands.
+RGPF|15833|RGPF to WGS 84 (2)|T|0,0,0,0,0,0,0|1.0|-31.24,-4.52,-158.13,-131.97|French Polynesia - onshore and offshore. Includes Society archipelago, Tuamotu archipelago, Marquesas Islands, Gambier Islands and Austral Islands.
+RGR92|1912|RGR92 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-24.72,-18.28,51.83,58.24|Reunion - onshore and offshore.
+RGRDC 2005|4064|RGRDC 2005 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-13.46,-3.41,11.79,29.81|The Democratic Republic of the Congo (Zaire) - south of a line through Bandundu, Seke and Pweto - onshore and offshore.
+RGSH2020|10264|RGSH2020 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|18.97,38.8,-8.67,11.99|Algeria - onshore and offshore.
+RGSPM06|4477|RGSPM06 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|43.41,47.37,-57.1,-55.9|St Pierre and Miquelon - onshore and offshore.
+RGTAAF07|9770|RGTAAF07 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-67.13,-20.91,37.98,142.0|French Southern Territories - onshore and offshore: Amsterdam and St Paul, Crozet, Europa and Kerguelen. Antarctica - Adelie Land coastal area.
+RGWF96|9769|RGWF96 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-15.94,-9.84,179.49,-174.27|Wallis and Futuna - onshore and offshore - Uvea, Futuna, and Alofi.
+RRAF 1991|4560|RRAF 1991 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|14.08,18.54,-63.66,-57.52|French Antilles onshore and offshore - Guadeloupe (including Grande Terre, Basse Terre, Marie Galante, Les Saintes, Iles de la Petite Terre, La Desirade); Martinique; St Barthélemy; St Martin.
+RSAO13|8819|RSAO13 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-18.02,-4.38,8.2,24.09|Angola - onshore and offshore.
+RSRGD2000|15974|RSRGD2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-90.0,-59.99,144.99,-144.99|Antarctica - Ross Sea Region - nominally between 160°E and 150°W but includes buffer on eastern hemisphere margin to include Transantarctic Mountains
+RT90|1680|RT90 to WGS 84 (1)|CF|419.3836,99.3335,591.3451,-0.850389,-1.817277,7.862238,-0.99496|1.0|54.96,69.07,10.03,24.17|Sweden - onshore and offshore.
+RT90|1896|RT90 to WGS 84 (2)|CF|414.1,41.3,603.1,0.855,-2.141,7.023,0|1.0|54.96,69.07,10.03,24.17|Sweden - onshore and offshore.
+Rassadiran|1512|Rassadiran to WGS 84 (1)|T|-133.63,-157.5,-158.62,0,0,0,0|0.5|27.39,27.61,52.5,52.71|Iran - Taheri refinery site.
+Reunion 1947|15751|Reunion 1947 to WGS 84 (2)|T|94,-948,-1262,0,0,0,0|44.0|-21.42,-20.81,55.16,55.91|Reunion - onshore.
+SAD69|1864|SAD69 to WGS 84 (1)|T|-57,1,-41,0,0,0,0|19.0|-45.0,12.52,-81.41,-34.74|South America - onshore north of 45°S excluding Amazonia.
+SAD69|1865|SAD69 to WGS 84 (2)|T|-62,-1,-37,0,0,0,0|9.0|-52.43,-21.78,-73.59,-53.65|Argentina - mainland onshore.
+SAD69|1866|SAD69 to WGS 84 (3)|T|-61,2,-48,0,0,0,0|26.0|-22.91,-9.67,-69.66,-57.52|Bolivia.
+SAD69|1867|SAD69 to WGS 84 (4)|T|-60,-2,-41,0,0,0,0|8.0|-33.78,4.44,-60.58,-34.74|Brazil - onshore southeast of a line beginning at the intersection of the 53°W meridian with the northern national boundary then running southwards to 14°S, then westwards to the national boundary.
+SAD69|1868|SAD69 to WGS 84 (5)|T|-75,-1,-44,0,0,0,0|21.0|-45.0,-17.5,-75.22,-67.0|Chile - onshore north of 45°S.
+SAD69|1869|SAD69 to WGS 84 (6)|T|-44,6,-36,0,0,0,0|10.0|-4.23,12.52,-79.1,-66.87|Colombia - mainland onshore.
+SAD69|1870|SAD69 to WGS 84 (7)|T|-48,3,-44,0,0,0,0|6.0|-5.01,1.45,-81.03,-75.21|Ecuador - mainland - onshore.
+SAD69|1871|SAD69 to WGS 84 (8)|T|-47,26,-42,0,0,0,0|44.0|-1.41,0.18,-91.72,-89.19|Ecuador - Baltra; Galapagos - onshore.
+SAD69|1872|SAD69 to WGS 84 (9)|T|-53,3,-47,0,0,0,0|12.0|1.18,8.58,-61.39,-56.47|Guyana - onshore.
+SAD69|1873|SAD69 to WGS 84 (10)|T|-61,2,-33,0,0,0,0|26.0|-27.59,-19.29,-62.65,-54.24|Paraguay.
+SAD69|1874|SAD69 to WGS 84 (11)|T|-58,0,-44,0,0,0,0|9.0|-18.35,-0.03,-81.41,-68.67|Peru - onshore.
+SAD69|1875|SAD69 to WGS 84 (12)|T|-45,12,-33,0,0,0,0|44.0|9.99,10.9,-61.98,-60.85|Trinidad and Tobago - Trinidad - onshore.
+SAD69|1876|SAD69 to WGS 84 (13)|T|-45,8,-33,0,0,0,0|8.0|0.64,12.25,-73.38,-59.8|Venezuela - onshore.
+SAD69|1877|SAD69 to WGS 84 (14)|T|-66.87,4.37,-38.52,0,0,0,0|5.0|-35.71,7.04,-74.01,-25.28|Brazil - onshore and offshore. Includes Rocas, Fernando de Noronha archipelago, Trindade, Ihlas Martim Vaz and Sao Pedro e Sao Paulo.
+SAD69|5882|SAD69 to WGS 84 (16)|T|-67.35,3.88,-38.22,0,0,0,0|5.0|-35.71,7.04,-74.01,-25.28|Brazil - onshore and offshore. Includes Rocas, Fernando de Noronha archipelago, Trindade, Ihlas Martim Vaz and Sao Pedro e Sao Paulo.
+SAD69|6974|SAD69 to WGS 84 (17)|T|-59,-11,-52,0,0,0,0|4.0|-32.0,-17.5,-71.77,-67.0|Chile - onshore north of 32°S.
+SAD69|6975|SAD69 to WGS 84 (18)|T|-64,0,-32,0,0,0,0|4.0|-36.0,-31.99,-72.87,-69.77|Chile - onshore between 32°S and 36°S.
+SAD69|6976|SAD69 to WGS 84 (19)|T|-72,10,-32,0,0,0,0|7.0|-43.5,-35.99,-74.48,-70.39|Chile - onshore between 36°S and 43°30'S.
+SAD69|6977|SAD69 to WGS 84 (20)|T|-79,13,-14,0,0,0,0|6.0|-55.96,-51.99,-74.83,-66.33|Chile - Tierra del Fuego onshore.
+SAD69(96)|6195|SAD69(96) to WGS 84 (2)|T|-67.35,3.88,-38.22,0,0,0,0|5.0|-35.71,7.04,-74.01,-25.28|Brazil - onshore and offshore. Includes Rocas, Fernando de Noronha archipelago, Trindade, Ihlas Martim Vaz and Sao Pedro e Sao Paulo.
+SHGD2015|7892|SHGD2015 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-16.08,-15.85,-5.85,-5.59|St Helena, Ascension and Tristan da Cunha - St Helena Island - onshore.
+SIRGAS 1995|1581|SIRGAS 1995 to WGS 84 (1)|T|0,0,0,0,0,0,0|2.0|-59.87,16.75,-113.21,-26.0|South America - onshore and offshore. Ecuador (mainland and Galapagos) - onshore and offshore.
+SIRGAS 2000|15894|SIRGAS 2000 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-59.87,32.72,-122.19,-25.28|Latin America - Central America and South America - onshore and offshore. Brazil - onshore and offshore.
+SIRGAS-ROU98|5384|SIRGAS-ROU98 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-37.77,-30.09,-58.49,-50.01|Uruguay - onshore and offshore.
+SLD99|5236|SLD99 to WGS 84 (1)|CF|-0.293,766.95,87.713,-0.195704,-1.695068,-3.473016,-0.039338|14.0|5.86,9.88,79.64,81.95|Sri Lanka - onshore.
+SRB_ETRS89|8894|SRB_ETRS89 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|42.23,46.19,18.81,23.01|Serbia including Vojvodina.
+ST71 Belep|1931|ST71 Belep to WGS 84 (1)|PV|-480.26,-438.32,-643.429,16.3119,20.1721,-4.0349,-111.7002|1.0|-19.85,-19.5,163.54,163.75|New Caledonia - Belep.
+ST84 Ile des Pins|15848|ST84 Ile des Pins to WGS 84 (2)|T|-13,-348,292,0,0,0,0|10.0|-22.73,-22.49,167.36,167.61|New Caledonia - Ile des Pins.
+ST87 Ouvea|15881|ST87 Ouvea to WGS 84 (2)|T|-56.263,16.136,-22.856,0,0,0,0|1.0|-20.77,-20.34,166.44,166.71|New Caledonia - Loyalty Islands - Ouvea.
+SVY21|8886|SVY21 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|1.13,1.47,103.59,104.07|Singapore - onshore and offshore.
+SWEREF99|1879|SWEREF99 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|54.96,69.07,10.03,24.17|Sweden - onshore and offshore.
+Saint Pierre et Miquelon 1950|1923|Saint Pierre et Miquelon 1950 to WGS 84 (1)|T|30,430,368,0,0,0,0|10.0|46.69,47.19,-56.48,-56.07|St Pierre and Miquelon - onshore.
+Saint Pierre et Miquelon 1950|8270|Saint Pierre et Miquelon 1950 to WGS 84 (2)|T|11.363,424.148,373.13,0,0,0,0|1.0|46.69,47.19,-56.48,-56.07|St Pierre and Miquelon - onshore.
+Sapper Hill 1943|1225|Sapper Hill 1943 to WGS 84 (1)|T|-355,21,72,0,0,0,0|2.0|-52.51,-51.16,-59.98,-57.6|Falkland Islands (Malvinas) - East Falkland Island.
+Schwarzeck|1226|Schwarzeck to WGS 84 (1)|T|616,97,-251,0,0,0,0|35.0|-30.64,-16.95,8.24,25.27|Namibia - onshore and offshore.
+Schwarzeck|1271|Schwarzeck to WGS 84 (2)|T|615.64,102.08,-255.81,0,0,0,0|999.0|-30.64,-16.95,8.24,25.27|Namibia - onshore and offshore.
+Segara|1838|Segara to WGS 84 (4)|T|-404.78,685.68,45.47,0,0,0,0|1.0|-1.24,0.0,116.72,117.99|Indonesia - east Kalimantan - Mahakam delta coastal and offshore shelf areas.
+Segara|1897|Segara to WGS 84 (1)|T|-403,684,41,0,0,0,0|999.0|-4.24,4.29,114.55,119.06|Indonesia - Kalimantan - onshore east coastal area including Mahakam delta coastal and offshore shelf areas.
+Segara|1898|Segara to WGS 84 (2)|T|-387.06,636.53,46.29,0,0,0,0|5.0|-4.24,0.0,114.55,117.99|Indonesia - Kalimantan - onshore southeast coastal area including Mahakam delta coastal and offshore shelf areas.
+Segara|1899|Segara to WGS 84 (3)|T|-403.4,681.12,46.56,0,0,0,0|10.0|-0.06,4.29,116.96,119.06|Indonesia - northeast Kalimantan.
+Selvagem Grande|1965|Selvagem Grande to WGS 84 (1)|T|-289,-124,60,0,0,0,0|44.0|29.98,30.21,-16.11,-15.79|Portugal - Selvagens islands (Madeira province) - onshore.
+Sierra Leone 1968|1614|Sierra Leone 1968 to WGS 84 (1)|T|-88,4,101,0,0,0,0|26.0|6.88,10.0,-13.35,-10.26|Sierra Leone - onshore.
+Slovenia 1996|15976|Slovenia 1996 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|45.42,46.88,13.38,16.61|Slovenia - onshore and offshore.
+South East Island 1943|6914|South East Island 1943 to WGS 84 (1)|T|-43.685,-179.785,-267.721,0,0,0,0|1.0|-4.86,-3.66,55.15,56.01|Seychelles - Mahe, Silhouette, North, Aride Island, Praslin, La Digue and Frigate islands including adjacent smaller granitic islands on the Seychelles Bank, Bird Island and Denis Island.
+South East Island 1943|6926|South East Island 1943 to WGS 84 (2)|PV|-76.269,-16.683,68.562,-6.275,10.536,-4.286,-13.686|1.0|-4.86,-3.66,55.15,56.01|Seychelles - Mahe, Silhouette, North, Aride Island, Praslin, La Digue and Frigate islands including adjacent smaller granitic islands on the Seychelles Bank, Bird Island and Denis Island.
+South Yemen|1682|South Yemen to WGS 84 (1)|T|-76,-138,67,0,0,0,0|5.0|12.54,19.0,43.37,53.14|Yemen - South Yemen onshore mainland.
+St. Helena Tritan|7898|St. Helena Tritan to WGS 84 (1)|T|-0.077,0.079,0.086,0,0,0,0|1.0|-16.08,-15.85,-5.85,-5.59|St Helena, Ascension and Tristan da Cunha - St Helena Island - onshore.
+St. Kitts 1955|1445|St. Kitts 1955 to WGS 84 (1)|T|9,183,236,0,0,0,0|10.0|17.06,17.46,-62.92,-62.5|St Kitts and Nevis - onshore.
+St. Kitts 1955|15750|St. Kitts 1955 to WGS 84 (2)|T|-7,215,225,0,0,0,0|44.0|17.06,17.46,-62.92,-62.5|St Kitts and Nevis - onshore.
+St. Lucia 1955|1446|St. Lucia 1955 to WGS 84 (1)|T|-149,128,296,0,0,0,0|10.0|13.66,14.16,-61.13,-60.82|St Lucia - onshore.
+St. Lucia 1955|6897|St. Lucia 1955 to WGS 84 (2)|T|-153,153,307,0,0,0,0|2.0|13.66,14.16,-61.13,-60.82|St Lucia - onshore.
+St. Vincent 1945|1959|St. Vincent 1945 to WGS 84 (1)|T|195.671,332.517,274.607,0,0,0,0|1.0|12.54,13.44,-61.52,-61.07|St Vincent and the northern Grenadine Islands - onshore.
+TGD2005|9771|TGD2005 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-25.68,-14.14,-179.08,-171.28|Tonga - onshore and offshore.
+TM65|1641|TM65 to WGS 84 (2)|PV|482.5,-130.6,564.6,-1.042,-0.214,-0.631,8.15|1.0|51.39,55.43,-10.56,-5.34|Ireland - onshore. United Kingdom (UK) - Northern Ireland (Ulster) - onshore.
+TM75|1954|TM75 to WGS 84 (2)|PV|482.5,-130.6,564.6,-1.042,-0.214,-0.631,8.15|1.0|51.39,55.43,-10.56,-5.34|Ireland - onshore. United Kingdom (UK) - Northern Ireland (Ulster) - onshore.
+TM75|1956|TM75 to WGS 84 (3)|T|506,-122,611,0,0,0,0|6.0|51.39,55.43,-10.56,-5.34|Ireland - onshore. United Kingdom (UK) - Northern Ireland (Ulster) - onshore.
+TUREF|5261|TUREF to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|34.42,43.45,25.62,44.83|Türkiye (Turkey) - onshore and offshore.
+TWD97|3830|TWD97 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|17.36,26.96,114.32,123.61|Taiwan, Republic of China - onshore and offshore - Taiwan Island, Penghu (Pescadores) Islands.
+Tahaa 54|1913|Tahaa 54 to WGS 84 (1)|T|65,342,77,0,0,0,0|10.0|-16.96,-16.17,-151.91,-150.89|French Polynesia - Society Islands - Bora Bora, Huahine, Raiatea and Tahaa.
+Tahaa 54|8834|Tahaa 54 to WGS 84 (3)|PV|72.51,345.411,79.241,-1.5862,-0.8826,-0.5495,1.3653|1.0|-16.96,-16.17,-151.91,-150.89|French Polynesia - Society Islands - Bora Bora, Huahine, Raiatea and Tahaa.
+Tahiti 52|1924|Tahiti 52 to WGS 84 (1)|T|162,117,154,0,0,0,0|10.0|-17.93,-17.41,-150.0,-149.09|French Polynesia - Society Islands - Moorea and Tahiti.
+Tahiti 79|8830|Tahiti 79 to WGS 84 (2)|PV|221.597,152.441,176.523,2.403,1.3893,0.884,11.4648|1.0|-17.93,-17.44,-149.7,-149.09|French Polynesia - Society Islands - Tahiti.
+Tananarive|1227|Tananarive to WGS 84 (1)|T|-189,-242,-91,0,0,0,0|999.0|-26.59,-11.69,42.53,51.03|Madagascar - onshore and nearshore.
+Tananarive|6873|Tananarive to WGS 84 (2)|T|-198.383,-240.517,-107.909,0,0,0,0|3.0|-26.59,-11.69,42.53,51.03|Madagascar - onshore and nearshore.
+Tapi Aike|9260|Tapi Aike to WGS 84 (1)|T|-192.26,65.72,132.08,0,0,0,0|5.0|-52.43,-50.33,-73.28,-68.3|Argentina - Santa Cruz province south of approximately 50°20'S.
+Tete|1683|Tete to WGS 84 (1)|CF|-115.064,-87.39,-101.716,0.058,-4.001,2.062,9.366|30.0|-26.87,-10.42,30.21,40.9|Mozambique - onshore.
+Tete|1684|Tete to WGS 84 (2)|CF|-82.875,-57.097,-156.768,2.158,-1.524,0.982,-0.359|1.0|-26.87,-23.91,31.91,34.5|Mozambique - Maputo province and southern part of Gaza province; i.e. south of approximately 24°S.
+Tete|1685|Tete to WGS 84 (3)|CF|-138.527,-91.999,-114.591,0.14,-3.363,2.217,11.748|4.0|-24.91,-19.74,31.29,35.65|Mozambique - provinces of Gaza; Inhambane and southern parts of Sofala and Manhica; i.e. between approximately 24°S and 20°S.
+Tete|1686|Tete to WGS 84 (4)|CF|-73.472,-51.66,-112.482,-0.953,-4.6,2.368,0.586|3.0|-19.91,-14.01,30.21,39.18|Mozambique - provinces of Sofala north of Beira corridor; Manhica; Tete and Zambezia; i.e. between approximately 20°S and 16°S.
+Tete|1687|Tete to WGS 84 (5)|CF|219.315,168.975,-166.145,-0.198,-5.926,2.356,-57.104|10.0|-16.94,-10.42,34.36,40.9|Mozambique - provinces of Nampula; Niassa; Cabo Delgado; i.e. north of approximately 16°S.
+Tete|6901|Tete to WGS 84 (6)|T|-80,-100,-228,0,0,0,0|17.0|-26.87,-10.42,30.21,40.9|Mozambique - onshore.
+Timbalai 1948|1228|Timbalai 1948 to WGS 84 (1)|T|-679,669,-48,0,0,0,0|19.0|0.85,7.67,109.31,119.61|Brunei - onshore and offshore; Malaysia - East Malaysia (Sabah; Sarawak) - onshore and offshore.
+Timbalai 1948|1592|Timbalai 1948 to WGS 84 (2)|T|-678,670,-48,0,0,0,0|5.0|4.01,6.31,112.37,115.37|Brunei Darussalam - onshore and offshore.
+Timbalai 1948|1615|Timbalai 1948 to WGS 84 (3)|T|-726.282,703.611,-48.999,0,0,0,0|100.0|4.01,5.11,114.09,115.37|Brunei Darussalam - onshore.
+Timbalai 1948|1852|Timbalai 1948 to WGS 84 (4)|PV|-533.4,669.2,-52.5,0,0,4.28,9.4|5.0|1.56,7.67,109.31,117.31|Malaysia - East Malaysia (Sabah; Sarawak) - offshore South China Sea.
+Timbalai 1948|5249|Timbalai 1948 to WGS 84 (5)|CF|-689.5937,623.84046,-65.93566,0.02331,-1.17094,0.80054,5.88536|1.0|4.01,6.31,112.37,115.37|Brunei Darussalam - onshore and offshore.
+Timbalai 1948|6902|Timbalai 1948 to WGS 84 (6)|T|-679,667,-49,0,0,0,0|6.0|4.01,5.11,114.09,115.37|Brunei Darussalam - onshore.
+Tokyo|1230|Tokyo to WGS 84 (1)|T|-148,507,685,0,0,0,0|29.0|20.37,45.54,122.83,145.87|Japan - onshore; Republic of Korea (South Korea) - onshore.
+Tokyo|1231|Tokyo to WGS 84 (2)|T|-148,507,685,0,0,0,0|13.0|30.18,45.54,128.31,145.87|Japan - onshore mainland and adjacent islands.
+Tokyo|1232|Tokyo to WGS 84 (3)|T|-146,507,687,0,0,0,0|13.0|33.14,38.64,124.53,131.01|Republic of Korea (South Korea) - onshore.
+Tokyo|1233|Tokyo to WGS 84 (4)|T|-158,507,676,0,0,0,0|29.0|23.98,26.91,122.83,131.38|Japan - onshore Okinawa.
+Tokyo|1305|Tokyo to WGS 84 (5)|T|-147,506,687,0,0,0,0|4.0|33.14,38.64,124.53,131.01|Republic of Korea (South Korea) - onshore.
+Tokyo|15484|Tokyo to WGS 84 (108)|T|-146.414,507.337,680.507,0,0,0,0|9.0|20.37,45.54,122.83,154.05|Japan including outlying islands - onshore.
+UCS-2000|5590|UCS-2000 to WGS 84 (1)|CF|25,-141,-78.5,0,-0.35,-0.736,0|5.0|43.18,52.38,22.15,40.18|Ukraine - onshore and offshore.
+UCS-2000|5840|UCS-2000 to WGS 84 (2)|T|24,-121,-76,0,0,0,0|1.0|43.18,52.38,22.15,40.18|Ukraine - onshore and offshore.
+UGRF|10797|UGRF to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|-1.48,4.23,29.57,35.01|Uganda.
+UZGD2024|10771|UZGD2024 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|37.18,45.58,55.99,73.17|Uzbekistan.
+VN-2000|5194|VN-2000 to WGS 84 (1)|CF|-192.873,-39.382,-111.202,0.00205,0.0005,-0.00335,0.0188|1.0|9.35,11.04,104.24,107.11|Vietnam - Mekong delta blocks DBSCL 02 and 03.
+VN-2000|6960|VN-2000 to WGS 84 (2)|CF|-191.90441429,-39.30318279,-111.45032835,-0.00928836,0.01975479,-0.00427372,0.252906|1.0|8.33,23.4,102.14,109.53|Vietnam - onshore.
+Voirol 1875|1294|Voirol 1875 to WGS 84 (1)|T|-73,-247,227,0,0,0,0|999.0|31.99,37.14,-2.95,9.09|Algeria - onshore north of 32°N.
+WGS 72|1237|WGS 72 to WGS 84 (1)|PV|0,0,4.5,0,0,0.554,0.2263|2.0|-90.0,90.0,-180.0,180.0|World.
+WGS 72|1238|WGS 72 to WGS 84 (2)|PV|0,0,4.5,0,0,0.554,0.219|2.0|-90.0,90.0,-180.0,180.0|World.
+WGS 72BE|1240|WGS 72BE to WGS 84 (1)|PV|0,0,1.9,0,0,0.814,-0.38|2.0|-90.0,90.0,-180.0,180.0|World.
+Yemen NGN96|1540|Yemen NGN96 to WGS 84 (1)|T|0,0,0,0,0,0,0|1.0|8.95,19.0,41.08,57.96|Yemen - onshore and offshore.
+Yoff|6903|Yoff to WGS 84 (2)|T|-30,190,89,0,0,0,0|5.0|10.64,16.7,-20.22,-11.36|Senegal - onshore and offshore.
+Zanderij|1235|Zanderij to WGS 84 (1)|T|-265,120,-358,0,0,0,0|11.0|1.83,9.35,-58.08,-52.66|Suriname - onshore and offshore.

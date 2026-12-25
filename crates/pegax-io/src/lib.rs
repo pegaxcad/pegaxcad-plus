@@ -1,5 +1,7 @@
 //! Çizim dosyası açma: biçim dosyanın imzasından tanınır (uzantıya bakılmaz), dosya belleğe eşlenir.
 
+pub mod exchange;
+
 use pegax_model::Document;
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -11,6 +13,8 @@ pub enum Format {
     Dwg,
     /// Netcad
     Ncz,
+    /// AutoCAD 2000 DXF
+    Dxf,
 }
 
 impl Format {
@@ -18,6 +22,7 @@ impl Format {
     pub fn of(path: &Path) -> Self {
         match path.extension() {
             Some(e) if e.eq_ignore_ascii_case("ncz") => Format::Ncz,
+            Some(e) if e.eq_ignore_ascii_case("dxf") => Format::Dxf,
             _ => Format::Dwg,
         }
     }
@@ -71,6 +76,7 @@ pub enum Error {
     Dwg(pegax_dwg::Error),
     Ncz(pegax_ncz::Error),
     LandXml(pegax_landxml::Error),
+    Exchange(pegax_exchange::Error),
 }
 
 impl std::fmt::Display for Error {
@@ -81,6 +87,7 @@ impl std::fmt::Display for Error {
             Error::Dwg(e) => e.fmt(f),
             Error::Ncz(e) => e.fmt(f),
             Error::LandXml(e) => e.fmt(f),
+            Error::Exchange(e) => e.fmt(f),
         }
     }
 }
@@ -93,7 +100,7 @@ impl From<std::io::Error> for Error {
 
 /// Dosyayı yığına kopyalamadan okur.
 pub fn read_file(path: &Path) -> Result<Document, Error> {
-    with_bytes(path, read)?
+    with_bytes(path, |b| read_named(path, b))?
 }
 
 /// LandXML dosyasındaki güzergâhlar ([`pegax_landxml::LandXml::routes`]).
@@ -108,9 +115,31 @@ pub fn read(bytes: &[u8]) -> Result<Document, Error> {
         pegax_ncz::read(bytes).map_err(Error::Ncz)
     } else if pegax_landxml::is_landxml(bytes) {
         pegax_landxml::read(bytes).map(|x| x.document()).map_err(Error::LandXml)
+    } else if let Some(c) = pegax_exchange::read(bytes) {
+        c.map(|c| exchange::document(&c)).map_err(Error::Exchange)
     } else {
         pegax_dxf::read(bytes).map_err(Error::Dxf)
     }
+}
+
+/// [`read`] gibi; Shapefile'ın yanındaki `.dbf`, `.prj` ve `.cpg` de okunur.
+pub fn read_named(path: &Path, bytes: &[u8]) -> Result<Document, Error> {
+    if pegax_exchange::shp::is_shp(bytes) {
+        return collection(path, bytes).map(|c| exchange::document(&c)).map_err(Error::Exchange);
+    }
+    read(bytes)
+}
+
+/// Alışveriş dosyasının ([`pegax_exchange`]) nesneleri.
+pub fn collection(path: &Path, bytes: &[u8]) -> Result<pegax_exchange::Collection, pegax_exchange::Error> {
+    if !pegax_exchange::shp::is_shp(bytes) {
+        return pegax_exchange::read(bytes).unwrap_or(Err(pegax_exchange::Error::Broken));
+    }
+    // uzantının yazılışı dosyadan dosyaya değişir
+    let side = |ext: &str| [ext.to_owned(), ext.to_uppercase()].iter().find_map(|e| std::fs::read(path.with_extension(e)).ok());
+    let text = |ext: &str| side(ext).map(|b| String::from_utf8_lossy(&b).into_owned());
+    let name = path.file_stem().map_or(String::new(), |s| s.to_string_lossy().into_owned());
+    pegax_exchange::shp::read(bytes, &pegax_exchange::shp::Parts { dbf: side("dbf"), prj: text("prj"), cpg: text("cpg"), name })
 }
 
 /// Dosyayı `f`'in yazdığıyla değiştirir. Önce yanına geçici dosya yazılır, bitince yerine konur: kayıt yarıda kalırsa (disk dolu,
@@ -146,6 +175,10 @@ pub fn save(path: &Path, doc: &Document) -> Result<Summary, SaveError> {
     replace(path, |out| match Format::of(path) {
         Format::Dwg => {
             let s = pegax_dwg::write::write(doc, &pegax_dwg::write::Stamp::now(), out)?;
+            Ok(Summary { written: s.written, dropped: s.dropped, outlined: 0 })
+        }
+        Format::Dxf => {
+            let s = pegax_dxf::write::write(doc, out)?;
             Ok(Summary { written: s.written, dropped: s.dropped, outlined: 0 })
         }
         Format::Ncz => {

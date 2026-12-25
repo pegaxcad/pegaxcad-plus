@@ -35,3 +35,7 @@ cargo run --release --quiet -p pegax-diff -- --yuzey "$cikti/yuzey.txt" "${yuzey
 # okunan yüzey ve noktalar; yazılan yüzey (üçgen modelli çizimler)
 referans/calistir.sh --landxml "$cikti/landxml.txt" "${landxml[@]}" "${yuzeyler[@]}"
 cargo run --release --quiet -p pegax-diff -- --landxml "$cikti/landxml.txt"
+# KML ve KMZ: hakemin DXF'i ile Rust'ın çizimi
+kml=(testdata/alisveris/*.km[lz])
+referans/calistir.sh --kml "$cikti" "${kml[@]}"
+cargo run --release --quiet -p pegax-diff -- --kml "$cikti" "${kml[@]}"

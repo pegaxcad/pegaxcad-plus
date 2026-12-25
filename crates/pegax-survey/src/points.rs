@@ -1,9 +1,9 @@
 //! Nokta listesi: ayraçlı metin (TXT, CSV) okuma ve yazma. Sütunların sırası serbesttir; verilmezse dosyadan tahmin edilir.
 
-use crate::{distance, number, P2};
+use crate::{distance, number, Encoding, P2};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
-use std::fmt::Write;
+use std::ops::Range;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -31,6 +31,38 @@ pub enum Column {
     Lon,
     /// elipsoit yüksekliği
     Height,
+    /// açıklama
+    Note,
+    /// ölçüm kaynağı
+    Source,
+}
+/// Ondalık işareti. İki işaret birden geçen sayıda öteki binlik ayracıdır.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Decimal {
+    #[default]
+    Point,
+    Comma,
+}
+impl Decimal {
+    pub fn number(self, s: &str) -> Option<f64> {
+        let (own, other) = match self {
+            Decimal::Point => ('.', ','),
+            Decimal::Comma => (',', '.'),
+        };
+        // tek işaretli sayıda işaretin ne olduğu bellidir, karışık yazılmış dosya da okunur
+        if s.contains(other) && (s.contains(own) || s.matches(other).count() > 1) {
+            return number(&s.replace(other, ""));
+        }
+        number(s)
+    }
+    fn write(self, v: f64, digits: usize) -> String {
+        let s = format!("{v:.digits$}");
+        match self {
+            Decimal::Point => s,
+            Decimal::Comma => s.replace('.', ","),
+        }
+    }
 }
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
@@ -41,6 +73,9 @@ pub struct Format {
     pub skip: usize,
     /// yazarken ondalık basamak
     pub decimals: usize,
+    pub decimal: Decimal,
+    /// okurken; seçilmezse dosyadan tahmin edilir
+    pub encoding: Option<Encoding>,
 }
 impl Default for Format {
     fn default() -> Self {
@@ -49,6 +84,8 @@ impl Default for Format {
             columns: vec![Column::Name, Column::East, Column::North, Column::Z, Column::Code],
             skip: 0,
             decimals: 3,
+            decimal: Decimal::Point,
+            encoding: None,
         }
     }
 }
@@ -60,6 +97,8 @@ pub struct Listed {
     pub at: P2,
     pub z: Option<f64>,
     pub code: String,
+    pub note: String,
+    pub source: String,
     #[serde(skip)]
     pub geographic: bool,
     /// `z` elipsoit yüksekliği
@@ -71,6 +110,29 @@ pub struct List {
     pub points: Vec<Listed>,
     /// okunamayan satırların numaraları
     pub bad: Vec<usize>,
+    /// onların nedeni: boş ya da sayı olmayan hücre; en çok [`FAULTS`]
+    pub faults: Vec<Fault>,
+}
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Fault {
+    pub line: usize,
+    pub column: Column,
+    /// hücrede yazan; boşsa hücre boştur ya da yoktur
+    pub text: String,
+}
+pub const FAULTS: usize = 200;
+
+/// `0..n` aralığını çekirdeklere böler; sonuçlar sırasıyla döner. Az işte iş parçacığı açılmaz.
+pub fn parallel<T: Send>(n: usize, f: impl Fn(Range<usize>) -> T + Sync) -> Vec<T> {
+    const LEAST: usize = 20_000;
+    let parts = std::thread::available_parallelism().map_or(1, |c| c.get()).min(n / LEAST);
+    if parts < 2 {
+        return vec![f(0..n)];
+    }
+    std::thread::scope(|s| {
+        let run: Vec<_> = (0..parts).map(|k| n * k / parts..n * (k + 1) / parts).map(|r| s.spawn(|| f(r))).collect();
+        run.into_iter().map(|t| t.join().unwrap_or_else(|e| std::panic::resume_unwind(e))).collect()
+    })
 }
 
 /// Satırın alanları.
@@ -124,21 +186,36 @@ fn comment(line: &str) -> bool {
     l.is_empty() || l.starts_with('#') || l.starts_with("//")
 }
 
+/// Büyük dosyada satırlar çekirdeklere bölünür; sonuç tek parça okumanınkidir.
 pub fn read(text: &str, f: &Format) -> List {
+    let lines: Vec<&str> = text.lines().collect();
+    let mut out = List::default();
+    for mut part in parallel(lines.len(), |r| read_lines(&lines, r, f)) {
+        out.points.append(&mut part.points);
+        out.bad.append(&mut part.bad);
+        out.faults.append(&mut part.faults);
+    }
+    out.faults.truncate(FAULTS);
+    out
+}
+
+fn read_lines(lines: &[&str], range: Range<usize>, f: &Format) -> List {
     let mut out = List::default();
     let at = |c: Column| f.columns.iter().position(|x| *x == c);
     let [name, east, north, z, code, lat, lon, height] =
         [Column::Name, Column::East, Column::North, Column::Z, Column::Code, Column::Lat, Column::Lon, Column::Height].map(at);
+    let [note, source] = [Column::Note, Column::Source].map(at);
+    let number = |s: &str| f.decimal.number(s);
+    let geographic = lat.is_some() && lon.is_some();
     let last = f.columns.iter().rposition(|c| *c != Column::Skip).unwrap_or(0);
-    for (k, line) in text.lines().enumerate().skip(f.skip).filter(|(_, l)| !comment(l)) {
+    for (k, line) in range.map(|k| (k, lines[k])).filter(|(k, l)| *k >= f.skip && !comment(l)) {
         let mut v = split(line, f.separator);
         // boşluklu dosyada son sütun kod ise satırın kalanıdır
-        if f.separator == Separator::Space && code == Some(last) && v.len() > last + 1 {
+        if f.separator == Separator::Space && last > 0 && (code == Some(last) || note == Some(last)) && v.len() > last + 1 {
             let rest = v.split_off(last).join(" ");
             v.push(rest);
         }
         let get = |i: Option<usize>| i.and_then(|i| v.get(i)).map(String::as_str).filter(|s| !s.is_empty());
-        let geographic = lat.is_some() && lon.is_some();
         let (a, b) = if geographic {
             (get(lat).and_then(degrees), get(lon).and_then(degrees))
         } else {
@@ -153,10 +230,27 @@ pub fn read(text: &str, f: &Format) -> List {
                 at: [a, b],
                 z: value,
                 code: get(code).unwrap_or("").to_owned(),
+                note: get(note).unwrap_or("").to_owned(),
+                source: get(source).unwrap_or("").to_owned(),
                 geographic,
                 ellipsoidal: height.is_some(),
             }),
-            _ => out.bad.push(k + 1),
+            _ => {
+                out.bad.push(k + 1);
+                if out.faults.len() < FAULTS {
+                    let (i, j) = if geographic { (lat, lon) } else { (east, north) };
+                    let in_range = |v: Option<f64>, most: f64| v.is_some_and(|v| !geographic || v.abs() <= most);
+                    let wrong = if !in_range(a, 90.0) {
+                        i
+                    } else if !in_range(b, 360.0) {
+                        j
+                    } else {
+                        height.or(z)
+                    };
+                    let column = wrong.and_then(|i| f.columns.get(i)).copied().unwrap_or(Column::Skip);
+                    out.faults.push(Fault { line: k + 1, column, text: get(wrong).unwrap_or("").to_owned() });
+                }
+            }
         }
     }
     out
@@ -188,19 +282,27 @@ pub fn sniff(text: &str) -> Format {
     let first = rows.iter().position(|(_, r)| numeric(r) >= 2 || r.iter().filter(|s| degrees(s).is_some()).count() >= 2).unwrap_or(0);
     let skip = rows.get(first).map_or(0, |r| if first == 0 { 0 } else { r.0 });
     let decimals = Format::default().decimals;
+    let decimal = decimal_of(rows[first.min(rows.len())..].iter().flat_map(|r| &r.1), by);
     if first > 0 {
-        let names: Vec<Column> = rows[first - 1].1.iter().map(|s| title(s)).collect();
+        let mut names: Vec<Column> = rows[first - 1].1.iter().map(|s| title(s)).collect();
+        // kod sütunu olmayan listede kod "açıklama" başlığının altındadır
+        if !names.contains(&Column::Code) {
+            names.iter_mut().filter(|c| **c == Column::Note).take(1).for_each(|c| *c = Column::Code);
+        }
         let has = |a, b| names.contains(&a) && names.contains(&b);
         if has(Column::East, Column::North) || has(Column::Lat, Column::Lon) {
-            return Format { separator: by, columns: names, skip, decimals };
+            return Format { separator: by, columns: names, skip, decimals, decimal, encoding: None };
         }
     }
     let body = &rows[first.min(rows.len())..];
     let width = body.iter().map(|r| r.1.len()).max().unwrap_or(0);
     let column = |i: usize| body.iter().filter_map(move |r| r.1.get(i)).filter(|s| !s.is_empty());
-    // sütunun hepsi sayıysa ortancası
+    // sütun sayıysa ortancası; onda birine kadar yanlış yazılmış hücre sütunun türünü değiştirmez
     let middle = |i: usize| {
-        let mut v = column(i).map(|s| number(s)).collect::<Option<Vec<f64>>>()?;
+        let mut v: Vec<f64> = column(i).filter_map(|s| number(s)).collect();
+        if v.len() * 10 < column(i).count() * 9 {
+            return None;
+        }
         v.sort_by(f64::total_cmp);
         v.get(v.len() / 2).copied()
     };
@@ -234,14 +336,50 @@ pub fn sniff(text: &str) -> Format {
         }
         if rest < width {
             columns[rest] = Column::Code;
+            // koddan sonra açıklama gelir
+            if rest + 1 < width && by != Separator::Space {
+                columns[rest + 1] = Column::Note;
+            }
             if by == Separator::Space {
                 // kodun boşlukları sütun değildir
                 columns.truncate(rest + 1);
             }
         }
     }
-    Format { separator: by, columns, skip, decimals }
+    Format { separator: by, columns, skip, decimals, decimal, encoding: None }
 }
+/// Ondalık işareti: iki işareti birden taşıyan sayıda sondaki, yoksa virgüllü sayı varsa virgül.
+fn decimal_of<'a>(cells: impl Iterator<Item = &'a String>, by: Separator) -> Decimal {
+    let mut comma = false;
+    for s in cells.filter(|s| number(&s.replace(['.', ','], "")).is_some()) {
+        match (s.rfind('.'), s.rfind(',')) {
+            (Some(p), Some(c)) => return if c > p { Decimal::Comma } else { Decimal::Point },
+            (None, Some(_)) if by != Separator::Comma => comma = true,
+            _ => {}
+        }
+    }
+    if comma {
+        Decimal::Comma
+    } else {
+        Decimal::Point
+    }
+}
+
+/// Sağa ve yukarı değer sütunları yer değiştirmiş görünüyor: 3° ve 6° dilimlerde sağa değer 1 000 000'dan küçük,
+/// yukarı değer (ekvatora 1000 km'den uzakta) büyüktür. Enlem 90°'yi aşamaz.
+pub fn swapped(points: &[Listed]) -> bool {
+    let middle = |k: usize| {
+        let mut v: Vec<f64> = points.iter().step_by(points.len().div_ceil(2000).max(1)).map(|p| p.at[k].abs()).collect();
+        v.sort_by(f64::total_cmp);
+        v.get(v.len() / 2).copied().unwrap_or(0.0)
+    };
+    match points.first() {
+        Some(p) if p.geographic => middle(0) > 90.0 && middle(1) <= 90.0,
+        Some(_) => middle(0) > 1e6 && (1e5..1e6).contains(&middle(1)),
+        None => false,
+    }
+}
+
 /// Başlıktaki sütun adı (Türkçe ve İngilizce).
 fn title(s: &str) -> Column {
     let s = s.to_lowercase().replace('\u{307}', "");
@@ -251,7 +389,9 @@ fn title(s: &str) -> Column {
         "y" | "e" | "east" | "easting" | "sağa" | "sağa değer" | "doğu" => Column::East,
         "x" | "n" | "north" | "northing" | "yukarı" | "yukarı değer" | "kuzey" => Column::North,
         "z" | "h" | "kot" | "elevation" | "elev" | "height" | "yükseklik" => Column::Z,
-        "kod" | "code" | "açıklama" | "description" | "desc" => Column::Code,
+        "kod" | "code" => Column::Code,
+        "açıklama" | "description" | "desc" | "not" | "note" => Column::Note,
+        "kaynak" | "source" | "ölçüm kaynağı" => Column::Source,
         "enlem" | "lat" | "latitude" => Column::Lat,
         "boylam" | "lon" | "long" | "longitude" => Column::Lon,
         "elipsoit yüksekliği" | "elipsoidal yükseklik" | "ellipsoidal height" | "ell. height" => Column::Height,
@@ -259,7 +399,35 @@ fn title(s: &str) -> Column {
     }
 }
 
-/// Eksiğin yerine boş alan yazılır; boşluklu dosyada `-`. `earth`: noktanın [enlem, boylam]'ı ve elipsoit yüksekliği.
+/// Yazılacak hücre.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Cell {
+    Text(String),
+    Number(f64, usize),
+    Empty,
+}
+/// Noktanın sütunları. `earth`: [enlem, boylam] ve elipsoit yüksekliği.
+pub fn cells(p: &Listed, f: &Format, earth: &impl Fn(&Listed) -> (P2, Option<f64>)) -> Vec<Cell> {
+    let text = |s: &str| if s.is_empty() { Cell::Empty } else { Cell::Text(s.to_owned()) };
+    let value = |v: Option<f64>, d| v.filter(|v| v.is_finite()).map_or(Cell::Empty, |v| Cell::Number(v, d));
+    let one = |c: &Column| match c {
+        Column::Skip => Cell::Empty,
+        Column::Name => text(&p.name),
+        Column::Code => text(&p.code),
+        Column::Note => text(&p.note),
+        Column::Source => text(&p.source),
+        Column::East => value(Some(p.at[0]), f.decimals),
+        Column::North => value(Some(p.at[1]), f.decimals),
+        // 1e-8° yaklaşık 1 mm
+        Column::Lat => value(Some(earth(p).0[0]), f.decimals + 6),
+        Column::Lon => value(Some(earth(p).0[1]), f.decimals + 6),
+        Column::Z => value(p.z, f.decimals),
+        Column::Height => value(earth(p).1, f.decimals),
+    };
+    f.columns.iter().map(one).collect()
+}
+
+/// Eksiğin yerine boş alan yazılır; boşluklu dosyada `-`.
 pub fn write(points: &[Listed], f: &Format, earth: impl Fn(&Listed) -> (P2, Option<f64>)) -> String {
     let (by, blank) = match f.separator {
         Separator::Tab => ("\t", ""),
@@ -267,30 +435,24 @@ pub fn write(points: &[Listed], f: &Format, earth: impl Fn(&Listed) -> (P2, Opti
         Separator::Comma => (",", ""),
         Separator::Space => (" ", "-"),
     };
+    // virgülle ayrılan dosyada ondalık virgül olamaz
+    let decimal = if f.separator == Separator::Comma { Decimal::Point } else { f.decimal };
     let mut out = String::new();
     for p in points {
-        for (i, c) in f.columns.iter().enumerate() {
+        for (i, c) in cells(p, f, &earth).iter().enumerate() {
             if i > 0 {
                 out.push_str(by);
             }
-            let text = |s: &str| match f.separator {
-                Separator::Space => s.split_whitespace().collect::<Vec<_>>().join("_"),
-                _ if s.contains(by) || s.contains('"') => format!("\"{}\"", s.replace('"', "'")),
-                _ => s.replace(['\r', '\n'], " "),
-            };
             let cell = match c {
-                Column::Skip => String::new(),
-                Column::Name => text(&p.name),
-                Column::Code => text(&p.code),
-                Column::East => format!("{:.*}", f.decimals, p.at[0]),
-                Column::North => format!("{:.*}", f.decimals, p.at[1]),
-                // 1e-8° yaklaşık 1 mm
-                Column::Lat => format!("{:.*}", f.decimals + 6, earth(p).0[0]),
-                Column::Lon => format!("{:.*}", f.decimals + 6, earth(p).0[1]),
-                Column::Z => p.z.map_or(String::new(), |z| format!("{:.*}", f.decimals, z)),
-                Column::Height => earth(p).1.map_or(String::new(), |z| format!("{:.*}", f.decimals, z)),
+                Cell::Empty => blank.to_owned(),
+                Cell::Number(v, d) => decimal.write(*v, *d),
+                Cell::Text(s) => match f.separator {
+                    Separator::Space => s.split_whitespace().collect::<Vec<_>>().join("_"),
+                    _ if s.contains(by) || s.contains('"') => format!("\"{}\"", s.replace('"', "'")),
+                    _ => s.replace(['\r', '\n'], " "),
+                },
             };
-            let _ = write!(out, "{}", if cell.is_empty() { blank } else { &cell });
+            out.push_str(&cell);
         }
         out.push_str("\r\n");
     }
@@ -371,35 +533,39 @@ pub fn outliers(points: &[Listed], limit: f64) -> Vec<(usize, f64)> {
         v.sort_by(f64::total_cmp);
         (v[(v.len() - 1) / 2] + v[v.len() / 2]) / 2.0
     };
-    let mut out = vec![];
-    let mut near: Vec<(f64, f64)> = vec![];
-    for (k, (index, at, z)) in list.iter().enumerate() {
-        let c = key(*at);
-        near.clear();
-        // halka halka; altı hücreden uzaktaki küme komşu sayılmaz
-        for r in 0..=6i64 {
-            for i in -r..=r {
-                for j in (-r..=r).filter(|j| i.abs().max(j.abs()) == r) {
-                    let here = grid.get(&[c[0] + i, c[1] + j]).into_iter().flatten();
-                    near.extend(here.filter(|q| **q != k).map(|q| (distance(*at, list[*q].1), list[*q].2)));
+    let look = |range: Range<usize>| {
+        let mut out = vec![];
+        let mut near: Vec<(f64, f64)> = vec![];
+        for k in range {
+            let (index, at, z) = &list[k];
+            let c = key(*at);
+            near.clear();
+            // halka halka; altı hücreden uzaktaki küme komşu sayılmaz
+            for r in 0..=6i64 {
+                for i in -r..=r {
+                    for j in (-r..=r).filter(|j| i.abs().max(j.abs()) == r) {
+                        let here = grid.get(&[c[0] + i, c[1] + j]).into_iter().flatten();
+                        near.extend(here.filter(|q| **q != k).map(|q| (distance(*at, list[*q].1), list[*q].2)));
+                    }
+                }
+                // sonraki halkada daha yakını olabilir: yeterince nokta bakılan karenin içinde kalmalı
+                if near.iter().filter(|q| q.0 <= r as f64 * cell).count() >= NEAR {
+                    break;
                 }
             }
-            // sonraki halkada daha yakını olabilir: yeterince nokta bakılan karenin içinde kalmalı
-            if near.iter().filter(|q| q.0 <= r as f64 * cell).count() >= NEAR {
-                break;
+            if near.len() < NEAR / 2 {
+                continue;
+            }
+            near.sort_by(|a, b| a.0.total_cmp(&b.0));
+            let mut v: Vec<f64> = near.iter().take(NEAR).map(|q| q.1).collect();
+            let mid = median(&mut v);
+            v.iter_mut().for_each(|q| *q = (*q - mid).abs());
+            let spread = 1.4826 * median(&mut v);
+            if (z - mid).abs() > limit.max(5.0 * spread) {
+                out.push((*index, z - mid));
             }
         }
-        if near.len() < NEAR / 2 {
-            continue;
-        }
-        near.sort_by(|a, b| a.0.total_cmp(&b.0));
-        let mut v: Vec<f64> = near.iter().take(NEAR).map(|q| q.1).collect();
-        let mid = median(&mut v);
-        v.iter_mut().for_each(|q| *q = (*q - mid).abs());
-        let spread = 1.4826 * median(&mut v);
-        if (z - mid).abs() > limit.max(5.0 * spread) {
-            out.push((*index, z - mid));
-        }
-    }
-    out
+        out
+    };
+    parallel(list.len(), look).concat()
 }

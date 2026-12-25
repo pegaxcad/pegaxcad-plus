@@ -123,7 +123,8 @@ export async function modules({ page, file, projectFile, shot }) {
     await press("Noktaları yaz…");
     await said(/nokta yazıldı/);
     assert.equal(await page.evaluate(() => window.onerilen), "C:\\x\\yeni-noktalar.txt");
-    assert.match(readFileSync(projectFile("liste.csv"), "utf8"), /N1;4204100\.260;465200\.090;101\.220;ağaç\r\n/);
+    // okunan listenin biçiminde: ondalığı virgül
+    assert.match(readFileSync(projectFile("liste.csv"), "utf8"), /N1;4204100,260;465200,090;101,220;ağaç\r\n/);
 
     // alet dosyası deftere; bilinen noktalar elle ve çizimden
     await answer({ cizimYeri: "C:\\x\\noktalar.csv" });

@@ -45,3 +45,67 @@ fn ground_lengths_match_geodesics() {
     let tm = pegax_crs::by_epsg(5254).unwrap();
     assert!((tm.ground_factor([5e5, 4.4e6], [5e5, 4.401e6], 0.0).unwrap() - 1.0).abs() < 1e-9);
 }
+
+fn rows(text: &str) -> Vec<Vec<f64>> {
+    text.lines().map(|l| l.split(' ').map(|x| x.parse().unwrap()).collect()).collect()
+}
+
+/// Kenarları çizimde düz çokgenin elipsoitteki alanı, Karney'nin jeodezik çokgen alanıyla (`proj_ornek.py alan`).
+#[test]
+fn ellipsoid_areas_match_geodesic_polygons() {
+    for v in rows(include_str!("alan.txt")) {
+        let ring: Vec<[f64; 2]> = v[2..].chunks(2).map(|p| [p[0], p[1]]).collect();
+        let c = pegax_crs::by_epsg(v[0] as i32).unwrap();
+        let got = c.ellipsoid_area(&ring).unwrap();
+        // 1 km²'de 1e-3 m²; büyükte bağıl
+        assert!((got - v[1]).abs() < 1e-3 * (v[1] / 1e6).max(1.0), "{}: {got} {}", v[0], v[1]);
+        let back: Vec<_> = ring.iter().rev().copied().collect();
+        assert!((c.ellipsoid_area(&back).unwrap() + got).abs() < 1e-3);
+    }
+}
+
+/// T15.06: uzunluk ölçeği orta meridyende ve dilim kenarında, PROJ'un türeviyle.
+#[test]
+fn point_scales_match() {
+    let mut worst = 0f64;
+    for v in rows(include_str!("olcek.txt")) {
+        let got = pegax_crs::by_epsg(v[0] as i32).unwrap().point_scale([v[1], v[2]]).unwrap();
+        worst = worst.max((got - v[3]).abs());
+        assert!((got - v[3]).abs() < 1e-9, "{v:?} {got}");
+    }
+    println!("{worst:e}");
+}
+
+/// Seçilen datum parametreleri, PROJ'un helmert işlemiyle (`proj_ornek.py datum`).
+#[test]
+fn chosen_datum_shifts_match() {
+    for v in rows(include_str!("datum.txt")) {
+        let s = pegax_crs::datum::by_code(v[0] as i32).unwrap();
+        let c = pegax_crs::by_epsg(v[1] as i32).unwrap();
+        assert!(c.shifts().iter().any(|x| x.code == s.code), "{} {}", c.name, s.code);
+        let g = c.with_shift(s.shift.clone()).inverse(v[2], v[3]);
+        let off = ((g[0] - v[4]) * 111_000.0).hypot((g[1] - v[5]) * 111_000.0);
+        assert!(off < 1e-3, "{v:?} {g:?} {off}");
+    }
+    // seçilmezse kütüphaneninki: Türkiye'de EPSG:1784
+    let c = pegax_crs::by_epsg(2320).unwrap();
+    assert_eq!(c.shift(), Some(&pegax_crs::datum::by_code(1784).unwrap().shift));
+}
+
+/// T15.02: yayımlanmış ED50 noktası (IOGP 373-7-2, “Geocentric Translations” örneği; Kuzey Denizi, 84.87 / 96.49 / 116.95 m).
+/// Örnekteki 73 m yükseklik burada 0 alınır: yatay etkisi 1 mm dolayındadır.
+#[test]
+fn published_ed50_point() {
+    let dms = |d: f64, m: f64, s: f64| d + m / 60.0 + s / 3600.0;
+    let shift = pegax_crs::library::Helmert { frame: false, t: [-84.87, -96.49, -116.95], r: [0.0; 3], ds: 0.0, accuracy: -1.0 };
+    let ed50 = pegax_crs::by_epsg(23031).unwrap().with_shift(shift);
+    let [e, n] = ed50.forward(dms(53.0, 48.0, 33.82), dms(2.0, 7.0, 46.38));
+    let g = ed50.own_place(e, n);
+    let off = [(g[0] - dms(53.0, 48.0, 36.565)) * 111_300.0, (g[1] - dms(2.0, 7.0, 51.477)) * 65_800.0];
+    assert!(off[0].hypot(off[1]) < 0.02, "yayımlanan değer 0.001 saniyeyle (3 cm) yazılı: {off:?}");
+    // aynı ikili yer merkezli koordinatla da yayımlanmıştır
+    let b = ed50.shift().unwrap().inverse([3_771_793.97, 140_253.34, 5_124_304.35]);
+    for (b, want) in b.iter().zip([3_771_878.84, 140_349.83, 5_124_421.30]) {
+        assert!((b - want).abs() < 0.0051, "{b} ≠ {want}");
+    }
+}

@@ -4,7 +4,7 @@
 //! Veri: 0x5580, dört köşe (sol üst, sağ üst, sağ alt, sol alt; x, y, z double), başlık, bileşik belge (CFB).
 
 use crate::text::Charset;
-use pegax_dxf::Sink;
+use pegax_dxf::{fixed6, Sink};
 use pegax_geom::math::{atan2, hypot, to_degrees};
 use std::rc::Rc;
 
@@ -222,40 +222,6 @@ impl<S: Sink> Frame<'_, S> {
             self.point(1, at[0], at[1]);
         }
     }
-}
-
-/// Java `"%.6f"`: en kısa ondalık gösterim yarım yukarı yuvarlanır (Rust ikili değeri yuvarlar).
-fn fixed6(v: f64) -> String {
-    let e = format!("{:e}", v.abs());
-    let (m, exp) = e.split_once('e').unwrap_or((&e, "0"));
-    let exp: i32 = exp.parse().unwrap_or(0);
-    let digits: Vec<u8> = m.bytes().filter(|b| *b != b'.').map(|b| b - b'0').collect();
-    // milyonda bir biriminde tam sayı; digits[k] basamağı 10^(exp + 6 − k)
-    let mut n: Vec<u8> =
-        (0..=(exp + 6).max(0)).map(|k| if exp + 6 < 0 { 0 } else { digits.get(k as usize).copied().unwrap_or(0) }).collect();
-    let cut = exp + 7;
-    if cut >= 0 && digits.get(cut as usize).is_some_and(|d| *d >= 5) {
-        let mut k = n.len();
-        loop {
-            if k == 0 {
-                n.insert(0, 1);
-                break;
-            }
-            k -= 1;
-            if n[k] < 9 {
-                n[k] += 1;
-                break;
-            }
-            n[k] = 0;
-        }
-    }
-    while n.len() < 7 {
-        n.insert(0, 0);
-    }
-    let s: String = n.iter().map(|d| (d + b'0') as char).collect();
-    let (int, frac) = s.split_at(s.len() - 6);
-    let int = int.trim_start_matches('0');
-    format!("{}{}.{frac}", if v.is_sign_negative() { "-" } else { "" }, if int.is_empty() { "0" } else { int })
 }
 
 // ---------------------------------------------------------------- WMF
@@ -542,24 +508,6 @@ impl<S: Sink> Player<'_, '_, S> {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn fixed_notation_rounds_shortest_decimal_half_up() {
-        let cases = [
-            (0.0, "0.000000"),
-            (-0.0, "-0.000000"),
-            (1.0000005, "1.000001"), // ikili değeri 1.00000049999…
-            (0.0000005, "0.000001"),
-            (0.00000049, "0.000000"),
-            (999.9999996, "1000.000000"),
-            (434077.4745804798, "434077.474580"),
-            (-12.5, "-12.500000"),
-            (1e22, "10000000000000000000000.000000"),
-        ];
-        for (v, s) in cases {
-            assert_eq!(fixed6(v), s);
-        }
-    }
 
     #[test]
     fn truncated_containers_do_not_panic() {

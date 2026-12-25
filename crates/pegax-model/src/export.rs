@@ -135,7 +135,24 @@ pub struct Ent<'a> {
     /// [`EntRef::transparency`]
     pub transparency: Option<i8>,
     pub data: &'a [Datum],
+    pub point: Option<PointInfo<'a>>,
 }
+
+/// Noktanın dosya biçimlerinde alanı olmayan bilgisi.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PointInfo<'a> {
+    pub name: &'a str,
+    pub code: &'a str,
+    /// kotu yazılmamış (nesnede 0 durur)
+    pub flat: bool,
+}
+impl PointInfo<'_> {
+    pub fn is_named(&self) -> bool {
+        !self.name.is_empty() || !self.code.is_empty()
+    }
+}
+/// Nokta adının ve kodunun genişletilmiş verideki alan adları.
+pub const POINT_FIELDS: [&str; 2] = ["NO", "KOD"];
 
 impl Ent<'_> {
     pub fn n(&self) -> usize {
@@ -381,6 +398,11 @@ impl<'a> Model<'a> {
                 tag: e.tag(),
                 transparency: e.transparency(),
                 data: e.data(),
+                point: (kind == Kind::Point && self.curves).then(|| PointInfo {
+                    name: e.str(0).unwrap_or(""),
+                    code: e.str(1).unwrap_or(""),
+                    flat: f[2].is_nan(),
+                }),
             };
             let planar = match kind {
                 Kind::Circle | Kind::Arc | Kind::LwPolyline | Kind::Solid | Kind::Trace => true,

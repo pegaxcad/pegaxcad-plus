@@ -58,7 +58,7 @@ fn modules() -> Modules {
     let survey = json!({
         "book": "K A 1 2 3\nD A 1.5\n", "angle": "degree", "direction": 7.5, "distance": 2.0, "distancePpm": 3.0, "centering": 1.0 / 3.0,
         "refraction": 0.142, "scale": -12.3, "route": "A B", "back": "C", "ahead": "D",
-        "format": { "separator": "semicolon", "columns": ["name", "north", "east", "z", "code", "lat", "lon", "height", "skip"], "skip": 2, "decimals": 4 },
+        "format": { "separator": "semicolon", "columns": ["name", "north", "east", "z", "code", "lat", "lon", "height", "note", "source", "skip"], "skip": 2, "decimals": 4, "decimal": "comma", "encoding": "windows1254" },
         "geoid": false, "average": false, "pairs": "A 1 2 3 4", "affine": true, "layer": "ÖLÇÜ"
     });
     let cadastre = json!({
@@ -114,7 +114,7 @@ fn modules() -> Modules {
     let all = json!({
         "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading,
         "views": [{ "name": "Kavşak", "key": "3", "x": 465436.8261234567, "y": 4204429.105, "scale": 1.0 / 3.0, "turn": 0.1 + 0.2, "hidden": ["YOL"] }],
-        "queries": [{ "name": "Uzunlar", "text": "uzunluk > 50", "live": true }],
+        "queries": [{ "name": "Uzunlar", "text": "uzunluk > 50", "live": true, "color": "#ff8800" }],
         "fences": [{ "name": "128/4", "fence": { "kind": "polygon", "points": [[0.1 + 0.2, 0.0, 0.0], [10.0, 0.0, 1.0 / 3.0], [10.0, 10.0, 0.0]] }, "mode": "clip" }],
         "fence": { "name": "", "fence": { "kind": "circle", "c": [1.0, 2.0], "r": 1.0 / 3.0 }, "mode": "outsideCrossing" },
         "layerStates": [{ "name": "Teslim", "layers": [["YOL", false, { "color": -65536, "lineweight": 50, "linetype": "CENTER", "locked": true, "frozen": false, "plot": false, "transparency": 40, "description": "eksen" }]] }],
@@ -123,7 +123,8 @@ fn modules() -> Modules {
         "standard": { "name": "Firma", "description": "iç kullanım", "byLayer": true, "layers": [{ "name": "YOL_*", "aliases": ["eksen*"], "color": 255, "linetype": "CENTER", "lineweight": 35, "description": "yol", "kinds": ["Line"] }], "styles": styles },
         "dataFields": ["Malik", "Pafta no"],
         "codeRules": [{ "code": "AĞAÇ", "block": "AGAC_YAPRAKLI" }],
-        "angles": { "unit": "degree", "geodetic": false }
+        "angles": { "unit": "degree", "geodetic": false },
+        "shifts": [1784]
     });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın
@@ -135,7 +136,7 @@ fn full(layer: u32) -> serde_json::Value {
     let (x, z) = (465436.8261234567f64, 0.1 + 0.2);
     let source = json!({ "kind": "triangles", "layer": layer });
     json!({
-        "ground": source, "breaklines": false, "maxEdge": 1.0 / 3.0, "interval": 0.7, "showTriangles": true, "quality": true,
+        "ground": source, "breaklines": false, "maxEdge": 1.0 / 3.0, "interval": 0.7, "showTriangles": true, "shade": "aspect", "quality": true,
         "reference": { "kind": "surface", "source": { "kind": "points", "layer": null } },
         "edits": [{ "source": source, "tool": "setZ", "x": x, "y": 1e-7, "z": z }],
         "boundary": [[x, z], [x + 10.0, z], [x, z + 7.5]],

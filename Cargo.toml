@@ -20,6 +20,7 @@ pegax-dwg = { path = "crates/pegax-dwg" }
 pegax-ncz = { path = "crates/pegax-ncz" }
 pegax-landxml = { path = "crates/pegax-landxml" }
 pegax-io = { path = "crates/pegax-io" }
+pegax-exchange = { path = "crates/pegax-exchange" }
 pegax-crs = { path = "crates/pegax-crs" }
 pegax-geoid = { path = "crates/pegax-geoid" }
 pegax-tin = { path = "crates/pegax-tin" }

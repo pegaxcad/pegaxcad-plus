@@ -131,7 +131,7 @@ export function TextEditor({ start, styles, at, scale, onSave, onClose }: Props)
             run("insertText", text);
           }} />
         <div className="textform">
-          {cell("height", t("editHeight"))}{cell("width", t("textWidth"))}{cell("rot", t("editAngle"))}{cell("spacing", t("textSpacing"))}{cell("columns", t("textColumns"))}{columns > 1 && cell("gap", t("textGap"))}
+          {cell("height", t("editHeight"))}{cell("width", t("textWidth"))}{cell("rot", t("textAngle"))}{cell("spacing", t("textSpacing"))}{cell("columns", t("textColumns"))}{columns > 1 && cell("gap", t("textGap"))}
           <label>{t("textStyle")}<select aria-label={t("textStyle")} value={form.style} onChange={(e) => set({ style: e.target.value })}><option value="">{t("styleNone")}</option>{styles.map((s) => <option key={s.name}>{s.name}</option>)}</select></label>
           <span className="anchor" role="radiogroup" aria-label={t("textAnchor")}>{CORNERS.map((k) => <button key={k} type="button" role="radio" aria-checked={form.attach === k} aria-label={t("textAnchorAt", String(k))} onClick={() => set({ attach: k })} />)}</span>
           <span className="acts"><button type="button" onClick={onClose}>{t("dialogCancel")}</button><button type="button" className="primary" onClick={save}>{t("dialogSave")}</button></span>

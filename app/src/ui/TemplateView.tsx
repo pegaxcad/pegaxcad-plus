@@ -5,7 +5,7 @@ import {
   confirmRemove, fileName, pickFrom, pickTemplate, pickTemplatePath, templateFolder, templateJob,
   type Message, type Paper, type PlotSettings, type Template, type TemplateBand, type TemplateGroup, type TemplateMark, type TemplatePreview, type UtilitySettings,
 } from "./api";
-import { Check, Choice, Num, Text } from "./form";
+import { Check, Choice, Num, Text, hex } from "./form";
 import { PLOT_DEFAULTS, plotWords, today } from "./PlotPanel";
 import { Sec, useActs, useLatest, Workspace } from "./Workspace";
 
@@ -363,7 +363,6 @@ function Size({ label, value, min, max, unit = "mm", onChange }: { label: string
   );
 }
 
-const hex = (c: number) => `#${c.toString(16).padStart(6, "0")}`;
 function SheetPreview({ view, zoom, label, picked, heights, onPick, onHeight }: { view: TemplatePreview; zoom: number; label: string; picked: number; heights: number[]; onPick(i: number): void; onHeight(i: number, mm: number): void }) {
   const [w, h] = view.size;
   const svg = useRef<SVGSVGElement>(null);

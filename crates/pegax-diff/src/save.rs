@@ -25,6 +25,84 @@ pub fn compare(source: &Path, reference: &Path) -> Result<(Summary, usize), Stri
     Err(describe(&out, &r) + &note)
 }
 
+/// Aynı çizimin DXF kaydı, hakemin `<ad>.r2000.dxf` dosyasıyla bayt bayt.
+pub fn compare_dxf(source: &Path, reference: &Path) -> Result<(usize, usize), String> {
+    let mut doc = read(source)?;
+    // çizgi tipinin yazıları hakemin DXF'inde durur (DWG'sinde durmaz)
+    // hakemin DWG okuyucusu katman kilidini atar
+    if source.extension().is_some_and(|e| e.eq_ignore_ascii_case("dwg")) {
+        doc.layers.iter_mut().for_each(|l| l.locked = false);
+    }
+    let elements: Vec<_> = doc.line_type_records.iter().map(|l| l.elements.clone()).collect();
+    doc.reduce();
+    doc.line_type_records.iter_mut().zip(elements).for_each(|(l, e)| l.elements = e);
+    let r = linetypes(&std::fs::read(reference).map_err(|e| e.to_string())?);
+    let mut out = Vec::with_capacity(r.len());
+    let s = pegax_dxf::write::write(&doc, &mut out).map_err(|e| e.to_string())?;
+    if out == r {
+        return Ok((s.written, out.len()));
+    }
+    let kept = reference.with_extension("rust.dxf");
+    let _ = std::fs::write(&kept, &out);
+    let mut lines = out.split(|b| *b == b'\n').zip(r.split(|b| *b == b'\n')).enumerate();
+    let at = lines.find(|(_, (a, b))| a != b);
+    let text = |b: &[u8]| String::from_utf8_lossy(b).into_owned();
+    let at = at.map_or("uzunluk".to_owned(), |(k, (a, b))| format!("{}. satır: {} yerine {}", k + 1, text(a), text(b)));
+    Err(format!("{} bayt, hakemde {}; ilk fark {at}\n    Rust çıktısı: {}", out.len(), r.len(), kept.display()))
+}
+
+/// Hakem, yazılı ya da şekilli çizgi tipinin öğelerini kaynağın metniyle geçirir (kısaltılmamış sayı, stili yanlış şekil
+/// numarası). Rust sayıyı öteki alanlar gibi yazar, şekli düz çizgi yapar; hakemin öğeleri o hale getirilir.
+fn linetypes(r: &[u8]) -> Vec<u8> {
+    let lines: Vec<&[u8]> = r.split(|b| *b == b'\n').collect();
+    let text = |b: &[u8]| String::from_utf8_lossy(b).trim().to_owned();
+    let mut out: Vec<Vec<u8>> = vec![];
+    let (mut k, mut inside) = (0, false);
+    while k + 1 < lines.len() {
+        let (code, v) = (text(lines[k]), lines[k + 1]);
+        if code == "0" {
+            inside = v == b"LTYPE";
+        }
+        if !inside || code != "49" {
+            out.extend([lines[k].to_vec(), v.to_vec()]);
+            k += 2;
+            continue;
+        }
+        let mut own = std::collections::HashMap::new();
+        k += 2;
+        while k + 1 < lines.len() && !["0", "49"].contains(&&text(lines[k])[..]) {
+            own.insert(text(lines[k]), lines[k + 1]);
+            k += 2;
+        }
+        let num = |v: Option<&&[u8]>, def: f64| pegax_dxf::fixed6(v.and_then(|v| text(v).parse().ok()).unwrap_or(def));
+        let num = |v, def| {
+            let t = num(v, def).trim_end_matches('0').to_owned();
+            if t.ends_with('.') {
+                t + "0"
+            } else {
+                t
+            }
+        };
+        let mut push = |c: &str, v: &[u8]| out.extend([c.as_bytes().to_vec(), v.to_vec()]);
+        push("49", num(Some(&v), 0.0).as_bytes());
+        let flags = own.get("74").and_then(|v| text(v).parse::<i32>().ok()).unwrap_or(0);
+        match own.get("9").filter(|_| flags & 2 != 0) {
+            None => push("74", b"0"),
+            Some(s) => {
+                push("74", (flags & 3).to_string().as_bytes());
+                push("75", b"0");
+                push("340", b"29");
+                for (c, def) in [("46", 1.0), ("50", 0.0), ("44", 0.0), ("45", 0.0)] {
+                    push(c, num(own.get(c), def).as_bytes());
+                }
+                push("9", s);
+            }
+        }
+    }
+    out.extend(lines[k..].iter().map(|l| l.to_vec()));
+    out.join(&b'\n')
+}
+
 /// Hakemin gördüğü belge: DWG okuyucusu düzlemsel nesnelerin kotunu atar, Rust korur ([`extra::ELEVATION`]). Kotun
 /// korunduğu `pegax-dwg/tests/kayit.rs`'te sınanır; burada süzülür ki kalan her şey bayt bayt karşılaştırılabilsin. Eğrinin
 /// düğümleri ve kotları, köşe köşe genişlik ve yardımcı çizgi de öyledir (`full`).

@@ -27,9 +27,9 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[] };
 /** `live`: canlı küme, çizim değiştikçe yenilenir */
-export interface SavedQuery { name: string; text: string; live: boolean }
+export interface SavedQuery { name: string; text: string; live: boolean; /** nokta grubu: üyelerin çizimdeki rengi */ color?: string }
 export interface SavedFence { name: string; fence: FenceShape; mode: FenceMode }
 /** Projenin açı birimi ve yönü; `geodetic`: kuzeyden saat yönünde, değilse doğudan saat yönünün tersine. */
 export interface Angles { unit: "grad" | "degree"; geodetic: boolean }
@@ -97,8 +97,9 @@ export const pickSavePath = (path: string, suffix?: string) => {
   const dwg = { name: t("dwg2000"), extensions: ["dwg"] };
   const ncz = { name: t("ncz"), extensions: ["ncz"] };
   const base = (path || t("untitled")).replace(/\.[^.\\/]*$/, "");
+  const dxf = { name: "DXF R2000", extensions: ["dxf"] };
   const netcad = /\.ncz$/i.test(path);
-  return save({ defaultPath: base + (suffix ?? (!path ? "" : netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: [...(netcad ? [ncz, dwg] : [dwg, ncz]), ...(suffix ? [{ name: "LandXML", extensions: ["xml"] }] : [])] });
+  return save({ defaultPath: base + (suffix ?? (!path ? "" : netcad ? "-plus" : "-2000")) + (netcad ? ".ncz" : ".dwg"), filters: [...(netcad ? [ncz, dwg] : [dwg, ncz]), dxf, ...(suffix ? [{ name: "LandXML", extensions: ["xml"] }] : [])] });
 };
 
 export type Crs = [epsg: number, name: string, country: string];
@@ -111,6 +112,8 @@ export const locate = (epsg: number, east: number, north: number) => invoke<Plac
 /** `pegax_terrain::Source` */
 export type Source = { kind: "none" } | { kind: "triangles" | "points"; layer: number | null };
 export type Choice = { source: Source; layer: string; count: number; lines: number };
+/** Yüzeyin planda boyanışı. */
+export type Shade = "none" | "slope" | "aspect";
 /** `pegax_terrain::Settings` */
 export interface TerrainSettings {
   ground: Source;
@@ -122,6 +125,7 @@ export interface TerrainSettings {
   /** kazı ve dolgunun sınırı; boşsa bütün ortak alan */
   boundary: P2[];
   showTriangles: boolean;
+  shade: Shade;
   quality: boolean;
   edits: Edit[];
   /** boş hat: kesit yok; station null: en kesit yok */
@@ -205,7 +209,7 @@ export interface Edit { source: Source; tool: EditTool; x: number; y: number; z:
 export interface Pick { x: number; y: number; z: number; shape: [number, number][] }
 /** `pegax_terrain::Report` */
 export interface TerrainReport {
-  surface: { triangles: number; vertices: number; area: number; zMin: number; zMax: number; slopeAreas: number[]; duplicates: number; failedBreaklines: number } | null;
+  surface: { triangles: number; vertices: number; area: number; zMin: number; zMax: number; slopeAreas: number[]; /** düz, sonra kuzeyden saat yönünde */ aspectAreas: number[]; slopeColors: number[]; aspectColors: number[]; duplicates: number; failedBreaklines: number } | null;
   quality: { longEdge: number; thin: number; spikes: number; steep: number; flat: number } | null;
   volume: { cut: number; fill: number; cutArea: number; fillArea: number; area: number; cell: number } | null;
   contours: number;
@@ -403,8 +407,8 @@ export const pickOutput = (path: string, suffix: string, kinds: readonly string[
 export const writeText = (path: string, text: string) => task<null>("write", { path, text });
 
 /** `pegax_survey::points::Column` */
-export type Column = "skip" | "name" | "east" | "north" | "z" | "code" | "lat" | "lon" | "height";
-export type PointFormat = { separator: "tab" | "semicolon" | "comma" | "space"; columns: Column[]; skip: number; decimals: number };
+export type Column = "skip" | "name" | "east" | "north" | "z" | "code" | "lat" | "lon" | "height" | "note" | "source";
+export type PointFormat = { separator: "tab" | "semicolon" | "comma" | "space"; columns: Column[]; skip: number; decimals: number; decimal?: "point" | "comma"; /** yoksa tahmin */ encoding?: "utf8" | "windows1254" | null };
 /** `pegax_survey::Settings` */
 export interface SurveySettings {
   /** ölçü defterinin metni (`pegax_survey::book`) */
@@ -415,7 +419,9 @@ export interface SurveySettings {
   scale: number;
   route: string; back: string; ahead: string; format?: PointFormat; geoid: boolean; average: boolean; pairs: string; affine: boolean; layer: string;
 }
-export type SurveyPreview = { format: PointFormat; rows: string[][]; count: number; bad: number[]; repeats: { name: string; count: number; spread: number; dz: number }[]; book?: [string, SurveySettings["angle"]] };
+/** Okunamayan satır ve yanlış hücresi. */
+export interface PointFault { line: number; column: Column; text: string }
+export type SurveyPreview = { format: PointFormat; rows: string[][]; count: number; bad: number[]; faults: PointFault[]; /** Y ile X yer değiştirmiş görünüyor */ swapped: boolean; encoding: "utf8" | "windows1254"; repeats: { name: string; count: number; spread: number; dz: number }[]; book?: [string, SurveySettings["angle"]] };
 type Quality = { s0: number; dof: number; limit: number | null };
 /** `pegax_survey::Solution` */
 export interface SurveySolution {
@@ -430,27 +436,56 @@ export interface Traverse {
   legs: { name: string; angle: number | null; azimuth: number | null; length: number | null; difference: number | null; at: P2; z: number | null }[];
   length: number; angle: Close | null; across: Close | null; along: Close | null; height: Close | null;
 }
-export type SurveyFit = { fit: { scale: P2; turn: number; residuals: P2[]; s0: number | null } | null; names: string[]; bad: number[] };
+export type SurveyFit = { fit: { scale: P2; turn: number; residuals: P2[]; s0: number | null; /** dışlanması önerilen nokta */ suspect: number | null } | null; names: string[]; bad: number[] };
 /** `missing`: geoidi bilinmeyen ya da dönüştürülemeyen */
-export type SurveyDrawn = { added: number; replaced: number; missing: number };
+export type SurveyDrawn = { added: number; replaced: number; missing: number; /** çakışan numarası yüzünden alınmayan ve yeni numara alan */ skipped?: number; renamed?: number };
 /** İçe aktarmadan önceki denetim; `from` listedeki, `at` çizimin sistemindeki değer. */
 export interface PointCheck {
   utf8: boolean; format: PointFormat; count: number; bad: number[]; missing: number; geographic: boolean; ellipsoidal: boolean; outside: number;
   repeats: SurveyPreview["repeats"]; levels: { index: number; name: string; at: P2; dz: number }[];
   rows: { index: number; name: string; from: P2; h: number | null; at: P2; z: number | null; code: string; state: "good" | "repeat" | "level" | "outside" }[];
-  points: P2[];
+  points: P2[]; faults: PointFault[]; swapped: boolean; encoding: "utf8" | "windows1254"; /** projede zaten kullanılan numara */ taken: number;
 }
 type SurveyJob =
   | { do: "read"; path: string; format: PointFormat | null }
-  | { do: "import"; path: string; format: PointFormat | null; crs: number; geoid: boolean; average: boolean; layer: string; source?: number | null; merge?: string[]; skip?: number[] }
-  | { do: "check"; path: string; format: PointFormat | null; source: number | null; crs: number; geoid: boolean }
-  | { do: "export"; path: string; format: PointFormat; crs: number; visible: readonly boolean[] }
+  | { do: "import"; path: string; format: PointFormat | null; crs: number; geoid: boolean; average: boolean; layer: string; source?: number | null; merge?: string[]; skip?: number[]; clash?: "skip" | "replace" | "renumber"; group?: string | null; shifts?: readonly number[] }
+  | { do: "name"; name: string }
+  | { do: "check"; path: string; format: PointFormat | null; source: number | null; crs: number; geoid: boolean; shifts?: readonly number[] }
+  | { do: "export"; path: string; format: PointFormat; crs: number; visible: readonly boolean[]; scope?: ExportScope; to?: number | null; shifts?: readonly number[]; head?: string[] }
   | { do: "known" | "apply"; settings: SurveySettings; visible: readonly boolean[] }
   | { do: "solve" | "traverse" | "fit"; settings: SurveySettings }
   | { do: "draw"; settings: SurveySettings; layer: string; route: boolean }
   | { do: "scale"; settings: SurveySettings; crs: number };
 /** `pegax_project::survey::Job` */
 export const survey = <T>(job: SurveyJob) => task<T>("survey", { job });
+/** `pegax_project::measure`: ölçme ve koordinat araçları */
+export interface AreaPart { /** x, y, kabarıklık */ ring?: [number, number, number][]; ids?: number[]; /** çıkarılır */ minus?: boolean }
+export type NamedPoint = [name: string, a: number, b: number, z: number | null];
+export interface Converted { name: string; at: P2; z: number | null; /** izdüşüm ölçeği; ppm */ scale: number | null; ground: number | null; inside: boolean }
+export interface ShiftSet { code: number; name: string; area: string; /** m; bilinmiyorsa null */ accuracy: number | null; seven: boolean; t: number[]; r: number[]; ds: number; frame: boolean; chosen: boolean }
+export interface Leg { flat: number; slope: number | null; de: number; dn: number; dz: number | null; azimuth: number; /** % */ grade: number | null }
+export interface StakeRow { name: string; code: string; at: P2; z: number | null; azimuth: number; distance: number; /** bakılan noktadan */ angle: number | null }
+type MeasureJob =
+  | { do: "path"; points: [number, number, number | null][] }
+  | { do: "area"; parts: AreaPart[]; crs: number }
+  | { do: "at"; at: P2; crs: number; visible: readonly boolean[] }
+  | { do: "around"; at: P2; reach: number; visible: readonly boolean[] }
+  | { do: "list"; ids: number[]; limit: number }
+  | { do: "inverse"; from: string; to: string }
+  | { do: "stakeout"; station: string; back: string | null; ids: number[]; visible: readonly boolean[] }
+  | { do: "convert"; points: NamedPoint[]; from: number; to: number; shifts: readonly number[]; geoid: number }
+  | { do: "shifts"; crs: number }
+  | { do: "move"; from: number; to: number; shifts: readonly number[] };
+export const measureJob = <T>(job: MeasureJob) => task<T>("measure", { job });
+/** `pegax_project::exchange` */
+export type ExportScope = { kind: "all" } | { kind: "ids"; ids: number[] } | { kind: "set"; name: string } | { kind: "fence"; fence: FenceShape; mode: FenceMode };
+export interface Peeked { points: number; lines: number; areas: number; others: number; skipped: number; epsg: number | null; geographic: boolean; /** nokta listesi */ list: boolean }
+type ExchangeJob =
+  | { do: "peek"; path: string }
+  | { do: "import"; path: string; source: number | null; crs: number; shifts: readonly number[] }
+  | { do: "export"; path: string; scope: ExportScope; visible: readonly boolean[]; crs: number; to: number | null; title: string; area: string; shifts: readonly number[] }
+  | { do: "table"; path: string; title: string; head: string[]; rows: (string | number | null)[][]; decimals: number; comma: boolean };
+export const exchange = <T>(job: ExchangeJob) => task<T>("exchange", { job });
 /** `pegax_project::CadastreSettings` */
 export interface CadastreSettings {
   parcels: string;
@@ -468,7 +503,7 @@ export interface CadastreSettings {
   limit: number;
   lots: string;
 }
-export type ParcelList = { rows: { name: string; named: boolean; area: number; title: number | null; range: P2; ok: boolean | null; at: P2 }[]; count: number; area: number; bad: number[]; unknown: string[] };
+export type ParcelList = { /** komşular arasındaki boşluk ve bindirme */ flaws: { gap: boolean; area: number; at: P2; names: string[]; rings: P2[][] }[]; rows: { name: string; named: boolean; area: number; /** çevre */ round: number; title: number | null; range: P2; ok: boolean | null; at: P2 }[]; count: number; area: number; bad: number[]; unknown: string[] };
 export type ParcelSplit = { name: string; area: number; line: [P2, P2]; rows: { name: string; area: number; parts: number; at: P2; rings: P2[][] }[] };
 export type ParcelMerge = { name: string; area: number; sum: number; ready: boolean; rows: { name: string; area: number; at: P2 }[]; rings: P2[][] };
 export type ParcelTaking = { rows: { name: string; area: number; title: number | null; taken: number; left: number; pieces: number; at: P2; rings: P2[][] }[]; zone: number; /** şev ucu bulunamayan kesit */ open: number; bad: number[] };
@@ -562,7 +597,7 @@ export interface JunctionResult { junctions: Junction[]; sight: number }
 /** `pegax_project::junction::Job` */
 export const junction = (job: { do: "solve"; settings: JunctionSettings; draw: string | null }) => task<JunctionResult>("junction", { job });
 /** Nokta listesi ya da alet dosyası. */
-export const pickSurvey = () => open({ title: t("surveyOpenTitle"), multiple: false, filters: [{ name: t("surveyFiles"), extensions: ["txt", "csv", "ncn", "xyz", "gsi", "sdr", "raw", "dat", "asc", "pnt"] }, { name: t("allFiles"), extensions: ["*"] }] });
+export const pickSurvey = () => open({ title: t("surveyOpenTitle"), multiple: false, filters: [{ name: t("surveyFiles"), extensions: ["txt", "csv", "ncn", "xyz", "xlsx", "gsi", "sdr", "raw", "dat", "asc", "pnt", "nmea", "kml", "kmz", "geojson", "json", "shp", "dxf", "dwg", "ncz", "xml"] }, { name: t("allFiles"), extensions: ["*"] }] });
 
 /** Çizimden alınan kapalı çizgi (`pegax_project::site`). */
 export interface Area { name: string; ring: P2[] }
@@ -643,7 +678,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file"];
+const CODES = ["exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

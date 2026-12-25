@@ -272,7 +272,7 @@ impl Editor {
     }
 
     /// `visible` katmanlarında noktayı içine alan en küçük kapalı çizgi; en küçüğü önce sınanır.
-    pub(crate) fn around(&mut self, p: P2, visible: &[bool]) -> Option<u32> {
+    pub fn around(&mut self, p: P2, visible: &[bool]) -> Option<u32> {
         let list = self.containing(p, visible);
         list.first().map(|c| c.1)
     }
@@ -324,7 +324,8 @@ pub(crate) fn is_label(e: &EntRef, points: &[bool]) -> bool {
     matches!(e.kind(), Kind::Text | Kind::MText) && !points.get(e.layer().0 as usize).copied().unwrap_or(false)
 }
 /// Yazının biçim kodları ayıklanmış hali.
-pub(crate) fn plain_text(e: &EntRef) -> Option<String> {
+/// Yazının biçimsiz metni.
+pub fn plain_text(e: &EntRef) -> Option<String> {
     let s = e.str(0)?;
     Some(if e.kind() == Kind::MText { pegax_model::mtext::parse(s).text } else { s.to_owned() })
 }

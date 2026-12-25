@@ -17,8 +17,10 @@ mod job;
 mod layers;
 pub mod linetypes;
 mod link;
+mod merge;
 mod note;
 mod ops;
+mod paper;
 mod patterns;
 mod place;
 pub mod prims;
@@ -46,8 +48,10 @@ use index::Index;
 pub use job::{CodeRule, DimKind, Job, Pick, Spot};
 use link::Bind;
 pub use link::{Link, Shows};
+pub use merge::{flat_parts, reproject};
 pub use note::{AngleUnit, At, Auto, Data, DimStyle, LabelStyle, Note, Outside, Shape as NoteShape, Sign, Tables, Target, Tie, Tip};
-pub use ops::to_track;
+pub use ops::{dimension_as_insert, explode, to_track};
+pub use paper::{paper_size, DRAWING_SCALE, PAPER_SIZE};
 pub use patterns::{Fill, PATTERNS};
 pub use place::Decluttered;
 pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, Shape};
@@ -63,7 +67,7 @@ use pegax_model::{Block, Document, Drawing, Entity, Kind, Layer, NameId};
 use prims::{Box4, Prim};
 pub use query::{fold, Mistake, Query, Scope};
 pub use region::{Fence, FenceMode, Region};
-pub use select::{type_of, Aim, Candidate, Choice};
+pub use select::{plain_text, type_of, Aim, Candidate, Choice};
 use serde::{Deserialize, Serialize};
 pub use sets::{Group, SetRow};
 pub use shown::Hidden;
@@ -283,6 +287,8 @@ pub struct Editor {
     trying: bool,
     /// nesne kilidi açılıyor
     unlocking: bool,
+    /// pafta penceresinin ölçeğine geçiliyor: kilit sorulmaz
+    scaling: bool,
     /// donuk katmanın nesneleri de değiştiriliyor
     unfrozen: bool,
     /// son işlemde bağı kopan etiket, tarama ve dizi
@@ -343,6 +349,7 @@ impl Editor {
             opened: None,
             trying: false,
             unlocking: false,
+            scaling: false,
             unfrozen: false,
             broken: 0,
             points: vec![],
@@ -426,7 +433,7 @@ impl Editor {
     }
     /// Kendisi kilitli nesne seçilebilir (yoksa kilidi açılamaz); kilitli katmandaki seçilemez.
     fn on_locked_layer(&self, id: u32) -> bool {
-        self.layer_of(id).is_some_and(|l| l.locked)
+        !self.scaling && self.layer_of(id).is_some_and(|l| l.locked)
     }
     fn layer_of(&self, id: u32) -> Option<&Layer> {
         let name = self.doc.name(self.doc.entities.get(id as usize).layer()).unwrap_or("0");
@@ -561,54 +568,17 @@ impl Editor {
         self.next += 1;
         self.at += 1;
     }
-    /// İsteği dener ve iz bırakmadan geri sarar. Sonuç, onaylanınca oluşacak olanın aynısıdır.
-    pub fn attempt(&mut self, r: Request) -> Result<Trial, Fault> {
+    /// `act`'in yaptığı bütün değişiklikler, sonucu alındıktan sonra iz bırakmadan geri sarılır.
+    pub(crate) fn sandbox<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {
         let n = self.doc.entities.len();
         let later = self.steps.split_off(self.at);
         let (at, next, stale, layers) = (self.at, self.next, self.stale, self.doc.layers.len());
         let (series, broken) = (self.series.len(), self.broken);
         let (blocks, content) = (self.doc.blocks().len(), self.doc.block_entities.len());
-        // silinen taramanın kendisi "etkilenen tarama" değildir
-        let own: BTreeSet<u32> = match &r {
-            Request::Delete { ids } | Request::Explode { ids } => ids.iter().copied().collect(),
-            _ => BTreeSet::new(),
-        };
-        // düzenlemeyi bitirmek önceki adımları da değiştirir: denenmez
-        if matches!(&r, Request::Note { job } if matches!(**job, Job::Close { .. })) {
-            self.steps.extend(later);
-            return Err(Fault::Unsupported);
-        }
         let opened = self.opened.clone();
         self.trying = true;
-        let made = self.call(r);
+        let out = act(self);
         self.trying = false;
-        let out = made.map(|report| {
-            let s = &self.steps[at..];
-            let made: BTreeSet<u32> = s.iter().flat_map(|s| &s.added).copied().filter(|i| self.alive(*i)).collect();
-            let gone: BTreeSet<u32> = s.iter().flat_map(|s| &s.removed).copied().filter(|i| (*i as usize) < n).collect();
-            let old = |i: &u32| (*i as usize) < n && gone.contains(i);
-            let of = |i: &u32| {
-                let e = self.doc.entities.get(*i as usize);
-                (e.layer(), e.kind())
-            };
-            // ad kimliğiyle toplanır: nesne sayısı kadar metin üretilmesin
-            let mut touched: Vec<(NameId, Kind)> = gone.iter().chain(&made).map(of).collect();
-            touched.sort_unstable_by_key(|t| (t.0 .0, t.1 as u8));
-            touched.dedup();
-            let touched: Vec<(String, Kind)> = touched.into_iter().map(|t| (self.doc.name(t.0).unwrap_or("0").to_owned(), t.1)).collect();
-            let ids: Vec<u32> = made.iter().copied().collect();
-            Trial {
-                lines: self.outline(&ids),
-                layers: touched.iter().map(|t| t.0.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
-                touched,
-                labels: self.links.keys().filter(|i| old(i) && !own.contains(i)).count(),
-                fills: self.fills.keys().filter(|i| old(i) && !own.contains(i)).count(),
-                arrays: self.series[..series].iter().filter(|s| s.copies.iter().flatten().any(&old)).count(),
-                broken: self.broken,
-                removed: gone.into_iter().collect(),
-                report,
-            }
-        });
         while self.at > at && self.undo() {}
         self.steps.truncate(at);
         self.steps.extend(later);
@@ -625,6 +595,50 @@ impl Editor {
         self.series.truncate(series);
         (self.next, self.stale, self.broken, self.opened) = (next, stale, broken, opened);
         out
+    }
+    /// İsteği dener ve iz bırakmadan geri sarar. Sonuç, onaylanınca oluşacak olanın aynısıdır.
+    pub fn attempt(&mut self, r: Request) -> Result<Trial, Fault> {
+        let (n, at, series) = (self.doc.entities.len(), self.at, self.series.len());
+        // silinen taramanın kendisi "etkilenen tarama" değildir
+        let own: BTreeSet<u32> = match &r {
+            Request::Delete { ids } | Request::Explode { ids } => ids.iter().copied().collect(),
+            _ => BTreeSet::new(),
+        };
+        // düzenlemeyi bitirmek önceki adımları da değiştirir: denenmez
+        if matches!(&r, Request::Note { job } if matches!(**job, Job::Close { .. })) {
+            return Err(Fault::Unsupported);
+        }
+        self.sandbox(|e| {
+            let report = e.call(r)?;
+            Ok(e.trial(report, n, at, series, &own))
+        })
+    }
+    fn trial(&self, report: serde_json::Value, n: usize, at: usize, series: usize, own: &BTreeSet<u32>) -> Trial {
+        let s = &self.steps[at..];
+        let made: BTreeSet<u32> = s.iter().flat_map(|s| &s.added).copied().filter(|i| self.alive(*i)).collect();
+        let gone: BTreeSet<u32> = s.iter().flat_map(|s| &s.removed).copied().filter(|i| (*i as usize) < n).collect();
+        let old = |i: &u32| (*i as usize) < n && gone.contains(i);
+        let of = |i: &u32| {
+            let e = self.doc.entities.get(*i as usize);
+            (e.layer(), e.kind())
+        };
+        // ad kimliğiyle toplanır: nesne sayısı kadar metin üretilmesin
+        let mut touched: Vec<(NameId, Kind)> = gone.iter().chain(&made).map(of).collect();
+        touched.sort_unstable_by_key(|t| (t.0 .0, t.1 as u8));
+        touched.dedup();
+        let touched: Vec<(String, Kind)> = touched.into_iter().map(|t| (self.doc.name(t.0).unwrap_or("0").to_owned(), t.1)).collect();
+        let ids: Vec<u32> = made.iter().copied().collect();
+        Trial {
+            lines: self.outline(&ids),
+            layers: touched.iter().map(|t| t.0.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
+            touched,
+            labels: self.links.keys().filter(|i| old(i) && !own.contains(i)).count(),
+            fills: self.fills.keys().filter(|i| old(i) && !own.contains(i)).count(),
+            arrays: self.series[..series].iter().filter(|s| s.copies.iter().flatten().any(&old)).count(),
+            broken: self.broken,
+            removed: gone.into_iter().collect(),
+            report,
+        }
     }
     pub fn undo(&mut self) -> bool {
         let Some(i) = self.at.checked_sub(1).filter(|i| *i > 0 || !self.restored) else { return false };

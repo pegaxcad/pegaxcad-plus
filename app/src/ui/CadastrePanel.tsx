@@ -156,6 +156,10 @@ export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revisi
         r.rings.forEach((q) => ring(q, PICK));
         word(r.at, `${r.name}  ${m2(r.taken)}`, PICK);
       });
+      list?.flaws.slice(0, 1000).forEach((f) => {
+        f.rings.forEach((q) => sketch.shapes.push({ points: q, closed: true, color: f.gap ? COLOR : PICK, width: 2, fill: `${f.gap ? COLOR : PICK}55` }));
+        word(f.at, `${t(f.gap ? "cadHole" : "cadOverlap")} ${m2(f.area)}`, f.gap ? COLOR : PICK);
+      });
       list?.rows.filter((r) => r.ok === false).slice(0, 1000).forEach((r) => sketch.marks.push({ at: r.at, color: PICK, label: r.name }));
     }
     canvas.current?.sketch(sketch, 2);
@@ -276,6 +280,12 @@ export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revisi
           <Table head={[t("cadParcel"), t("cadArea"), t("cadTitleArea"), t("cadDifference"), t("cadLimit")]} warn={(i) => list.rows[i].ok === false} onPick={(i) => show(list.rows[i])}
             rows={cut(list.rows).map((r) => [r.name, m2(r.area), r.title === null ? "" : m2(r.title), r.title === null ? "" : m2(r.title - r.area), m2((r.range[1] - r.range[0]) / 2)])} />
           {more(list.rows.length)}
+          {list.flaws.length > 0 && (
+            <>
+              <p className="warn">{t("cadFlaws", formatCount(list.flaws.length))}</p>
+              <Table head={[t("cadFlaw"), t("cadParcel"), "m²"]} rows={cut(list.flaws).map((f) => [t(f.gap ? "cadHole" : "cadOverlap"), f.names.join(" · "), m2(f.area)])} />
+            </>
+          )}
           <div className="tools"><button className="wide" disabled={busy} onClick={() => report(t("cadSuffixList"), [
             [t("cadParcel"), t("cadArea"), t("cadTitleArea"), t("cadDifference"), t("cadLimit")],
             ...list.rows.map((r) => [r.name, plain(r.area), r.title === null ? null : plain(r.title), r.title === null ? null : plain(r.title - r.area), plain((r.range[1] - r.range[0]) / 2)]),

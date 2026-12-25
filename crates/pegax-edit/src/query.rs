@@ -506,6 +506,10 @@ impl Parser {
             Some(Op::Ne) => false,
             _ => {
                 self.at = start;
+                // numara aralığı: `no arasında 100 200`
+                if f == Field::Name {
+                    return Ok(Node::Number(f, self.range()?));
+                }
                 return self.wrong("operator");
             }
         };
@@ -716,6 +720,7 @@ impl Editor {
         let v = e.f();
         let some = |v: Option<f64>| v.is_some_and(|v| r.on(v));
         match f {
+            Field::Name => some((e.kind() == Kind::Point).then(|| e.str(0).and_then(serial)).flatten()),
             Field::Length => some(measure(&self.doc, e).map(|m| m.length)),
             Field::Area => some(measure(&self.doc, e).filter(|m| m.closed).map(|m| m.area)),
             Field::Radius => some(matches!(e.kind(), Kind::Circle | Kind::Arc).then(|| v[3])),
@@ -914,7 +919,7 @@ impl Editor {
         }
     }
     /// Adı `name` olan nokta; son çizileni. Adı yazılmamış noktada yanındaki yazının ilk sözcüğü.
-    pub(crate) fn point_named(&mut self, name: &str) -> Option<u32> {
+    pub fn point_named(&mut self, name: &str) -> Option<u32> {
         let name = fold(name.trim());
         let t = &self.doc.entities;
         let is = |i: &u32| {
@@ -1004,6 +1009,12 @@ pub(crate) fn crosses_itself(t: &Track) -> bool {
             a.meets(b).into_iter().any(|(s, u)| on(s) && on(u) && shared.iter().all(|p| dist(*p, a.at(s)) > 1e-6))
         })
     })
+}
+
+/// Nokta numarasının sondaki sayısı: `P47` → 47.
+fn serial(name: &str) -> Option<f64> {
+    let name = name.trim();
+    name[name.trim_end_matches(|c: char| c.is_ascii_digit()).len()..].parse().ok()
 }
 
 #[cfg(test)]

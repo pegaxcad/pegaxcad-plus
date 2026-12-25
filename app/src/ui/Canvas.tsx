@@ -16,7 +16,7 @@ import { monoFont, rgbOf, theme, uiFont } from "./theme";
 export interface Sketch {
   shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** izleme çizgisi */ dotted?: boolean; /** ARGB değil CSS */ fill?: string }[];
   /** `square`: tutamak, `hot`: imlecin altındaki tutamak; `glyph`: yakalama türünün işareti; `cross`: edinilmiş nokta */
-  marks: { at: readonly [number, number]; color: string; square?: boolean; hot?: boolean; glyph?: GlyphKind; cross?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean }[];
+  marks: { at: readonly [number, number]; color: string; square?: boolean; hot?: boolean; glyph?: GlyphKind; cross?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean; /** önce gelen böyle bir yazının üstüne düşecekse yazılmaz */ sparse?: boolean }[];
 }
 
 /** Aracın istediği: nokta, nesne ya da ikisi de. */
@@ -40,7 +40,7 @@ export interface CanvasHandle {
   turn(angle: number): void;
   show(v: Pick<View, "x" | "y" | "scale" | "turn">): void;
   /** `layer`: 0 arazi, 1 çizim araçları, 2 öteki paneller. */
-  sketch(s: Sketch, layer?: 0 | 1 | 2): void;
+  sketch(s: Sketch, layer?: 0 | 1 | 2 | 3): void;
   /** Seçilen nesnelerin çizimi. */
   picked(d: Drawing | null): void;
   /** Üzerine gelinen nesnenin çizimi. */
@@ -192,7 +192,7 @@ export function Canvas(props: Props) {
     /** sol sürükleme çizimi kaydırır (Kaydır komutu) */
     pan: false,
     want: "any" as Want,
-    sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch],
+    sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch, Sketch],
   });
   const c = s.current;
   c.props = props;
@@ -834,10 +834,16 @@ function sketchPane(ctx: CanvasRenderingContext2D, v: View, sketches: readonly S
     ctx.setLineDash([]);
     ctx.lineWidth = 2;
     ctx.font = uiFont(12);
+    const taken: [number, number, number][] = [];
     for (const m of s.marks) {
       ctx.strokeStyle = m.color;
       const [x, y] = at(m.at);
       if (m.plain) {
+        if (m.sparse) {
+          const w = 7 * (m.label?.length ?? 0) + 6;
+          if (taken.some(([a, b, l]) => x < a + l && a < x + w && Math.abs(y - b) < 14)) continue;
+          taken.push([x, y, w]);
+        }
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(m.turn === undefined ? 0 : v.turn - m.turn);

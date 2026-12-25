@@ -4,6 +4,7 @@ use crate::record::{extra, Rec, Val};
 use pegax_geom::arc::arc_points;
 use pegax_model::color::{aci, true_color};
 use pegax_model::document::{Common, Datum, LayerMore, BY_BLOCK, FLAG_DERIVED, FLAG_HIDDEN, FLAG_PAPER};
+use pegax_model::export::POINT_FIELDS;
 use pegax_model::hatch::Hatch;
 use pegax_model::mtext::parse_f64;
 use pegax_model::text::{eq_ignore_case, sym_key, trim};
@@ -58,7 +59,15 @@ impl Own {
             let pair = (c == extra::DATA || c == 1000 && mine).then(|| v.str().split_once('=')).flatten()?;
             Some((pair.0.to_owned(), pair.1.to_owned()))
         };
-        Own { transparency: r.has(440).then(|| percent(r.int(440))).flatten(), data: r.iter().filter_map(own).collect() }
+        let data = r.iter().filter_map(own).collect();
+        // R2000'de 440 yoktur; bu program saydamlığı genişletilmiş veriye yazar
+        let transparency =
+            if r.has(440) { percent(r.int(440)) } else { xdata(r, "PEGAXCAD", 1071).and_then(|v| v.int()).and_then(percent) };
+        Own { transparency, data }
+    }
+    /// Bu programın yazdığı nokta adı ve kodu; kullanıcı alanlarından çıkarılır.
+    fn point(&mut self) -> [String; 2] {
+        POINT_FIELDS.map(|f| self.data.iter().position(|d| d.0 == f).map_or(String::new(), |k| self.data.remove(k).1))
     }
     fn put(self, t: &mut EntityTable, id: u32) {
         if let Some(v) = self.transparency {
@@ -332,8 +341,10 @@ impl Reader {
         let style = r.name(7).or(r.name(extra::STYLE)).filter(|s| text && !s.is_empty()).map_or(NameId::NONE, |s| self.doc.intern(s));
         let tag =
             if kind == Kind::Attrib { r.name(2) } else { r.name(extra::TAG).filter(|_| kind != Kind::Attdef) }.map(|s| self.doc.intern(s));
+        let mut own = Own::of(r);
+        let point = if kind == Kind::Point { own.point() } else { Default::default() };
         let t = table(&mut self.doc, in_block);
-        geometry(kind, r, t, style);
+        geometry(kind, r, t, style, &point);
         let id = t.finish(kind, &common, source);
         match kind {
             Kind::Hatch => {
@@ -362,7 +373,7 @@ impl Reader {
         if let Some(z) = r.name(extra::ELEVATION).and_then(|z| z.parse().ok()).filter(|z: &f64| z.is_finite()) {
             t.set_elevation(id, z);
         }
-        Own::of(r).put(t, id);
+        own.put(t, id);
         if kind == Kind::Insert {
             let dict = xdictionary(r);
             let own = clip_from_xdata(r);
@@ -439,7 +450,7 @@ fn outline(r: &Rec) -> Vec<f64> {
 }
 
 /// Türe özgü veriler; düzen [`Kind`] belgesindedir.
-fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
+fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId, point: &[String; 2]) {
     let doubles = |t: &mut EntityTable, codes: &[i32]| codes.iter().for_each(|c| t.push_f(r.d(*c)));
     let sequence = |t: &mut EntityTable, a: i32, b: i32| {
         let mut n = 0;
@@ -475,8 +486,8 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
             doubles(t, &[10, 20]);
             t.push_f(if r.has(30) { r.d(30) } else { f64::NAN });
             // ad / kod: NCZ okuyucusunun eklediği alanlar
-            for c in [1, 3] {
-                t.push_str(r.name(c).filter(|s| !s.is_empty()).as_ref().map(std::slice::from_ref));
+            for (c, own) in [1, 3].into_iter().zip(point) {
+                t.push_str(r.name(c).or(Some(own)).filter(|s| !s.is_empty()).as_ref().map(std::slice::from_ref));
             }
         }
         Kind::Face3d | Kind::Solid | Kind::Trace => {
@@ -509,6 +520,11 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
             t.push_i(style.0 as i32);
             let mut parts: Vec<&str> = r.iter().filter(|(c, _)| *c == 3).map(|(_, v)| v.str()).collect();
             parts.extend(r.s(1));
+            if parts.iter().any(|p| p.contains("^I")) {
+                // sekmenin DXF'teki yazılışı; iki parçaya bölünmüş olabilir
+                let tabbed = parts.concat().replace("^I", "\t");
+                return t.push_str(Some(&[&tabbed]));
+            }
             t.push_str(Some(&parts));
         }
         Kind::Insert => {

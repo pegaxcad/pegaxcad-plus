@@ -4,19 +4,21 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { View } from "../drawing/view";
 import type { Box, Drawing } from "../drawing/wire";
-import { formatCoord, formatCount, formatDegrees, formatNumber, inOther, parseNumber, searchKey, t, type MessageKey } from "../i18n";
+import { formatCoord, formatCount, formatDegrees, formatNumber, inOther, locale, parseNumber, searchKey, t, type MessageKey } from "../i18n";
 import {
   change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
   projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
-  confirmDynamic, editInfo, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables,
+  confirmDynamic, editInfo, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables,
 } from "./api";
 import { useAutosave } from "./autosave";
 import { Canvas, screenScale, type CanvasHandle, type PaneState } from "./Canvas";
 import { SHOW } from "../render/plan";
 import { BlockPanel } from "./BlockPanel";
 import { AttributesDialog, FindDialog, LabelDialog, readyLabels, SpellDialog, StylesDialog, TableDialog, type NoteRun } from "./NoteDialogs";
+import { CoordView } from "./CoordView";
 import { CrsPicker } from "./CrsPicker";
 import { NameDialog } from "./Dialog";
+import { Calculator, MeasureBox, type Measured } from "./MeasureBox";
 import { DEFAULT_LAYOUT, Dock, DockDrag, DockWindow, normal, Panel, PANEL_IDS, panelTitle, type Layout, type PanelId } from "./docks";
 import { CommandLine, type Again, type Line, type Prompt } from "./CommandLine";
 import { CleanDialog, HistoryDialog, KINDS, ShortcutsDialog } from "./CommandDialogs";
@@ -27,6 +29,7 @@ import { bindings, chord, LATER, LATER_KEYS, useKeymap } from "./keymap";
 import { commandsOf, named, suggest, type Command, type Menu } from "./commands";
 import { parseAddress } from "./draft";
 import { EditPanel, OPTIONS, type OptionId, PICKS, quickId, quickTitle, type EditHandle, type MacroStep, type Modes, type Quick, type Selected, type Tool } from "./EditPanel";
+import { ExportDialog, PointGroupDialog, StakeoutDialog } from "./ExchangeDialogs";
 import { Explorer, NO_TERRAIN } from "./Explorer";
 import { ImportView } from "./ImportView";
 import { LayersView } from "./LayersView";
@@ -115,7 +118,9 @@ const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility",
 /** Aynı dosyanın yolları: Windows'ta harf büyüklüğü ve ayraç ayırmaz. */
 const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
 
-type ToolName = "" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks";
+/** Bir nokta grubundan ekranda renklenen en çok üye. */
+const GROUPED = 5000;
+type ToolName = "" | "edit" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks";
 
 /** Arkada duran sekme: dönülünce ekran bıraktığı gibi gelir. Çizimin kendisi ve geri alma geçmişi Rust'tadır (`pegax_project::tabs`). */
 interface Parked {
@@ -234,7 +239,7 @@ export function App() {
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
   /** açık pencere */
-  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer" | "layerState" | "styles" | "find" | "spell" | "labels" | "table" | "attributes">("");
+  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer" | "layerState" | "styles" | "find" | "spell" | "labels" | "table" | "attributes" | "export" | "stakeout" | "pointGroup">("");
   /** yazı, ölçü ve etiket stilleri */
   const [tables, setTables] = useState<Tables>(NO_TABLES);
   const [tableInfo, setTableInfo] = useState<Info | null>(null);
@@ -256,6 +261,11 @@ export function App() {
   const promptNow = useRef<Prompt | null>(null);
   const [fault, setFault] = useState(0);
   const [tall, setTall] = useState(false);
+  const [measured, setMeasured] = useState<Measured | null>(null);
+  const [calc, setCalc] = useState(false);
+  const [picked, setPicked] = useState<{ value: string; count: number } | null>(null);
+  /** hesap makinesinin çizimden beklediği değer */
+  const calcWant = useRef<"x" | "y" | "distance" | null>(null);
   /** sağ tıklanan tutamak */
   const gripped = useRef(-1);
   /** ekrandaki arazi sonuçları güncel değil */
@@ -305,7 +315,7 @@ export function App() {
   // proje açılmadıkça katman ve sistem değişikliği sorulmaz: yalnız çizime bakan kullanıcı uyarı görmesin
   const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || JSON.stringify(modules) !== saved.modules || (!!project && state !== saved.state));
   /** tam ekran hesap ekranı açık */
-  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road" || tool === "sewer" || tool === "template";
+  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "coords" || tool === "road" || tool === "sewer" || tool === "template";
   const title = !drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path);
   const lastWork = useRef("");
   if (work !== null) lastWork.current = work;
@@ -724,6 +734,20 @@ export function App() {
     const of = opened;
     void editSets(JSON.parse(live) as [string, string][]).then((sets) => latest.current.opened === of && setEdit((e) => ({ ...e, sets })), () => {});
   }, [opened, live]);
+  // rengi olan canlı kümelerin (nokta grubu) üyeleri çizimin üstünde
+  const colored = JSON.stringify((modules.queries ?? []).filter((q) => q.live && q.color).map((q) => [q.name, q.color]));
+  useEffect(() => {
+    const list = JSON.parse(colored) as [string, string][];
+    if (!drawing) return;
+    if (!list.length) return canvas.current?.sketch({ shapes: [], marks: [] }, 3);
+    let on = true;
+    void Promise.all(list.map(async ([name, color]) => {
+      const ids = await editMembers(name);
+      const l = await measureJob<{ points: [number, number, number | null][] }[]>({ do: "list", ids, limit: GROUPED });
+      return l.filter((o) => o.points.length === 1).map((o) => ({ at: [o.points[0][0], o.points[0][1]] as const, color }));
+    })).then((m) => on && canvas.current?.sketch({ shapes: [], marks: m.flat() }, 3), () => {});
+    return () => void (on = false);
+  }, [opened, colored, edit.sets, edit.revision]);
   useEffect(() => {
     if (!drawing || !edit.groups) return setGroups([]);
     let on = true;
@@ -865,7 +889,10 @@ export function App() {
     command("taskImport", () => setTool("import"), { names: "gnss csv txt import" }),
     command("taskArea", () => setTool("cadastre"), { names: "parsel alan listesi" }),
     command("taskVolume", () => setTool("volume"), { names: "volume kazi dolgu" }),
-    command("taskExport", () => openSurvey("points"), { names: "koordinat ozet export" }),
+    command("taskExport", () => setDialog("export"), { hint: t("exportHint"), names: "koordinat ozet export disa aktar csv xlsx kml geojson shapefile" }),
+    command("stakeList", () => setDialog("stakeout"), { hint: t("stakeHint"), names: "aplikasyon listesi stakeout" }),
+    command("coords", () => setTool("coords"), { hint: t("coordHint"), on: tool === "coords", names: "koordinat donusum datum geoit dilim epsg transform" }),
+    command("pointGroup", () => setDialog("pointGroup"), { hint: t("pointGroupHint"), names: "nokta grubu kod kot" }),
   ];
   const zoomSelected = () => {
     const ids = editPanel.current?.selected() ?? [];
@@ -1230,7 +1257,7 @@ export function App() {
       null, act("editExplode", "explode", "explode"), act("editJoin", "join", "join"), act("arrayBreak", "seriesBreak", "array dizi coz"),
       null, act("editLock", "lock", "lock kilitle"), act("editUnlock", "unlock", "unlock kilit ac"), command("cleanDrawing", () => setDialog("clean"), { hint: t("cleanHint"), names: "overkill audit temizlik cift nesne" }),
     ] },
-    { title: t("menuCalc"), items: [draw("measure", "dist olc"), draw("area", "area"), draw("azimuth", "semt aci"), draw("identify", "id koordinat"), command("editList", () => editPanel.current?.list(), { hint: t("editListHint"), names: "list liste bilgi" }), null, ...tasks, null, command("roadMenu", openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), command("utilityView", () => setTool("sewer"), { hint: t("utilityViewTitle"), on: tool === "sewer", names: "altyapi atiksu yagmur kanal baca boru sewer" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
+    { title: t("menuCalc"), items: [draw("measure", "dist olc"), draw("area", "area"), draw("azimuth", "semt ters hesap"), draw("angle", "aci dimangular"), draw("around", "hizli olc measuregeom"), draw("identify", "id koordinat"), command("calculator", () => setCalc((v) => !v), { hint: t("calculatorHint"), on: calc, names: "hesap makinesi cal quickcalc" }), command("editList", () => editPanel.current?.list(), { hint: t("editListHint"), names: "list liste bilgi" }), null, ...tasks, null, command("roadMenu", openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), command("utilityView", () => setTool("sewer"), { hint: t("utilityViewTitle"), on: tool === "sewer", names: "altyapi atiksu yagmur kanal baca boru sewer" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
     { title: t("menuModules"), items: [
       command("terrain", () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
       panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"),
@@ -1320,12 +1347,12 @@ export function App() {
       { title: t("menuEdit"), small: true, items: [by("editUndo", "undo"), by("editRedo", "redo"), by("editDelete", "erase"), by("editExplode", "explode"), by("editJoin", "join"), by("editMatch", "brush"), by("editLock", "lock"), by("cleanDrawing", "clean")] },
     ] },
     { id: "map", title: t("tabMap"), groups: [
-      { title: t("groupData"), items: [by("taskImport", "import"), by("taskExport", "export"), by("survey", "survey")] },
+      { title: t("groupData"), items: [by("taskImport", "import"), by("taskExport", "export"), by("coords", "transform"), by("survey", "survey")] },
       { title: t("cadastre"), items: [by("cadastre", "parcel")] },
       { title: t("groupMap"), items: mapCommands },
     ] },
     { id: "calc", title: t("menuCalc"), groups: [
-      { title: t("ribbonMeasure"), items: [by("editMeasure", "measure"), by("editArea", "area"), by("editAzimuth", "azimuth")] },
+      { title: t("ribbonMeasure"), items: [by("editMeasure", "measure"), by("editArea", "area"), by("editAzimuth", "azimuth"), by("editAngle", "azimuth"), by("editAround", "measure"), by("calculator", "volume")] },
       { title: t("groupEarth"), items: [by("taskVolume", "volume"), by("pit", "pit"), by("grading", "grading")] },
       { title: t("groupDesign"), items: [by("roadMenu", "road"), by("utilityView", "pipe")] },
     ] },
@@ -1384,6 +1411,11 @@ export function App() {
       return;
     }
     if (!drawing) return addLog(t("commandClosed"), "error");
+    // "P12 P47": iki nokta arasında semt ve mesafe
+    if (!c && /^\S+\s+\S*\d\S*$/.test(text)) {
+      const plain = () => addLog(t("commandUnknown", text), "error");
+      return void e?.inverse(text).then((ok) => ok || plain(), plain);
+    }
     const later = LATER[text.toLowerCase()];
     if (e?.busy()) setFault((n) => n + 1);
     if (c) return addLog(t("commandDisabled", c.title), "error");
@@ -1413,6 +1445,7 @@ export function App() {
   );
   const close = () => setTool("");
   const plotOn = tool === "plot";
+  const exchanging = { path: project || path, epsg, visible, selection: chosenIds(), shifts: modules.shifts ?? [], onMessage: setMessage, onClose: () => setDialog("") };
   /** arazi çalışmasının sınırı ve karşılaştırması: kübajın başlangıç değerleri */
   const limits = useMemo(() => {
     const w = work ? (JSON.parse(work) as TerrainSettings) : null;
@@ -1459,6 +1492,14 @@ export function App() {
         {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} odd={odd} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => ((layerView.current = ""), setTool("layers"))}
           modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command([`open:${k}`, () => t(k)], () => setTool(k)))} place={{ lat, lon, geoid }} /></Panel>}
         <div className="center">
+        {drawing && (measured || calc) && <div className="floats">
+          {measured && <MeasureBox value={measured} onClose={() => setMeasured(null)} />}
+          {calc && <Calculator picked={picked} onPick={(what) => {
+            calcWant.current = what;
+            setTool("edit");
+            editPanel.current?.choose(what === "distance" ? "azimuth" : "identify");
+          }} onSend={runCommand} onClose={() => (setCalc(false), void (calcWant.current = null))} />}
+        </div>}
         <div className="stage" ref={setStage}>
           <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} panes={panes} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} convert={convert} detail={detail} onView={onView} onCursor={showCursor} onRenderer={setRenderer}
             onDouble={(p) => editPanel.current?.double(p)} onClick={(p, keys, turn) => (editing ? editPanel.current?.click(p, keys, turn) : tool === "plot" ? plotPanel.current?.click(p) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
@@ -1519,7 +1560,16 @@ export function App() {
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
             setContextTab(kind === "parcel");
           }}
-          onStakeout={() => openSurvey("points")} /></Panel>}
+          onMeasured={(m) => {
+            const want = calcWant.current;
+            if (!want || !m) return setMeasured(m);
+            const v = want === "distance" ? m.flat : m.at?.[want === "x" ? 0 : 1];
+            if (v === undefined) return;
+            calcWant.current = null;
+            setPicked((p) => ({ value: String(Number(v.toFixed(6))), count: (p?.count ?? 0) + 1 }));
+            editPanel.current?.choose("select");
+          }}
+          onStakeout={() => setDialog("stakeout")} /></Panel>}
         {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} layers={layers} settings={modules.plot}
           onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} map={map} convert={convert} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
         {drawing && tool === "template" && <TemplateView key={`t${opened}`} revision={`${solved}/${edit.revision}`} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} plot={modules.plot} utility={modules.utility}
@@ -1552,10 +1602,26 @@ export function App() {
         {drawing && tool === "blocks" && <Panel id="tool"><BlockPanel key={`q${opened}`} revision={edit.revision} run={note} selection={chosenIds} layer={layer} rules={modules.codeRules} onRules={changeModule("codeRules")} onClose={close}
           onPick={(p) => bring("insert", { block: p.name, from: p.from ? JSON.stringify(p.from) : "", values: p.tags.length ? JSON.stringify(Object.fromEntries(p.tags.map((g) => [g, ""]))) : "" })} onDrop={(on) => editPanel.current?.drop(on)}
           onTable={(name) => (setListing(name), setDialog("attributes"))} onSaid={(s) => addLog(s, "result")} /></Panel>}
-        {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={() => openSurvey("points")}
+        {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} shifts={modules.shifts ?? []} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={() => openSurvey("points")}
           onDrawn={async (at) => {
             await refresh();
-            canvas.current?.frame(at);
+            if (at.length) canvas.current?.frame(at);
+            else canvas.current?.zoomAll();
+          }} />}
+        {drawing && tool === "coords" && <CoordView key={`o${opened}`} path={project || path} epsg={epsg} systems={systems} shifts={modules.shifts ?? []} onShifts={changeModule("shifts")} onClose={close} onMessage={setMessage}
+          points={async () => {
+            let ids = chosenIds();
+            if (!ids.length) {
+              const r = await editAsk(locale === "tr" ? "tür = nokta" : "type = point", visible, [], null);
+              ids = "ids" in r ? r.ids : [];
+            }
+            const l = await measureJob<{ name: string | null; points: [number, number, number | null][] }[]>({ do: "list", ids, limit: 5000 });
+            return l.filter((o) => o.points.length === 1).map((o, i): NamedPoint => [o.name || String(i + 1), ...o.points[0]]);
+          }}
+          onMoved={async (to) => {
+            changeCrs(to);
+            await refresh();
+            canvas.current?.zoomAll();
           }} />}
         {space && <div className="spacenotice">{notice}</div>}
       </main>
@@ -1587,6 +1653,9 @@ export function App() {
       {dialog === "table" && <TableDialog info={tableInfo} selection={chosenIds()} onClose={() => setDialog("")} onPlace={(v) => (setDialog(""), bring("table", { table: JSON.stringify(v) }))} />}
       {dialog === "attributes" && <AttributesDialog name={listing} revision={edit.revision} run={note} onShow={(ids) => (editPanel.current?.select(ids), void zoomTo(ids))} onClose={() => setDialog("")} onTable={(uses) => (setDialog(""), bring("table", { table: JSON.stringify({ cells: [[""]], data: { of: "attributes" }, uses }) }))}
         onSave={(text, name) => void pickOutput(project || path, name, ["csv", "txt"]).then((p) => (p ? writeText(p, text).then(() => addLog(t("saved", fileName(p)), "result")) : undefined)).catch((e) => addLog(errorText(e), "error"))} />}
+      {dialog === "export" && <ExportDialog {...exchanging} systems={systems} groups={groups} sets={edit.sets} fence={fence} />}
+      {dialog === "stakeout" && <StakeoutDialog {...exchanging} systems={systems} />}
+      {dialog === "pointGroup" && <PointGroupDialog saved={queries} visible={visible} onSaved={changeModule("queries")} onClose={() => setDialog("")} />}
       {dialog === "similar" && <SimilarDialog onClose={() => setDialog("")} onSelect={similar} />}
       {dialog === "group" && <NameDialog title={t("groupMake").replace(/…$/, "")} onClose={() => setDialog("")} onSave={(name) => void runEdit({ cmd: "group", name, ids: editPanel.current?.selected() ?? [] }).catch((e) => addLog(errorText(e), "error"))} />}
       {dialog === "fenceSave" && fence && <NameDialog title={t("fenceSave").replace(/…$/, "")} start={fence.name} onClose={() => setDialog("")} onSave={(name) => {

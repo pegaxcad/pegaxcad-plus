@@ -1,7 +1,7 @@
 //! İki koordinat sistemi arasında iki boyutlu dönüşüm: benzerlik (Helmert, 4 parametre) ve afin (6 parametre).
 
-use crate::{number, P2};
-use pegax_geom::math::{atan2, hypot};
+use crate::{distance, number, P2};
+use pegax_geom::math::{atan2, hypot, pow};
 use serde::Serialize;
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
@@ -38,6 +38,8 @@ pub struct Fitted {
     pub residuals: Vec<P2>,
     /// koordinat başına standart sapma; fazla nokta yoksa yok
     pub s0: Option<f64>,
+    /// çıkarılınca kalanların uyumu anlamlı düzelen nokta: dışlanması önerilir
+    pub suspect: Option<usize>,
 }
 impl Fitted {
     pub fn apply(&self, p: P2) -> P2 {
@@ -46,8 +48,31 @@ impl Fitted {
     }
 }
 
-/// `None`: nokta yetmiyor (2; afinde 3) ya da üst üste (afinde aynı doğruda).
+/// Birer birer çıkarınca kalan noktaların kareler toplamı en çok düşen. Düşüşün rastlantı olma olasılığı, iki koordinat için
+/// F(2, m) dağılımından kapalı biçimde `(kalan / bütün)^(m/2)`'dir; nokta sayısıyla çarpılıp (Bonferroni) yüzde birle
+/// karşılaştırılır. Bir santimetreden küçük uyuşmazlık önerilmez.
+fn suspect(pairs: &[Common], affine: bool, s0: f64) -> Option<usize> {
+    let free = |n: usize| (2 * n) as f64 - if affine { 6.0 } else { 4.0 };
+    let (n, m) = (pairs.len(), free(pairs.len() - 1));
+    let all = s0 * s0 * free(n);
+    let without = |i: usize| {
+        let rest: Vec<Common> = pairs.iter().enumerate().filter(|(k, _)| *k != i).map(|(_, p)| p.clone()).collect();
+        let f = solve(&rest, affine)?;
+        Some((i, f.s0? * f.s0? * m, distance(f.apply(pairs[i].from), pairs[i].to)))
+    };
+    let (i, rest, off) = (0..n).filter_map(without).min_by(|a, b| a.1.total_cmp(&b.1))?;
+    let chance = pow(rest / all, m / 2.0) * n as f64;
+    (off > 0.01 && chance < 0.01).then_some(i)
+}
+
 pub fn fit(pairs: &[Common], affine: bool) -> Option<Fitted> {
+    let mut f = solve(pairs, affine)?;
+    f.suspect = f.s0.and_then(|s| suspect(pairs, affine, s));
+    Some(f)
+}
+
+/// `None`: nokta yetmiyor (2; afinde 3) ya da üst üste (afinde aynı doğruda).
+fn solve(pairs: &[Common], affine: bool) -> Option<Fitted> {
     let n = pairs.len() as f64;
     if pairs.len() < if affine { 3 } else { 2 } {
         return None;
@@ -98,5 +123,6 @@ pub fn fit(pairs: &[Common], affine: bool) -> Option<Fitted> {
         turn: atan2(-r[1][0], r[0][0]),
         residuals,
         s0: (free > 0.0).then(|| (square / free).sqrt()),
+        suspect: None,
     })
 }

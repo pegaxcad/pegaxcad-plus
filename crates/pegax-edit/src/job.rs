@@ -167,6 +167,17 @@ pub enum Job {
     SetTables {
         tables: Tables,
     },
+    /// çizimin ölçeği, 1:N
+    Scale {
+        to: f64,
+    },
+    /// yazı ve bloğun boyunu kâğıda (mm) bağlar ya da çözer
+    Paper {
+        ids: Vec<u32>,
+        #[serde(default)]
+        mm: Option<f64>,
+        on: bool,
+    },
     LabelAll {
         style: String,
         #[serde(default)]
@@ -646,6 +657,11 @@ impl Editor {
                 let n = self.set_tables(tables)?;
                 (vec![], json!({"count": n}), Some("styles"))
             }
+            Job::Scale { to } => {
+                let n = self.set_scale(to)?;
+                (vec![], json!({"count": n}), Some("styles"))
+            }
+            Job::Paper { ids, mm, on } => (self.set_paper(&ids, mm, on)?, none, Some("props")),
             Job::LabelAll { style, ids, visible } => {
                 let made = self.label_all(&style, &ids, &visible)?;
                 let n = made.len();

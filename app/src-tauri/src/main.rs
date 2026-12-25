@@ -50,6 +50,7 @@ impl From<pegax_io::Error> for CommandError {
             LandXml(pegax_landxml::Error::NotLandXml) => ("not_landxml", String::new()),
             LandXml(pegax_landxml::Error::Truncated) => ("landxml_truncated", String::new()),
             LandXml(pegax_landxml::Error::Corrupt(at, why)) => ("landxml_corrupt", format!("{at}: {why}")),
+            Exchange(e) => ("exchange", e.to_string()),
         };
         CommandError { code, detail }
     }

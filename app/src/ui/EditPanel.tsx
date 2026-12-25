@@ -3,12 +3,13 @@ import { createPortal } from "react-dom";
 import { formatCount, formatExact, formatNumber, locale, parseNumber, t, type MessageKey } from "../i18n";
 import {
   crsPoints, CORE_SNAPS, editAll, editChoose, editClip, editClipOutline, editFenced, editFenceOf, editFencePreview, editGlow, editHeirs, editInfo, editNamed, editNarrow, editOutline, editSnap, editSnaps, editStation, editWindow, editWithGroups, errorText, exportFence, terrainHeights,
-  noteAsk, type BlockFrom, type NoteJob, type NoteOf, type Para, type Seat, type TableData, type Tables,
+  measureJob, noteAsk, survey, type AreaPart, type Leg, type BlockFrom, type NoteJob, type NoteOf, type Para, type Seat, type TableData, type Tables,
   editGrips, editPatterns, editSeriesOf, editTrial, TRAITS,
   type Angles, type ArraySpec, type Candidate, type FillStyle, type Grip, type PlineOp, type Trait, type Trial, type Change, type EditState, type FenceShape, type Info, type P2, type SavedFence, type Shape, type Snap, type SnapKind, type Under,
 } from "./api";
 import { AccuBox, type BoxHandle } from "./AccuBox";
 import { clips, handlesOf, outlineOf, reshape } from "./fence";
+import type { Measured, Nearby } from "./MeasureBox";
 import { NoteEditor } from "./NoteEditor";
 import { NoteFields, NotePart } from "./NoteParts";
 import { ObjectDialog } from "./ObjectDialog";
@@ -22,7 +23,7 @@ import { theme } from "./theme";
 import { projector } from "../drawing/view";
 import { promptText, type Again, type Line, type Prompt } from "./CommandLine";
 import { BOXED, CORNERS, DIM_KINDS, DRAWS, FORM, LETTERS, MEASURES, NOTES, ON_OBJECT, ON_SELECTION, OPTIONS, PATHS, shapeOf, SWITCHES, THEN_POINT, WAYS, type Form, type OptionId, type Tool } from "./tools";
-import { arc3, area, azimuth, circle, ngon, distance, flatten, nextName, ortho, parseAddress, parseAngle, parseInput, parseLock, polar, tangentBulge, toGrid, type Vertex } from "./draft";
+import { arc3, area, azimuth, circle, lineAngle, ngon, distance, flatten, nextName, ortho, parseAddress, parseAngle, parseInput, parseLock, polar, tangentBulge, toGrid, turnAt, type Vertex } from "./draft";
 
 type Point = { x: number; y: number };
 export interface EditHandle {
@@ -70,6 +71,8 @@ export interface EditHandle {
   atGrip(k: number, what: GripAct): void;
   list(): void;
   clip(cut: boolean): void;
+  /** `P12 P47`: iki nokta arasında semt ve mesafe; başka bir yazıysa yanlış. */
+  inverse(text: string): Promise<boolean>;
   /** Bekleyen işler bitince. */
   settle(): Promise<unknown>;
   /** Makronun bir adımını yineler. */
@@ -163,6 +166,8 @@ interface Props {
   onSelected(kind: Selected, count: number): void;
   /** nokta aplikasyonu */
   onStakeout(): void;
+  /** ölçme sonucu; null: hızlı ölçte imleç boşta */
+  onMeasured(m: Measured | null): void;
   /** Değişikliği uygular, ekranı yeniler; olmazsa hata atar. */
   run(c: Change): Promise<EditState>;
 }
@@ -252,7 +257,7 @@ function insideOf(p: P2[]): P2 {
 /** Nokta alınınca çözülenler. */
 const LOOSENED = { track: null, acquired: [] as Acquired[], lock: FREE, tentative: null, snaps: [] as Snap[], snapKey: "", snapAt: 0 };
 
-export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
+export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -334,6 +339,12 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     picked: [] as number[][],
     previous: [] as number[],
     drawn: [] as number[],
+    /** ölçülen alanın bitmiş parçaları; süren parça çıkarılacak mı */
+    sums: [] as (AreaPart & { shape: P2[][] })[],
+    minus: false,
+    /** hızlı ölçün son sonucu ve süren sorgusu */
+    nearby: null as Nearby | null,
+    around: false,
     /** yakalama adayları ve Tab ile geçileni */
     snaps: [] as Snap[],
     snapAt: 0,
@@ -479,8 +490,13 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         case "polygon": return [n ? "askNext" : "askStart", n > 2 ? ["arc", "close", "undo"] : n ? ["arc", "undo"] : []];
         case "measure":
         case "fencePolygon":
-        case "fenceLine":
-        case "area": return [n ? "askNext" : "askStart", n ? ["undo"] : []];
+        case "fenceLine": return [n ? "askNext" : "askStart", n ? ["undo"] : []];
+        case "area": {
+          const signs: OptionId[] = n > 2 || c.sums.length ? ["plus", "minus"] : [];
+          return wayOf() === "object" ? [c.minus ? "askAreaMinus" : "askAreaObject", [...signs, "corners"]] : [n ? "askNext" : c.minus ? "askAreaMinusStart" : "askStart", n ? [...signs, "undo"] : [...signs, ...ways]];
+        }
+        case "angle": return wayOf() === "lines" ? [(["askLine1", "askLine1", "askLine2", "askLine2"] as const)[n], n ? [] : ways] : [n > 1 ? "askSecondArm" : n ? "askFirstArm" : "askApex", n ? ["undo"] : ways];
+        case "around": return ["askAround", []];
         case "azimuth": return [n ? "askEnd" : "askStart", []];
         case "fenceRect":
         case "rect": return [n > 1 ? "askSide" : n ? (isOn("turned") ? "askEnd" : "askOpposite") : "askCorner", c.tool === "rect" ? switches : []];
@@ -781,6 +797,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         else if (v.length) line([[v.at(-1)![0], v.at(-1)![1]], p], LOOSE, { dashed: true });
         const from = last();
         if (from && c.tool !== "text") measure = `${formatNumber(distance(from, p), 3)} m · ${formatAngle(azimuth(from, p))}`;
+        if (c.tool === "angle" && v.length > 1 && wayOf() !== "lines") measure = formatAngle(turnAt([v[0][0], v[0][1]], [v[1][0], v[1][1]], p));
         if ((c.tool === "measure" || c.tool === "area") && v.length > 1) {
           const all = flatten([...v, q]);
           let total = 0;
@@ -789,6 +806,22 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         }
       }
       for (const x of v) s.marks.push({ at: [x[0], x[1]], color: DRAFT });
+      for (const a of c.sums) for (const l of a.shape) line(l, a.minus ? theme("bad") : DRAFT, { closed: true, fill: `${a.minus ? theme("bad") : DRAFT}22` });
+      if (c.tool === "around" && c.nearby) {
+        const n = c.nearby;
+        const word = (at: P2, label: string) => s.marks.push({ at, color: SNAP, label, plain: true, mono: true });
+        n.sides.forEach((d, i) => {
+          if (d === null) return;
+          const to: P2 = [n.at[0] + [1, 0, -1, 0][i] * d, n.at[1] + [0, 1, 0, -1][i] * d];
+          line([n.at, to], SNAP, { dashed: true, width: 1 });
+          word([(n.at[0] + to[0]) / 2, (n.at[1] + to[1]) / 2], `${formatNumber(d, 3)}`);
+        });
+        if (n.near) {
+          line([n.at, n.near.at], DRAFT);
+          measure = `⊥ ${formatNumber(n.near.distance, 3)} m · ${t("editLength")} ${formatNumber(n.near.length, 3)} m`;
+        }
+        if (n.area !== null) measure += ` · ${t("editArea")} ${formatNumber(n.area, 2)} m²`;
+      }
       if (c.parts) {
         for (const l of c.parts.rest) line(l, theme("faint"), { width: 1 });
         for (const l of c.parts.parts) line(l, FENCE);
@@ -1194,7 +1227,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const reset = () => {
     canvas.current?.hover(null);
     clearTimeout(c.dwell.timer);
-    Object.assign(c, { points: [], first: null, second: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false, ...LOOSENED, axis: null, under: [], ties: 0, lockedLayer: "", corner: null, preview: null, fenceGrip: -1, parts: null, confirm: null, cut: null, area2: null, gaps: [], placing: false, series: null, gripWay: "stretch", trial: null, asking: "", edge: null });
+    Object.assign(c, { points: [], first: null, second: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false, ...LOOSENED, axis: null, under: [], ties: 0, lockedLayer: "", corner: null, preview: null, fenceGrip: -1, parts: null, confirm: null, cut: null, area2: null, gaps: [], sums: [], minus: false, nearby: null, placing: false, series: null, gripWay: "stretch", trial: null, asking: "", edge: null });
     setEdge(null);
     showTrial(null);
     c.dwell = { key: "", timer: 0 };
@@ -1220,6 +1253,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     if (next === "stretch") c.ready = false;
     if (next === "dim" && (c.single?.note?.shape.kind === "linear" || c.single?.note?.shape.kind === "aligned")) c.based = c.ids[0];
     if (next === "array") void loadSeries();
+    // eski sonuç yeni ölçünün yerini kapatmasın
+    if (MEASURES.includes(next)) onMeasured(null);
     if (next === "hatch" && c.ids.length) void hatchSelection();
     if (next === "arc") void findTail();
     if (next !== "select") onLog(`${t(key(next)).toLocaleUpperCase(locale)} › ${t(ON_SELECTION.includes(next) && !c.ready ? "editSelectFirst" : (`${key(next)}Hint` as MessageKey))}`, undefined, { command: key(next) });
@@ -1233,6 +1268,114 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     if (!s) return onLog(t("areaMany", formatNumber(info.area, 2), formatCount(info.count)), "result");
     const [area, length] = [formatNumber(info.area, 2), formatNumber(info.length ?? 0, 2)];
     onLog(s.curved ? t("areaCurved", area, length) : t("areaResult", area, length, formatCount(s.vertices.length)), "result");
+  };
+  const ringOf = (v: readonly Vertex[]) => v.map((q): [number, number, number] => [q[0], q[1], q[3]]);
+  /** Süren alanı parçalara katar. */
+  const keepPart = () => {
+    if (c.points.length > 2) c.sums = [...c.sums, { ring: ringOf(c.points), minus: c.minus, shape: [flatten(c.points, true)] }];
+    [c.points, c.curved] = [[], false];
+  };
+  const both = (grad: number) => `${formatNumber(grad, 4)} g · ${formatNumber(grad * 0.9, 4)}°`;
+  /** Kırık çizgi: kenar kenar ve toplam; kotlar yakalanan nesneden ya da yüzeyden. */
+  const measuredPath = async (points: [number, number, number | null][], title = t("editMeasure")) => {
+    const r = await measureJob<{ legs: Leg[]; flat: number; slope: number | null }>({ do: "path", points }).catch(() => null);
+    if (!r?.legs.length) return;
+    const m = (v: number | null, d = 3) => (v === null ? "–" : `${formatNumber(v, d)} m`);
+    const one = r.legs.length === 1 ? r.legs[0] : null;
+    onMeasured({
+      title,
+      flat: r.flat,
+      rows: [[t("measureFlat"), m(r.flat)], [t("measureSlope"), m(r.slope)], ...(one ? ([["ΔE", m(one.de)], ["ΔN", m(one.dn)], ["ΔZ", m(one.dz)], [t("measureAzimuth"), both(one.azimuth)], [t("measureGrade"), one.grade === null ? "–" : `%${formatNumber(one.grade, 2)}`]] as [string, string][]) : [])],
+      ...(one ? {} : { table: { head: ["#", t("measureFlat"), t("measureAzimuth"), "ΔZ"], rows: r.legs.map((l, i) => [String(i + 1), formatNumber(l.flat, 3), formatNumber(l.azimuth, 4), l.dz === null ? "–" : formatNumber(l.dz, 3)]) } }),
+      write: () => void (async () => {
+        // yakalanan köşelere bağlı ölçüler; hepsi tek adımdır
+        const from = c.revision;
+        const legs = points.slice(1).map((q, i) => [points[i], q]).slice(0, EDGES);
+        for (const [a, b] of legs) {
+          const l = Math.hypot(b[0] - a[0], b[1] - a[1]);
+          const off = numberOf("height") * 2;
+          await act({ cmd: "note", job: { op: "dim", kind: "aligned", picks: [{ p: [a[0], a[1]] }, { p: [b[0], b[1]] }], place: [(a[0] + b[0]) / 2 - ((b[1] - a[1]) * off) / l, (a[1] + b[1]) / 2 + ((b[0] - a[0]) * off) / l], layer: c.layer } }, "keep");
+        }
+        if (legs.length > 1) await act({ cmd: "merge", from, done: { cmd: "note", count: legs.length, value: null, name: null } }, "keep");
+      })(),
+    });
+  };
+  /** Alan: düzlemde ve elipsoitte. */
+  const measuredArea = async (sums: readonly (AreaPart & { shape: P2[][] })[]) => {
+    const parts = sums.map(({ ring, ids, minus }) => ({ ring, ids, minus }));
+    const r = await measureJob<{ area: number; perimeter: number; ellipsoid: number | null; count: number }>({ do: "area", parts, crs: c.epsg }).catch((e) => (setNote(errorText(e)), null));
+    if (!r) return;
+    if (sums.length > 1) onLog(t("areaSum", formatNumber(r.area, 2), formatCount(r.count)), "result");
+    const ids = sums.flatMap((a) => (a.minus ? [] : (a.ids ?? [])));
+    const bound = ids.length > 0 && ids.length === sums.length;
+    const first = sums.find((a) => a.ring)?.ring;
+    onMeasured({
+      title: t("editArea"),
+      rows: [[t("measurePlane"), `${formatNumber(r.area, 3)} m²`], [t("measureEllipsoid"), r.ellipsoid === null ? "–" : `${formatNumber(r.ellipsoid, 3)} m²`], [t("measureRound"), `${formatNumber(r.perimeter, 3)} m`], ...(r.count > 1 ? ([[t("measureParts"), formatCount(r.count)]] as [string, string][]) : [])],
+      write: () => {
+        const [height, digits] = [parseNumber(c.form.height) ?? 2, Math.round(numberOf("digits"))];
+        if (bound) return void act({ cmd: "label", ids, area: true, height, digits, layer: c.layer, linked: true }, "keep");
+        if (!first) return;
+        const at = insideOf(first.map(([x, y]): P2 => [x, y]));
+        void act({ cmd: "note", job: { op: "line", p: at, height, rot: 0, text: `${formatNumber(r.area, digits)} m²`, align: [1, 2], style: null, layer: c.layer } }, "keep");
+      },
+    });
+  };
+  /** Yerin koordinatı, yüzey kotu, coğrafi konumu ve en yakın nokta. */
+  const identified = async (p: P2, level: number | null) => {
+    const r = await measureJob<{ z: number | null; geo: P2 | null; near: { name: string; distance: number } | null; scale: number | null }>({ do: "at", at: p, crs: c.epsg, visible: c.visible }).catch(() => null);
+    if (!r) return;
+    const d = settings().digits;
+    if (r.near) onLog(t("identifyNear", r.near.name, formatNumber(r.near.distance, 3)), "result");
+    onMeasured({
+      title: t("editIdentify"),
+      at: p,
+      rows: [[t("east"), formatNumber(p[0], d)], [t("north"), formatNumber(p[1], d)], ["Z", level === null ? "–" : `${formatNumber(level, 3)} m`], [t("identifySurface"), r.z === null ? "–" : `${formatNumber(r.z, 3)} m`],
+        ...(r.geo ? ([[t("latitude"), `${formatNumber(r.geo[0], 8)}°`], [t("longitude"), `${formatNumber(r.geo[1], 8)}°`]] as [string, string][]) : []),
+        [t("identifyNearest"), r.near ? `${r.near.name} · ${formatNumber(r.near.distance, 3)} m` : "–"], ...(r.scale === null ? [] : ([[t("identifyScale"), formatNumber(r.scale, 8)]] as [string, string][]))],
+    });
+  };
+  /** Adı verilen iki nokta arasında semt ve mesafe; başka bir yazıysa yanlış. */
+  const inverse = async (s: string): Promise<boolean> => {
+    const names = s.trim().split(/\s+/);
+    if (names.length !== 2 || names.some((n) => !/\d/.test(n))) return false;
+    const r = await measureJob<{ from: string; to: string; azimuth: number; distance: number; at: [P2, P2]; dz: number | null }>({ do: "inverse", from: names[0], to: names[1] }).catch(() => null);
+    if (!r) return false;
+    onLog(t("inverseResult", r.from, r.to, formatNumber(r.distance, 3), formatAngle(r.azimuth)), "result");
+    const z = await Promise.all(names.map((n) => editNamed(n).then((q) => q[2] || null, () => null)));
+    void measuredPath([[...r.at[0], z[0]], [...r.at[1], z[1]]], `${r.from} → ${r.to}`);
+    return true;
+  };
+  /** Seçilenlerin geometri dökümü; panoya kopyalanır. */
+  const listed = async (ids: number[]) => {
+    const l = await measureJob<{ type: string; layer: string; points: [number, number, number | null][]; name: string | null; text: string | null; length: number | null; area: number | null }[]>({ do: "list", ids, limit: 200 }).catch(() => null);
+    if (!l?.length) return;
+    const d = settings().digits;
+    const many = l.length > 1;
+    onMeasured({
+      title: t("editList"),
+      rows: [[t("listObjects"), formatCount(ids.length)], ...(many ? [] : ([[t("editLayerOf"), l[0].layer], ...(l[0].name ? [[t("importNo"), l[0].name]] : []), ...(l[0].length === null ? [] : [[t("editLength"), `${formatNumber(l[0].length, 3)} m`]]), ...(l[0].area === null ? [] : [[t("editArea"), `${formatNumber(l[0].area, 3)} m²`]])] as [string, string][]))],
+      table: { head: ["#", ...(many ? [t("editLayerOf")] : []), t("east"), t("north"), "Z"], rows: l.flatMap((o, i) => o.points.map((p, k) => [many ? `${i + 1}.${k + 1}` : String(k + 1), ...(many ? [o.layer] : []), formatNumber(p[0], d), formatNumber(p[1], d), p[2] === null ? "–" : formatNumber(p[2], d)])) },
+    });
+  };
+  /** Hızlı ölç: imleç yürüdükçe, aynı anda tek istek. */
+  const lookAround = async () => {
+    if (c.around) return;
+    c.around = true;
+    try {
+      for (;;) {
+        const [at, tool] = [c.at, c.tool];
+        if (!at || tool !== "around") return void (c.nearby = null);
+        const reach = Math.max(20, 400 * canvas.current!.pixel());
+        const r = await measureJob<Omit<Nearby, "at">>({ do: "around", at, reach, visible: c.visible }).catch(() => null);
+        if (!c.live || c.tool !== "around") return;
+        c.nearby = r && { ...r, at };
+        paint();
+        if (c.at === at) return;
+      }
+    } finally {
+      c.around = false;
+    }
   };
   /** `keep`: önceki seçim geçmişe yazılır. */
   const select = async (next: number[], keep = true) => {
@@ -1340,12 +1483,43 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
           const a = at(0);
           c.points = [];
           onLog(t("measureResult", formatNumber(distance(a, p), 3), formatAngle(azimuth(a, p))), "result");
+          void measuredPath([[...a, v[0][2] || null], [...p, known]]);
         }
+        break;
+      }
+      case "angle": {
+        const b = v.at(-1);
+        if (b && b[0] === q[0] && b[1] === q[1]) return;
+        v.push(q);
+        const two = wayOf() === "lines";
+        if (v.length < (two ? 4 : 3)) break;
+        const [o, a, d, e] = [at(0), at(1), at(2), two ? at(3) : at(2)];
+        // iki doğrunun açısı yönsüzdür: küçüğü
+        const g = two ? lineAngle(o, a, d, e) : turnAt(o, a, d);
+        c.points = [];
+        const [own, rest] = [`${formatNumber(c.angles.unit === "grad" ? g : g * 0.9, 4)}${c.angles.unit === "grad" ? " g" : "°"}`, two ? 200 - g : 400 - g];
+        onLog(t("angleResult", own, c.angles.unit === "grad" ? `${formatNumber(g * 0.9, 4)}°` : `${formatNumber(g, 4)} g`), "result");
+        onMeasured({
+          title: t("editAngle"),
+          rows: [[t("measureAngle"), `${formatNumber(g, 4)} g`], [t("measureDegrees"), `${formatNumber(g * 0.9, 4)}°`], [t(two ? "measureSupplement" : "measureRest"), `${formatNumber(rest, 4)} g`]],
+          write: two ? undefined : () => {
+            const m = [0, 1].map((k) => (a[k] + d[k]) / 2) as P2;
+            void act({ cmd: "note", job: { op: "dim", kind: "angle", picks: [{ p: o }, { p: a }, { p: d }], place: m, layer: c.layer } }, "keep");
+          },
+        });
+        break;
+      }
+      case "around": {
+        const n = c.nearby;
+        if (!n) break;
+        const m = (d: number | null) => (d === null ? "–" : `${formatNumber(d, 3)} m`);
+        onMeasured({ title: t("editAround"), rows: [["→", m(n.sides[0])], ["↑", m(n.sides[1])], ["←", m(n.sides[2])], ["↓", m(n.sides[3])], [t("aroundNear"), m(n.near?.distance ?? null)], [t("editLength"), m(n.near?.length ?? null)], [t("editArea"), n.area === null ? "–" : `${formatNumber(n.area, 2)} m²`]] });
         break;
       }
       case "identify": {
         const level = known ?? (await terrainHeights([p]).catch(() => [null]))[0] ?? (c.snap ? c.snap.z : null);
         onLog(t("identifyResult", formatNumber(p[0], settings().digits), formatNumber(p[1], settings().digits), level === null ? "–" : formatNumber(level, 3)), "result");
+        void identified(p, level);
         break;
       }
       case "paste": {
@@ -1394,6 +1568,13 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       }
       case "point": {
         const { name, code } = c.form;
+        // numara projede tekildir
+        const used = name.trim() ? await survey<{ taken: boolean; next: string }>({ do: "name", name }).catch(() => null) : null;
+        if (used?.taken) {
+          setForm((f) => ({ ...f, name: used.next }));
+          c.form = { ...c.form, name: used.next };
+          return setNote(t("pointTaken", name.trim(), used.next));
+        }
         if (await add({ kind: "point", p: [p[0], p[1], h], name, code })) setForm((f) => ({ ...f, name: nextName(name) }));
         break;
       }
@@ -1658,7 +1839,12 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     }
     if ((c.tool === "polygon" || c.tool === "fencePolygon") && points.length > 2) return close();
     if (c.tool === "fenceLine" && points.length > 1) return setFence({ kind: "line", points: points.map(([x, y, , b]) => [x, y, b]) });
-    if ((c.tool === "area" || c.tool === "measure") && points.length > 1) {
+    if (c.tool === "area" && c.sums.length) {
+      keepPart();
+      void measuredArea(c.sums);
+    } else if ((c.tool === "area" || c.tool === "measure") && points.length > 1) {
+      if (c.tool === "measure") void measuredPath(flatten(points).map((q, i): [number, number, number | null] => [q[0], q[1], !i ? points[0][2] || null : i === flatten(points).length - 1 ? points.at(-1)![2] || null : null]));
+      else if (points.length > 2) void measuredArea([{ ring: ringOf(points), shape: [] }]);
       const all = flatten(points, c.tool === "area");
       let total = 0;
       for (let i = 1; i < all.length; i++) total += distance(all[i - 1], all[i]);
@@ -1701,7 +1887,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       v.pop();
       if (v.length) v[v.length - 1][3] = 0;
       else c.curved = false;
-    } else return false;
+    } else if (c.sums.length) c.sums = c.sums.slice(0, -1);
+    else return false;
     paint();
     return true;
   };
@@ -1751,6 +1938,14 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       case "pin":
         c.first = { id, at: p, shape: await editOutline([id]) };
         return paint();
+      case "area": {
+        if (c.sums.some((a) => a.ids?.includes(id))) return setNote(t("areaTwice"));
+        // kapalı değilse çekirdek söyler
+        const bad = await measureJob({ do: "area", parts: [{ ids: [id] }], crs: 0 }).then(() => "", errorText);
+        if (bad) return setNote(bad);
+        c.sums = [...c.sums, { ids: [id], minus: c.minus, shape: await editOutline([id]) }];
+        return paint();
+      }
       case "dim":
         if (wayIs("baseline", "chain")) {
           const { note } = await noteAsk<NoteOf>({ op: "of", id });
@@ -1954,6 +2149,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const enter = async (s: string): Promise<unknown> => {
     const from = last();
     if (!s) return finish();
+    if (c.tool === "azimuth" && !c.points.length && (await inverse(s))) return choose("select");
     const point = wants() === "point";
     const turned = point ? parseLock(s) : null;
     if (turned !== null) {
@@ -2061,10 +2257,14 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     else if (c.tool === "pline") onPline(id);
     else if (o.id === "close") close();
     else if (o.id === "undo") back();
-    else if (o.id === "arc" && c.tool !== "ellipse") c.curved = !c.curved;
+    else if (o.id === "plus" || o.id === "minus") {
+      keepPart();
+      c.minus = o.id === "minus";
+    } else if (o.id === "arc" && c.tool !== "ellipse") c.curved = !c.curved;
     else if (o.id === "toTrim" || o.id === "toExtend") choose(o.id === "toTrim" ? "trim" : "extend");
     else if (o.id === "origin") c.placing = !c.placing;
     else if (WAYS[c.tool]?.includes(o.id as OptionId)) {
+      if (c.tool === "area") keepPart();
       c.way[c.tool] = o.id as OptionId;
       [c.points, c.first, c.second] = [[], null, null];
       if (o.id === "tangent") void findTail().then(() => c.tail || setNote(t("arcNoTail")));
@@ -2104,6 +2304,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       if (!p) [c.snap, c.track] = [null, null];
       paint();
       if (c.corner) void preview();
+      if (c.tool === "around") void lookAround();
       void seek();
     },
     click: (p, keys, turn) => then(() => click(p, keys, turn)),
@@ -2126,7 +2327,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     },
     finish: () => void (clicks.current = clicks.current.then(finish)),
     choose(next) {
-      if (next === "area" && info?.area != null && ids.length) return report(info);
+      if (next === "area" && info?.area != null && ids.length) return void measuredArea(ids.map((id) => ({ ids: [id], shape: [] }))), report(info);
       choose(next);
       // önce seçilen çizgi ötelenir
       if (next === "offset" && c.ids.length === 1 && c.outline.length === 1) c.first = { id: c.ids[0], at: c.outline[0][0], shape: c.outline };
@@ -2157,6 +2358,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     },
     enter: (s) => void (clicks.current = clicks.current.then(() => enter(s)).catch((e) => setNote(errorText(e)))),
     option,
+    inverse,
     back: () => void (clicks.current = clicks.current.then(back)),
     cancel: () => void (clicks.current = clicks.current.then(cancel)),
     busy: () => c.open && (c.tool !== "select" || c.grip >= 0 || c.fenceGrip >= 0 || !!c.confirm || !!c.corner),
@@ -2193,6 +2395,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     list() {
       const i = c.info;
       if (!i?.count) return setNote(t("editSelectFirst"));
+      void listed(c.ids);
       onLog([i.single ? titleOf(i.single, i.layer) : Object.entries(i.kinds).map(([k, n]) => `${t(`kind_${k}` as MessageKey)}: ${formatCount(n)}`).join(", "), `${t("editLayerOf")}: ${i.layer ?? t("editMixed")}`].join(" · "), "result");
       report(i);
       const d = settings().digits;
@@ -2446,7 +2649,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
               {tool === "point" && field("name", t("editName"), () => true)}
               {tool === "point" && field("code", t("editCode"), () => true)}
               {tool === "text" && field("height", t("editHeight"), positive)}
-              {tool === "text" && field("angle", t("editAngle"), (s) => !Number.isNaN(parseAngle(s || "0")))}
+              {tool === "text" && field("angle", t("textAngle"), (s) => !Number.isNaN(parseAngle(s || "0")))}
             </div>
           )}
           {chips.length > 0 && <div className="chips" role="group" aria-label={t("toolWays")}>{chips.map(({ k, on }) => <button key={k} data-command={`option:${k}`} aria-pressed={on} onClick={() => on && WAYS[tool]?.includes(k) ? undefined : applyOption(k)}>{t(`option_${k}`)}</button>)}</div>}

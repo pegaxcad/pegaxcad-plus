@@ -350,7 +350,12 @@ export function SurveyPanel({ open, onClose, goto, canvas, path, epsg, visible, 
                 <dt>{t("surveyFitTurn")}</dt><dd>{formatNumber((fit.fit.turn * 200) / Math.PI, 5)}</dd>
                 <dt>{t("surveyFitQuality")}</dt><dd>{fit.fit.s0 === null ? "–" : mm(fit.fit.s0)}</dd>
               </dl>
-              <Table head={[t("surveyPoint"), "vY (mm)", "vX (mm)"]} rows={fit.fit.residuals.map((r, i) => [fit.names[i], mm(r[0]), mm(r[1])])} />
+              <Table head={[t("surveyPoint"), "vY (mm)", "vX (mm)"]} rows={fit.fit.residuals.map((r, i) => [fit.names[i], mm(r[0]), mm(r[1])])} warn={(i) => i === fit.fit!.suspect} />
+              {fit.fit.suspect !== null && <p className="warn" role="alert">{t("surveySuspect", fit.names[fit.fit.suspect])} <button onClick={() => {
+                // satır silinmez, açıklamaya çevrilir
+                const name = fit.names[fit.fit!.suspect!];
+                set({ pairs: s.pairs.split("\n").map((l) => (l.trim().split(/[\s;]+/)[0] === name ? `# ${l.trim()}` : l)).join("\n") });
+              }}>{t("surveyExclude")}</button></p>}
               <div className="tools">
                 <button className="wide" disabled={busy} title={t("surveyApplyTitle")} onClick={() => act(async () => {
                   const r = await survey<SurveyDrawn>({ do: "apply", settings: s, visible });

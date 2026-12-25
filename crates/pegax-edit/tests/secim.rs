@@ -624,3 +624,20 @@ fn points_named_by_the_text_beside() {
         call(&mut e, json!({"cmd": "named", "name": "P9"})).is_err() && call(&mut e, json!({"cmd": "named", "name": "921.50"})).is_err()
     );
 }
+
+/// Nokta grubunun kuralı: numara aralığı, numaranın sondaki sayısına bakar.
+#[test]
+fn point_numbers_have_a_range() {
+    let mut e = new();
+    for name in ["P9", "P10", "P25", "B-30", "RS", "26A"] {
+        add(&mut e, "N", json!({ "kind": "point", "p": [1, 2, 3], "name": name }));
+    }
+    let mut ask = |text: &str| {
+        let q = pegax_edit::Query::parse(text).unwrap();
+        let ids = e.ask(&q, &Default::default(), &[]).unwrap();
+        ids.iter().map(|i| e.entity(*i).unwrap().s[0].clone().unwrap()).collect::<Vec<_>>()
+    };
+    assert_eq!(ask("no arasında 10 30"), ["P10", "P25", "B-30"]);
+    assert_eq!(ask("tür = nokta ve no < 10"), ["P9"]);
+    assert_eq!(ask("no = P25"), ["P25"]);
+}

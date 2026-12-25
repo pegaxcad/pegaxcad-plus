@@ -735,6 +735,8 @@ pub struct Document {
     pub notes: Vec<Note>,
     /// her katmanın üçgenleri ayrı bir yüzeydir (LandXML); birlikte tek zemin sayılmaz
     pub separate_surfaces: bool,
+    /// dosyada yazan ya da konumundan bulunan sistem (EPSG)
+    pub system: Option<i32>,
     /// hakemin bildiği hal ([`Document::reduce`]): genişlik çizilmez, eğri ve elips kırık olarak kaydedilir
     pub reduced: bool,
 }
@@ -766,6 +768,7 @@ impl Default for Document {
             unread: 0,
             notes: vec![],
             separate_surfaces: false,
+            system: None,
             reduced: false,
         }
     }

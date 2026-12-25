@@ -10,6 +10,7 @@
 
 mod canonical;
 mod compare;
+mod kml;
 mod koordinat;
 mod landxml;
 mod records;
@@ -38,6 +39,7 @@ fn main() -> ExitCode {
             Some("--koordinat") => Some(koordinat::compare(file)),
             Some("--landxml") => Some(landxml::compare(file).map_err(|e| e.to_string())),
             Some("--yol") => Some(yol::compare(file)),
+            Some("--kml") => Some(kml::compare(file, inputs)),
             Some("--yuzey") => Some(yuzey::compare(file, inputs)),
             _ => None,
         };
@@ -142,6 +144,11 @@ fn check(refs: &Path, data: &Path, name: &str) -> bool {
                 }
             };
         }
+        let saved = save::compare_dxf(&path, &refs.join(format!("{source}.r2000.dxf")));
+        match &saved {
+            Ok((n, len)) => println!("✓ {source}.r2000.dxf: kayıt bayt bayt aynı ({len} bayt, {n} nesne)"),
+            Err(e) => println!("✗ {source}.r2000.dxf: kayıt farklı: {e}"),
+        }
         return match save::compare(&path, &refs.join(name)) {
             Ok((s, len)) => {
                 println!(
@@ -150,7 +157,7 @@ fn check(refs: &Path, data: &Path, name: &str) -> bool {
                     s.dropped,
                     t.elapsed().as_millis()
                 );
-                true
+                saved.is_ok()
             }
             Err(e) => {
                 println!("✗ {name}: kayıt farklı: {e}");

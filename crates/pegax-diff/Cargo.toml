@@ -26,3 +26,4 @@ pegax-dwg.workspace = true
 pegax-ncz.workspace = true
 pegax-dxf.workspace = true
 pegax-io.workspace = true
+pegax-exchange.workspace = true

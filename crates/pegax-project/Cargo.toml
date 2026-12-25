@@ -18,6 +18,7 @@ pegax-pipe.workspace = true
 pegax-calc.workspace = true
 pegax-crs.workspace = true
 pegax-edit.workspace = true
+pegax-exchange.workspace = true
 pegax-geoid.workspace = true
 pegax-geom.workspace = true
 pegax-io.workspace = true

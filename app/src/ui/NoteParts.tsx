@@ -45,7 +45,7 @@ export function NoteFields({ tool, way, form, set, tables, revision }: { tool: T
   );
   const style = <Choice label={t("dimStyle")} value={form.dimStyle} options={styleNames(tables.dims, "styleFirst")} onChange={(dimStyle) => set({ dimStyle })} />;
   const textStyle = <Choice label={t("textStyle")} value={form.style} options={styleNames(tables.texts, "styleNone")} onChange={(style) => set({ style })} />;
-  const size = <div className="pair">{field("height", t("editHeight"), positive)}{field("angle", t("editAngle"), angle)}</div>;
+  const size = <div className="pair">{field("height", t("editHeight"), positive)}{field("angle", t("textAngle"), angle)}</div>;
   switch (tool) {
     case "text":
       return (
@@ -87,7 +87,7 @@ export function NoteFields({ tool, way, form, set, tables, revision }: { tool: T
       return (
         <>
           <Choice label={t("block")} value={form.block} options={[...(here ? [] : [[form.block, form.block || t("blockPick")] as [string, string]]), ...blocks.map((b): [string, string] => [b.name, `${b.name} (${formatCount(b.count)})`])]} onChange={(block) => set({ block, from: "", values: "" })} />
-          <div className="pair">{field("grow", t("blockScale"), positive)}{field("angle", t("editAngle"), angle)}</div>
+          <div className="pair">{field("grow", t("blockScale"), positive)}{field("angle", t("textAngle"), angle)}</div>
           {asked.map((f) => <Text key={f.tag} label={f.prompt ? `${f.prompt} (${f.tag})` : f.tag} value={values[f.tag] ?? ""} onChange={(v) => set({ values: JSON.stringify({ ...values, [f.tag]: v }) })} />)}
         </>
       );
