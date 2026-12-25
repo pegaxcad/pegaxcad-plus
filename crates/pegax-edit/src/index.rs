@@ -118,6 +118,9 @@ impl Index {
     pub fn len(&self) -> usize {
         self.boxes.len()
     }
+    pub fn is_empty(&self) -> bool {
+        self.boxes.is_empty()
+    }
     pub fn get(&self, id: u32) -> &Box4 {
         &self.boxes[id as usize]
     }

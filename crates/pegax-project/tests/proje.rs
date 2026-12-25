@@ -136,7 +136,10 @@ fn modules() -> Modules {
             "tile": { "bounds": [38.0, 29.0, 38.005, 29.005], "neighbors": ["K22", "K23", "L22", "L23"] } }],
         "setups": [setup],
         "references": [{ "id": 3, "path": "/veri/komşu.dwg", "absolute": true, "overlay": true, "visible": false, "crs": 2321, "page": 1,
-            "place": [1.0 / 3.0, 0.0, 5.0, 0.0, 0.1 + 0.2, 6.0], "clip": [[0.0, 0.0], [1.0, 0.0], [1.0 / 3.0, 1.0]], "inverse": true, "hidden": ["YOL"], "alpha": 40 }]
+            "place": [1.0 / 3.0, 0.0, 5.0, 0.0, 0.1 + 0.2, 6.0], "clip": [[0.0, 0.0], [1.0, 0.0], [1.0 / 3.0, 1.0]], "inverse": true, "hidden": ["YOL"], "alpha": 40 }],
+        "package": { "name": "Firma", "version": 3 },
+        "units": { "length": "cm", "area": "da", "volume": "yd3", "digits": [1, 2, 3, 4] },
+        "journal": [{ "at": 1_700_000_000_000u64, "who": "Ölçü ekibi", "cmd": "offset", "count": 2, "name": "yol.pegax" }]
     });
     let m: Modules = serde_json::from_value(all.clone()).unwrap();
     // örnekte unutulan alan kalmasın

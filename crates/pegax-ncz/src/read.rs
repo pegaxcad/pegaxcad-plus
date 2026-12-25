@@ -43,11 +43,13 @@ pub struct Reader<'a, S> {
     dashes: Vec<Option<Vec<f32>>>,
     label_height: f64,
     unread: usize,
+    /// içeriği dosyanın sonunu aşan nesne
+    damaged: usize,
 }
 
 impl<'a, S: Sink> Reader<'a, S> {
     pub fn new(b: &'a [u8], out: &'a mut S) -> Self {
-        let mut r = Reader { b, out, layers: Rc::new([]), dashes: vec![], label_height: 0.6, unread: 0 };
+        let mut r = Reader { b, out, layers: Rc::new([]), dashes: vec![], label_height: 0.6, unread: 0, damaged: 0 };
         r.layers = r.layer_table().into();
         r.dashes = r.linetypes();
         let d = |k: usize| r.d(0x31 + k).unwrap_or(0.0);
@@ -56,7 +58,8 @@ impl<'a, S: Sink> Reader<'a, S> {
         r
     }
 
-    pub fn run(mut self) -> usize {
+    /// Dönüş: türü okunmadığı için atlanan ve bozuk nesne sayısı.
+    pub fn run(mut self) -> (usize, usize) {
         self.s(0, "SECTION");
         self.s(2, "TABLES");
         self.s(0, "TABLE");
@@ -92,7 +95,7 @@ impl<'a, S: Sink> Reader<'a, S> {
         self.chain();
         self.s(0, "ENDSEC");
         self.s(0, "EOF");
-        self.unread
+        (self.unread, self.damaged)
     }
 
     // ------------------------------------------------------------------ ham okuma
@@ -319,7 +322,7 @@ impl<'a, S: Sink> Reader<'a, S> {
 
     fn emit(&mut self, r: Rec) {
         if r.prefix == 0x15 || r.prefix == 0x16 {
-            let _ = self.entity(r);
+            self.damaged += self.entity(r).is_none() as usize;
         }
     }
 

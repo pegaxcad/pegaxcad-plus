@@ -24,12 +24,14 @@ import { projector } from "../drawing/view";
 import { promptText, type Again, type Line, type Prompt } from "./CommandLine";
 import { BOXED, CORNERS, DIM_KINDS, DRAWS, FORM, LETTERS, MEASURES, NOTES, ON_OBJECT, ON_SELECTION, OPTIONS, PATHS, shapeOf, SWITCHES, THEN_POINT, WAYS, type Form, type OptionId, type Tool } from "./tools";
 import { arc3, area, azimuth, circle, lineAngle, ngon, distance, flatten, nextName, ortho, parseAddress, parseAngle, parseInput, parseLock, polar, tangentBulge, toGrid, turnAt, type Vertex } from "./draft";
+import { angleDigits, withUnit } from "./units";
 
 type Point = { x: number; y: number };
 export interface EditHandle {
   cursor(p: Point | null): void;
   click(p: Point, keys: Keys, turn: number): void;
-  double(p: Point): void;
+  /** `own`: nesnenin türüne göre başka iş; doğruysa düzenleyicisi açılmaz. */
+  double(p: Point, own?: (kind: string) => boolean): void;
   /** İki nokta: dikdörtgenin köşeleri; çoğu kementtir. */
   window(path: P2[], done: boolean, keys: Keys, turn: number): void;
   finish(): void;
@@ -414,7 +416,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     const g = (c.angles.geodetic ? grad : 500 - grad) % 400;
     return c.angles.unit === "grad" ? g : g * 0.9;
   };
-  const formatAngle = (grad: number) => `${formatNumber(angleOf(grad), 4)}${c.angles.unit === "grad" ? " g" : "°"}`;
+  const formatAngle = (grad: number) => `${formatNumber(angleOf(grad), angleDigits(4))}${c.angles.unit === "grad" ? " g" : "°"}`;
   if (revision > c.revision) c.revision = revision;
   const setNote = (text: string) => {
     showNote(text);
@@ -728,7 +730,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       });
     if (!closed || c.area === null || Math.sqrt(c.area) < EDGE_GAP * px) return;
     // adın altında
-    s.marks.push({ at: title_at ?? insideOf(c.outline[0]), color: light, plain: true, mono: true, start: !!title_at, down: title_at ? 16 : 4, label: `${formatNumber(c.area, 2)} m²` });
+    s.marks.push({ at: title_at ?? insideOf(c.outline[0]), color: light, plain: true, mono: true, start: !!title_at, down: title_at ? 16 : 4, label: withUnit("area", c.area, 2) });
   };
   const paint = useCallback(() => {
     const SELECTED = theme("select");
@@ -796,13 +798,13 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         else if (c.tool === "arc" && v.length && wayOf() === "three") !tried && line(v.length > 1 ? arc3([v[0][0], v[0][1]], [v[1][0], v[1][1]], p) : [[v[0][0], v[0][1]], p], LOOSE);
         else if (v.length) line([[v.at(-1)![0], v.at(-1)![1]], p], LOOSE, { dashed: true });
         const from = last();
-        if (from && c.tool !== "text") measure = `${formatNumber(distance(from, p), 3)} m · ${formatAngle(azimuth(from, p))}`;
+        if (from && c.tool !== "text") measure = `${withUnit("length", distance(from, p), 3)} · ${formatAngle(azimuth(from, p))}`;
         if (c.tool === "angle" && v.length > 1 && wayOf() !== "lines") measure = formatAngle(turnAt([v[0][0], v[0][1]], [v[1][0], v[1][1]], p));
         if ((c.tool === "measure" || c.tool === "area") && v.length > 1) {
           const all = flatten([...v, q]);
           let total = 0;
           for (let i = 1; i < all.length; i++) total += distance(all[i - 1], all[i]);
-          measure += ` · ${t("editTotal")} ${formatNumber(total, 3)} m · ${t("editArea")} ${formatNumber(Math.abs(area(all)), 2)} m²`;
+          measure += ` · ${t("editTotal")} ${withUnit("length", total, 3)} · ${t("editArea")} ${withUnit("area", Math.abs(area(all)), 2)}`;
         }
       }
       for (const x of v) s.marks.push({ at: [x[0], x[1]], color: DRAFT });
@@ -818,9 +820,9 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         });
         if (n.near) {
           line([n.at, n.near.at], DRAFT);
-          measure = `⊥ ${formatNumber(n.near.distance, 3)} m · ${t("editLength")} ${formatNumber(n.near.length, 3)} m`;
+          measure = `⊥ ${withUnit("length", n.near.distance, 3)} · ${t("editLength")} ${withUnit("length", n.near.length, 3)}`;
         }
-        if (n.area !== null) measure += ` · ${t("editArea")} ${formatNumber(n.area, 2)} m²`;
+        if (n.area !== null) measure += ` · ${t("editArea")} ${withUnit("area", n.area, 2)}`;
       }
       if (c.parts) {
         for (const l of c.parts.rest) line(l, theme("faint"), { width: 1 });
@@ -1264,9 +1266,9 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   /** Seçili alanın sonucu. */
   const report = (info: Info) => {
     const s = info.single;
-    if (info.area === null) return info.length === null ? undefined : onLog(t("lengthResult", formatNumber(info.length, 3)), "result");
-    if (!s) return onLog(t("areaMany", formatNumber(info.area, 2), formatCount(info.count)), "result");
-    const [area, length] = [formatNumber(info.area, 2), formatNumber(info.length ?? 0, 2)];
+    if (info.area === null) return info.length === null ? undefined : onLog(t("lengthResult", withUnit("length",info.length, 3)), "result");
+    if (!s) return onLog(t("areaMany", withUnit("area",info.area, 2), formatCount(info.count)), "result");
+    const [area, length] = [withUnit("area", info.area, 2), withUnit("length", info.length ?? 0, 2)];
     onLog(s.curved ? t("areaCurved", area, length) : t("areaResult", area, length, formatCount(s.vertices.length)), "result");
   };
   const ringOf = (v: readonly Vertex[]) => v.map((q): [number, number, number] => [q[0], q[1], q[3]]);
@@ -1280,7 +1282,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   const measuredPath = async (points: [number, number, number | null][], title = t("editMeasure")) => {
     const r = await measureJob<{ legs: Leg[]; flat: number; slope: number | null }>({ do: "path", points }).catch(() => null);
     if (!r?.legs.length) return;
-    const m = (v: number | null, d = 3) => (v === null ? "–" : `${formatNumber(v, d)} m`);
+    const m = (v: number | null, d = 3) => (v === null ? "–" : withUnit("length", v, d));
     const one = r.legs.length === 1 ? r.legs[0] : null;
     onMeasured({
       title,
@@ -1305,19 +1307,19 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     const parts = sums.map(({ ring, ids, minus }) => ({ ring, ids, minus }));
     const r = await measureJob<{ area: number; perimeter: number; ellipsoid: number | null; count: number }>({ do: "area", parts, crs: c.epsg }).catch((e) => (setNote(errorText(e)), null));
     if (!r) return;
-    if (sums.length > 1) onLog(t("areaSum", formatNumber(r.area, 2), formatCount(r.count)), "result");
+    if (sums.length > 1) onLog(t("areaSum", withUnit("area",r.area, 2), formatCount(r.count)), "result");
     const ids = sums.flatMap((a) => (a.minus ? [] : (a.ids ?? [])));
     const bound = ids.length > 0 && ids.length === sums.length;
     const first = sums.find((a) => a.ring)?.ring;
     onMeasured({
       title: t("editArea"),
-      rows: [[t("measurePlane"), `${formatNumber(r.area, 3)} m²`], [t("measureEllipsoid"), r.ellipsoid === null ? "–" : `${formatNumber(r.ellipsoid, 3)} m²`], [t("measureRound"), `${formatNumber(r.perimeter, 3)} m`], ...(r.count > 1 ? ([[t("measureParts"), formatCount(r.count)]] as [string, string][]) : [])],
+      rows: [[t("measurePlane"), withUnit("area", r.area, 3)], [t("measureEllipsoid"), r.ellipsoid === null ? "–" : withUnit("area", r.ellipsoid, 3)], [t("measureRound"), withUnit("length", r.perimeter, 3)], ...(r.count > 1 ? ([[t("measureParts"), formatCount(r.count)]] as [string, string][]) : [])],
       write: () => {
         const [height, digits] = [parseNumber(c.form.height) ?? 2, Math.round(numberOf("digits"))];
         if (bound) return void act({ cmd: "label", ids, area: true, height, digits, layer: c.layer, linked: true }, "keep");
         if (!first) return;
         const at = insideOf(first.map(([x, y]): P2 => [x, y]));
-        void act({ cmd: "note", job: { op: "line", p: at, height, rot: 0, text: `${formatNumber(r.area, digits)} m²`, align: [1, 2], style: null, layer: c.layer } }, "keep");
+        void act({ cmd: "note", job: { op: "line", p: at, height, rot: 0, text: withUnit("area", r.area, digits), align: [1, 2], style: null, layer: c.layer } }, "keep");
       },
     });
   };
@@ -1326,13 +1328,13 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     const r = await measureJob<{ z: number | null; geo: P2 | null; near: { name: string; distance: number } | null; scale: number | null }>({ do: "at", at: p, crs: c.epsg, visible: c.visible }).catch(() => null);
     if (!r) return;
     const d = settings().digits;
-    if (r.near) onLog(t("identifyNear", r.near.name, formatNumber(r.near.distance, 3)), "result");
+    if (r.near) onLog(t("identifyNear", r.near.name, withUnit("length",r.near.distance, 3)), "result");
     onMeasured({
       title: t("editIdentify"),
       at: p,
       rows: [[t("east"), formatNumber(p[0], d)], [t("north"), formatNumber(p[1], d)], ["Z", level === null ? "–" : `${formatNumber(level, 3)} m`], [t("identifySurface"), r.z === null ? "–" : `${formatNumber(r.z, 3)} m`],
         ...(r.geo ? ([[t("latitude"), `${formatNumber(r.geo[0], 8)}°`], [t("longitude"), `${formatNumber(r.geo[1], 8)}°`]] as [string, string][]) : []),
-        [t("identifyNearest"), r.near ? `${r.near.name} · ${formatNumber(r.near.distance, 3)} m` : "–"], ...(r.scale === null ? [] : ([[t("identifyScale"), formatNumber(r.scale, 8)]] as [string, string][]))],
+        [t("identifyNearest"), r.near ? `${r.near.name} · ${withUnit("length", r.near.distance, 3)}` : "–"], ...(r.scale === null ? [] : ([[t("identifyScale"), formatNumber(r.scale, 8)]] as [string, string][]))],
     });
   };
   /** Adı verilen iki nokta arasında semt ve mesafe; başka bir yazıysa yanlış. */
@@ -1341,7 +1343,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     if (names.length !== 2 || names.some((n) => !/\d/.test(n))) return false;
     const r = await measureJob<{ from: string; to: string; azimuth: number; distance: number; at: [P2, P2]; dz: number | null }>({ do: "inverse", from: names[0], to: names[1] }).catch(() => null);
     if (!r) return false;
-    onLog(t("inverseResult", r.from, r.to, formatNumber(r.distance, 3), formatAngle(r.azimuth)), "result");
+    onLog(t("inverseResult", r.from, r.to, withUnit("length",r.distance, 3), formatAngle(r.azimuth)), "result");
     const z = await Promise.all(names.map((n) => editNamed(n).then((q) => q[2] || null, () => null)));
     void measuredPath([[...r.at[0], z[0]], [...r.at[1], z[1]]], `${r.from} → ${r.to}`);
     return true;
@@ -1354,7 +1356,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     const many = l.length > 1;
     onMeasured({
       title: t("editList"),
-      rows: [[t("listObjects"), formatCount(ids.length)], ...(many ? [] : ([[t("editLayerOf"), l[0].layer], ...(l[0].name ? [[t("importNo"), l[0].name]] : []), ...(l[0].length === null ? [] : [[t("editLength"), `${formatNumber(l[0].length, 3)} m`]]), ...(l[0].area === null ? [] : [[t("editArea"), `${formatNumber(l[0].area, 3)} m²`]])] as [string, string][]))],
+      rows: [[t("listObjects"), formatCount(ids.length)], ...(many ? [] : ([[t("editLayerOf"), l[0].layer], ...(l[0].name ? [[t("importNo"), l[0].name]] : []), ...(l[0].length === null ? [] : [[t("editLength"), withUnit("length", l[0].length, 3)]]), ...(l[0].area === null ? [] : [[t("editArea"), withUnit("area", l[0].area, 3)]])] as [string, string][]))],
       table: { head: ["#", ...(many ? [t("editLayerOf")] : []), t("east"), t("north"), "Z"], rows: l.flatMap((o, i) => o.points.map((p, k) => [many ? `${i + 1}.${k + 1}` : String(k + 1), ...(many ? [o.layer] : []), formatNumber(p[0], d), formatNumber(p[1], d), p[2] === null ? "–" : formatNumber(p[2], d)])) },
     });
   };
@@ -1419,7 +1421,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     const r = pendingAt(null)?.r;
     if (r?.cmd !== "edgeArea") return;
     const s = await act(r, "select");
-    if (s) onLog(t("areaReached", formatNumber(s.report?.area ?? r.area, 4)), "result");
+    if (s) onLog(t("areaReached", withUnit("area",s.report?.area ?? r.area, 4)), "result");
   };
   /** İstekler sırayla gider; hata panelde yazılır. */
   const act = async (request: Change, after: "select" | "clear" | "keep" = "clear"): Promise<EditState | null> => {
@@ -1482,7 +1484,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         else {
           const a = at(0);
           c.points = [];
-          onLog(t("measureResult", formatNumber(distance(a, p), 3), formatAngle(azimuth(a, p))), "result");
+          onLog(t("measureResult", withUnit("length",distance(a, p), 3), formatAngle(azimuth(a, p))), "result");
           void measuredPath([[...a, v[0][2] || null], [...p, known]]);
         }
         break;
@@ -1512,8 +1514,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       case "around": {
         const n = c.nearby;
         if (!n) break;
-        const m = (d: number | null) => (d === null ? "–" : `${formatNumber(d, 3)} m`);
-        onMeasured({ title: t("editAround"), rows: [["→", m(n.sides[0])], ["↑", m(n.sides[1])], ["←", m(n.sides[2])], ["↓", m(n.sides[3])], [t("aroundNear"), m(n.near?.distance ?? null)], [t("editLength"), m(n.near?.length ?? null)], [t("editArea"), n.area === null ? "–" : `${formatNumber(n.area, 2)} m²`]] });
+        const m = (d: number | null) => (d === null ? "–" : withUnit("length", d, 3));
+        onMeasured({ title: t("editAround"), rows: [["→", m(n.sides[0])], ["↑", m(n.sides[1])], ["←", m(n.sides[2])], ["↓", m(n.sides[3])], [t("aroundNear"), m(n.near?.distance ?? null)], [t("editLength"), m(n.near?.length ?? null)], [t("editArea"), n.area === null ? "–" : withUnit("area", n.area, 2)]] });
         break;
       }
       case "identify": {
@@ -1848,9 +1850,9 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       const all = flatten(points, c.tool === "area");
       let total = 0;
       for (let i = 1; i < all.length; i++) total += distance(all[i - 1], all[i]);
-      if (c.tool === "area" && points.length > 2) onLog(t("areaResult", formatNumber(Math.abs(area(all)), 2), formatNumber(total, 2), formatCount(points.length)), "result");
-      else if (points.length === 2) onLog(t("measureResult", formatNumber(total, 3), formatAngle(azimuth([points[0][0], points[0][1]], [points[1][0], points[1][1]]))), "result");
-      else onLog(t("measureTotal", formatNumber(total, 3), formatCount(points.length - 1)), "result");
+      if (c.tool === "area" && points.length > 2) onLog(t("areaResult", withUnit("area",Math.abs(area(all)), 2), withUnit("length",total, 2), formatCount(points.length)), "result");
+      else if (points.length === 2) onLog(t("measureResult", withUnit("length",total, 3), formatAngle(azimuth([points[0][0], points[0][1]], [points[1][0], points[1][1]]))), "result");
+      else onLog(t("measureTotal", withUnit("length",total, 3), formatCount(points.length - 1)), "result");
     }
     if (c.tool === "line" || c.tool === "segment") keepPath();
     choose("select");
@@ -2079,12 +2081,14 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     return step(q, null);
   };
   /** Çift tık: nesnenin düzenleyicisi. */
-  const double = async (p: Point) => {
+  const double = async (p: Point, own?: (kind: string) => boolean) => {
     if (c.tool !== "select" || c.grip >= 0 || c.fenceGrip >= 0) return click(p, NONE);
     const o = await underAt([p.x, p.y]);
-    if (!o) return click(p, NONE);
+    if (!o) return own?.("") ? void (c.corner = null) : click(p, NONE);
     c.corner = null;
     await select([o.id]);
+    const kinds = Object.keys(c.info?.kinds ?? {});
+    if (kinds.length === 1 && own?.(kinds[0])) return;
     await modify(o.id);
   };
   const modify = async (id: number) => {
@@ -2308,7 +2312,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       void seek();
     },
     click: (p, keys, turn) => then(() => click(p, keys, turn)),
-    double: (p) => then(() => double(p)),
+    double: (p, own) => then(() => double(p, own)),
     window(path, done, keys, turn) {
       // kırpma ve serbest bulut çekilen yolla çalışır
       if (c.open && !c.confirm && (c.tool === "trim" || c.tool === "extend" || (c.tool === "cloud" && wayOf() === "free"))) {
@@ -2634,7 +2638,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       {boxHost && createPortal(<AccuBox ref={boxes} onHold={hold} onAccept={(s) => then(() => accept(s))} onCancel={() => ((c.lock = FREE), paint())} onSwap={() => ((c.box2 = c.box2 === "rect" ? "polar" : "rect"), (c.lock = FREE), paint())} onAxis={(what) => then(() => axis(what))} />, boxHost)}
       {stack && createPortal(
         <div className="menu context stack" role="menu" aria-label={t("pickStack")} style={{ left: Math.min(stack.x, innerWidth - 260), top: Math.min(stack.y, innerHeight - 40 * stack.list.length) }} onPointerLeave={() => void highlight(null)}>
-          {stack.list.map((o) => <button key={o.id} role="menuitem" onPointerEnter={() => void highlight(o.id)} onClick={() => (setStack(null), then(() => pickId(o.id, stack.keys)))}><span className="name">{t(`kind_${o.kind}` as MessageKey)} · {o.layer}</span>{o.length !== null && <kbd>{formatNumber(o.length, 2)} m</kbd>}</button>)}
+          {stack.list.map((o) => <button key={o.id} role="menuitem" onPointerEnter={() => void highlight(o.id)} onClick={() => (setStack(null), then(() => pickId(o.id, stack.keys)))}><span className="name">{t(`kind_${o.kind}` as MessageKey)} · {o.layer}</span>{o.length !== null && <kbd>{withUnit("length", o.length, 2)}</kbd>}</button>)}
         </div>, document.body)}
       {editor && createPortal(<ObjectDialog id={editor.id} info={editor.info} onClose={() => setEditor(null)} onSave={(list) => void saveObject(editor.id, editor.info, list)} />, document.body)}
       {noted && createPortal(<NoteEditor note={noted.of.note!} value={noted.of.value} tables={tables} onClose={() => setNoted(null)} onSave={(change) => (setNoted(null), void act({ cmd: "note", job: { op: "edit", id: noted.id, ...change } }, "select"))} />, document.body)}

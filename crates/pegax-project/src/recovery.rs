@@ -43,6 +43,56 @@ pub struct Recovered {
     pub newer: bool,
 }
 
+/// Zamanlanmış yedek.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Backup {
+    pub id: String,
+    pub saved: u64,
+    pub file: Option<PathBuf>,
+    pub drawing: String,
+    pub size: u64,
+}
+
+fn parse(path: &Path) -> Result<(Meta, Project), Error> {
+    #[derive(Deserialize)]
+    struct Copy {
+        recovery: Meta,
+    }
+    let bytes = std::fs::read(path)?;
+    let project = Project::parse(&bytes)?;
+    let copy: Copy = serde_json::from_slice(&bytes).map_err(|e| Error::Corrupt(e.to_string()))?;
+    Ok((copy.recovery, project))
+}
+fn put(path: &Path, saved: u64, origin: &Origin, file: Option<PathBuf>, state: State) -> io::Result<()> {
+    #[derive(Serialize)]
+    struct Copy {
+        #[serde(flatten)]
+        project: Project,
+        recovery: Meta,
+    }
+    let project = Project::new(file.as_deref().unwrap_or(path), origin, state);
+    let copy = Copy { project, recovery: Meta { saved, file } };
+    pegax_io::replace(path, |out| -> io::Result<()> {
+        serde_json::to_writer(&mut *out, &copy)?;
+        out.write_all(b"\n")
+    })
+}
+fn recovered(meta: Meta, project: Project, path: &Path) -> Recovered {
+    let drawing = find(&project, meta.file.as_deref().unwrap_or(path));
+    let (wanted, blank) = (project.drawing.path.clone(), project.is_blank());
+    Recovered { drawing, wanted, blank, project, newer: meta.newer(), file: meta.file }
+}
+/// Klasördeki yedeklerin öbeği ve anı, eskiden yeniye.
+fn names(folder: &Path) -> Vec<(String, u64)> {
+    let of = |p: PathBuf| {
+        let (g, t) = p.file_stem()?.to_str()?.split_once('-')?;
+        (p.extension()? == EXTENSION).then_some((g.to_owned(), t.parse().ok()?))
+    };
+    let mut out: Vec<(String, u64)> = std::fs::read_dir(folder).into_iter().flatten().filter_map(|e| of(e.ok()?.path())).collect();
+    out.sort_by_key(|n| n.1);
+    out
+}
+
 /// Bir pencerenin kurtarma yuvası; ilk yazışta açılır. Bırakılınca (`drop`) kilit kalkar, kopya kalır.
 #[derive(Debug)]
 pub struct Recovery {
@@ -89,24 +139,11 @@ impl Recovery {
         self.slot.as_ref().is_some_and(|s| s.0 == id)
     }
     fn read(&self, id: &str) -> Result<(Meta, Project), Error> {
-        #[derive(Deserialize)]
-        struct Copy {
-            recovery: Meta,
-        }
-        let bytes = std::fs::read(self.data(id))?;
-        let project = Project::parse(&bytes)?;
-        let copy: Copy = serde_json::from_slice(&bytes).map_err(|e| Error::Corrupt(e.to_string()))?;
-        Ok((copy.recovery, project))
+        parse(&self.data(id))
     }
 
     /// Çalışmayı yuvaya yazar. `file`: açık proje dosyası.
     pub fn write(&mut self, origin: &Origin, file: Option<PathBuf>, state: State) -> io::Result<()> {
-        #[derive(Serialize)]
-        struct Copy {
-            #[serde(flatten)]
-            project: Project,
-            recovery: Meta,
-        }
         let now = millis(SystemTime::now());
         let id = match &self.slot {
             Some(s) => s.0.clone(),
@@ -128,12 +165,65 @@ impl Recovery {
             }
         };
         let path = self.data(&id);
-        let project = Project::new(file.as_deref().unwrap_or(&path), origin, state);
-        let copy = Copy { project, recovery: Meta { saved: now, file } };
-        pegax_io::replace(&path, |out| -> io::Result<()> {
-            serde_json::to_writer(&mut *out, &copy)?;
-            out.write_all(b"\n")
-        })
+        put(&path, now, origin, file, state)
+    }
+
+    fn backups(&self) -> PathBuf {
+        self.folder.join("yedek")
+    }
+    /// Zamanlanmış yedek: çalışmanın o andaki hali ayrı bir dosyaya yazılır, projenin son `keep` yedeği kalır. Kullanıcının proje
+    /// dosyasına dokunulmaz.
+    pub fn backup(&self, origin: &Origin, file: Option<PathBuf>, state: State, keep: usize) -> io::Result<Backup> {
+        std::fs::create_dir_all(self.backups())?;
+        let source = file.as_deref().filter(|f| !f.as_os_str().is_empty()).unwrap_or(&origin.path);
+        // aynı adlı iki proje karışmaz
+        let mut h = std::hash::DefaultHasher::new();
+        std::hash::Hash::hash(source, &mut h);
+        let group = format!("{:08x}", std::hash::Hasher::finish(&h) as u32);
+        let mut saved = millis(SystemTime::now());
+        let path = loop {
+            let path = self.backups().join(format!("{group}-{saved}.{EXTENSION}"));
+            if !path.exists() {
+                break path;
+            }
+            saved += 1;
+        };
+        put(&path, saved, origin, file, state)?;
+        let mut old: Vec<PathBuf> =
+            names(&self.backups()).into_iter().filter(|(g, _)| *g == group).map(|(g, t)| self.backup_at(&g, t)).collect();
+        old.truncate(old.len().saturating_sub(keep.max(1)));
+        for f in old {
+            remove(&f)?;
+        }
+        let id = format!("{group}-{saved}");
+        self.backup_row(&id).ok_or_else(|| io::ErrorKind::InvalidData.into())
+    }
+    fn backup_at(&self, group: &str, saved: u64) -> PathBuf {
+        self.backups().join(format!("{group}-{saved}.{EXTENSION}"))
+    }
+    fn backup_row(&self, id: &str) -> Option<Backup> {
+        let (group, saved) = id.split_once('-')?;
+        let path = self.backup_at(group, saved.parse().ok()?);
+        let size = std::fs::metadata(&path).ok()?.len();
+        let (meta, project) = parse(&path).ok()?;
+        Some(Backup { id: id.to_owned(), saved: meta.saved, file: meta.file, drawing: project.drawing.path, size })
+    }
+    /// Bütün yedekler, yeniden eskiye.
+    pub fn backup_list(&self) -> Vec<Backup> {
+        let mut out: Vec<Backup> = names(&self.backups()).iter().filter_map(|(g, t)| self.backup_row(&format!("{g}-{t}"))).collect();
+        out.sort_by(|a, b| b.saved.cmp(&a.saved).then_with(|| a.id.cmp(&b.id)));
+        out
+    }
+    /// Yedeği kurtarılmış çalışma gibi açar; yedek yerinde kalır.
+    pub fn backup_open(&self, id: &str) -> Result<Recovered, Error> {
+        let good =
+            id.split_once('-').is_some_and(|(g, t)| g.bytes().all(|b| b.is_ascii_hexdigit()) && t.bytes().all(|b| b.is_ascii_digit()));
+        if !good {
+            return Err(io::Error::from(io::ErrorKind::InvalidInput).into());
+        }
+        let path = self.backups().join(format!("{id}.{EXTENSION}"));
+        let (meta, project) = parse(&path)?;
+        Ok(recovered(meta, project, &path))
     }
 
     /// Çalışma kaydedildi ya da bırakıldı: kopya silinir.
@@ -179,15 +269,7 @@ impl Recovery {
         if let Some(lock) = lock {
             self.slot = Some((id.to_owned(), lock));
         }
-        let drawing = find(&project, meta.file.as_deref().unwrap_or(&self.data(id)));
-        Ok(Recovered {
-            drawing,
-            wanted: project.drawing.path.clone(),
-            blank: project.is_blank(),
-            project,
-            newer: meta.newer(),
-            file: meta.file,
-        })
+        Ok(recovered(meta, project, &self.data(id)))
     }
 
     /// Kurtarma tamamlanamadı: kopya yerinde kalır, yeniden denenebilir.

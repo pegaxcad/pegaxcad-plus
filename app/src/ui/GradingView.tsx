@@ -10,6 +10,7 @@ import { levelsAt, SitePlay } from "./SitePlay";
 import { rgbOf } from "./theme";
 import { rgbInt } from "./VolumeView";
 import { boxOf, Facts, middle, Notice, Ratio, saveReport, Sec, shapeAt, ShapePick, sidesOf, signed, Slide, Total, Trouble, useActs, useLatest, useShapes, Workspace, type SpaceProps } from "./Workspace";
+import { inUnit, signedUnit, unitName, withUnit } from "./units";
 
 const NONE: Area = { name: "", ring: [] };
 /** `pegax_project::GradingSettings::default` */
@@ -147,8 +148,8 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
     ...(r.outside.area > 0 || !s.parcel.ring.length ? [] : [{ kind: "good" as const, text: t("gradeInside") }]),
     ...(s.drain < DRAIN ? [] : [{ kind: "good" as const, text: t("gradeDrained", formatNumber(s.drain, 1)) }]),
   ];
-  const moves = (r: GradingResult) => r.moves.map((m) => [m.from === null ? t("gradeBorrow") : nameOf(m.from), m.to === null ? t("gradeSpoil") : nameOf(m.to), n0(m.volume), m.from === m.to ? t("gradeOwn") : `${n0(m.length)} m`]);
-  const totals = () => t(net >= 0 ? "gradeSpare" : "gradeShort", `${signed(net, 1)} m³`);
+  const moves = (r: GradingResult) => r.moves.map((m) => [m.from === null ? t("gradeBorrow") : nameOf(m.from), m.to === null ? t("gradeSpoil") : nameOf(m.to), inUnit("volume", m.volume, 0), m.from === m.to ? t("gradeOwn") : `${n0(m.length)} m`]);
+  const totals = () => t(net >= 0 ? "gradeSpare" : "gradeShort", signedUnit("volume", net, 1));
 
   const balance = async () => {
     const { by } = await siteBalance(s);
@@ -161,16 +162,16 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
     set({ pads: fixed(), alternatives: [...s.alternatives, { name, pads: fixed() }] });
   };
   const draw = async (r: GradingResult) => {
-    await siteGrading(s, false, { layer: t("gradeLayer"), lines: [`${t("spaceCut")} ${n1(r.cut)} m³`, `${t("spaceFill")} ${n1(r.fill)} m³`] });
+    await siteGrading(s, false, { layer: t("gradeLayer"), lines: [`${t("spaceCut")} ${withUnit("volume", r.cut, 1)}`, `${t("spaceFill")} ${withUnit("volume", r.fill, 1)}`] });
     await onDrawn();
     return { kind: "done" as const, title: t("spaceDrawn"), text: t("spaceDrawnText", t("gradeLayer")) };
   };
   const report = (r: GradingResult) => saveReport(path, "arazi", t("grading"), [
     { kind: "heading", text: t("gradeEarth") },
-    { kind: "rows", rows: [[t("spaceCut"), `${n1(r.cut)} m³ · ${n0(r.cutArea)} m²`], [t("spaceFill"), `${n1(r.fill)} m³ · ${n0(r.fillArea)} m²`], [t("volNet"), totals()], [t("gradeCutSlope"), `${formatExact(s.cut)} : 1`], [t("gradeFillSlope"), `${formatExact(s.fill)} : 1`], [t("gradeDrain"), `%${formatNumber(s.drain, 1)}`]] },
+    { kind: "rows", rows: [[t("spaceCut"), `${withUnit("volume", r.cut, 1)} · ${withUnit("area", r.cutArea, 0)}`], [t("spaceFill"), `${withUnit("volume", r.fill, 1)} · ${withUnit("area", r.fillArea, 0)}`], [t("volNet"), totals()], [t("gradeCutSlope"), `${formatExact(s.cut)} : 1`], [t("gradeFillSlope"), `${formatExact(s.fill)} : 1`], [t("gradeDrain"), `%${formatNumber(s.drain, 1)}`]] },
     { kind: "heading", text: t("gradePads") },
-    { kind: "table", head: [t("gradePad"), t("gradeZ"), "m²", `${t("spaceCut")} m³`, `${t("spaceFill")} m³`], rows: s.pads.map((p, i) => [p.name, n2(level(i)), n0(r.areas[i]), n0(r.pads[i][0]), n0(r.pads[i][1])]) },
-    { kind: "heading", text: t("gradeHaul") }, { kind: "table", head: [t("gradeFrom"), t("gradeTo"), "m³", t("gradeDistance")], rows: moves(r) },
+    { kind: "table", head: [t("gradePad"), t("gradeZ"), unitName("area"), `${t("spaceCut")} ${unitName("volume")}`, `${t("spaceFill")} ${unitName("volume")}`], rows: s.pads.map((p, i) => [p.name, n2(level(i)), inUnit("area", r.areas[i], 0), inUnit("volume", r.pads[i][0], 0), inUnit("volume", r.pads[i][1], 0)]) },
+    { kind: "heading", text: t("gradeHaul") }, { kind: "table", head: [t("gradeFrom"), t("gradeTo"), unitName("volume"), t("gradeDistance")], rows: moves(r) },
     { kind: "rows", rows: [[t("gradeAverage"), `${n0(r.work.average)} m`], [t("gradeTrips"), r.work.trips.map(n0).join(" / ")], [t("gradeDuration"), `${n1(r.work.days)} ${t("gradeDays")}`], [t("gradeTrucks"), n0(r.work.trucks)]] },
     { kind: "heading", text: t("spaceChecks") }, { kind: "text", text: checks.map((c) => c.text).join("\n") },
     { kind: "heading", text: `${t("pitSectionA")} · N = ${n2(r.at)}` },
@@ -246,7 +247,7 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
             <Slide label={t("gradeExcavators")} unit={t("gradePieces")} digits={0} value={s.excavators} min={1} max={6} high={100} step={1} onChange={(v) => set({ excavators: Math.round(v) })} />
             <Slide label={t("gradeRate")} unit={t("gradePerHour")} digits={0} value={s.rate} min={40} max={200} low={1} high={5000} step={10} onChange={(rate) => set({ rate })} />
             <Slide label={t("gradeHours")} unit={t("gradePerDay")} digits={0} value={s.hours} min={6} max={12} low={1} high={24} step={1} onChange={(hours) => set({ hours })} />
-            <Facts rows={[[t("gradeDaily"), r ? `${n0(r.work.daily)} m³/${t("gradeDays")}` : "–"]]} />
+            <Facts rows={[[t("gradeDaily"), r ? `${withUnit("volume", r.work.daily, 0)}/${t("gradeDays")}` : "–"]]} />
             <Slide label={t("gradeCapacity")} unit="m³" digits={0} value={s.capacity} min={8} max={25} low={1} high={500} step={1} onChange={(capacity) => set({ capacity })} />
             <Facts rows={[[t("gradeTrucks"), r ? `${n0(r.work.trucks)} ${t("gradePieces")}` : "–"], [t("gradeCycle"), r ? `${n1(r.work.cycle)} ${t("gradeMinutes")}` : "–"]]} />
             <div className="soil"><Num label={t("pitSwell")} value={s.swell} min={1} max={3} onChange={(swell) => swell && set({ swell })} /><Num label={t("gradeFixed")} value={s.fixed} min={0} max={120} onChange={(v) => v !== null && set({ fixed: v })} /><Num label={t("gradeSpeed")} value={s.speed} min={1} max={100} onChange={(speed) => speed && set({ speed })} /></div>
@@ -258,16 +259,16 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
       right={r ? <>
         <section><Sec>{t("spaceChecksLive")}</Sec>{checks.map((c, i) => <Notice key={i} kind={c.kind} title={c.text} />)}</section>
         <Sec>{t("gradeEarth")}</Sec>
-        <div className="totals small"><Total kind="cut" label={t("spaceCut")} value={`${n1(r.cut)} m³`} note={`${n0(r.cutArea)} m²`} /><Total kind="fill" label={t("spaceFill")} value={`${n1(r.fill)} m³`} note={`${n0(r.fillArea)} m²`} /></div>
+        <div className="totals small"><Total kind="cut" label={t("spaceCut")} value={withUnit("volume", r.cut, 1)} note={withUnit("area", r.cutArea, 0)} /><Total kind="fill" label={t("spaceFill")} value={withUnit("volume", r.fill, 1)} note={withUnit("area", r.fillArea, 0)} /></div>
         <Facts rows={[
           [t("volNet"), totals()],
-          tab === "play" && [t("gradeNow"), `${n0(cutNow)} / ${n0(fillNow)} m³`], tab === "play" && [t("gradeCutTo"), step(cutNow, r.cut, steps[0])], tab === "play" && [t("gradeFillTo"), step(fillNow, r.fill, steps[1])],
+          tab === "play" && [t("gradeNow"), `${n0(cutNow)} / ${withUnit("volume", fillNow, 0)}`], tab === "play" && [t("gradeCutTo"), step(cutNow, r.cut, steps[0])], tab === "play" && [t("gradeFillTo"), step(fillNow, r.fill, steps[1])],
         ]} />
         <Sec>{t("gradePads")}</Sec>
-        <table className="grid"><thead><tr><th>{t("gradePad")}</th><th>{t("gradeZ")}</th><th>{t("spaceCut")} m³</th><th>{t("spaceFill")} m³</th></tr></thead>
-          <tbody>{s.pads.map((p, i) => <tr key={i}><td>{p.name}</td><td>{n2(level(i))}</td><td>{n0(r.pads[i][0])}</td><td>{n0(r.pads[i][1])}</td></tr>)}</tbody></table>
+        <table className="grid"><thead><tr><th>{t("gradePad")}</th><th>{t("gradeZ")}</th><th>{t("spaceCut")} {unitName("volume")}</th><th>{t("spaceFill")} {unitName("volume")}</th></tr></thead>
+          <tbody>{s.pads.map((p, i) => <tr key={i}><td>{p.name}</td><td>{n2(level(i))}</td><td>{inUnit("volume", r.pads[i][0], 0)}</td><td>{inUnit("volume", r.pads[i][1], 0)}</td></tr>)}</tbody></table>
         <Sec>{t("gradeHaul")}</Sec>
-        <table className="grid two"><thead><tr><th>{t("gradeFrom")}</th><th>{t("gradeTo")}</th><th>m³</th><th>{t("gradeDistance")}</th></tr></thead>
+        <table className="grid two"><thead><tr><th>{t("gradeFrom")}</th><th>{t("gradeTo")}</th><th>{unitName("volume")}</th><th>{t("gradeDistance")}</th></tr></thead>
           <tbody>{moves(r).map((m, i) => <tr key={i}>{m.map((v, k) => <td key={k}>{v}</td>)}</tr>)}</tbody></table>
         <Facts rows={[[t("gradeAverage"), `${n0(r.work.average)} m`], [t("gradeTrips"), r.work.trips.map(n0).join(" / ")]]} />
         {alternatives.length > 0 && <Sec>{t("gradeAlternatives")}</Sec>}
@@ -306,7 +307,7 @@ function Alternative({ revision, settings, name, onLoad, onRemove }: { revision:
       <div><b>{name}</b><button onClick={onLoad}>{t("gradeLoad")}</button><button aria-label={t("gradeRemove", name)} title={t("gradeRemove", name)} onClick={onRemove}>×</button></div>
       <p className="mono soft">{settings.pads.map((p) => (p.z === null ? "–" : n2(p.z))).join(" / ")}</p>
       {r ? <>
-        <p className="mono">{t("gradeAltVolumes", n0(r.cut), n0(r.fill), signed(r.cut - r.fill, 0))}</p>
+        <p className="mono">{t("gradeAltVolumes", inUnit("volume", r.cut, 0), inUnit("volume", r.fill, 0), signedUnit("volume", r.cut - r.fill, 0))}</p>
         <p className="mono menu">{t("gradeAltWork", r.wall.height > 0.005 ? `${n2(r.wall.height)} m` : t("gradeNone"), n1(r.work.days))}</p>
       </> : <p>{fault || t("spaceSolving")}</p>}
     </div>

@@ -8,6 +8,7 @@ import { PlanView, type PlanNote, type PlanShape } from "./PlanView";
 import { PLOT_DEFAULTS, plotWords, today } from "./PlotPanel";
 import { areaText, boxOf, Facts, middle, Notice, Ratio, saveReport, Sec, shapeAt, ShapePick, sidesOf, Slide, Total, Trouble, useActs, useLatest, useShapes, Workspace, type SpaceProps } from "./Workspace";
 import { rgbInt } from "./VolumeView";
+import { withUnit } from "./units";
 
 const NONE: Area = { name: "", ring: [] };
 const soils = (): Soil[] => [{ name: t("pitTopsoil"), to: 0.3, swell: 1.25 }, { name: t("pitEarth"), to: 2.5, swell: 1.25 }, { name: t("pitRock"), to: null, swell: 1.5 }];
@@ -95,9 +96,9 @@ export function PitView({ path, revision, settings, onChange, plot, system, onCl
   ];
   const report = (r: PitResult) => saveReport(path, "kazi", `${t("pitPlan")} · ${name || size}`, [
     { kind: "heading", text: t("pitParameters") }, { kind: "rows", rows: inputs(r) },
-    { kind: "heading", text: t("spaceResults") }, { kind: "rows", rows: [[t("pitTotal"), `${n1(r.volume)} m³`], ...facts(r)] },
+    { kind: "heading", text: t("spaceResults") }, { kind: "rows", rows: [[t("pitTotal"), withUnit("volume", r.volume, 1)], ...facts(r)] },
     { kind: "heading", text: classes }, { kind: "table", head: [t("pitClass"), t("pitInPlace"), t("pitSwell"), t("pitLoose")], rows: r.soils.map((v, i) => [depths[i], n1(v), formatExact(s.soils[i].swell), n1(v * s.soils[i].swell)]) },
-    { kind: "rows", rows: [[t("pitMoved"), `${n1(moved)} m³`]] },
+    { kind: "rows", rows: [[t("pitMoved"), withUnit("volume", moved, 1)]] },
     { kind: "heading", text: t("spaceChecks") }, { kind: "text", text: r.over.length ? r.over.map((o) => overText(o).join(". ")).join("\n") : t(s.parcel.ring.length ? "pitInside" : "pitNoParcel") },
     ...r.sections.flatMap((c, k) => [
       { kind: "heading" as const, text: `${t(k ? "pitSectionB" : "pitSectionA")} · ${k ? "E" : "N"} = ${n2(r.at[k])}` },
@@ -124,7 +125,7 @@ export function PitView({ path, revision, settings, onChange, plot, system, onCl
     return { kind: "done" as const, title: t("saved", fileName(file)), text: t("pitSetDone", done.sections, done.pages) + (done.large ? ` ${t("pitSetLarge", done.large)}` : "") };
   };
   const draw = async (r: PitResult) => {
-    await sitePit(s, { layer: t("pitLayer"), lines: [`${t("spaceCut")} ${n1(r.volume)} m³`, `${t("pitBottom")} ${n2(r.bottom)}`] });
+    await sitePit(s, { layer: t("pitLayer"), lines: [`${t("spaceCut")} ${withUnit("volume", r.volume, 1)}`, `${t("pitBottom")} ${n2(r.bottom)}`] });
     await onDrawn();
     return { kind: "done" as const, title: t("spaceDrawn"), text: t("spaceDrawnText", t("pitLayer")) };
   };
@@ -184,15 +185,15 @@ export function PitView({ path, revision, settings, onChange, plot, system, onCl
       </>}
       right={r ? <>
         <Sec>{t("spaceResultsLive")}</Sec>
-        <Total kind="cut" label={t("pitTotal")} value={`${n1(r.volume)} m³`} />
+        <Total kind="cut" label={t("pitTotal")} value={withUnit("volume", r.volume, 1)} />
         <Facts rows={facts(r)} />
         <section>
           <Sec>{classes}</Sec>
-          <Facts rows={r.soils.map((v, i) => [depths[i], `${n1(v)} m³`])} />
+          <Facts rows={r.soils.map((v, i) => [depths[i], withUnit("volume", v, 1)])} />
           <div className="soils" role="img" aria-label={r.soils.map((v, i) => `${s.soils[i].name} %${formatNumber((100 * v) / Math.max(r.volume, 1e-9), 0)}`).join(", ")}>
-            {r.soils.map((v, i) => <i key={i} className={`soil${i % 3}`} style={{ flex: Math.max(v, 0) }} title={`${s.soils[i].name}: ${n1(v)} m³`} />)}
+            {r.soils.map((v, i) => <i key={i} className={`soil${i % 3}`} style={{ flex: Math.max(v, 0) }} title={`${s.soils[i].name}: ${withUnit("volume", v, 1)}`} />)}
           </div>
-          <Facts rows={[[t("pitMoved"), `${n1(moved)} m³`]]} />
+          <Facts rows={[[t("pitMoved"), withUnit("volume", moved, 1)]]} />
           <p className="hint">{t("pitSwells", s.soils.map((v) => `${v.name} ${formatNumber(v.swell, 2)}`).join(", "))}</p>
         </section>
         <section>

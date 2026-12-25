@@ -53,6 +53,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
       - run: cargo build --release --locked -p pegax-io -p pegax-terrain --example ekran --example arazi
+      - run: cargo build --release --locked -p pegax-project --example basarim # büyük çizimi yazar
+        if: ${{ matrix.bolum == 'veri' }}
       - run: npm ci
         working-directory: app
       - run: npm run build
@@ -128,10 +130,26 @@ jobs:
       - run: npm run test:adim8
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
         working-directory: app
+      - run: npm run test:adim9
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
       # düşen testin ekran görüntüsü
       - uses: actions/upload-artifact@v4
         if: failure()
         with: { name: "arayuz-ekranlari-${{ matrix.bolum }}", path: /tmp/ekran, if-no-files-found: ignore }
+
+  basarim:
+    name: Performans hedefleri ve kötüleşme sayacı
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # sayacın kayıtlı değerleri bu derleyicinindir
+      - run: rustup toolchain install "$(sed -n 's/^# rustc //p' testdata/basarim/sayac.txt)" --profile minimal
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: ". -> target/basarim" }
+      - run: ./basarim.sh | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
 
   windows:
     name: Windows kurulum paketi (.msi)

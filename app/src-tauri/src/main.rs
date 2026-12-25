@@ -2,7 +2,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use pegax_edit::Request;
-use pegax_project::recovery::{Found, Recovered, Recovery};
+use pegax_project::recovery::{Backup, Found, Recovered, Recovery};
 use pegax_project::tabs::Tabs;
 use pegax_project::{Opened, Project, Restored, State, Task, TaskError, Work};
 use pegax_terrain::{Choice, Pick, Report, Settings, Spot, Tool};
@@ -128,6 +128,12 @@ async fn open_drawing(path: Option<PathBuf>, tab: u32, state: tauri::State<'_, O
     .await
 }
 
+/// Büyük çizim açılırken gösterilecek seyrek görüntü; yoksa boş tampon. Açık çizimlere dokunmaz.
+#[tauri::command]
+async fn drawing_glimpse(path: PathBuf) -> Result<Response, CommandError> {
+    blocking(move || Ok(Response::new(pegax_project::glimpse(&path)))).await
+}
+
 /// Sekmeye geçer.
 #[tauri::command]
 fn tab_select(tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
@@ -182,6 +188,13 @@ async fn glow(ids: Vec<u32>, state: tauri::State<'_, Open>) -> Result<Response, 
 async fn references(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let work = state.get()?;
     blocking(move || Ok(Response::new(work.references()))).await
+}
+
+/// Son karşılaştırmanın çizimi (`Work::comparison`).
+#[tauri::command]
+async fn comparison(state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.comparison()))).await
 }
 
 /// Modüllerin işleri (`pegax_project::Task`): pafta, ölçü, kadastro, altyapı.
@@ -291,6 +304,54 @@ async fn recovery_release(tab: u32, state: tauri::State<'_, Open>) -> Result<(),
 #[tauri::command]
 async fn recovery_discard(id: String, tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
     in_slot(state, tab, move |r| r.discard(&id).map_err(write_error)).await
+}
+
+/// Zamanlanmış yedek; son `keep` tanesi kalır.
+#[tauri::command]
+async fn backup_write(
+    file: Option<PathBuf>,
+    work: State,
+    keep: usize,
+    tab: u32,
+    state: tauri::State<'_, Open>,
+) -> Result<Backup, CommandError> {
+    let open = state.tabs().get(tab).ok_or_else(no_drawing)?;
+    in_slot(state, tab, move |r| r.backup(&open.origin(), file, work, keep).map_err(write_error)).await
+}
+
+#[tauri::command]
+async fn backup_list(tab: u32, state: tauri::State<'_, Open>) -> Result<Vec<Backup>, CommandError> {
+    in_slot(state, tab, |r| Ok(r.backup_list())).await
+}
+
+/// Yedeği okur; yedek yerinde kalır. Ardından `open_drawing`, `project_restore`.
+#[tauri::command]
+async fn backup_open(id: String, tab: u32, state: tauri::State<'_, Open>) -> Result<Recovered, CommandError> {
+    in_slot(state, tab, move |r| Ok(r.backup_open(&id)?)).await
+}
+
+/// İşlem günlüğünde görünecek ad: işletim sistemindeki kullanıcı.
+#[tauri::command]
+fn user_name() -> String {
+    ["USERNAME", "USER"].iter().find_map(|k| std::env::var(k).ok()).unwrap_or_default()
+}
+
+/// Örnek çizimi kullanıcının klasörüne çıkarır (programın klasörüne yazılamaz) ve yerini verir.
+#[tauri::command]
+async fn sample_open(name: String, app: tauri::AppHandle) -> Result<PathBuf, CommandError> {
+    let fault = |e: &dyn std::fmt::Display| CommandError { code: "io", detail: e.to_string() };
+    if !name.bytes().all(|b| b.is_ascii_lowercase()) {
+        return Err(fault(&name));
+    }
+    let file = format!("{name}.dxf");
+    let from = app.path().resource_dir().map_err(|e| fault(&e))?.join("ornekler").join(&file);
+    let folder = app.path().app_local_data_dir().map_err(|e| fault(&e))?.join("ornekler");
+    blocking(move || {
+        let to = folder.join(file);
+        std::fs::create_dir_all(&folder).and_then(|()| std::fs::copy(from, &to)).map_err(|e| fault(&e))?;
+        Ok(to)
+    })
+    .await
 }
 
 /// Çizimdeki yüzey kaynakları.
@@ -473,6 +534,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             startup_file,
             open_drawing,
+            drawing_glimpse,
             tab_select,
             tab_close,
             tabs_reset,
@@ -497,6 +559,12 @@ fn main() {
             recovery_open,
             recovery_release,
             recovery_discard,
+            backup_write,
+            backup_list,
+            backup_open,
+            user_name,
+            sample_open,
+            comparison,
             crs_list,
             locate,
             terrain_choices,

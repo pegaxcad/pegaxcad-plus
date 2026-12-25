@@ -1,7 +1,8 @@
 import { useState } from "react";
-import { formatCount, formatNumber, t, type MessageKey } from "../i18n";
+import { formatCount, t, type MessageKey } from "../i18n";
 import type { Info } from "./api";
 import { Dialog } from "./Dialog";
+import { withUnit } from "./units";
 
 /** Yazının, bloğun ya da parselin değişen metinleri; `id` null: yeni ad yazısı. */
 export type Texts = { id: number | null; text: string }[];
@@ -16,8 +17,8 @@ export function ObjectDialog({ id, info, onSave, onClose }: { id: number; info: 
   const title = kind === "text" ? t("objectText") : kind === "block" ? t("objectBlock", s.name ?? "") : kind === "parcel" ? t("objectParcel") : t(`kind_${s.kind}` as MessageKey);
   const facts: [string, string][] = [
     [t("editLayerOf"), info.layer ?? ""],
-    ...(info.area !== null ? [[t("editArea"), `${formatNumber(info.area, 2)} m²`] as [string, string]] : []),
-    ...(info.length !== null ? [[t(s.closed ? "propPerimeter" : "editLength"), `${formatNumber(info.length, 2)} m`] as [string, string]] : []),
+    ...(info.area !== null ? [[t("editArea"), withUnit("area", info.area, 2)] as [string, string]] : []),
+    ...(info.length !== null ? [[t(s.closed ? "propPerimeter" : "editLength"), withUnit("length", info.length, 2)] as [string, string]] : []),
     ...(s.vertices.length > 1 ? [[t("propCount"), formatCount(s.vertices.length)] as [string, string]] : []),
   ];
   return (

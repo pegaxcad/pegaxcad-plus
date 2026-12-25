@@ -92,7 +92,49 @@ fn has_own(e: &EntRef, doc: &pegax_model::Document) -> bool {
     e.color() != 256 || !free || e.lineweight().is_some_and(|w| w != -1) || e.transparency().is_some()
 }
 
+/// `from`'dakileri adıyla ekler; aynı adlı olan yalnız `replace` ise değişir. Eklenen ve değişen sayısı.
+pub(crate) fn join<T: Clone + PartialEq>(to: &mut Vec<T>, from: &[T], name: fn(&T) -> &str, replace: bool) -> usize {
+    let mut n = 0;
+    for s in from {
+        match to.iter().position(|x| fold(name(x)) == fold(name(s))) {
+            Some(k) if replace && to[k] != *s => to[k] = s.clone(),
+            Some(_) => continue,
+            None => to.push(s.clone()),
+        }
+        n += 1;
+    }
+    n
+}
+
 impl Standard {
+    /// Paketin yıldızsız katmanlarını çizimde açar; olanların özelliği yalnız `replace` ise değişir. Değişen katman sayısı.
+    pub fn bring_layers(&self, e: &mut Editor, replace: bool) -> Result<usize, Fault> {
+        let list: Vec<(String, LayerStyle)> = (self.layers.iter().filter(|r| !r.name.contains('*')))
+            .filter_map(|r| {
+                let old = e.doc().layer_id(&r.name).map(|k| &e.doc().layers[k]).filter(|l| !l.more.gone);
+                let same = |l: &Layer| {
+                    r.color.is_none_or(|c| c & 0xFF_FFFF == l.color & 0xFF_FFFF)
+                        && r.linetype.as_ref().is_none_or(|t| t.eq_ignore_ascii_case(tip(l)))
+                        && r.lineweight.is_none_or(|w| w == l.saved.lineweight)
+                        && (r.description.is_empty() || r.description == l.more.description)
+                };
+                if old.is_some_and(|l| !replace || same(l)) {
+                    return None;
+                }
+                let s = LayerStyle {
+                    color: r.color,
+                    linetype: r.linetype.clone().filter(|t| old.is_none_or(|l| !t.eq_ignore_ascii_case(tip(l)))),
+                    lineweight: r.lineweight,
+                    description: Some(r.description.clone()).filter(|d| !d.is_empty()),
+                    ..Default::default()
+                };
+                Some((r.name.clone(), s))
+            })
+            .collect();
+        e.set_layers(&list)?;
+        Ok(list.len())
+    }
+
     pub fn valid(&self) -> bool {
         let name = |s: &str| !s.trim().is_empty() && s.chars().count() <= 120 && !s.chars().any(char::is_control);
         name(&self.name)
@@ -135,18 +177,6 @@ impl Standard {
 
     /// Paketin stillerini çizime ekler; aynı adlı stil yalnız `replace` ise değişir. Eklenen ve değişen sayısı.
     pub fn bring_styles(&self, e: &mut Editor, replace: bool) -> Result<usize, Fault> {
-        fn join<T: Clone + PartialEq>(to: &mut Vec<T>, from: &[T], name: fn(&T) -> &str, replace: bool) -> usize {
-            let mut n = 0;
-            for s in from {
-                match to.iter().position(|x| fold(name(x)) == fold(name(s))) {
-                    Some(k) if replace && to[k] != *s => to[k] = s.clone(),
-                    Some(_) => continue,
-                    None => to.push(s.clone()),
-                }
-                n += 1;
-            }
-            n
-        }
         let mut t = e.tables().clone();
         let mut n = join(&mut t.texts, &self.styles.texts, |s| &s.name, replace);
         n += join(&mut t.dims, &self.styles.dims, |s| &s.name, replace);

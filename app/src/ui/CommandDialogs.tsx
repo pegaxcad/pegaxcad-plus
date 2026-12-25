@@ -5,6 +5,7 @@ import { editAudit, editHistory, FLAWS, type Flaw, errorText, type History, type
 import { search, type Command } from "./commands";
 import { Dialog } from "./Dialog";
 import { assign, assignable, bindings, chord, LATER, LATER_KEYS, readProfile, setKeymap, useKeymap } from "./keymap";
+import { withUnit } from "./units";
 
 type What = "short" | "keys";
 const parts = (s: string) => s.toLowerCase().split(" ").filter(Boolean);
@@ -131,8 +132,8 @@ const TITLES: Record<string, MessageKey> = {
 };
 /** "Ofset: 3 nesne, 2.50 m" */
 export function doneText({ cmd, count, value, name }: StepDone): string {
-  const unit = value === null ? "" : cmd === "rotate" ? `${formatNumber(value, 4)}°` : cmd === "scale" || cmd === "linetypeScale" ? `×${formatNumber(value, 4)}` : cmd === "edgeArea" ? `${formatNumber(value, 2)} m²` : `${formatNumber(value, 2)} m`;
-  const title = name && cmd === "macro" ? t("macroNamed", name) : t(TITLES[cmd] ?? "historyModule");
+  const unit = value === null ? "" : cmd === "rotate" ? `${formatNumber(value, 4)}°` : cmd === "scale" || cmd === "linetypeScale" ? `×${formatNumber(value, 4)}` : cmd === "edgeArea" ? withUnit("area", value, 2) : `${formatNumber(value, 2)} m`;
+  const title = name && cmd === "macro" ? t("macroNamed", name) : name && (cmd === "package" || cmd === "extension") ? `${t(cmd === "package" ? "historyPackage" : "historyExtension")}: ${name}` : t(TITLES[cmd] ?? "historyModule");
   return count ? `${title}: ${[t("historyObjects", formatCount(count)), unit].filter(Boolean).join(", ")}` : title;
 }
 /** Bütün adımlar; tıklanan adımın sonrasına dönülür. */

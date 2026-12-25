@@ -5,6 +5,7 @@ import { layerLinetypes, type Change, type Info, type P2 } from "./api";
 import { Cell } from "./form";
 import { lineName, weight, WEIGHTS } from "./LayersView";
 import { useRows } from "./rows";
+import { withUnit } from "./units";
 
 /** ACI: katmanınki, bloğunki, kırmızı … beyaz */
 const COLORS = [256, 0, 1, 2, 3, 4, 5, 6, 7];
@@ -110,9 +111,9 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
       {(special.includes(true) || mixed) && <div className="tools"><button onClick={() => onProp({ color: 256, linetype: "ByLayer", lineweight: -1, transparency: -1 })}>{t("propAllByLayer")}</button></div>}
       {(info.length !== null || info.levels || s?.radius != null) && <h2 className="sec">{t("propEngineering")}</h2>}
       <dl className="kv numbers">
-        {info.area !== null && <><dt>{t("editArea")}</dt><dd>{formatNumber(info.area, 2)} m²</dd></>}
-        {info.length !== null && <><dt>{t(closed ? "propPerimeter" : "editLength")}</dt><dd>{formatNumber(info.length, closed ? 2 : 3)} m</dd></>}
-        {s?.radius != null && <><dt>{t("editRadiusOf")}</dt><dd>{formatNumber(s.radius, 3)} m</dd></>}
+        {info.area !== null && <><dt>{t("editArea")}</dt><dd>{withUnit("area", info.area, 2)}</dd></>}
+        {info.length !== null && <><dt>{t(closed ? "propPerimeter" : "editLength")}</dt><dd>{withUnit("length", info.length, closed ? 2 : 3)}</dd></>}
+        {s?.radius != null && <><dt>{t("editRadiusOf")}</dt><dd>{withUnit("length", s.radius, 3)}</dd></>}
         {info.vertices > 1 && <><dt>{t("propCount")}</dt><dd>{formatCount(info.vertices)}</dd></>}
         <Levels info={info} heights={heights} />
         {!!info.slope && <><dt>{t("propSlope")}</dt><dd>%{formatNumber(info.slope, 2)}</dd></>}
@@ -123,7 +124,7 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
         <form className="goal" aria-label={t("areaGoal")} onSubmit={(e) => (e.preventDefault(), goal && goal > 0 && onReach())}>
           <p className="hint">{t("areaGoalHint")}</p>
           <div className="pair">
-            <label className="field">{t("areaEdge")}<select value={edge.index} onChange={(e) => onEdge({ ...edge, index: Number(e.target.value) })}>{lengths.map((l, i) => <option key={i} value={i}>{`${i + 1}–${((i + 1) % lengths.length) + 1} · ${formatNumber(l, 2)} m`}</option>)}</select></label>
+            <label className="field">{t("areaEdge")}<select value={edge.index} onChange={(e) => onEdge({ ...edge, index: Number(e.target.value) })}>{lengths.map((l, i) => <option key={i} value={i}>{`${i + 1}–${((i + 1) % lengths.length) + 1} · ${withUnit("length", l, 2)}`}</option>)}</select></label>
             <label className="field">{t("areaTarget")}<input autoFocus inputMode="decimal" value={edge.area} aria-invalid={!(goal && goal > 0)} onChange={(e) => onEdge({ ...edge, area: e.target.value })} /></label>
           </div>
           <div className="tools"><button disabled={!(goal && goal > 0)}>{t("editApply")}</button><button type="button" onClick={() => onEdge(null)}>{t("dialogCancel")}</button></div>

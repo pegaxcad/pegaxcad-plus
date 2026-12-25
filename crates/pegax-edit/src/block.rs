@@ -282,6 +282,33 @@ impl Editor {
         }
         self.commit_flow(vec![], f, layers, Bind::Break)
     }
+    /// Tanımları çizime alır; aynı adlı blok yalnız `replace` ise ve içeriği ayrıysa değişir (yerleşimleri yenilenir). Eklenen ve
+    /// değişen sayısı.
+    pub fn bring_blocks(&mut self, defs: &[BlockDef], replace: bool) -> Result<usize, Fault> {
+        let from = self.revision();
+        let mut n = 0;
+        let mut fresh = vec![];
+        for d in defs {
+            match self.block_def(&d.name) {
+                None => fresh.push(d.clone()),
+                Some(old) if replace && old != *d => {
+                    self.redefine(d.clone())?;
+                    n += 1;
+                }
+                Some(_) => {}
+            }
+        }
+        if !fresh.is_empty() {
+            n += fresh.len();
+            let mut f = Flow::new(self.doc.entities.len() as u32, vec![], vec![]);
+            f.defs = fresh;
+            self.commit_flow(vec![], f, &[], Bind::Break)?;
+        }
+        if n > 0 {
+            self.merge(from, crate::Done { cmd: "bringBlocks".into(), count: n, ..Default::default() });
+        }
+        Ok(n)
+    }
     /// Kullanılmayan bloğun tanımını siler; başka bloğun içinde kullanılan da kalır.
     pub fn purge_blocks(&mut self, names: &[String]) -> Result<usize, Fault> {
         let mut used: BTreeSet<String> = self.blocks().into_iter().filter(|b| b.count > 0).map(|b| b.name).collect();

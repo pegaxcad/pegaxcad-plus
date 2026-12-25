@@ -4,11 +4,11 @@
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`, `{"cmd":"scene","visible":[…],"utility":null,"path":"çıktı.bin"}`,
 //! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
-//! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `{"cmd":"references","path":…}`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
+//! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `{"cmd":"references","path":…}`, `comparison`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
 //! `{"cmd":"task","task":{…}}` (`pegax_project::Task`),
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
-//! `{"cmd":"recoveryWrite","file":null,"work":{…}}`, `recoveryList`, `recoveryOpen`, `recoveryDiscard` (`id`), `recoveryRelease`, `recoveryClear`,
+//! `{"cmd":"recoveryWrite","file":null,"work":{…}}`, `recoveryList`, `recoveryOpen`, `recoveryDiscard` (`id`), `recoveryRelease`, `recoveryClear`, `backupWrite` (`keep`), `backupList`, `backupOpen`,
 //! `{"cmd":"pick","tool":"flip","x":…,"y":…,"max":…}`, `{"cmd":"at","x":…,"y":…}`, `{"cmd":"heights","points":[[x,y],…]}`
 
 use pegax_project::Work;
@@ -68,6 +68,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("references") => {
                 std::fs::write(q["path"].as_str().ok_or("path")?, w.references())?;
+                json!(true)
+            }
+            Some("glimpse") => {
+                let drawing: std::path::PathBuf = serde_json::from_value(q["drawing"].take())?;
+                std::fs::write(q["path"].as_str().ok_or("path")?, pegax_project::glimpse(&drawing))?;
+                json!(true)
+            }
+            Some("comparison") => {
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.comparison())?;
                 json!(true)
             }
             Some("crsPoints") => json!(pegax_crs::points(
@@ -144,6 +153,17 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("recoveryList") => serde_json::to_value(recovery.list())?,
             Some("recoveryOpen") => match recovery.open(q["id"].as_str().ok_or("id")?) {
+                Ok(p) => serde_json::to_value(p)?,
+                Err(e) => json!({ "code": "project_corrupt", "detail": e.to_string() }),
+            },
+            Some("backupWrite") => serde_json::to_value(recovery.backup(
+                &tabs.get(tab).ok_or("sekme")?.origin(),
+                serde_json::from_value(q["file"].take())?,
+                serde_json::from_value(q["work"].take())?,
+                q["keep"].as_u64().unwrap_or(1) as usize,
+            )?)?,
+            Some("backupList") => serde_json::to_value(recovery.backup_list())?,
+            Some("backupOpen") => match recovery.backup_open(q["id"].as_str().ok_or("id")?) {
                 Ok(p) => serde_json::to_value(p)?,
                 Err(e) => json!({ "code": "project_corrupt", "detail": e.to_string() }),
             },

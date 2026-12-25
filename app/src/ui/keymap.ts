@@ -48,6 +48,8 @@ export function setKeymap(k: Keymap) {
   localStorage.setItem(STORE, JSON.stringify(k));
   listeners.forEach((f) => f());
 }
+/** Saklananları yeniden okur (dosyadan alınınca). */
+export const rereadKeymap = () => setKeymap(read());
 export const useKeymap = () => useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), keymap);
 
 /** Komutun geçerli profildeki kısa adı ve tuşu. `keys`: kaydın kendi tuşu (kayıtlı görünüm). */

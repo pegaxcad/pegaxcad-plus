@@ -709,6 +709,19 @@ pub fn curve_data(c: &Nurbs, fit: &[[f64; 3]], closed: bool) -> (Vec<f64>, Vec<i
     (f, vec![closed as i32, 2 * n as i32, 2 * fit.len() as i32, n as i32, c.degree as i32, tail as i32])
 }
 
+/// Bozuk dosyadan okunabilenin dışında kalanlar.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Damage {
+    /// okunamayan nesne
+    pub objects: usize,
+    /// okunan ama sağlaması tutmayan nesne: değerleri yanlış olabilir (yalnız dosya denetiminde bakılır)
+    pub suspect: usize,
+    /// nesnelerin yeri dosyanın dizininden bulunamadı, dosya tarandı
+    pub scanned: bool,
+    /// dosyanın eksik baytları
+    pub missing: u64,
+}
+
 /// Okunmuş çizim belgesi.
 #[derive(Clone, Debug)]
 pub struct Document {
@@ -731,6 +744,8 @@ pub struct Document {
     pub entities: EntityTable,
     /// dosyada olup türü okunmayan varlık sayısı (kaydedilirse kaybolur)
     pub unread: usize,
+    /// bozuk dosyadan kurtarıldıysa eksikleri
+    pub damage: Option<Damage>,
     /// okurken kullanıcıya bildirilecekler
     pub notes: Vec<Note>,
     /// her katmanın üçgenleri ayrı bir yüzeydir (LandXML); birlikte tek zemin sayılmaz
@@ -766,6 +781,7 @@ impl Default for Document {
             block_entities: EntityTable::default(),
             entities: EntityTable::default(),
             unread: 0,
+            damage: None,
             notes: vec![],
             separate_surfaces: false,
             system: None,

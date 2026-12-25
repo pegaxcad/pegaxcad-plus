@@ -6,14 +6,13 @@
 use crate::bits::{Bad, Res};
 use crate::file::Bytes;
 use crate::r2007;
-use std::cell::RefCell;
 use std::collections::HashMap;
-use std::rc::Rc;
+use std::sync::{Arc, Mutex};
 
 /// Bozuk dosyada belleği koruyan sınır: tek sayfa ya da bütün açılan küçük bölüm.
 const MAX_SECTION: usize = 1 << 28;
 /// Bellekte tutulan açılmış sayfa (her biri genelde 29 KB).
-const CACHE: usize = 96;
+const CACHE: usize = 32;
 /// Sayfa başlığı; veri bunun ardındadır.
 const PAGE_HEADER: usize = 32;
 
@@ -139,7 +138,7 @@ impl<'a> Container<'a> {
             return Err(Bad("sayfa çok büyük"));
         }
         s.pages.sort_by_key(|p| p.offset);
-        Ok(Some(Paged { data: self.data, section: s, cache: RefCell::default() }))
+        Ok(Some(Paged { data: self.data, section: s, cache: Default::default() }))
     }
 }
 
@@ -156,30 +155,66 @@ fn read_page(data: &[u8], seek: usize, packing: Packing, out: &mut Vec<u8>, max:
     Ok(())
 }
 
+/// Sayfa haritası bozuk dosyanın bölümleri: veri sayfaları kendi başlıklarından bulunur, bölüm numarasına göre birleştirilir.
+/// Başlık, sayfanın dosyadaki yerine bağlı maskeyle saklanır: imza, bölüm numarası, sıkıştırılmış boy, sayfa boyu, bölümdeki yeri.
+pub fn loose_pages(data: &[u8]) -> Vec<Vec<u8>> {
+    const PAGE: i32 = 0x4163_043B;
+    let mut sections: std::collections::BTreeMap<i32, Vec<(usize, usize)>> = Default::default();
+    for seek in (0x100..data.len().saturating_sub(PAGE_HEADER)).step_by(PAGE_HEADER) {
+        let field = |k: usize| i32_at(data, seek + 4 * k).map_or(0, |v| v ^ 0x4164_536B ^ seek as i32);
+        let start = field(4);
+        if field(0) == PAGE && start >= 0 && (start as usize) < MAX_SECTION {
+            sections.entry(field(1)).or_default().push((start as usize, seek));
+        }
+    }
+    let join = |mut pages: Vec<(usize, usize)>| {
+        pages.sort_unstable();
+        let mut out = vec![];
+        for (start, seek) in pages {
+            out.resize(start.max(out.len()), 0);
+            let from = out.len();
+            // bozuk sayfadan açılabilen kadarı kalır; sağlaması tutmayan nesne zaten alınmaz
+            if read_page(data, seek, Packing::Lz77, &mut out, 1 << 20).is_err() && out.len() == from {
+                let _ = read_page(data, seek, Packing::Raw, &mut out, 1 << 20);
+            }
+        }
+        out
+    };
+    sections.into_values().map(join).collect()
+}
+
 /// Açılmış sayfa; bozuksa `None`.
-type Opened = Option<Rc<Vec<u8>>>;
+type Opened = Option<Arc<Vec<u8>>>;
+
+/// Önbellek, sayfa numarasına göre bölünmüştür: başka sayfaları okuyan iş parçacıkları birbirini beklemez.
+const SHARDS: usize = 8;
 
 pub struct Paged<'a> {
     data: &'a [u8],
     section: Section,
     /// en son kullanılan başta
-    cache: RefCell<Vec<(usize, Opened)>>,
+    cache: [Mutex<Vec<(usize, Opened)>>; SHARDS],
 }
 
 impl Paged<'_> {
     fn page(&self, i: usize) -> Opened {
-        let mut c = self.cache.borrow_mut();
+        let lock = || self.cache[i % SHARDS].lock().unwrap_or_else(|e| e.into_inner());
+        let mut c = lock();
         if let Some(k) = c.iter().position(|(n, _)| *n == i) {
             c[..=k].rotate_right(1);
-        } else {
-            let mut out = Vec::with_capacity(self.section.page_size.min(1 << 16));
-            let max = (2 * self.section.page_size).max(1 << 20); // bozuk sayfa belleği doldurmasın
-            let page = self.section.pages[i];
-            let ok = page.seek.is_some_and(|s| read_page(self.data, s, page.packing, &mut out, max).is_ok());
-            c.truncate(CACHE - 1);
-            c.insert(0, (i, ok.then(|| Rc::new(out))));
+            return c[0].1.clone();
         }
-        c[0].1.clone()
+        // açılırken kilit tutulmaz
+        drop(c);
+        let mut out = Vec::with_capacity(self.section.page_size.min(1 << 16));
+        let max = (2 * self.section.page_size).max(1 << 20); // bozuk sayfa belleği doldurmasın
+        let page = self.section.pages[i];
+        let ok = page.seek.is_some_and(|s| read_page(self.data, s, page.packing, &mut out, max).is_ok());
+        let page = ok.then(|| Arc::new(out));
+        let mut c = lock();
+        c.truncate(CACHE - 1);
+        c.insert(0, (i, page.clone()));
+        page
     }
 
     /// `at` konumundan en çok `len` bayt (bölüm sonunda kısalır); orada açılabilen sayfa yoksa `None`.

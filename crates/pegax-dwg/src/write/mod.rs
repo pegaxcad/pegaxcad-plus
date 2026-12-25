@@ -5,7 +5,7 @@
 //! öznitelikler, XCLIP, yazı hizaları, MTEXT, taramalar, çoklu çizgi genişliği ve yayları.
 //! Çizim iki kez bellekte durmaz: nesne belgeden çevrilip hemen kodlanır, kodlanmış nesneler tek tampondadır.
 
-mod bits;
+pub(crate) mod bits;
 mod file;
 mod objects;
 

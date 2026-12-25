@@ -25,10 +25,17 @@ pub struct Work {
     drawn: Mutex<(u64, Scaled)>,
     pub(crate) refs: Mutex<crate::refs::Open>,
     pub(crate) batch: Mutex<crate::sheets::Batch>,
+    /// son karşılaştırmanın ekran verisi
+    pub(crate) compared: Mutex<Vec<u8>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Büyük çizim açılırken gösterilecek seyrek görüntünün ekran verisi ([`pegax_io::glimpse`]); yoksa boş.
+pub fn glimpse(path: &Path) -> Vec<u8> {
+    pegax_io::glimpse(path).map_or(vec![], |d| wire::encode(&pegax_model::tessellate(&d, Default::default())))
 }
 
 impl Work {
@@ -54,6 +61,7 @@ impl Work {
             drawn: Default::default(),
             refs: Default::default(),
             batch: Default::default(),
+            compared: Default::default(),
         };
         (work, bytes)
     }

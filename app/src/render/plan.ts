@@ -26,6 +26,8 @@ export interface Paint {
   references: readonly boolean[];
   /** hesap sonucu güncel değil */
   outdated?: boolean;
+  /** bindirmenin görünen katmanları; yoksa hepsi */
+  overlay?: readonly boolean[] | null;
   /** bir milimetredeki CSS pikseli */
   pxmm: number;
   ground: Rgb;
@@ -187,7 +189,7 @@ export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint,
     out.splice(pane.images.filter((i) => i.level === -Infinity).length, 0, ...beside);
   }
   const over: Draw[] = [];
-  const free = { ...look, visible: null };
+  const free = { ...look, visible: p.overlay ?? null };
   add(SCENE.overlay, { ...free, show: { ...pane.show, fills: true, weights: false }, color: (_, c) => (p.outdated ? mix(p.ground, rgb(c), OUTDATED) : rgb(c)) }, over);
   add(SCENE.picked, { ...look, color: () => select, more: 1 }, over);
   return out.concat(over);

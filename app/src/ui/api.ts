@@ -4,6 +4,7 @@ import { confirm, open, save } from "@tauri-apps/plugin-dialog";
 import { decodeScene } from "../drawing/scene";
 import { decode, type Drawing } from "../drawing/wire";
 import { NOTHING, type Hidden } from "../render/plan";
+import type { Units } from "./units";
 import { formatCount, formatTime, t, type MessageKey } from "../i18n";
 
 const LANDXML = ["xml", "landxml"];
@@ -27,7 +28,10 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[]; /** kurulduğu paket */ package?: PackageStamp; /** gösterim birimleri */ units?: Units; /** işlem günlüğü */ journal?: Act[] };
+/** `pegax_project::Act`: günlüğün satırı */
+export interface Act { at: number; who: string; cmd: string; count?: number; name?: string }
+export interface PackageStamp { name: string; version: number }
 /** `live`: canlı küme, çizim değiştikçe yenilenir */
 export interface SavedQuery { name: string; text: string; live: boolean; /** nokta grubu: üyelerin çizimdeki rengi */ color?: string }
 export interface SavedFence { name: string; fence: FenceShape; mode: FenceMode }
@@ -49,6 +53,16 @@ export const recoveryRelease = (tab: number) => invoke<void>("recovery_release",
 export const recoveryDiscard = (id: string, tab: number) => invoke<void>("recovery_discard", { id, tab });
 export const recoveryWrite = (tab: number, file: string | null, work: WorkState) => invoke<void>("recovery_write", { tab, file, work });
 export const recoveryClear = (tab: number) => invoke<void>("recovery_clear", { tab });
+/** `pegax_project::recovery::Backup` */
+export interface Backup { id: string; saved: number; file: string | null; drawing: string; size: number }
+export const backupWrite = (tab: number, file: string | null, work: WorkState, keep: number) => invoke<Backup>("backup_write", { tab, file, work, keep });
+export const backupList = (tab: number) => invoke<Backup[]>("backup_list", { tab });
+export const backupOpen = (id: string, tab: number) => invoke<Awaited<ReturnType<typeof recoveryOpen>>>("backup_open", { id, tab });
+/** İşletim sistemindeki kullanıcı. */
+export const userName = () => invoke<string>("user_name");
+/** Programla gelen örnek çizimler; `sampleOpen` kullanıcının klasörüne çıkarıp yerini verir. */
+export const SAMPLES = ["harita", "yol", "altyapi", "kazi"] as const;
+export const sampleOpen = (name: string) => invoke<string>("sample_open", { name });
 export const tabSelect = (tab: number) => invoke<void>("tab_select", { tab });
 /** Temizlenmemiş kurtarma kopyası diskte kalır. */
 export const tabClose = (tab: number) => invoke<void>("tab_close", { tab });
@@ -87,6 +101,11 @@ export const pickProjectPath = (path: string) =>
 
 /** `path` yoksa boş çizim. */
 /** Çizimi sekmeye okur ve ona geçer. */
+/** Büyük çizim açılırken gösterilecek seyrek görüntü; yoksa null. */
+export const drawingGlimpse = async (path: string): Promise<Drawing | null> => {
+  const b = await invoke<ArrayBuffer>("drawing_glimpse", { path });
+  return b.byteLength ? decode(b) : null;
+};
 export const openDrawing = async (path: string | null, tab: number): Promise<Drawing> => decode(await invoke<ArrayBuffer>("open_drawing", { path, tab }));
 
 /**
@@ -338,6 +357,33 @@ export async function terrainCross(s: number): Promise<{ cross: Section; strippe
 
 /** `pegax_project::Task` */
 const task = <T>(module: string, rest: object) => invoke<T>("task", { task: { module, ...rest } });
+/** `pegax_project::package::Package`: proje şablonu ve standart paketi; içeriğini Rust yorumlar. */
+export interface Package { name: string; version: number; description: string; crs?: number; units?: Units; section?: Template; blocks?: { name: string }[]; standard?: { layers: unknown[] }; queries?: unknown[]; sheets?: unknown[] }
+export interface PackageRow { group: "ready" | TemplateGroup; package: Package }
+/** `pegax_project::package::Applied` */
+export type Applied = Record<"layers" | "styles" | "blocks" | "queries" | "sheets" | "settings", number>;
+export const packageJob = <T>(job:
+  | { do: "extract"; name: string; modules: Modules } | { do: "apply"; package: Package; modules: Modules; replace?: boolean; attempt?: boolean }
+  | { do: "list"; folder: string } | { do: "store"; folder: string; group: TemplateGroup; package: Package; was: [TemplateGroup, string] | null } | { do: "remove"; folder: string; group: TemplateGroup; name: string }
+  | { do: "write"; path: string; package: Package } | { do: "read"; path: string }) => task<T>("package", { job });
+export const packageFolder = async () => join(await appLocalDataDir(), "paketler");
+const packageFiles = () => [{ name: t("packageFiles"), extensions: ["pegaxsablon"] }];
+export const pickPackage = () => open({ title: t("packageRead"), multiple: false, filters: packageFiles() });
+export const pickPackagePath = (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.pegaxsablon`, filters: packageFiles() });
+
+/** `pegax_project::compare` */
+export interface DiffRow { what: "added" | "removed" | "changed"; kind: string; layer: string; id: number | null; old: number | null; how: string[]; box: [number, number, number, number]; shift: number | null; area: P2 | null; text: [string, string] | null; layers: [string, string] | null }
+export interface DiffSum { name: string; count: P2; length: P2; area: P2 }
+export interface Difference { counts: [number, number, number]; same: number; rows: DiffRow[]; layers: DiffSum[]; total: DiffSum; ground: { cut: number; fill: number; area: number } | null; figures: { name: string; value: [number | null, number | null] }[] }
+export const compareWith = (path: string, state: WorkState, tolerance: number) => task<Difference>("compare", { job: { do: "compare", path, state, tolerance } });
+export const compareClear = () => task<null>("compare", { job: { do: "clear" } });
+export const comparisonView = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("comparison"));
+export const pickOlder = () => open({ title: t("comparePick"), multiple: false, filters: [{ name: t("openFiles"), extensions: [...DRAWINGS, PROJECT] }] });
+/** Dosya denetiminin sonucu; `damage` yoksa dosya sağlamdır. */
+export interface FileCheck { objects: number; layers: number; blocks: number; damage: { objects: number; suspect: number; scanned: boolean; missing: number } | null }
+export const checkFile = (path: string) => task<FileCheck>("check", { path });
+export const pickCheck = () => open({ title: t("checkPick"), multiple: false, filters: [{ name: t("drawingFiles"), extensions: ["dwg", "ncz", "dxf"] }] });
+
 /** Çıktıyı sistemin görüntüleyicisinde açar. */
 export const showOutput = (path: string) => invoke<void>("show_output", { path });
 
@@ -394,6 +440,8 @@ export const pickTemplate = () => open({ title: t("tplRead"), multiple: false, f
 export const pickTemplatePath = (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${TEMPLATE}`, filters: templateFiles() });
 /** Örnek pafta ya da antet. */
 export const pickFrom = (title: string) => open({ title, multiple: false, filters: [{ name: t("drawingFiles"), extensions: ["dwg", "dxf", "ncz"] }] });
+/** Onay penceresi; başlığı işin adıdır. */
+export const confirmAct = (title: string, text: string) => confirm(text, { title: title.replace(/…$/, ""), kind: "warning", okLabel: t("tplYes"), cancelLabel: t("unsavedKeep") });
 export const confirmRemove = (text: string) => confirm(text, { title: t("template"), kind: "warning", okLabel: t("tplYes"), cancelLabel: t("unsavedKeep") });
 export type PlotJob = { view: "plan" | "profile" | "cross"; settings: PlotSettings; words: Record<string, string>; visible: readonly boolean[]; /** kanal kesiti şablonu için */ utility?: UtilitySettings; /** plan paftalarının arka plan haritaları: JPEG, base64 */ maps?: { image: string; credit: string }[] };
 /** `pegax_project::Output` */
@@ -678,7 +726,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file", "ref_none", "ref_picture", "ref_system", "ref_pairs", "plot_busy", "plot_pixels", "plot_small"];
+const CODES = ["exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file", "ref_none", "ref_picture", "ref_system", "ref_pairs", "plot_busy", "plot_pixels", "plot_small", "package_file", "package_exists", "compare_drawing", "check_unreadable"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

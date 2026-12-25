@@ -5,7 +5,8 @@ import { niceStep } from "../render/decor";
 import { fileName, pickOutput, roadBalance, roadContours, roadDraw, roadStakes, writeText, type P2, type Road, type RoadReport } from "./api";
 import { PlanView, type Grip, type PlanDot, type PlanNote, type PlanShape } from "./PlanView";
 import { addPvi, kmAt, movePvi, problemText, pvisOf, ruleText, stationsOf, type RoadForm } from "./RoadPanel";
-import { Facts, Notice, Sec, signed, Slide, Total, Trouble, useActs, useLatest, Workspace, type SpaceProps } from "./Workspace";
+import { Facts, Notice, Sec, Slide, Total, Trouble, useActs, useLatest, Workspace, type SpaceProps } from "./Workspace";
+import { signedUnit, withUnit } from "./units";
 
 interface Props extends Omit<SpaceProps, "revision"> {
   form: RoadForm;
@@ -273,7 +274,7 @@ export function RoadView({ path: file, form, report, road, ground, surface, work
     return <>
       <path className="axis" d={`M${LEFT} 75H${width - RIGHT}`} /><path className="massline" d={path(m, x, y)} /><text x="14" y="78">0</text>
       {Array.from({ length: Math.floor((to - from) / step) + 1 }, (_, i) => i).filter((i) => i % Math.max(every, 5) === 0).map((i) => <text key={i} x={x(from + i * step)} y="146">{round(from + i * step)}</text>)}
-      <text className="value" x={width - 200} y="20">{t("roadMost", n0(best))}</text><text className="value" x={width - 200} y="34">{t("roadLeast", n0(least))}</text>
+      <text className="value" x={width - 200} y="20">{t("roadMost", withUnit("volume", best, 0))}</text><text className="value" x={width - 200} y="34">{t("roadLeast", withUnit("volume", least, 0))}</text>
     </>;
   };
 
@@ -347,10 +348,10 @@ export function RoadView({ path: file, form, report, road, ground, surface, work
             [t("roadGrades"), `${pct(g1)} → ${pct(g2)}`], ["PVI", `${shown(real.s)} · ${n2(real.z)} m`], [t(g2 < g1 ? "roadCrest" : "roadSag"), `L ${n0(real.l)} m · K ${kOf(rank)}`],
           ] : [[t("roadGrades"), pct(g[0] ?? 0)], !curve && [t("roadLength"), `${n2(report.length)} m`]]} /></section>}
         {road && <section><Sec>{t("roadEarth")}</Sec>
-          <div className="totals small"><Total kind="cut" label={t("spaceCut")} value={`${n0(report.cut)} m³`} /><Total kind="fill" label={t("spaceFill")} value={`${n0(report.fill)} m³`} /></div>
+          <div className="totals small"><Total kind="cut" label={t("spaceCut")} value={withUnit("volume", report.cut, 0)} /><Total kind="fill" label={t("spaceFill")} value={withUnit("volume", report.fill, 0)} /></div>
           <Facts rows={[
-            [t("roadNet"), `${signed(net, 0)} m³ · ${t(net >= 0 ? "roadNetSpare" : "roadNetShort")}`],
-            used!.compaction !== 1 && [t("roadBalanceK", n2(used!.compaction)), `${signed(report.balance, 0)} m³`], report.strip > 0 && [t("roadStrip"), `${n0(report.strip)} m³`],
+            [t("roadNet"), `${signedUnit("volume", net, 0)} · ${t(net >= 0 ? "roadNetSpare" : "roadNetShort")}`],
+            used!.compaction !== 1 && [t("roadBalanceK", n2(used!.compaction)), signedUnit("volume", report.balance, 0)], report.strip > 0 && [t("roadStrip"), withUnit("volume", report.strip, 0)],
           ]} /></section>}
         <p className="hint">{t("roadMethod", n0(used!.interval), t(form.curveCorrection ? "roadMethodCurved" : "roadMethodPlain"))}</p>
       </> : <p className="hint">{t(form.pis.length ? "spaceSolving" : "roadNoAxis")}</p>}>

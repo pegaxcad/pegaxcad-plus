@@ -1,10 +1,11 @@
 import { useMemo, useState, type ReactNode, type Ref } from "react";
-import { formatCount, formatNumber, t } from "../i18n";
+import { formatCount, t } from "../i18n";
 import { css } from "../render/texts";
 import type { LayerRow, StandardReport } from "./api";
 import type { Command } from "./commands";
 import { faultText } from "./LayersView";
 import { useRows } from "./rows";
+import { withUnit } from "./units";
 
 /** Katman satırının boyu, piksel (`.layers li`). */
 const ROW = 24;
@@ -55,7 +56,7 @@ const saved = (): Branch[] => {
     return START;
   }
 };
-const signed = (v: number) => `${v > 0 ? "+" : ""}${formatNumber(v, 1)} m³`;
+const signed = (v: number) => `${v > 0 ? "+" : ""}${withUnit("volume", v, 1)}`;
 
 export function Explorer({ name, layers, visible, onVisible, odd, points, sets, onSet, terrain, modules, onTerrain, onLayers, epsg, place, tasks }: Props) {
   const [open, setOpen] = useState(saved);

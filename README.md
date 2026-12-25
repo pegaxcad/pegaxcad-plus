@@ -101,6 +101,21 @@ cargo test -p pegax-project --test referans --test pafta && cargo test -p pegax-
 ```
 Sonuçlar: [docs/adim-8.md](docs/adim-8.md).
 
+### Şartname Adım 9 (şablon, özelleştirme, veri güvenliği, performans)
+```bash
+cargo build --release -p pegax-project --example basarim
+```
+```bash
+cd app && npm run build && npm run test:adim9
+```
+```bash
+cargo test -p pegax-project --test paket --test guvenlik --test karsilastir && cargo test -p pegax-io --test denetim
+```
+```bash
+./basarim.sh
+```
+Sonuçlar: [docs/adim-9.md](docs/adim-9.md). Örnek eklenti: [testdata/eklenti/ornek.js](testdata/eklenti/ornek.js).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

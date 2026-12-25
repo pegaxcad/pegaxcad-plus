@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { formatCount, formatExact, formatNumber, formatPlain, formatSheet, sheet, parseNumber, t, type MessageKey } from "../i18n";
 import { ROAD_NUMBERS, type Road, type RoadNumber, type RoadReport, type RoadSettings, type Route, type RouteNote } from "./api";
 import { Stations } from "./stations";
+import { withUnit } from "./units";
 
 type Pvi = { s: string; z: string; l: string };
 type LaneChange = { left: string; right: string; s0: string; s1: string; in: string; out: string };
@@ -309,8 +310,8 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
     if (layers.length) rows.push([], [t("roadLayer"), "m²", "m³", "t"], ...layers, [t("roadLayersRest"), "", formatSheet(report!.pavement.rest, 3), ""]);
     void navigator.clipboard.writeText([head, ...rows].map((r) => r.join("\t")).join("\n"));
   };
-  const m3 = (v: number) => `${formatNumber(v, 1)} m³`;
-  const m2 = (v: number) => `${formatNumber(v, 2)} m²`;
+  const m3 = (v: number) => withUnit("volume", v, 1);
+  const m2 = (v: number) => withUnit("area", v, 2);
 
   return (
     <>
@@ -455,7 +456,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
                 <input type="checkbox" checked={l.shoulder} aria-label={label("roadLayerShoulder")} onChange={(e) => setLayer(i, { shoulder: e.target.checked })} />
                 {t("roadLayerShoulder")}
               </label>
-              {amount && <small className="name">{formatNumber(amount.area, 1)} m² · {m3(amount.volume)}{amount.mass !== null && ` · ${formatNumber(amount.mass, 1)} t`}</small>}
+              {amount && <small className="name">{withUnit("area", amount.area, 1)} · {m3(amount.volume)}{amount.mass !== null && ` · ${formatNumber(amount.mass, 1)} t`}</small>}
             </div>
           );
         })}

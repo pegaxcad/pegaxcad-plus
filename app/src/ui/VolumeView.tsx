@@ -7,6 +7,7 @@ import { csv, Num } from "./form";
 import { PlanView, type Heat, type PlanNote, type PlanShape } from "./PlanView";
 import { rgbOf } from "./theme";
 import { areaText, boxOf, count, Facts, lerp, middle, saveReport, Sec, shapeAt, ShapePick, signed, Slide, Total, Trouble, useActs, useLatest, useShapes, Workspace, type SpaceProps } from "./Workspace";
+import { inUnit, signedUnit, unitName, withUnit } from "./units";
 
 /** `pegax_project::VolumeSettings::default` */
 export const VOLUME_DEFAULTS: VolumeSettings = { reference: false, level: null, area: { name: "", ring: [] }, step: 10, section: null };
@@ -14,6 +15,7 @@ export const VOLUME_DEFAULTS: VolumeSettings = { reference: false, level: null, 
 const AGREE = 2;
 /** Haritanın en koyu rengi, m; büyük farkta yuvarlak değere çıkar. */
 const DEEP = 2;
+const volume = (v: number) => inUnit("volume", v, 1);
 const n1 = (v: number) => formatNumber(v, 1);
 const n2 = (v: number) => formatNumber(v, 2);
 
@@ -82,9 +84,9 @@ export function VolumeView({ path, revision, settings, onChange, boundary, compa
     { kind: "heading", text: t("volInputs") },
     { kind: "rows", rows: [[t("volGround"), t("volGroundNote", count(r.points), formatNumber(r.angle, 1))], [t("volDesign"), r.surface ? t("volSurface") : t("volPlatform", signed(r.level, 2))], [t("volBoundary"), `${name} · ${areaText(r.area)}`], [t("volMethod"), t("volMethodName")]] },
     { kind: "heading", text: t("spaceResults") },
-    { kind: "rows", rows: [[t("spaceCut"), `${n1(r.cut)} m³`], [t("spaceFill"), `${n1(r.fill)} m³`], [t("volNet"), `${signed(net, 1)} m³`], ...facts(r)] },
+    { kind: "rows", rows: [[t("spaceCut"), withUnit("volume", r.cut, 1)], [t("spaceFill"), withUnit("volume", r.fill, 1)], [t("volNet"), signedUnit("volume", net, 1)], ...facts(r)] },
     { kind: "heading", text: t("volCheck") },
-    { kind: "table", head: [t("volMethod"), `${t("spaceCut")} m³`, `${t("spaceFill")} m³`], rows: checks(r, n1) },
+    { kind: "table", head: [t("volMethod"), `${t("spaceCut")} ${unitName("volume")}`, `${t("spaceFill")} ${unitName("volume")}`], rows: checks(r, volume) },
     { kind: "text", text: t("volNatural") },
     { kind: "heading", text: t("volSection") + ` · N = ${formatNumber(r.section.at, 3)}` },
     { kind: "rows", rows: [[t("volSectionCut"), areaText(r.section.cut)], [t("volSectionFill"), areaText(r.section.fill)]] },
@@ -106,7 +108,7 @@ export function VolumeView({ path, revision, settings, onChange, boundary, compa
     return { kind: "done" as const, title: t("saved", fileName(file)), text: t("surveyReportText") };
   };
   const draw = async (r: VolumeResult) => {
-    await siteVolume(s, { layer: t("volLayer"), lines: [name, `${t("spaceCut")} ${n1(r.cut)} m³`, `${t("spaceFill")} ${n1(r.fill)} m³`] });
+    await siteVolume(s, { layer: t("volLayer"), lines: [name, `${t("spaceCut")} ${withUnit("volume", r.cut, 1)}`, `${t("spaceFill")} ${withUnit("volume", r.fill, 1)}`] });
     await onDrawn();
     return { kind: "done" as const, title: t("spaceDrawn"), text: t("spaceDrawnText", t("volLayer")) };
   };
@@ -149,13 +151,13 @@ export function VolumeView({ path, revision, settings, onChange, boundary, compa
       </>}
       right={r ? <>
         <Sec>{t("volResults")}</Sec>
-        <div className="totals"><Total kind="cut" label={t("spaceCut")} value={n1(r.cut)} unit="m³" /><Total kind="fill" label={t("spaceFill")} value={n1(r.fill)} unit="m³" /></div>
-        <div className="ctl net"><span>{t("volNet")} <b>{signed(net, 1)} m³</b> {t(net >= 0 ? "volSpare" : "volShort")}</span></div>
+        <div className="totals"><Total kind="cut" label={t("spaceCut")} value={volume(r.cut)} unit={unitName("volume")} /><Total kind="fill" label={t("spaceFill")} value={volume(r.fill)} unit={unitName("volume")} /></div>
+        <div className="ctl net"><span>{t("volNet")} <b>{signedUnit("volume", net, 1)}</b> {t(net >= 0 ? "volSpare" : "volShort")}</span></div>
         <Facts rows={facts(r).map(([a, b], i) => [a, b, i === 3 ? "picked" : undefined])} />
         <section>
           <Sec>{t("volCheck")}</Sec>
-          <table className="grid"><thead><tr><th>{t("volMethod")}</th><th>{t("spaceCut")} m³</th><th>{t("spaceFill")} m³</th></tr></thead>
-            <tbody>{checks(r, n1).map((c, i) => <tr key={i}>{c.map((v, k) => <td key={k} className={i === 2 && k ? (Math.abs(off[k - 1]) <= AGREE ? "good" : "bad") : undefined}>{v}</td>)}</tr>)}</tbody></table>
+          <table className="grid"><thead><tr><th>{t("volMethod")}</th><th>{t("spaceCut")} {unitName("volume")}</th><th>{t("spaceFill")} {unitName("volume")}</th></tr></thead>
+            <tbody>{checks(r, volume).map((c, i) => <tr key={i}>{c.map((v, k) => <td key={k} className={i === 2 && k ? (Math.abs(off[k - 1]) <= AGREE ? "good" : "bad") : undefined}>{v}</td>)}</tr>)}</tbody></table>
           <p className="hint">{t(agree ? "volAgree" : "volDisagree", AGREE)}</p>
         </section>
         {r.covered < r.area * 0.9999 && <div className="notes care">{t("volUncovered", areaText(r.area - r.covered, 1))}</div>}

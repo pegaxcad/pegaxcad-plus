@@ -6,7 +6,7 @@ use crate::container::{Container, Paged};
 use crate::text::Charset;
 use std::collections::HashMap;
 use std::ops::{Deref, Range};
-use std::rc::Rc;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Version {
@@ -36,15 +36,17 @@ impl Version {
 }
 
 /// Nesne verisi.
-enum Store<'a> {
+pub enum Store<'a> {
     Whole(&'a [u8]),
-    Paged(Paged<'a>),
+    /// taranacak bölümün bütünü
+    Own(Vec<u8>),
+    Paged(Box<Paged<'a>>),
 }
 
 /// Tek nesnenin baytları: dosyadan, açılmış sayfadan ya da sayfa sınırını aşıyorsa kopyadan.
 pub enum Bytes<'a> {
     Slice(&'a [u8]),
-    Page(Rc<Vec<u8>>, Range<usize>),
+    Page(Arc<Vec<u8>>, Range<usize>),
     Own(Vec<u8>),
 }
 
@@ -71,7 +73,7 @@ pub fn object_head(b: &[u8], v: Version) -> Res<Option<(u64, usize, u64)>> {
 }
 
 pub struct File<'a> {
-    store: Store<'a>,
+    pub store: Store<'a>,
     pub version: Version,
     pub charset: Charset,
     pub ltscale: f64,
@@ -84,7 +86,7 @@ pub struct File<'a> {
 }
 
 /// Bölüm başındaki 16 baytlık imza.
-const SENTINEL: u64 = 16;
+pub const SENTINEL: u64 = 16;
 
 impl<'a> File<'a> {
     pub fn open(data: &'a [u8], version: Version) -> Res<Self> {
@@ -122,19 +124,21 @@ impl<'a> File<'a> {
             .and_then(|b| read_header(Bits::new(&b, SENTINEL * 8), version, maintenance, &charset).ok().flatten())
             .unwrap_or((1.0, false));
         let objects = read_object_map(&c.section("AcDb:Handles")?.ok_or(Bad("nesne haritası yok"))?, 0)?;
-        let store = Store::Paged(c.paged("AcDb:AcDbObjects")?.ok_or(Bad("nesne bölümü yok"))?);
+        let store = Store::Paged(Box::new(c.paged("AcDb:AcDbObjects")?.ok_or(Bad("nesne bölümü yok"))?));
         Ok(File { store, version, charset, ltscale, plinegen, classes, objects })
     }
 
     /// Nesnenin kendi baytları: bozuk nesne komşusuna taşmaz. Konum bölüm dışındaysa ya da sayfası açılamıyorsa `None`.
     pub fn object(&self, offset: i64) -> Option<Bytes<'_>> {
         let at = usize::try_from(offset).ok()?;
+        let whole = |d| -> Option<Bytes> {
+            let b = <[u8]>::get(d, at..)?;
+            let (_, len, _) = object_head(b, self.version).ok()??;
+            Some(Bytes::Slice(&b[..len.min(b.len())]))
+        };
         match &self.store {
-            Store::Whole(d) => {
-                let b = d.get(at..)?;
-                let (_, len, _) = object_head(b, self.version).ok()??;
-                Some(Bytes::Slice(&b[..len.min(b.len())]))
-            }
+            Store::Whole(d) => whole(d),
+            Store::Own(d) => whole(d),
             Store::Paged(p) => {
                 let (_, len, _) = object_head(&p.slice(at, 24)?, self.version).ok()??;
                 p.slice(at, len)
@@ -144,7 +148,7 @@ impl<'a> File<'a> {
 }
 
 /// Yalnız LTSCALE ve PLINEGEN gerekir; öncekiler sırasıyla atlanır (sıra ODA belgesine göre).
-fn read_header(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> Res<Option<(f64, bool)>> {
+pub fn read_header(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> Res<Option<(f64, bool)>> {
     let (r14, r2004) = (v <= Version::R14, v >= Version::R2004);
     fn bits(r: &mut Bits, n: usize) -> Res<()> {
         (0..n).try_for_each(|_| r.bit().map(drop))
@@ -203,10 +207,10 @@ fn long_size(v: Version, maintenance: u8) -> bool {
     v >= Version::R2010 && maintenance > 3 || v >= Version::R2018
 }
 
-type Classes = HashMap<i32, (String, bool)>;
+pub type Classes = HashMap<i32, (String, bool)>;
 
 /// Bozuk kayıtta durur; o ana kadar okunan sınıflar geçerlidir.
-fn read_classes(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> Classes {
+pub fn read_classes(mut r: Bits, v: Version, maintenance: u8, cs: &Charset) -> Classes {
     let mut out = HashMap::new();
     let start = r.pos / 8;
     let Ok(size) = r.rlu() else { return out };

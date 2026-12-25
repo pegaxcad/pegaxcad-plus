@@ -108,11 +108,29 @@ pub fn routes(path: &Path) -> Result<Vec<pegax_landxml::Route>, Error> {
     with_bytes(path, |b| pegax_landxml::read(b).map(|x| x.routes()).map_err(Error::LandXml))?
 }
 
+/// Dosya denetimi: [`read_file`] gibi, ayrıca DWG nesnelerinin sağlaması tek tek bakılır.
+pub fn check_file(path: &Path) -> Result<Document, Error> {
+    with_bytes(path, |b| if pegax_dwg::is_dwg(b) { pegax_dwg::recover(b, true).map_err(Error::Dwg) } else { read_named(path, b) })?
+}
+/// Büyük DWG açılırken gösterilecek seyrek görüntü ([`pegax_dwg::glimpse`]); öteki biçimlerde ve küçük çizimde yok.
+pub fn glimpse(path: &Path) -> Option<Document> {
+    const MOST: usize = 40_000;
+    with_bytes(path, |b| pegax_dwg::glimpse(b, MOST).ok().flatten()).ok()?
+}
+/// Hasarı, açılınca gösterilecek nota yazar.
+fn told(mut doc: Document) -> Document {
+    if let Some(d) = doc.damage {
+        doc.notes.push(pegax_model::document::Note { code: "damaged", args: vec![d.objects.to_string(), d.missing.to_string()] });
+    }
+    doc
+}
+
+/// Bozuk DWG ve NCZ'den okunabilen kadarı okunur; eksiği [`Document::damage`]'dadır.
 pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     if pegax_dwg::is_dwg(bytes) {
-        pegax_dwg::read(bytes).map_err(Error::Dwg)
+        pegax_dwg::recover(bytes, false).map(told).map_err(Error::Dwg)
     } else if pegax_ncz::is_ncz(bytes) {
-        pegax_ncz::read(bytes).map_err(Error::Ncz)
+        pegax_ncz::recover(bytes).map(told).map_err(Error::Ncz)
     } else if pegax_landxml::is_landxml(bytes) {
         pegax_landxml::read(bytes).map(|x| x.document()).map_err(Error::LandXml)
     } else if let Some(c) = pegax_exchange::read(bytes) {

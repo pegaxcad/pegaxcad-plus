@@ -2,7 +2,9 @@
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
 use crate::output::{Job, PlotError, View};
-use crate::{cadastre, exchange, junction, layers, measure, notes, refs, road, sheets, site, survey, template, utility, Work};
+use crate::{
+    cadastre, compare, exchange, junction, layers, measure, notes, package, refs, road, sheets, site, survey, template, utility, Work,
+};
 use pegax_edit::{Fence, FenceMode};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
@@ -40,6 +42,12 @@ pub enum Task {
     Refs { job: Box<refs::Job> },
     /// pafta seti ve toplu çıktı
     Sheets { job: Box<sheets::Job> },
+    /// proje şablonu ve standart paketi
+    Package { job: Box<package::Job> },
+    /// başka sürümle karşılaştırma
+    Compare { job: Box<compare::Job> },
+    /// açık olmayan bir çizim dosyasının denetimi
+    Check { path: PathBuf },
     /// çitin aldıkları ayrı bir çizim dosyasına
     Fence { fence: Fence, mode: FenceMode, visible: Vec<bool>, path: PathBuf },
     /// PDF hesap raporu
@@ -96,6 +104,18 @@ impl Work {
             Task::Measure { job } => self.measure(*job),
             Task::Refs { job } => self.refs_job(*job),
             Task::Sheets { job } => self.sheets_job(*job),
+            Task::Package { job } => self.package(*job),
+            Task::Check { path } => {
+                let doc = pegax_io::check_file(&path).map_err(|e| TaskError::new("check_unreadable", format!("{e:?}")))?;
+                let d = doc.damage;
+                value(serde_json::json!({
+                    "objects": doc.entities.iter().filter(|e| !e.is_deleted()).count(),
+                    "layers": doc.layers.len(),
+                    "blocks": doc.blocks().len(),
+                    "damage": d.map(|d| serde_json::json!({ "objects": d.objects, "suspect": d.suspect, "scanned": d.scanned, "missing": d.missing })),
+                }))
+            }
+            Task::Compare { job } => self.compare(*job),
             Task::Fence { fence, mode, visible, path } => value(self.export_fence(&fence, mode, &visible, &path)?),
             Task::Report { path, report } => {
                 let bytes = pegax_plot::report::write(&report);

@@ -57,12 +57,17 @@ function MenuBar({ menus }: { menus: Menu[] }) {
   );
 }
 
-export function Header({ menus, search, children }: { menus: Menu[]; search: Command; children: ReactNode }) {
+export function Header({ menus, search, quick, children }: { menus: Menu[]; /** hızlı erişim çubuğu */ quick: readonly Command[]; search: Command; children: ReactNode }) {
   return (
     <header className="top">
       <div className="logo" aria-hidden="true">P</div>
       <strong>PegaXCad+</strong>
       <MenuBar menus={menus} />
+      {quick.length > 0 && (
+        <div className="quickbar" role="toolbar" aria-label={t("quickBar")}>
+          {quick.map((c) => <button key={c.id} data-command={c.id} aria-label={c.title} title={[c.title, c.keys?.split(" ")[0]].filter(Boolean).join(" · ")} aria-pressed={c.on} disabled={c.disabled} onClick={c.run}>{c.icon ? <Icon name={c.icon} size={15} /> : c.title.replace(/…$/, "")}</button>)}
+        </div>
+      )}
       <div className="files">{children}</div>
       <button className="search" data-command={search.id} aria-label={t("search")} onClick={search.run}>
         <Icon name="search" size={13} width={2} />

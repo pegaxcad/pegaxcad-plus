@@ -4,6 +4,7 @@ import type { Angles, SavedView, SnapKind } from "./api";
 import { SNAP_KINDS } from "./api";
 import { Dialog } from "./Dialog";
 import { Glyph } from "./glyphs";
+import { UNIT_LIST, type Measure, type Units } from "./units";
 import { setLanguage, setSettings, useSettings, type Settings } from "./settings";
 
 /** Ayarlar ve öbekleri; Ctrl+K bunları adıyla bulur. */
@@ -13,7 +14,8 @@ export const SETTING_GROUPS = {
   map: ["map", "satellite", "mapPlot"],
   select: ["pickBox", "clickNew", "pickList", "pickFill", "pickInside", "gripLimit", "shared"],
   snap: ["snapReach", "snapOrder", "tentative", "polarStep"],
-  units: ["unit", "digits", "angle", "angleWay"],
+  units: ["units_length", "units_area", "units_volume", "unitDigits", "digits", "angle", "angleWay"],
+  safety: ["backup", "backupKeep", "who", "watch"],
 } as const;
 export type SettingName = (typeof SETTING_GROUPS)[keyof typeof SETTING_GROUPS][number];
 export const settingTitle = (k: SettingName) => t(`set_${k}` as MessageKey);
@@ -69,7 +71,7 @@ function SnapOrder() {
 }
 
 /** Ayar penceresi. `at`: vurgulanan ayar; `north`: grid kuzeyinin coğrafi kuzeyden farkı, radyan. */
-export function SettingsView({ at, north, angles, onAngles, onClose }: { at: SettingName | null; north: number | null; /** projenin açı birimi ve yönü */ angles: Angles; onAngles(a: Angles): void; onClose(): void }) {
+export function SettingsView({ at, north, angles, onAngles, units, onUnits, user, onClose }: { /** projenin gösterim birimleri */ units: Units; onUnits(u: Units): void; /** işletim sistemindeki kullanıcı */ user: string; at: SettingName | null; north: number | null; /** projenin açı birimi ve yönü */ angles: Angles; onAngles(a: Angles): void; onClose(): void }) {
   const s = useSettings();
   const check = (k: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]) => <input type="checkbox" checked={s[k]} onChange={(e) => setSettings({ [k]: e.target.checked })} />;
   const select = <T extends string>(value: T, list: readonly (readonly [T, string])[], set: (v: T) => void) => (
@@ -79,6 +81,7 @@ export function SettingsView({ at, north, angles, onAngles, onClose }: { at: Set
     <span className="range"><input type="range" min={min} max={max} step={5} value={s[k]} onChange={(e) => setSettings({ [k]: Number(e.target.value) })} /><output>{text}</output></span>
   );
   const pixels = (k: "pickBox" | "snapReach", min: number, max: number) => <span className="range"><input type="number" min={min} max={max} value={s[k]} onChange={(e) => e.target.validity.valid && e.target.value && setSettings({ [k]: Number(e.target.value) })} /><output>px</output></span>;
+  const unit = (kind: Measure) => select(units[kind], Object.entries(UNIT_LIST[kind]).map(([k, [name]]) => [k, name] as const), (v) => onUnits({ ...units, [kind]: v }));
   const fields: Record<SettingName, ReactNode> = {
     theme: select(s.theme, [["dark", t("themeDark")], ["light", t("themeLight")]], (theme) => setSettings({ theme })),
     language: select(locale, Object.entries(LOCALES) as [Locale, string][], setLanguage),
@@ -94,7 +97,14 @@ export function SettingsView({ at, north, angles, onAngles, onClose }: { at: Set
     map: select(s.map, [["", t("mapNone")], ["street", t("mapStreet")], ["satellite", t("mapSatellite")]], (map) => setSettings({ map })),
     satellite: <input value={s.satellite} spellCheck={false} placeholder="https://…/{z}/{x}/{y}" onChange={(e) => setSettings({ satellite: e.target.value.trim() })} />,
     mapPlot: check("mapPlot"),
-    unit: <output>{t("unitMetre")}</output>,
+    units_length: unit("length"),
+    units_area: unit("area"),
+    units_volume: unit("volume"),
+    unitDigits: <span className="range">{(["length", "area", "volume", "angle"] as const).map((k, i) => <input key={k} type="number" min={0} max={8} aria-label={`${t("set_unitDigits")}: ${k === "angle" ? t("set_angle") : t(`set_units_${k}`)}`} value={units.digits[i]} onChange={(e) => e.target.validity.valid && e.target.value && onUnits({ ...units, digits: units.digits.with(i, Number(e.target.value)) as Units["digits"] })} />)}</span>,
+    backup: select(String(s.backup), [0, 1, 5, 10, 30].map((v) => [String(v), v ? t("minutes", String(v)) : t("off")] as const), (v) => setSettings({ backup: Number(v) })),
+    backupKeep: <input type="number" min={1} max={100} value={s.backupKeep} onChange={(e) => e.target.validity.valid && e.target.value && setSettings({ backupKeep: Number(e.target.value) })} />,
+    who: <input value={s.who} placeholder={user} onChange={(e) => setSettings({ who: e.target.value.slice(0, 80) })} />,
+    watch: check("watch"),
     digits: select(String(s.digits), ["0", "1", "2", "3", "4"].map((v) => [v, formatNumber(10 ** -Number(v), Number(v))] as const), (v) => setSettings({ digits: Number(v) })),
     // projeninki değişir; sonraki projeler de bununla başlar
     angle: select(angles.unit, [["grad", t("angleGrad")], ["degree", t("angleDegree")]], (unit) => (setSettings({ angle: unit }), onAngles({ ...angles, unit }))),

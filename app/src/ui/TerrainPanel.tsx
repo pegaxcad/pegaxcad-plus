@@ -14,6 +14,7 @@ import { hex, PanelHead } from "./form";
 import { RoadView } from "./RoadView";
 import { SectionChart, type ChartHandle } from "./SectionChart";
 import { settings as chosen } from "./settings";
+import { withUnit } from "./units";
 
 type Point = { x: number; y: number };
 export interface TerrainHandle {
@@ -708,8 +709,8 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     </dl>
   );
   const m = (v: number) => `${formatNumber(v, 2)} m`;
-  const m2 = (v: number) => `${formatNumber(v, 1)} m²`;
-  const m3 = (v: number) => `${formatNumber(v, 1)} m³`;
+  const m2 = (v: number) => withUnit("area", v, 1);
+  const m3 = (v: number) => withUnit("volume", v, 1);
   const s = report?.surface;
   const q = report?.quality;
   const v = report?.volume;
@@ -820,7 +821,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
           {form.reference === "level" && number("level", t("terrainLevelValue"), finite)}
           {form.boundary.length > 0 && (
             <div className="boundary" title={t("terrainBoundaryHint")}>
-              <span>{t("terrainBoundary", formatCount(form.boundary.length), formatNumber(Math.abs(signedArea(form.boundary)), 2))}</span>
+              <span>{t("terrainBoundary", formatCount(form.boundary.length), withUnit("area", Math.abs(signedArea(form.boundary)), 2))}</span>
               <button onClick={() => set({ boundary: [] })}>{t("terrainBoundaryClear")}</button>
             </div>
           )}
@@ -846,7 +847,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
               {number("half", t("terrainHalf"), positive)}
             </>
           )}
-          {report.crossArea && table([[t("terrainCutArea"), `${formatNumber(report.crossArea.cut, 2)} m²`], [t("terrainFillArea"), `${formatNumber(report.crossArea.fill, 2)} m²`]])}
+          {report.crossArea && table([[t("terrainCutArea"), withUnit("area", report.crossArea.cut, 2)], [t("terrainFillArea"), withUnit("area", report.crossArea.fill, 2)]])}
         </>
       )}
       {tab === "surface" && (s || edits > 0) && (

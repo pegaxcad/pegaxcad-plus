@@ -99,8 +99,8 @@ export function HiddenDialog({ names, onDone }: { names: readonly string[]; onDo
 }
 
 /** Hazır paketlerin adı ve açıklaması çevrilir; projede dosyadaki adıyla durur. */
-const READY: Record<string, MessageKey> = { "KGM (yol)": "stdKgm", "TKGM (kadastro)": "stdTkgm", "İller Bankası (altyapı)": "stdIller" };
-const READY_NOTE = "Düzenlenebilir başlangıç; kurumun resmî katman listesi değildir.";
+export const READY: Record<string, MessageKey> = { "KGM (yol)": "stdKgm", "TKGM (kadastro)": "stdTkgm", "İller Bankası (altyapı)": "stdIller" };
+export const READY_NOTE = "Düzenlenebilir başlangıç; kurumun resmî katman listesi değildir.";
 const packName = (s: Standard) => (READY[s.name] ? t(READY[s.name]) : s.name);
 interface Package { group: "ready" | TemplateGroup; standard: Standard }
 type Act = (f: () => Promise<Message | null>) => void;

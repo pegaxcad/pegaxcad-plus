@@ -604,7 +604,12 @@ try {
       assert.equal(await page.evaluate(() => window.onerilen), "C:\\x\\iş.pegax");
       assert.equal(await page.locator("header .file").innerText(), `iş 2.pegax — ${file}`);
       assert.equal(readFileSync(projectFile("iş.pegax"), "utf8"), first);
-      assert.equal(readFileSync(projectFile("iş 2.pegax"), "utf8"), first);
+      // yalnız işlem günlüğüne bu kayıt eklenir
+      const [older, newer] = [first, readFileSync(projectFile("iş 2.pegax"), "utf8")].map((v) => JSON.parse(v));
+      const acts = [older, newer].map((v) => v.modules.journal.length);
+      assert.equal(acts[1], acts[0] + 1);
+      newer.modules.journal.pop();
+      assert.deepEqual(newer, older);
       await page.evaluate(() => (window.kayitYolu = "C:\\x\\iş.pegax"));
       await page.keyboard.press("Control+Alt+s");
       await page.getByRole("status").getByText(/^Çizim dosyasını silmeyin/).waitFor();

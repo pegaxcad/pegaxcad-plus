@@ -66,7 +66,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     return cmd === "projectSave" ? args.path : r;
   });
   // modüllerin yazdığı dosyalar da geçici klasöre gider
-  const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : "sablonlar") }), ...(Array.isArray(job.list) && job.do === "set" && { list: job.list.map((r) => ({ ...r, path: projectFile(r.path) })), base: job.base && projectFile(job.base) }), ...(job.job && { job: place(job.job) }) };
+  const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : /paketler/.test(job.folder) ? "paketler" : "sablonlar") }), ...(Array.isArray(job.list) && job.do === "set" && { list: job.list.map((r) => ({ ...r, path: projectFile(r.path) })), base: job.base && projectFile(job.base) }), ...(job.job && { job: place(job.job) }) };
   await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job && typeof q.job === "object" && { job: place(q.job) }) } }));
   /** Diskteki kurtarma kopyaları. */
   const copies = () => {
@@ -88,7 +88,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     ([engine, file, ayarlar]) => {
       localStorage.setItem("cizici", engine);
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
-      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", pxmm: 96 / 25.4, ...ayarlar });
+      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", watch: false, pxmm: 96 / 25.4, ...ayarlar });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
@@ -148,6 +148,15 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "crs_points") return window.arazi({ cmd: "crsPoints", ...args });
           if (cmd === "crs_convergence") return window.arazi({ cmd: "crsConvergence", ...args });
           if (cmd === "detail") return buffer("detail", { area: args.area });
+          if (cmd === "user_name") return "deneme";
+          if (cmd === "sample_open") return (window.ornek = args.name), `C:\\veri\\ornekler\\${args.name}.dxf`;
+          if (cmd === "drawing_glimpse") return window.seyrek ? buffer("glimpse", { drawing: window.seyrek }) : new ArrayBuffer(0);
+          if (cmd === "comparison") return buffer("comparison", {});
+          if (cmd.startsWith("backup_")) {
+            const r = await window.proje(cmd.replace(/_(.)/, (_, c) => c.toUpperCase()), args ?? {});
+            if (r.code) throw r;
+            return r;
+          }
           if (cmd === "references") return buffer("references", {});
           if (cmd === "glow") return buffer("glow", { ids: args.ids });
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
@@ -195,6 +204,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (args.path === null) return buffer("blank", { tab: args.tab });
           if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
+          if (window.acmaGecikme) await new Promise((r) => setTimeout(r, window.acmaGecikme));
           await window.arazi({ cmd: "open", tab: args.tab });
           return (await fetch("/__cizim")).arrayBuffer();
         },

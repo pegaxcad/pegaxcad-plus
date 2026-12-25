@@ -5,12 +5,14 @@
 
 mod aim;
 mod cadastre;
+pub mod compare;
 pub mod exchange;
 mod junction;
 mod layers;
 pub mod measure;
 mod notes;
 mod output;
+pub mod package;
 pub mod recovery;
 pub mod refs;
 mod road;
@@ -28,13 +30,14 @@ mod work;
 pub use cadastre::Settings as CadastreSettings;
 pub use junction::Settings as JunctionSettings;
 pub use output::{Job, Output, View};
+pub use package::Package;
 pub use pegax_edit::{Changes, LayerStyle};
 pub use site::{GradingSettings, PitSettings, VolumeSettings};
 pub use standard::{Rule, Standard};
 pub use symbols::{symbols, Symbol};
 pub use task::{Task, TaskError};
 pub use utility::Settings as UtilitySettings;
-pub use work::{SaveError, Work};
+pub use work::{glimpse, SaveError, Work};
 
 use pegax_model::{Document, Drawing};
 use pegax_terrain::{Settings, Source};
@@ -225,6 +228,53 @@ pub struct Modules {
     /// referans dosyalar
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<refs::Attached>,
+    /// projenin kurulduğu paket
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub package: Option<package::Stamp>,
+    /// sayıların gösterimi; hesap hep metredir
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub units: Option<Units>,
+    /// işlem günlüğü, eskiden yeniye
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub journal: Vec<Act>,
+}
+
+/// Uzunluk, alan ve hacmin gösterim birimi ve basamakları.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Units {
+    /// `m`, `km`, `cm`, `mm`, `ft`
+    pub length: String,
+    /// `m2`, `da`, `ha`, `km2`, `ft2`, `ac`
+    pub area: String,
+    /// `m3`, `ft3`, `yd3`
+    pub volume: String,
+    /// uzunluk, alan, hacim, açı
+    pub digits: [u8; 4],
+}
+impl Default for Units {
+    fn default() -> Self {
+        Units { length: "m".into(), area: "m2".into(), volume: "m3".into(), digits: [3, 2, 2, 4] }
+    }
+}
+/// Günlüğün bir satırı.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Act {
+    /// Unix milisaniyesi
+    pub at: u64,
+    pub who: String,
+    /// komutun kimliği; `undo`, `redo`, `save`, `open` de olur
+    pub cmd: String,
+    /// değişen nesne
+    #[serde(skip_serializing_if = "is_zero")]
+    pub count: usize,
+    /// makro, paket ya da dosya adı
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+}
+fn is_zero(n: &usize) -> bool {
+    *n == 0
 }
 
 /// Katman durumu: görünürlük ve özelliklerin adlı kopyası.

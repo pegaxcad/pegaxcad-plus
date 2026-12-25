@@ -12,6 +12,7 @@ import { PLOT_DEFAULTS, plotWords } from "./PlotPanel";
 import { Diagram, path as trace } from "./RoadView";
 import { find, utilitySettings, withNode } from "./UtilityPanel";
 import { Facts, Notice, Sec, signed, Slide, Trouble, useActs, useLatest, Workspace, type SpaceProps } from "./Workspace";
+import { withUnit } from "./units";
 
 interface Props extends SpaceProps {
   layers: readonly Layer[];
@@ -318,9 +319,9 @@ export function UtilityView({ path: file, revision, layers, settings, onChange, 
         <section><Sec>{t("uvBill")}</Sec>
           <Facts rows={[
             [t("utilPipe"), `${n2(bill.lengths.reduce((n, l) => n + l[1], 0))} m`], ...(bill.lengths.length > 1 ? bill.lengths.map(([d, l]): [string, string] => [`– Ø${d}`, `${n2(l)} m`]) : []),
-            [t("utilNode"), t("uvManholes", formatCount(bill.manholes!), n2(bill.deep!))], [t("uvCut"), `${n1(bill.cut)} m³`],
-            g.rock > 0 && [`– ${t("uvSoil", n2(g.rock))}`, `${n1(bill.soil)} m³`], g.rock > 0 && [`– ${t("uvRock", n2(g.rock))}`, `${n1(bill.rock)} m³`],
-            [itemName("sand"), `${n1(bill.sand)} m³`], [t("uvFill"), `${n1(bill.fill)} m³`], [t("uvShore"), `${n1(bill.shore)} m²`], [t("uvPaving"), `${n1(bill.paving)} m²`],
+            [t("utilNode"), t("uvManholes", formatCount(bill.manholes!), n2(bill.deep!))], [t("uvCut"), withUnit("volume", bill.cut, 1)],
+            g.rock > 0 && [`– ${t("uvSoil", n2(g.rock))}`, withUnit("volume", bill.soil, 1)], g.rock > 0 && [`– ${t("uvRock", n2(g.rock))}`, withUnit("volume", bill.rock, 1)],
+            [itemName("sand"), withUnit("volume", bill.sand, 1)], [t("uvFill"), withUnit("volume", bill.fill, 1)], [t("uvShore"), withUnit("area", bill.shore, 1)], [t("uvPaving"), withUnit("area", bill.paving, 1)],
           ]} />
           {hand && <Notice kind="note" title={t("uvHand")} />}
           <p className="hint">{t("uvMethod", n2(g.width), n2(2 * g.side), formatPlain(g.drop * 100, 0))}</p>

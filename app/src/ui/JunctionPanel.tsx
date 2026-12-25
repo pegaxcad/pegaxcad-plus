@@ -4,6 +4,7 @@ import { formatCount, formatNumber, formatSheet, t, type MessageKey } from "../i
 import { errorText, fileName, junction, pickOutput, writeText, type Junction, type JunctionArmEdit, type JunctionEdit, type JunctionResult, type JunctionSettings, type Message, type P2 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { Check, Choice, csv, Num, Table, Text, PanelHead } from "./form";
+import { withUnit } from "./units";
 
 /** `pegax_project::JunctionSettings::default` */
 export const JUNCTION_DEFAULTS: JunctionSettings = {
@@ -238,10 +239,10 @@ export function JunctionPanel({ ref, open, onClose, canvas, path, layers, revisi
               canvas.current?.frame([[at[0] - d, at[1] - d], [at[0] + d, at[1] + d]]);
             }}
             rows={r.junctions.map((v) => [v.name, kind(v), v.arms.length, v.area === undefined ? "" : num(v.area), v.islandArea ? num(v.islandArea) : ""])} />
-          <p role="status">{t("junTotal", num(total((v) => v.area)))}</p>
+          <p role="status">{t("junTotal", withUnit("area", total((v) => v.area), 2))}</p>
           {amounts.length > 0 && (
             <>
-              <dl>{amounts.map((l, i) => [<dt key={`t${i}`}>{l.name}</dt>, <dd key={i}>{num(l.volume)} m³{l.mass !== null && ` · ${num(l.mass)} t`}</dd>])}</dl>
+              <dl>{amounts.map((l, i) => [<dt key={`t${i}`}>{l.name}</dt>, <dd key={i}>{withUnit("volume", l.volume, 2)}{l.mass !== null && ` · ${num(l.mass)} t`}</dd>])}</dl>
               <p className="hint">{t("junLayersHint")}</p>
             </>
           )}

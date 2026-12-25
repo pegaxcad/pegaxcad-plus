@@ -6,6 +6,7 @@ import { orbitLook, SolidRenderer, type Orbit, type Show } from "../render/solid
 import type { GradingResult, P2, Platform } from "./api";
 import { values } from "./PlanView";
 import { theme } from "./theme";
+import { withUnit } from "./units";
 
 /** Düşey abartma. */
 const LIFT = 2;
@@ -231,8 +232,8 @@ function Mass({ r, time }: { r: GradingResult; time: number }) {
       <path className="now" d={`M${x(time)} 26V150`} />
       {days > 0 && Array.from({ length: Math.floor(days / step + 1e-9) + 1 }, (_, i) => <text key={i} className="mono" x={x((i * step) / days)} y="166" textAnchor="middle">{i * step}</text>)}
       <text x="600" y="178" textAnchor="end">{t("gradeDays")}</text>
-      <path className="cutline" d="M48 18h14" /><text x="66" y="22" className="name">{t("gradeMassCut", formatNumber(r.cut, 0))}</text>
-      <path className="fillline" d="M190 18h14" /><text x="208" y="22" className="name">{t("gradeMassFill", formatNumber(r.fill, 0))}</text>
+      <path className="cutline" d="M48 18h14" /><text x="66" y="22" className="name">{t("gradeMassCut", withUnit("volume", r.cut, 0))}</text>
+      <path className="fillline" d="M190 18h14" /><text x="208" y="22" className="name">{t("gradeMassFill", withUnit("volume", r.fill, 0))}</text>
     </svg>
   );
 }

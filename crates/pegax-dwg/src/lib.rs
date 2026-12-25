@@ -11,12 +11,13 @@ mod file;
 mod object;
 mod ole;
 mod r2007;
+mod salvage;
 mod text;
 pub mod write;
 
 use file::{File, Version};
 use pegax_dxf::Sink;
-use pegax_model::Document;
+use pegax_model::{Damage, Document};
 
 /// Dağıtılan her sürümde gösterilmesi gereken lisans metni.
 pub const ACADSHARP_LICENSE: &str = include_str!("../../../third_party/ACadSharp-LICENSE.txt");
@@ -75,12 +76,52 @@ pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     Ok(doc)
 }
 
+/// Bozuk dosyadan okunabilen her şey: haritası bozuksa nesneler taranarak, sağlamalarıyla bulunur (silinmiş eski nesneler de
+/// gelebilir). Eksiği `damage`'dadır; sağlam dosyada [`read`]'in aynısıdır. `check`: okunan nesnelerin sağlamasına da bakılır.
+pub fn recover(bytes: &[u8], check: bool) -> Result<Document, Error> {
+    let version = version(bytes)?;
+    let take = |f: &File, scanned: bool| {
+        let mut b = pegax_dxf::Builder::default();
+        let (unread, objects) = dxf::write(f, &mut b);
+        let mut doc = b.finish();
+        doc.unread = unread;
+        let suspect = if check && !scanned { f.suspects() } else { 0 };
+        let damage = Damage { objects, suspect, scanned, missing: 0 };
+        doc.damage = (damage != Damage::default()).then_some(damage);
+        doc
+    };
+    let mut why = "nesne haritası boş";
+    match File::open(bytes, version) {
+        Ok(f) if !f.objects.is_empty() => {
+            let doc = take(&f, false);
+            // haritanın yarısından çoğu boşa çıkıyorsa haritanın kendisi bozuktur
+            if doc.damage.is_none_or(|d| d.objects * 2 <= f.objects.len()) {
+                return Ok(doc);
+            }
+        }
+        Ok(_) => {}
+        Err(e) => why = e.0,
+    }
+    File::salvage(bytes, version).map(|f| take(&f, true)).ok_or(Error::Corrupt(why))
+}
+
+/// Büyük çizimin ilk görüntüsü: model alanından dağınık seçilmiş yaklaşık `most` varlık. Çizim küçükse yok; o zaten hemen açılır.
+pub fn glimpse(bytes: &[u8], most: usize) -> Result<Option<Document>, Error> {
+    let f = File::open(bytes, version(bytes)?).map_err(|e| Error::Corrupt(e.0))?;
+    let mut b = pegax_dxf::Builder::default();
+    Ok(dxf::write_some(&f, &mut b, most).then(|| b.finish()))
+}
+
 /// DXF kayıtları olarak yazar. Dönüş: türü okunmadığı için atlanan varlık sayısı.
 pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<usize, Error> {
+    let f = File::open(bytes, version(bytes)?).map_err(|e| Error::Corrupt(e.0))?;
+    Ok(dxf::write(&f, out).0)
+}
+fn version(bytes: &[u8]) -> Result<Version, Error> {
     if !is_dwg(bytes) {
         return Err(Error::NotDwg);
     }
-    let version = match &bytes[..6] {
+    Ok(match &bytes[..6] {
         b"AC1012" => Version::R13,
         b"AC1014" => Version::R14,
         b"AC1015" => Version::R2000,
@@ -90,9 +131,7 @@ pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<usize, Error> {
         b"AC1027" => Version::R2013,
         b"AC1032" => Version::R2018,
         _ => return Err(Error::Unsupported(version_name(bytes))),
-    };
-    let f = File::open(bytes, version).map_err(|e| Error::Corrupt(e.0))?;
-    Ok(dxf::write(&f, out))
+    })
 }
 
 #[cfg(test)]

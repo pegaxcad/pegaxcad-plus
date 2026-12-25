@@ -8,6 +8,7 @@ import { Glyph } from "./glyphs";
 import { useDismiss } from "./Header";
 import type { SettingName } from "./SettingsView";
 import { setSettings, useSettings } from "./settings";
+import { unitName } from "./units";
 
 const FENCES: readonly Fence[] = ["auto", "inside", "crossing"];
 
@@ -107,7 +108,7 @@ export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, sc
         </form>
       </span>
       {children}
-      <span className="units">{unit("unit", "m")}·<button title={`${t("set_angle")}: ${t(angles.unit === "grad" ? "angleGrad" : "angleDegree")} · ${t(angles.geodetic ? "angleGeodetic" : "angleMath")}`} onClick={() => onSetting("angle")}>{angles.unit === "grad" ? t("angleGrad").toLowerCase() : "°"} {angles.geodetic ? "K↻" : "D↺"}</button>·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
+      <span className="units">{unit("units_length", unitName("length"))}·<button title={`${t("set_angle")}: ${t(angles.unit === "grad" ? "angleGrad" : "angleDegree")} · ${t(angles.geodetic ? "angleGeodetic" : "angleMath")}`} onClick={() => onSetting("angle")}>{angles.unit === "grad" ? t("angleGrad").toLowerCase() : "°"} {angles.geodetic ? "K↻" : "D↺"}</button>·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
     </footer>
   );
 }

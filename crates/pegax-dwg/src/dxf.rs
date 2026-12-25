@@ -133,6 +133,8 @@ struct Index {
     with_dict: Vec<(usize, u64)>,
     /// türü okunmayan varlık sayısı (kâğıt alanı dışında)
     unread: usize,
+    /// okunamayan nesne sayısı
+    damaged: usize,
 }
 
 struct Writer<'a, S> {
@@ -140,58 +142,99 @@ struct Writer<'a, S> {
     t: Tables,
     ix: Index,
     used_filters: Vec<u64>,
+    /// model alanından ortalama her kaçıncı varlık yazılır
+    step: usize,
     out: &'a mut S,
 }
 
-/// Dönüş: türü okunmadığı için atlanan varlık sayısı.
-pub fn write<S: Sink>(f: &File, out: &mut S) -> usize {
+/// Dönüş: türü okunmadığı için atlanan varlık ve bozuk nesne sayısı.
+pub fn write<S: Sink>(f: &File, out: &mut S) -> (usize, usize) {
     let (t, ix) = index(f, out.full());
-    let mut w = Writer { f, t, ix, used_filters: vec![], out };
-    w.header();
-    w.tables();
-    w.blocks();
-    w.model();
-    w.clips();
-    w.out.g(0, "EOF");
-    w.ix.unread
+    let mut w = Writer { f, t, ix, used_filters: vec![], step: 1, out };
+    w.all();
+    (w.ix.unread, w.ix.damaged)
 }
 
-/// Tablo kayıtları bütün, varlıklar yalnız yer ve sahibiyle. Bozuk nesne atlanır.
+/// Model alanından yaklaşık `most` varlık, dağınık; varlık sayısı bunun dört katını aşmıyorsa yazılmaz.
+pub fn write_some<S: Sink>(f: &File, out: &mut S, most: usize) -> bool {
+    if f.objects.len() <= 4 * most {
+        return false;
+    }
+    let (t, ix) = index(f, out.full());
+    let n = ix.entries.iter().filter(|e| e.mode == 2).count();
+    let mut w = Writer { f, t, ix, used_filters: vec![], step: n.div_ceil(most).max(1), out };
+    w.all();
+    true
+}
+
+/// Dizinleme sırasında bir nesneden çıkan.
+enum Found {
+    Damaged,
+    Unread,
+    Record(u64, Box<Record>),
+    /// BLOCK_HEADER, BLOCK varlığındaki ad
+    BlockName(u64, String),
+    /// varlık, INSERT'in uzantı sözlüğü (yoksa 0)
+    Entry(Entry, u64),
+}
+fn found(f: &File, offset: i64, full: bool) -> Option<Found> {
+    let Some(b) = f.object(offset) else { return Some(Found::Damaged) };
+    let mut o = match Object::open(f, &b) {
+        Ok(Some(o)) => o,
+        Ok(None) => return None,
+        Err(_) => return Some(Found::Damaged),
+    };
+    match o.record() {
+        Ok(Some((h, r))) => return Some(Found::Record(h, Box::new(r))),
+        Ok(None) => {}
+        Err(_) => return Some(Found::Damaged),
+    }
+    let unread = |mut o: Object| o.entity_common().is_ok_and(|c| c.mode != 1).then_some(Found::Unread);
+    match o.kind {
+        Type::End => None,
+        Type::Attdef if !full => None,
+        Type::Ray | Type::XLine if !full => unread(o),
+        Type::Unread => unread(o),
+        Type::Block => o.entity().ok().filter(|e| !e.name.is_empty()).map(|e| Found::BlockName(e.c.owner, e.name)),
+        kind => {
+            let Ok(c) = o.entity_common() else { return Some(Found::Damaged) };
+            let xdic = if matches!(kind, Type::Insert | Type::MInsert) { c.xdic } else { 0 };
+            Some(Found::Entry(Entry { handle: c.handle, owner: c.owner, offset, mode: c.mode, kind }, xdic))
+        }
+    }
+}
+
+/// Tablo kayıtları bütün, varlıklar yalnız yer ve sahibiyle. Bozuk nesne atlanır. Nesneler çekirdeklere bölünür, sonuç dosya
+/// sırasıyla birleşir.
 fn index(f: &File, full: bool) -> (Tables, Index) {
+    /// bundan az nesne için iş parçacığı açılmaz
+    const LEAST: usize = 20_000;
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(8).min(f.objects.len() / LEAST + 1);
+    let take = |part: &[(u64, i64)]| part.iter().filter_map(|o| found(f, o.1, full)).collect::<Vec<_>>();
+    let parts = std::thread::scope(|s| {
+        let mut parts = f.objects.chunks(f.objects.len().div_ceil(threads).max(1));
+        let first = parts.next().unwrap_or_default();
+        let rest: Vec<_> = parts.map(|p| s.spawn(move || take(p))).collect();
+        let mut all = vec![take(first)];
+        all.extend(rest.into_iter().map(|h| h.join().unwrap_or_else(|e| std::panic::resume_unwind(e))));
+        all
+    });
     let mut t = Tables::default();
     let mut entries = Table::default();
     let mut dicts = HashMap::new();
-    let mut unread = 0;
-    for &(_, offset) in &f.objects {
-        let Some(b) = f.object(offset) else { continue };
-        let Ok(Some(mut o)) = Object::open(f, &b) else { continue };
-        match o.record() {
-            Ok(Some((h, r))) => {
-                t.add(h, r);
-                continue;
-            }
-            Ok(None) => {}
-            Err(_) => continue,
-        }
-        match o.kind {
-            Type::End => {}
-            Type::Attdef if !full => {}
-            Type::Ray | Type::XLine if !full => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
-            Type::Unread => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
-            Type::Block => {
-                if let Ok(e) = o.entity() {
-                    if !e.name.is_empty() {
-                        t.block_names.insert(e.c.owner, e.name);
-                    }
-                }
-            }
-            kind => {
-                let Ok(c) = o.entity_common() else { continue };
-                if c.xdic != 0 && matches!(kind, Type::Insert | Type::MInsert) {
-                    dicts.insert(c.handle, c.xdic);
+    let (mut unread, mut damaged) = (0, 0);
+    for o in parts.into_iter().flatten() {
+        match o {
+            Found::Damaged => damaged += 1,
+            Found::Unread => unread += 1,
+            Found::Record(h, r) => t.add(h, *r),
+            Found::BlockName(h, name) => drop(t.block_names.insert(h, name)),
+            Found::Entry(e, xdic) => {
+                if xdic != 0 {
+                    dicts.insert(e.handle, xdic);
                 }
                 // tutamaç yinelenirse yeri ilkininki, içeriği sonuncununki
-                entries.insert(c.handle, Entry { handle: c.handle, owner: c.owner, offset, mode: c.mode, kind });
+                entries.insert(e.handle, e);
             }
         }
     }
@@ -199,7 +242,7 @@ fn index(f: &File, full: bool) -> (Tables, Index) {
     let mut children: Vec<_> = entries.iter().enumerate().filter(|(_, e)| e.mode == 0).map(|(i, e)| (e.owner, i as u32)).collect();
     children.sort_unstable();
     let with_dict = entries.iter().enumerate().filter_map(|(i, e)| Some((i, *dicts.get(&e.handle)?))).collect();
-    (t, Index { sorted: entries.is_sorted_by_key(|e| e.handle), entries, children, with_dict, unread })
+    (t, Index { sorted: entries.is_sorted_by_key(|e| e.handle), entries, children, with_dict, unread, damaged })
 }
 
 fn hex(h: u64) -> String {
@@ -230,6 +273,15 @@ impl<S: Sink> Writer<'_, S> {
     fn table(&mut self, name: &str) {
         self.out.g(0, "TABLE");
         self.out.g(2, name);
+    }
+
+    fn all(&mut self) {
+        self.header();
+        self.tables();
+        self.blocks();
+        self.model();
+        self.clips();
+        self.out.g(0, "EOF");
     }
 
     fn header(&mut self) {
@@ -347,11 +399,16 @@ impl<S: Sink> Writer<'_, S> {
 
     fn model(&mut self) {
         self.section("ENTITIES");
-        for k in 0..self.ix.entries.len() {
-            if self.ix.entries[k].mode == 2 {
-                if let Some(e) = self.decode(k) {
-                    self.entity(&e);
-                }
+        // eşit adım, düzenli sırayla çizilmiş nesnelerde desen yapar: sıra karıştırılır (splitmix64)
+        let chosen = |k: usize| {
+            let z = (k as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15);
+            let z = (z ^ z >> 30).wrapping_mul(0xBF58_476D_1CE4_E5B9);
+            (z ^ z >> 31) % self.step as u64 == 0
+        };
+        let model: Vec<usize> = (0..self.ix.entries.len()).filter(|k| self.ix.entries[*k].mode == 2 && chosen(*k)).collect();
+        for k in model {
+            if let Some(e) = self.decode(k) {
+                self.entity(&e);
             }
         }
         self.s(0, "ENDSEC");

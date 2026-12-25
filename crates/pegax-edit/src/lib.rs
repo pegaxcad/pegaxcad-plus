@@ -44,7 +44,7 @@ pub use block::{attribute_text, valid_name as valid_block_name, AttributeRow, Bl
 use bond::Flow;
 pub use bond::{Bound, Series, Spec};
 pub use history::{Done, Entry};
-use index::Index;
+pub use index::Index;
 pub use job::{CodeRule, DimKind, Job, Pick, Spot};
 use link::Bind;
 pub use link::{Link, Shows};
@@ -568,6 +568,10 @@ impl Editor {
         });
         self.next += 1;
         self.at += 1;
+    }
+    /// [`sandbox`](Self::sandbox) dışarıya: `act` belgede iz bırakmaz.
+    pub fn dry_run<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {
+        self.sandbox(act)
     }
     /// `act`'in yaptığı bütün değişiklikler, sonucu alındıktan sonra iz bırakmadan geri sarılır.
     pub(crate) fn sandbox<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {

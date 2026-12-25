@@ -12,6 +12,7 @@ import { FilterDialog, MergeDialog, RenameDialog, StandardBox } from "./LayerDia
 import { PlanView, type PlanNote, type PlanShape } from "./PlanView";
 import { ALL, nameFilter, useRows } from "./rows";
 import { boxOf, Notice, Page, useActs } from "./Workspace";
+import { withUnit } from "./units";
 
 /** DXF ve DWG'nin tanıdığı kalınlıklar, 1/100 mm (`pegax_edit::LINEWEIGHTS`); −3: programın varsayılanı. */
 export const WEIGHTS = [-3, 0, 5, 9, 13, 15, 18, 20, 25, 30, 35, 40, 50, 53, 60, 70, 80, 90, 100, 106, 120, 140, 158, 200, 211];
@@ -311,7 +312,7 @@ export function LayersView({ all, file, seen, onVisible, current, onCurrent, sel
         {one && (
           <dl className="facts">
             <dt>{t("layersObjects")}</dt><dd title={kinds?.map((k) => `${t(`kind_${k[0]}` as MessageKey)}: ${formatCount(k[1])}`).join("\n")}>{objects}</dd>
-            {!!summary?.closed && <><dt>{t("layersArea")}</dt><dd className="mono">{formatNumber(summary.area, 2)} m²</dd></>}
+            {!!summary?.closed && <><dt>{t("layersArea")}</dt><dd className="mono">{withUnit("area", summary.area, 2)}</dd></>}
             {!!summary?.closed && <><dt>{t("layersLevel")}</dt><dd className={summary.flat ? "amber" : undefined}>{summary.flat === summary.closed ? t("layersFlat") : summary.flat ? t("layersSomeFlat", formatCount(summary.flat)) : t("layersLevelled")}</dd></>}
             <dt>{t("layersColor")}</dt><dd><i className="sw" style={{ background: css(one.color) }} />{colorName(one.color)}</dd>
             <dt>{t("layersLineWeight")}</dt><dd>{lineName(one.linetype)} · <span className="mono">{weight(one.lineweight)}</span></dd>

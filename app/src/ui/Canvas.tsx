@@ -111,6 +111,8 @@ interface Props {
   selecting: boolean;
   /** çizimin üstündeki hesap sonucu; değişmesi görünümü oynatmaz */
   overlay: Drawing | null;
+  /** bindirmenin görünen katmanları; yoksa hepsi */
+  overlayLayers?: readonly boolean[] | null;
   /** yan yana pencereler, 1–4 */
   panes: readonly PaneState[];
   active: number;
@@ -206,7 +208,7 @@ export function Canvas(props: Props) {
   const paint = (): Paint => {
     const { panes, locked } = c.props;
     return {
-      ...c.size, locked, references: c.props.references.visible, outdated: c.props.outdated, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
+      ...c.size, locked, references: c.props.references.visible, outdated: c.props.outdated, overlay: c.props.overlayLayers, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
       panes: panes.slice(0, PANES).map((p, i) => ({ view: c.views[i], visible: p.visible, show: p.show, faded: p.faded, images: [], detail: c.detail[i].ready && !!c.detail[i].box && inside(c.views[i], c.detail[i].box!) && needsDetail(c.props.drawing, c.views[i]) })),
     };
   };
@@ -254,7 +256,7 @@ export function Canvas(props: Props) {
       c.renderer?.draw(p);
       if (drawn) drawDecor(decor.current!, p, { letter: t("northLetter"), turn: c.props.northTurn });
       c.texts?.draw({ ...p, outdated: false });
-      c.overlayTexts?.draw({ ...p, locked: [], references: [], panes: p.panes.map((q) => ({ ...q, visible: [] })) });
+      c.overlayTexts?.draw({ ...p, locked: [], references: [], panes: p.panes.map((q) => ({ ...q, visible: c.props.overlayLayers ?? [], faded: undefined })) });
       c.props.onView(c.views[act()]);
       if (!running) p.panes.forEach((_, i) => void fetchDetail(i));
     }
@@ -586,7 +588,7 @@ export function Canvas(props: Props) {
     };
   }, [map?.url, props.convert]);
 
-  useEffect(redraw, [references, panes, active, locked, grid, northTurn, chosen, props.outdated]);
+  useEffect(redraw, [references, panes, active, locked, grid, northTurn, chosen, props.outdated, props.overlayLayers]);
 
   const idle = () => {
     if (!c.zoom && !c.pan) return false;

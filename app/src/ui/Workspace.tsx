@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatCount, formatNumber, parseNumber, t } from "../i18n";
 import { errorText, fileName, pickPdfPath, siteShapes, writeReport, type Area, type ClosedShape, type Message, type P2, type ReportBlock } from "./api";
+import { withUnit } from "./units";
 
 export interface SpaceProps {
   /** açık dosya; çıktının adı ondan önerilir */
@@ -118,7 +119,7 @@ export function Ratio({ label, value, list, onChange }: { label: string; value: 
   );
 }
 
-export const areaText = (v: number, digits = 2) => `${formatNumber(v, digits)} m²`;
+export const areaText = (v: number, digits = 2) => withUnit("area", v, digits);
 const same = (a: Area, b: Area) => JSON.stringify(a.ring) === JSON.stringify(b.ring);
 
 /** Çizimdeki kapalı çizgilerden biri. */

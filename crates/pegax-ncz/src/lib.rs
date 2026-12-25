@@ -8,7 +8,7 @@ mod read;
 pub mod write;
 
 use pegax_dxf::Sink;
-use pegax_model::Document;
+use pegax_model::{Damage, Document};
 
 #[derive(Debug, PartialEq)]
 pub enum Error {
@@ -41,6 +41,29 @@ pub fn read(bytes: &[u8]) -> Result<Document, Error> {
     Ok(doc)
 }
 
+/// Boyu tutmayan dosyadan okunabilen her şey; eksiği `damage`'dadır. Sağlam dosyada [`read`]'in aynısıdır.
+pub fn recover(bytes: &[u8]) -> Result<Document, Error> {
+    if !is_ncz(bytes) {
+        return Err(Error::NotNcz);
+    }
+    if bytes.len() < 0x60 {
+        return Err(Error::Truncated);
+    }
+    let size = u32::from_le_bytes([bytes[5], bytes[6], bytes[7], bytes[8]]) as u64;
+    let mut b = pegax_dxf::Builder::default();
+    let (unread, damaged) = read::Reader::new(bytes, &mut b).run();
+    let mut doc = b.finish();
+    doc.unread = unread;
+    let damage = Damage { objects: damaged, missing: size.saturating_sub(bytes.len() as u64), ..Default::default() };
+    // başlığı da tutmayan, içinden nesne çıkmayan dosya boş çizim sayılmaz
+    if size != bytes.len() as u64 && doc.entities.is_empty() {
+        return Err(Error::Truncated);
+    }
+    let odd = size != bytes.len() as u64;
+    doc.damage = (odd || damage != Damage::default()).then_some(damage);
+    Ok(doc)
+}
+
 /// DXF kayıtları olarak yazar. Dönüş: türü okunmadığı için atlanan nesne sayısı.
 pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<usize, Error> {
     if !is_ncz(bytes) {
@@ -49,5 +72,5 @@ pub fn write_dxf(bytes: &[u8], out: &mut impl Sink) -> Result<usize, Error> {
     if bytes.len() < 0x60 || bytes[5..9] != (bytes.len() as u32).to_le_bytes() {
         return Err(Error::Truncated);
     }
-    Ok(read::Reader::new(bytes, out).run())
+    Ok(read::Reader::new(bytes, out).run().0)
 }

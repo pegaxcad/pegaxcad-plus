@@ -4,13 +4,31 @@ import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { View } from "../drawing/view";
 import type { Box, Drawing } from "../drawing/wire";
-import { formatCoord, formatCount, formatDegrees, formatNumber, inOther, locale, parseNumber, searchKey, t, type MessageKey } from "../i18n";
+import { formatCoord, formatCount, formatDegrees, formatNumber, formatSheet, formatTime, inOther, locale, LOCALES, parseNumber, searchKey, t, type MessageKey } from "../i18n";
 import {
-  change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
+  change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, drawingGlimpse, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
   projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
   confirmRemove, type Attached, type SheetSetup, confirmDynamic, editInfo, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables,
 } from "./api";
+import {
+  backupOpen, backupWrite, checkFile, compareClear, comparisonView, compareWith, confirmAct, packageFolder, packageJob, pickCheck, pickOlder, sampleOpen, userName, CORE_SNAPS, editSnaps, type SnapKind,
+  type Act, type Applied, type Backup, type Difference, type DiffRow, type Package, type PackageRow, type Shape,
+} from "./api";
 import { useAutosave } from "./autosave";
+import { ComparePanel, WHATS, type What } from "./ComparePanel";
+import { custom, ordered, rereadCustom, useCustom, type MenuKind } from "./custom";
+import { CustomDialog } from "./CustomDialog";
+import { useExtensions, type Host, type Spec } from "./extensions";
+import { ExtensionPanel, ExtensionsDialog, startValues, type Values } from "./ExtensionViews";
+import { grown, useJournal } from "./journal";
+import { newerPackage, PackageDialog, packageName } from "./PackageDialog";
+import { Glimpse } from "./Glimpse";
+import { remember } from "./recent";
+import { BackupsDialog, JournalDialog } from "./SafetyDialogs";
+import { StartScreen } from "./StartScreen";
+import { exportSettings, importSettings } from "./transfer";
+import { METRIC, setUnits, UNIT_LIST, type Units } from "./units";
+import { useWatch, type Watched } from "./watch";
 import { Canvas, screenScale, type CanvasHandle, type PaneState } from "./Canvas";
 import { SHOW } from "../render/plan";
 import { BlockPanel } from "./BlockPanel";
@@ -25,8 +43,8 @@ import { CleanDialog, HistoryDialog, KINDS, ShortcutsDialog } from "./CommandDia
 import { HiddenDialog, MergeDialog } from "./LayerDialogs";
 import { QueryDialog, SimilarDialog } from "./QueryDialog";
 import { ContextMenu, type MenuAt } from "./ContextMenu";
-import { bindings, chord, LATER, LATER_KEYS, useKeymap } from "./keymap";
-import { commandsOf, named, suggest, type Command, type Menu } from "./commands";
+import { bindings, chord, LATER, LATER_KEYS, rereadKeymap, useKeymap } from "./keymap";
+import { commandsOf, named, suggest, type Command, type Item, type Menu } from "./commands";
 import { parseAddress } from "./draft";
 import { EditPanel, OPTIONS, type OptionId, PICKS, quickId, quickTitle, type EditHandle, type MacroStep, type Modes, type Quick, type Selected, type Tool } from "./EditPanel";
 import { ExportDialog, PointGroupDialog, StakeoutDialog } from "./ExchangeDialogs";
@@ -55,8 +73,7 @@ import { useReferences } from "./references";
 import { SheetPanel, type SheetHandle } from "./SheetPanel";
 import { fitScale, nameOf, PORT, rectOf, roomOf, scaleOf, SETUP } from "./sheets";
 import { useBatch } from "./batch";
-import { Recovery } from "./Recovery";
-import { mapSource, settings, setSettings, useSettings } from "./settings";
+import { mapSource, rereadSettings, setLanguage, settings, setSettings, useSettings } from "./settings";
 import { SolidView, type SolidHandle } from "./SolidView";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
@@ -121,7 +138,7 @@ const VIEW_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 /** Seçilene yakınlaşınca seçimin ekrandaki payı. */
 const SELECTED_FILL = 0.8;
 /** Sağdaki modül panelleri; ötekiler tam ekran ya da çizimin yerindedir. */
-const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "solid", "blocks", "refs", "sheet"];
+const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "solid", "blocks", "refs", "sheet", "compare", "ext"];
 
 /** Aynı dosyanın yolları: Windows'ta harf büyüklüğü ve ayraç ayırmaz. */
 const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
@@ -133,7 +150,7 @@ const after = (f: () => void) => void setTimeout(f);
 
 /** Bir nokta grubundan ekranda renklenen en çok üye. */
 const GROUPED = 5000;
-type ToolName = "" | "edit" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks" | "refs" | "sheet";
+type ToolName = "" | "edit" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks" | "refs" | "sheet" | "compare" | "ext";
 
 /** Arkada duran sekme: dönülünce ekran bıraktığı gibi gelir. Çizimin kendisi ve geri alma geçmişi Rust'tadır (`pegax_project::tabs`). */
 interface Parked {
@@ -160,7 +177,14 @@ interface Parked {
   /** kurtarma kopyasının içeriği */
   copy: string | null;
   sheetAt: number;
+  journal: Act[];
 }
+
+/** Sekmenin son yedeği ve yedeklenen hali. */
+const backedUp = new Map<number, string>();
+/** Eklenti nesnesinin ek verileri; değerler ayrı kayıttır (DWG'de bir kayıt 255 bayttır). */
+const EXT_DATA = "EKLENTI";
+const EXT_PLACE = "EKLENTI_YERI";
 
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
@@ -199,7 +223,7 @@ export function App() {
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const solidView = useRef<SolidHandle>(null);
   /** çizme ve seçme kipi: başka panel açık değilken de */
-  const editing = tool === "edit" || tool === "blocks" || (!tool && !terrain);
+  const editing = tool === "edit" || tool === "blocks" || tool === "compare" || tool === "ext" || (!tool && !terrain);
   /** seçili çizim aracı, geçerli katman, kipler */
   const [drawTool, setDrawTool] = useState<Tool>("select");
   const [layer, setLayer] = useState("0");
@@ -224,6 +248,23 @@ export function App() {
   const [sheetAt, setSheetAt] = useState(0);
   const [profileDock, setProfileDock] = useState<HTMLDivElement | null>(null);
   const [modules, setModules] = useState<Modules>({});
+  // gösterim birimleri her yerden okunur
+  setUnits(modules.units);
+  /** işlem günlüğü: projeyle saklanır, kendisi kaydedilecek değişiklik sayılmaz */
+  const journal = useRef<Act[]>([]);
+  const [user, setUser] = useState("");
+  /** revizyon karşılaştırması */
+  const [diff, setDiff] = useState<{ file: string; result: Difference; drawing: Drawing } | null>(null);
+  const [diffShown, setDiffShown] = useState<readonly What[]>(WHATS);
+  const [comparing, setComparing] = useState(false);
+  const [tolerance, setTolerance] = useState(1e-4);
+  /** açık eklenti paneli, nesnenin değerleri, yerleştirilecek nesne */
+  const [extAt, setExtAt] = useState<Spec | null>(null);
+  const [extValues, setExtValues] = useState<{ values: Values; ids: number[] } | null>(null);
+  const [placing, setPlacing] = useState<Values | null>(null);
+  const [picks, setPicks] = useState(0);
+  const settingsFile = useRef<HTMLInputElement>(null);
+  const ownParts = useCustom();
   const editPanel = useRef<EditHandle>(null);
   /** açık proje dosyası; yalnız çizim açıksa boş */
   const [project, setProject] = useState("");
@@ -235,6 +276,8 @@ export function App() {
   const [saved, setSaved] = useState<{ work: string | null; state: string; edit: number; modules: string }>({ work: "", state: "", edit: 0, modules: "{}" });
   /** süren işin iletisi */
   const [working, setWorking] = useState("");
+  /** açılmakta olan büyük çizimin ilk görüntüsü */
+  const [glimpse, setGlimpse] = useState<Drawing | null>(null);
   const [message, setMessage] = useState<Message | null>(null);
   const [renderer, setRenderer] = useState("");
   const chosen = useSettings();
@@ -257,7 +300,7 @@ export function App() {
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
   /** açık pencere */
-  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer" | "layerState" | "styles" | "find" | "spell" | "labels" | "table" | "attributes" | "export" | "stakeout" | "print" | "printAll" | "sheetName" | "paper" | "drawingScale" | "pointGroup">("");
+  const [dialog, setDialog] = useState<"" | "packages" | "journal" | "backups" | "customize" | "extensions" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer" | "layerState" | "styles" | "find" | "spell" | "labels" | "table" | "attributes" | "export" | "stakeout" | "print" | "printAll" | "sheetName" | "paper" | "drawingScale" | "pointGroup">("");
   /** yazı, ölçü ve etiket stilleri */
   const [tables, setTables] = useState<Tables>(NO_TABLES);
   const [tableInfo, setTableInfo] = useState<Info | null>(null);
@@ -337,9 +380,11 @@ export function App() {
   const title = !drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path);
   const lastWork = useRef("");
   if (work !== null) lastWork.current = work;
-  const now = { sheetAt, dirty, path, project, epsg, panes, active, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space, modes };
+  const now = { sheetAt, dirty, path, project, epsg, panes, active, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space, modes, who: chosen.who.trim() || user };
   const latest = useRef(now);
   latest.current = now;
+  const who = chosen.who.trim() || user;
+  const act1 = (cmd: string, more: Partial<Act> = {}): Act => ({ at: Date.now(), who: latest.current.who, cmd, ...more });
   const autosave = useAutosave(
     dirty,
     work === null ? null : JSON.stringify([path, project, state, work, terrain, edit.revision, modules]),
@@ -349,7 +394,7 @@ export function App() {
   /** Kaydedilecek durum; `work` geçerliyken. */
   const workState = () => {
     const { epsg, panes, terrain, work, modules } = latest.current;
-    return { crs: epsg, visible: [...panes[0].visible], terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null, modules };
+    return { crs: epsg, visible: [...panes[0].visible], terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null, modules: { ...modules, ...(journal.current.length && { journal: journal.current }) } };
   };
 
   /** Düzenlemeden sonraki hali ekrana getirir. `of`: düzenlenen çizim; bu sırada başka sekmeye geçildiyse gösterilmez, dönünce gelir. */
@@ -402,7 +447,7 @@ export function App() {
   const park = async (): Promise<Parked | null> => {
     const copy = await autosave.leave();
     const { drawing, tab: id, title, dirty, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, saved, epsg, sheetAt } = latest.current;
-    return drawing && { id, title, dirty, drawing, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, views: canvas.current!.views(), copy, sheetAt };
+    return drawing && { id, title, dirty, drawing, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, views: canvas.current!.views(), copy, sheetAt, journal: journal.current };
   };
   /** Arkadaki sekmeyi öne getirir; `kept`: yerine arkaya geçen. */
   const show = async (p: Parked, kept: Parked | null) => {
@@ -430,6 +475,7 @@ export function App() {
     setInitial(p.work ? (JSON.parse(p.work) as TerrainSettings) : null);
     setWork(p.work);
     setModules(p.modules);
+    journal.current = p.journal;
     setTerrain(p.terrain);
     setSaved(p.saved);
     applyCrs(p.epsg);
@@ -463,6 +509,7 @@ export function App() {
     const other = latest.current.parked.find((p) => p.id === id);
     if (other && !other.dirty) {
       await tabClose(id);
+      backedUp.delete(id);
       setParked((all) => all.filter((p) => p.id !== id));
       return setOrder((all) => all.filter((n) => n !== id));
     }
@@ -489,16 +536,18 @@ export function App() {
       setProject("");
       setInitial(null);
       setWork("");
+      journal.current = [];
       setModules({});
       setMessage(null);
       setOpened((n) => n + 1);
       setSaved({ work: "", state: "", edit: 0, modules: "{}" });
     }
     await tabClose(id);
+    backedUp.delete(id);
   }), []);
 
   /** Dosya seçtirip açar; `path` verilirse onu, `copy` verilirse kurtarma kopyasını, `blank` ise boş çizimi açar. */
-  const openFile = useCallback(async ({ path: given, copy, blank }: { path?: string; copy?: Found; blank?: boolean } = {}) => {
+  const openFile = useCallback(async ({ path: given, copy, blank, backup, pack }: { path?: string; copy?: Found; blank?: boolean; /** zamanlanmış yedek */ backup?: Backup; /** yeni çizimin şablonu */ pack?: Package } = {}) => {
     if (busy.current) return;
     busy.current = true;
     let name = "";
@@ -508,11 +557,11 @@ export function App() {
     let kept: Parked | null = null;
     try {
       const { drawing: shown, tab: old, parked } = latest.current;
-      const picked = blank ? "" : copy ? (copy.file ?? copy.drawing) : (given ?? (await pickFile()));
+      const picked = blank ? "" : backup ? (backup.file ?? backup.drawing) : copy ? (copy.file ?? copy.drawing) : (given ?? (await pickFile()));
       if (picked === null) return;
       name = fileName(picked);
       // açık dosya: sekmesine geçilir; zaten önündeyse diskteki hali yeniden okunur
-      const holds = (p: { project: string; path: string }) => !!picked && !copy && pathKey(p.project || p.path) === pathKey(picked);
+      const holds = (p: { project: string; path: string }) => !!picked && !copy && !backup && pathKey(p.project || p.path) === pathKey(picked);
       const there = !(shown && holds(latest.current)) && parked.find(holds);
       if (there) return void (await show(there, await park()));
       const { dirty, path: at, project: of } = latest.current;
@@ -522,11 +571,11 @@ export function App() {
       const tab = fresh || old;
       // çöken çalışma, dosya başlangıç ekranı görülmeden açılınca da önerilir; şimdi bırakılan çalışma önerilmez
       const same = (f: Found) => pathKey(f.file ?? f.drawing) === pathKey(picked) && !(f.own && latest.current.path);
-      const left = copy || blank ? undefined : (await recoveryList(tab).catch(() => [])).find(same);
+      const left = copy || blank || backup ? undefined : (await recoveryList(tab).catch(() => [])).find(same);
       if (left && (await confirmRecover(name, left))) copy = left;
       setWorking(t("loading", name));
       setMessage(null);
-      const recovered = copy && (await recoveryOpen(copy.id, tab));
+      const recovered = backup ? await backupOpen(backup.id, tab) : copy && (await recoveryOpen(copy.id, tab));
       adopted = !!copy;
       const found = recovered ?? (isProject(picked) ? await projectOpen(picked) : null);
       let path: string | null = picked;
@@ -537,14 +586,18 @@ export function App() {
       }
       autosave.hold();
       if (fresh) kept = await park();
-      const d = await openDrawing(path || null, tab);
+      let waiting = true;
+      if (path) void drawingGlimpse(path).then((g) => waiting && setGlimpse(g), () => {});
+      const d = await openDrawing(path || null, tab).finally(() => (waiting = false));
       const restored = found && (await projectRestore(found.project));
+      const from = pack && (await packageJob<{ modules: Modules }>({ do: "apply", package: pack, modules: {} })).modules;
       const edited = await change({ cmd: "state" });
       const visible = restored?.visible ?? d.layers.map((l) => l.visible);
-      const crs = found?.project.crs ?? defaultCrs();
+      const crs = found?.project.crs ?? pack?.crs ?? defaultCrs();
       const open = found ? found.project.terrainOpen : latest.current.terrain;
       const work = workOf(restored?.terrain ?? null);
-      const modules = restored?.modules ?? {};
+      const { journal: acts = [], ...modules }: Modules = restored?.modules ?? { ...from, ...(pack?.section && { plot: { ...PLOT_DEFAULTS, ...from?.plot, template: pack.section } }) };
+      journal.current = found ? grown(acts, act1(backup ? "restore" : "open", { name: backup ? formatTime(backup.saved) : name })) : [];
       if (fresh) {
         autosave.enter(tab, null);
         setTab(tab);
@@ -574,15 +627,17 @@ export function App() {
       setModules(modules);
       setTerrain(open);
       applyCrs(crs);
-      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited.revision, modules: JSON.stringify(modules) });
+      setSaved(copy || backup ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited.revision, modules: JSON.stringify(modules) });
       if (copy) autosave.adopt();
       adopted = false;
-      const notes = copy ? [t("recoveredText")] : [];
+      const notes = copy ? [t("recoveredText")] : backup ? [t("backupOpened", formatTime(backup.saved))] : [];
+      if (picked && !copy && !backup) remember(picked);
       if (recovered?.newer) notes.push(t("recoveredNewer"));
       if (restored?.changed) notes.push(t("projectChanged"));
       if (restored?.skipped) notes.push(t("projectSkipped", formatCount(restored.skipped)));
       if (restored?.missing.length) notes.push(t("projectMissing", restored.missing.join(", ")));
       notes.push(...(await drawingNotes()));
+      if (modules.package) after(() => void offerNewer(modules.package!));
       if (notes.length) setMessage({ kind: "done", title: t(copy ? "recovered" : "opened", name), text: notes.join(" ") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
@@ -594,6 +649,7 @@ export function App() {
       autosave.release();
       busy.current = false;
       setWorking("");
+      setGlimpse(null);
     }
   }, []);
 
@@ -610,7 +666,12 @@ export function App() {
       name = fileName(target);
       setWorking(t("saving", name));
       setMessage(null);
-      const written = await projectSave(target, workState());
+      await logged();
+      const acts = grown(journal.current, act1("save", { name }));
+      const { modules: own, ...rest } = workState();
+      const written = await projectSave(target, { ...rest, modules: { ...own, journal: acts } });
+      journal.current = acts;
+      remember(written);
       setProject(written);
       setSaved({ work, state: JSON.stringify([epsg, panes[0].visible]), edit: revision, modules: JSON.stringify(modules) });
       if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
@@ -621,6 +682,26 @@ export function App() {
       setWorking("");
     }
   }, []);
+
+  const logged = useJournal(opened, edit.revision, !!drawing, who, (acts) => void (journal.current = grown(journal.current, ...acts)));
+  useEffect(() => void userName().then(setUser, () => {}), []);
+
+  /** Çalışmayı yedek klasörüne yazar; son yedekten beri değişmediyse yazmaz. */
+  const backup = async (always = false) => {
+    const { path, project, epsg, panes, work, terrain, revision, modules, drawing, tab, dirty } = latest.current;
+    if (!drawing || work === null || busy.current) return;
+    const key = JSON.stringify([path, project, epsg, panes[0].visible, work, terrain, revision, modules]);
+    if (!always && (!dirty || backedUp.get(tab) === key)) return;
+    await backupWrite(tab, project || null, workState(), settings().backupKeep);
+    backedUp.set(tab, key);
+  };
+  const backupNow = useRef(backup);
+  backupNow.current = backup;
+  useEffect(() => {
+    if (!(chosen.backup > 0)) return;
+    const timer = setInterval(() => void backupNow.current().catch((e) => setMessage({ kind: "error", title: t("backupFailed"), text: errorText(e) })), chosen.backup * 60_000);
+    return () => clearInterval(timer);
+  }, [chosen.backup]);
 
   // ekranın gerçek ölçüsü ilk açılışta sorulur
   useEffect(() => void (settings().pxmm || setDialog("ruler")), []);
@@ -791,6 +872,52 @@ export function App() {
   }, [opened, edit.revision, modules.standard]);
   const oddCount = odd ? odd.layers.length + odd.own + odd.kind : 0;
   const changeModule = <K extends keyof Modules>(k: K) => (v: Modules[K]) => void (latest.current.opened === opened && setModules((m) => ({ ...m, [k]: v })));
+
+  /** Paketi projeye uygular; çizimi ve ayarları birlikte. Sistem yalnız boş çizimde değişir. */
+  const applyPackage = async (p: Package, replace: boolean): Promise<Applied> => {
+    const of = latest.current.opened;
+    const r = await packageJob<{ applied: Applied; modules: Modules }>({ do: "apply", package: p, modules: latest.current.modules, replace });
+    if (of !== latest.current.opened) return r.applied;
+    await refresh();
+    const section = p.section && (replace || !r.modules.plot?.template);
+    setModules({ ...r.modules, ...(section && { plot: { ...PLOT_DEFAULTS, ...r.modules.plot, template: p.section } }) });
+    if (p.crs && !latest.current.layers.some((l) => l.count)) applyCrs(p.crs);
+    return r.applied;
+  };
+  /** Projenin paketi kitaplıkta yenilendiyse sorar. */
+  const offerNewer = async (stamp: NonNullable<Modules["package"]>) => {
+    const of = latest.current.opened;
+    const p = newerPackage(await packageJob<PackageRow[]>({ do: "list", folder: await packageFolder() }).catch(() => []), stamp);
+    if (!p || of !== latest.current.opened || !(await confirmAct(t("packageNewer", packageName(p.name)), t("packageNewerText", String(stamp.version), String(p.version))))) return;
+    await latestPackage.current(p, true).catch((e) => setMessage({ kind: "error", title: t("packages"), text: errorText(e) }));
+  };
+  const latestPackage = useRef(applyPackage);
+  latestPackage.current = applyPackage;
+
+  // karşılaştırma başka çizimde geçersizdir
+  useEffect(() => (setDiff(null), setExtAt(null), setPlacing(null)), [opened]);
+  const compare = async (file: string) => {
+    const of = latest.current.opened;
+    setComparing(true);
+    try {
+      const result = await compareWith(file, workState(), tolerance);
+      const drawing = await comparisonView();
+      if (of === latest.current.opened) setDiff({ file, result, drawing });
+    } catch (e) {
+      setMessage({ kind: "error", title: t("compare"), text: errorText(e) });
+    } finally {
+      setComparing(false);
+    }
+  };
+  const diffLayers = useMemo(() => diff && diff.drawing.layers.map((l) => diffShown.includes(WHATS[Number(l.name[0])])), [diff, diffShown]);
+  const diffOn = tool === "compare" && !!diff;
+  // karşılaştırılırken çizimin kendisi soluk durur
+  const panesShown = useMemo(() => (diffOn ? panes.map((p) => ({ ...p, faded: layers.map(() => true) })) : panes), [diffOn, panes, layers.length]);
+  const showDiff = (r: DiffRow) => {
+    const pad = Math.max(r.box[2] - r.box[0], r.box[3] - r.box[1]) ? 0 : 5;
+    canvas.current?.zoomBox({ x0: r.box[0] - pad, y0: r.box[1] - pad, x1: r.box[2] + pad, y1: r.box[3] + pad }, SELECTED_FILL / 2);
+  };
+  const saveText = (suffix: string, text: string) => void pickOutput(project || path, suffix, ["csv"]).then((p) => (p ? writeText(p, text).then(() => addLog(t("saved", fileName(p)), "result")) : undefined)).catch((e) => setMessage({ kind: "error", title: t("errorSaveTitle", suffix), text: errorText(e) }));
 
   const shifts = modules.shifts ?? [];
   const refs = useReferences({ list: modules.references, crs: epsg, shifts, base: project, opened, on: !!drawing, onError: (e) => addLog(errorText(e), "error") });
@@ -1198,6 +1325,156 @@ export function App() {
     const n = left.layers.length + left.own + left.kind;
     return only ? null : { kind: "done", title: t("standard"), text: n ? t("stdLeft", formatCount(n)) : t("stdFine") };
   };
+  /** Eklentinin gördüğü ve değiştirebildiği; hepsi kullanıcının yaptığı işlerle aynı yoldan geçer. */
+  const describe = async (ids: number[]) => {
+    const l = await measureJob<{ type: string; layer: string; name: string | null; text: string | null; length: number | null; area: number | null; points: [number, number, number | null][]; data: [string, string][] }[]>({ do: "list", ids, limit: 10_000 });
+    return l.map((o, i) => ({ id: l.length === Math.min(ids.length, 10_000) ? ids[i] : null, kind: o.type, layer: o.layer, name: o.name, text: o.text, length: o.length, area: o.area, points: o.points, data: Object.fromEntries(o.data) }));
+  };
+  const failed = (r: { error: { code: string } }) => new Error(t(`query_${r.error.code}` as MessageKey));
+  const host: Host = {
+    selection: () => describe(chosenIds()),
+    query: async (text) => {
+      const r = await editAsk(text, visible, chosenIds(), null);
+      if (!("ids" in r)) throw failed(r);
+      return describe(r.ids);
+    },
+    add: async (shapes, to) => {
+      if (!Array.isArray(shapes) || !shapes.length) throw new Error(t("extEmpty"));
+      return (await runEdit({ cmd: "add", shapes, layer: to || layer })).added;
+    },
+    remove: async (ids) => void (await runEdit({ cmd: "delete", ids })),
+    move: async (ids, d) => (await runEdit({ cmd: "move", ids, d, copy: false })).added,
+    change: async (ids, props) => {
+      const known = Object.fromEntries((["layer", "color", "height", "z", "text", "linetype", "linetypeScale", "lineweight", "transparency", "data"] as const).flatMap((k) => (props[k] === undefined ? [] : [[k, props[k]]])));
+      return (await runEdit({ cmd: "props", ids, ...known })).added;
+    },
+    select: async (ids) => void editPanel.current?.select(ids),
+  };
+  const extensions = useExtensions(host, (text, error) => addLog(text, error ? "error" : "result"), () => t("extSlow"));
+  /** Eklentinin yaptıkları geçmişte tek adımdır. */
+  const asOne = async <T,>(name: string, f: () => Promise<T>): Promise<T> => {
+    const of = latest.current.opened;
+    const from = (await change({ cmd: "state" })).revision;
+    try {
+      return await f();
+    } finally {
+      if (of === latest.current.opened && (await change({ cmd: "state" })).revision !== from) await runEdit({ cmd: "merge", from, done: { cmd: "extension", count: 0, value: null, name } });
+    }
+  };
+  const openExtension = (s: Spec) => {
+    setExtAt(s);
+    setPlacing(null);
+    setTool("ext");
+  };
+  const extensionCommands = extensions.specs.map((s) => command([`ext:${s.ext}:${s.kind}:${s.id}`, () => s.title], () => (s.kind === "command" ? void asOne(s.title, () => extensions.run(s)).catch((e) => addLog(`${s.title}: ${e instanceof Error ? e.message : errorText(e)}`, "error")) : openExtension(s)), { hint: s.hint || s.ext, names: `eklenti extension ${s.ext}` }));
+  /** Eklenti nesnesi: çizilen parçalar bir gruptur, değerleri ek veridedir. `old`: yerine geçtiği nesneler. */
+  const build = async (s: Spec, values: Values, at: readonly [number, number], old?: number[]) => {
+    const shapes = await extensions.run(s, values, at);
+    if (!Array.isArray(shapes) || !shapes.length) throw new Error(t("extEmpty"));
+    const had = old && groups.find((g) => g.ids.some((i) => old.includes(i)))?.name;
+    const taken = new Set(groups.map((g) => g.name));
+    let name = had ?? "";
+    for (let k = 1; !name; k++) if (!taken.has(`${s.title} ${k}`)) name = `${s.title} ${k}`;
+    const ids = await asOne(s.title, async () => {
+      if (old) await host.remove(old);
+      const added = await host.add(shapes as Shape[], undefined);
+      const box = await editExtent(added);
+      const data: [string, string][] = [[EXT_DATA, `${s.ext}|${s.id}`], ...s.fields.map((f): [string, string] => [`${EXT_DATA}.${f.name}`, String(values[f.name])]), [EXT_PLACE, [...at, box?.[0] ?? at[0], box?.[1] ?? at[1]].join()]];
+      const marked = await host.change(added, { data });
+      await runEdit({ cmd: "group", name, ids: marked });
+      return marked;
+    });
+    editPanel.current?.select(ids);
+    return ids.length;
+  };
+  const updateExtension = async (s: Spec, values: Values) => {
+    if (!extValues) return;
+    const { ids } = extValues;
+    const place = (await editInfo(ids)).data.find((d) => d[0] === EXT_PLACE)?.[1]?.split(",").map(Number);
+    const box = await editExtent(ids);
+    if (place?.length !== 4 || !place.every(Number.isFinite) || !box) throw new Error(t("edit_invalid"));
+    // taşınmışsa bulunduğu yerde yeniden kurulur
+    await build(s, values, [place[0] + box[0] - place[2], place[1] + box[1] - place[3]], ids);
+  };
+  // seçilen eklenti nesnesinin değerleri panele gelir
+  useEffect(() => {
+    if (tool !== "ext" || extAt?.kind !== "object") return setExtValues(null);
+    let on = true;
+    void (async () => {
+      const ids = chosenIds();
+      const data = new Map(ids.length ? (await editInfo(ids)).data : []);
+      if (!on) return;
+      if (data.get(EXT_DATA) !== `${extAt.ext}|${extAt.id}`) return setExtValues(null);
+      setExtValues({ ids, values: Object.fromEntries(extAt.fields.map((f) => { const v = data.get(`${EXT_DATA}.${f.name}`) ?? String(f.value); return [f.name, typeof f.value === "number" ? Number(v) : v]; })) });
+    })().catch(() => {});
+    return () => void (on = false);
+  }, [tool, extAt, picks, edit.revision]);
+  const placeExtension = async (p: { x: number; y: number }) => {
+    const s = extAt!;
+    // uzantı ve paralel, çizim sırasında ekranda bulunur
+    const core = (l: readonly SnapKind[]) => CORE_SNAPS.filter((k) => l.includes(k)).sort((a, b) => l.indexOf(a) - l.indexOf(b));
+    const [q] = modes.snap ? await editSnaps({ x: p.x, y: p.y, max: settings().snapReach * canvas.current!.pixel(), from: null, visible, kinds: core(settings().snaps), order: core(settings().snapOrder), only: null, surface: false }).catch(() => []) : [];
+    const n = await build(s, placing!, q ? [q.x, q.y] : [p.x, p.y]);
+    addLog(t("extDrew", s.title, formatCount(n)), "result");
+    setPlacing(null);
+  };
+  /** Dosya denetimi: çizim açılmaz, yalnız neyin okunabildiği söylenir. */
+  const checkDrawing = async () => {
+    const file = await pickCheck();
+    if (!file) return;
+    const name = fileName(file);
+    setWorking(t("loading", name));
+    try {
+      const { objects, layers, blocks, damage: d } = await checkFile(file);
+      const text = [t("checkRead", formatCount(objects), formatCount(layers), formatCount(blocks))];
+      if (d?.objects) text.push(t("checkLost", formatCount(d.objects)));
+      if (d?.suspect) text.push(t("checkSuspect", formatCount(d.suspect)));
+      if (d?.scanned) text.push(t("checkScanned"));
+      if (d?.missing) text.push(t("checkMissing", formatCount(d.missing)));
+      if (d) text.push(t("checkOpen"));
+      setMessage({ kind: "done", title: t(d ? "checkBad" : "checkFine", name), text: text.join(" ") });
+    } catch (e) {
+      setMessage({ kind: "error", title: t("checkBad", name), text: errorText(e) });
+    } finally {
+      setWorking("");
+    }
+  };
+  const saveSettings = () => {
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([exportSettings()], { type: "application/json" }));
+    a.download = "PegaXCad.pegaxayar.json";
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  };
+  const loadSettings = async (f: File | undefined) => {
+    if (!f) return;
+    if (!importSettings(await f.text())) return setMessage({ kind: "error", title: t("settingsImport").replace(/…$/, ""), text: t("settingsBad") });
+    rereadSettings();
+    rereadKeymap();
+    rereadCustom();
+    setModes(savedModes());
+    showLayout(normal(stored<Layout | null>("duzen", null)));
+    setWorkspaces(stored<Workspace[]>("calismaAlanlari", []));
+    setMacros(stored<Macro[]>("makrolar", []));
+    ran.current.uses = stored<Record<string, number>>("komutSayisi", {});
+    const language = localStorage.getItem("dil");
+    if (language && language in LOCALES) setLanguage(language as keyof typeof LOCALES);
+    setMessage({ kind: "done", title: t("settingsImport").replace(/…$/, ""), text: t("settingsImported") });
+  };
+  const units: Units = modules.units ?? METRIC;
+  const unitText = (u: unknown) => {
+    const v = (u as Units | null) ?? METRIC;
+    return `${UNIT_LIST.length[v.length]?.[0]}, ${UNIT_LIST.area[v.area]?.[0]}, ${UNIT_LIST.volume[v.volume]?.[0]} (${v.digits.join("/")})`;
+  };
+  const watched: Watched[] = [
+    { key: "crs", title: t("crs"), value: epsg, text: (v) => systems.find((c) => c[0] === v)?.[1] ?? `EPSG:${String(v)}`, restore: (v) => changeCrs(v as number) },
+    { key: "units", title: t("setGroup_units"), value: modules.units ?? null, text: unitText, restore: (v) => changeModule("units")((v as Units | null) ?? undefined) },
+    { key: "angles", title: t("set_angle"), value: angles, text: (v) => { const a = v as Angles; return `${t(a.unit === "grad" ? "angleGrad" : "angleDegree")}, ${t(a.geodetic ? "angleGeodetic" : "angleMath")}`; }, restore: (v) => changeModule("angles")(v as Angles) },
+    { key: "datum", title: t("watchDatum"), value: modules.shifts ?? null, text: (v) => (v as number[] | null)?.join(", ") || "–", restore: (v) => changeModule("shifts")((v as number[] | null) ?? undefined) },
+    { key: "linetype", title: t("linetypeScale"), value: drawing ? edit.linetypeScale : undefined, text: (v) => formatNumber(v as number, 3), restore: (v) => void runEdit({ cmd: "linetypeScale", value: v as number }) },
+    { key: "scale", title: t("drawingScale").replace(/…$/, ""), value: drawing && tables !== NO_TABLES ? (tables.scale ?? 1000) : undefined, text: (v) => `1:${formatCount(v as number)}`, restore: (v) => void note({ op: "scale", to: v as number }) },
+  ];
+  const watch = useWatch(`${opened}/${!!drawing}`, watched, chosen.watch && !!drawing);
   const setupCommands = [
     command("layerStateSave", () => setDialog("layerState"), { silent: true, names: "katman durumu layerstate las" }),
     ...setups.map((s) => command([`layerState:${s.name}`, () => t("layerStateNamed", s.name)], () => void applySetup(s.name).catch((x) => addLog(errorText(x), "error")), { names: "katman durumu layerstate las" })),
@@ -1280,11 +1557,16 @@ export function App() {
       null,
       command("projectSave", () => void saveProject(), { anywhere: true, silent: true, hint: t("projectSaveTitle"), names: "kaydet save" }),
       command("projectSaveAs", () => void saveProject(true), { anywhere: true, silent: true, hint: t("projectSaveAsTitle"), }),
+      command("packages", () => setDialog("packages"), { hint: t("packagesHint"), names: "sablon template standart paket dwt" }),
       command("save", () => void saveFile(), { anywhere: true, silent: true, hint: t("saveTitle"), names: "saveas dwg dxf ncz" }),
       null,
       ...outputCommands,
       null,
       ...refCommands,
+      command("compare", () => go("compare"), { hint: t("compareHint"), on: tool === "compare", names: "revizyon karsilastir compare drawingcompare fark" }),
+      null,
+      command("fileCheck", () => void checkDrawing(), { hint: t("fileCheckHint"), names: "audit recover kurtar bozuk denetle", disabled: !!working }),
+      command("backups", () => setDialog("backups"), { hint: t("backupsHint"), names: "yedek backup otomatik kayit", disabled: !!working }),
       null,
       command("tabNext", () => stepTab(1), { hint: t("tabNextTitle"), names: "sekme tab", disabled: !!working || !parked.length }),
       command("tabPrevious", () => stepTab(-1), { silent: true, names: "sekme tab", disabled: !!working || !parked.length }),
@@ -1295,6 +1577,7 @@ export function App() {
       act("editRedo", "redo", "redo", { silent: true, disabled: off || !edit.canRedo }),
       null,
       command("historyOpen", () => setDialog("history"), { silent: true, names: "history gecmis undo" }),
+      command("journal", () => setDialog("journal"), { silent: true, hint: t("journalHint"), names: "gunluk log kim ne zaman" }),
       null,
       command("clipCopy", () => editPanel.current?.clip(false), { names: "copyclip pano" }),
       command("clipCut", () => editPanel.current?.clip(true), { names: "cutclip" }),
@@ -1334,6 +1617,9 @@ export function App() {
       { title: t("panels"), sub: panelCommands },
       { title: t("workspaces"), sub: workspaceCommands },
       command("settings", () => openSetting(null), { ...always, names: "settings options tercih tema dil", icon: "settings" }),
+      command("customize", () => setDialog("customize"), { ...always, names: "cui arayuz ozellestir serit menu" }),
+      command("settingsExport", saveSettings, { ...always, names: "ayar profil disa aktar" }),
+      command("settingsImport", () => settingsFile.current?.click(), { ...always, hint: t("settingsImportHint"), names: "ayar profil al" }),
     ] },
     { title: t("menuDraw"), items: [
       draw("segment", "line cizgi"), draw("line", "pline polyline coklu"), draw("polygon", "alan kapali"), draw("rect", "rectangle"), draw("regular", "polygon cokgen"), draw("circle", "circle"), draw("arc", "arc"), draw("spline", "spline egri"), draw("ellipse", "ellipse elips"), draw("cloud", "revcloud revizyon bulut"),
@@ -1353,6 +1639,9 @@ export function App() {
       command("terrain", () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
       panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"), { title: t("sheetList"), sub: [...sheetCommands, ...setSheets] },
       command("template", () => ((fromPlot.current = false), setTool("template")), { hint: t("templateTitle"), on: tool === "template", names: "sablon en kesit bant antet template" }),
+      null,
+      command("extensions", () => setDialog("extensions"), { ...always, hint: t("extHint"), names: "eklenti plugin appload netload lisp" }),
+      ...extensionCommands,
     ] },
     { title: t("menuHelp"), items: [
       command("helpShortcuts", () => setDialog("keys"), { silent: true, disabled: false, names: "yardim help" }),
@@ -1384,21 +1673,27 @@ export function App() {
     gripped.current = e.grip();
     if (gripped.current >= 0) return setMenu({ ...at, title: t("menuGrip"), items: gripCommands.filter((_, i) => { const k = e.gripKind(gripped.current); return k === "vertex" || (k === "mid" ? i !== 2 : !i); }) });
     const ids = e.selected();
-    if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: [
+    /** Kullanıcının ekledikleri ve gizledikleri. */
+    const mine = (kind: MenuKind, items: Item[]): Item[] => {
+      const { add, hide } = custom().menus[kind];
+      const added = add.flatMap(known);
+      return [...items.filter((c) => !c || "sub" in c || !hide.includes(c.id)).filter((c, i, l) => c || (i > 0 && l[i - 1])), ...(added.length ? [null, ...added] : [])];
+    };
+    if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: mine("empty", [
       ...ran.current.recent.flatMap((id) => registry.current.find((c) => c.id === id) ?? []), ...(ran.current.recent.length ? [null] : []),
       as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), view, byId("settings"),
-    ] });
+    ]) });
     const { uses } = ran.current;
     const fit = ["editMove", "editCopy", "editRotate", "editOffset", "editMirror", "editScale", "editStretch", "editArray", "editHatch", "editExplode", "editJoin", "editList", "editLabelLengths", "editLabelArea"].map((id) => (id === "editCopy" ? as(id, "menuCopyTo") : byId(id === "editLabelArea" ? "quickArea" : id)));
     // eşitlikte yukarıdaki sıra kalır
     const often = [...fit].sort((a, b) => (uses[b.id] ?? 0) - (uses[a.id] ?? 0));
-    setMenu({ ...at, title: t("menuSelection"), items: [
+    setMenu({ ...at, title: t("menuSelection"), items: mine("selection", [
       ...often.slice(0, 6), { title: t("menuMore"), sub: often.slice(6) }, null,
       as("clipCopy", "menuCopy"), byId("clipCut"), byId("editDelete"), null,
       byId("selectSimilar"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), { title: t("menuNarrow"), sub: Object.keys(e.kinds()).map((k) => as(`narrow:${k}`, `kind_${k}` as MessageKey)) },
       as("veilOnly", "menuIsolate"), as("veilHide", "menuHide"), { title: t("groupOrder"), sub: orderCommands },
       { ...byId("panel:side"), title: t("properties"), on: undefined, run: () => layout.hidden.includes("side") && setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") }) },
-    ] });
+    ]) });
   };
   /** Basılan tuşun komutu. */
   hotKey.current = (ev) => {
@@ -1422,7 +1717,7 @@ export function App() {
   /** Şeritte adı kısalan iş. */
   const short = (key: MessageKey, title: MessageKey, icon: IconName): Command => ({ ...by(key, icon), title: t(title) });
   const quick = (k: Quick, icon: IconName) => ({ ...byId(quickId(k)), title: quickTitle(k), icon });
-  const tabs: RibbonTab[] = [
+  const ready: RibbonTab[] = [
     { id: "home", title: t("tabHome"), groups: [] },
     { id: "draw", title: t("menuDraw"), groups: [
       { title: t("groupLines"), items: [by("editSegment", "segment"), by("editLine", "line"), by("editPolygon", "polygon"), by("editRect", "rect"), by("editRegular", "polygon"), by("editCircle", "circle"), by("editArc", "arc"), by("editSpline", "spline"), by("editEllipse", "ellipse"), by("editCloud", "cloud")] },
@@ -1471,6 +1766,23 @@ export function App() {
       { title: t("menuModules"), items: [by("cadastre", "parcel"), { ...zoomCommands[2] }, { ...veilCommands[0] }] },
     ] }] : []),
   ];
+  // kullanıcının düzenlediği şerit: komut kimlikleri kayıttan çözülür, çizimleri hazır sekmelerdekidir
+  const icons = new Map(ready.flatMap((k) => k.groups.flatMap((g) => g.items.flatMap((c) => (c.icon ? [[c.id, c.icon] as const] : [])))));
+  const known = (id: string): Command[] => {
+    const c = registry.current.find((o) => o.id === id);
+    return c ? [{ ...c, icon: c.icon ?? icons.get(id) }] : [];
+  };
+  const drawn = (k: (typeof ownParts.tabs)[number]) => k.groups.map((g) => {
+    const items = g.items.flatMap(known);
+    return { title: g.title, items, small: items.length > 9 };
+  });
+  const tabs: RibbonTab[] = ordered([
+    ...ready.map((k) => {
+      const own = !k.context && k.id !== "home" && ownParts.tabs.find((o) => o.id === k.id);
+      return own ? { ...k, groups: drawn(own) } : k;
+    }),
+    ...ownParts.tabs.filter((k) => !ready.some((o) => o.id === k.id)).map((k) => ({ id: k.id, title: k.title, groups: drawn(k) })),
+  ], ownParts.order).filter((k) => k.id === "home" || !ownParts.hidden.includes(k.id));
   const onTab = (id: string) => {
     setContextTab(id === "parcel");
     if (id !== "parcel") setRibbonTab(id);
@@ -1563,7 +1875,7 @@ export function App() {
 
   return (
     <>
-      <Header menus={menus} search={byId("search")}>
+      <Header menus={menus} quick={ownParts.quick.flatMap(known)} search={byId("search")}>
         {order.map((id) => {
           const p = parked.find((p) => p.id === id);
           const close = <button className="shut" aria-label={t("tabClose")} title={t("tabClose")} onClick={() => void closeTab(id)} />;
@@ -1597,8 +1909,12 @@ export function App() {
           }} onSend={runCommand} onClose={() => (setCalc(false), void (calcWant.current = null))} />}
         </div>}
         <div className="stage" ref={setStage}>
-          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} panes={panes} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} onCursor={showCursor} onRenderer={setRenderer}
-            onDouble={(p) => editPanel.current?.double(p)} onClick={(p, keys, turn) => (editing ? editPanel.current?.click(p, keys, turn) : tool === "plot" ? plotPanel.current?.click(p) : tool === "refs" ? refsPanel.current?.click(p, turn) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
+          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : terrain ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} onCursor={showCursor} onRenderer={setRenderer}
+            onDouble={(p) => editPanel.current?.double(p, (kind) => {
+              const own = known(custom().double[kind] ?? "")[0];
+              own?.run();
+              return !!own;
+            })} onClick={(p, keys, turn) => (tool === "ext" && placing ? void placeExtension(p).catch((e) => addLog(e instanceof Error ? e.message : errorText(e), "error")) : editing ? editPanel.current?.click(p, keys, turn) : tool === "plot" ? plotPanel.current?.click(p) : tool === "refs" ? refsPanel.current?.click(p, turn) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
           {outdated && terrain && <p className="outdated" role="status"><Icon name="clock" size={14} width={2} />{t("terrainOutdated")}</p>}
           <div ref={setBar} className="quickplace" />
           {edit.opened && (
@@ -1608,19 +1924,23 @@ export function App() {
               <button data-command="blockDiscard" onClick={() => byId("blockDiscard").run()}>{t("dialogCancel")}</button>
             </div>
           )}
+          {glimpse && <Glimpse drawing={glimpse} />}
           {!drawing && !working && (
-            <div className="empty">
-              <h1>{t("emptyTitle")}</h1>
-              <p>{t("emptyHint")}</p>
-              <div className="row">
-                <button className="primary" onClick={() => void openFile()}>{t("open")}</button>
-                <button onClick={() => void openFile({ blank: true })}>{t("newDrawing")}</button>
-              </div>
-              <Recovery tab={tab} onOpen={(copy) => void openFile({ copy })} onMessage={setMessage} />
-            </div>
+            <StartScreen tab={tab} onOpen={() => void openFile()} onPath={(path) => void openFile({ path })} onNew={(pack) => void openFile({ blank: true, pack })} onRecover={(copy) => void openFile({ copy })} onMessage={setMessage}
+              onSample={(name) => void sampleOpen(name).then((path) => openFile({ path }), (e) => setMessage({ kind: "error", title: t("startSamples"), text: errorText(e) }))} />
           )}
           {drawing && path && !drawing.view && !edit.additions?.view && <p className="notice">{t("emptyDrawing")}</p>}
           {!space && notice}
+          {!space && watch.changes.length > 0 && (
+            <div className="watch" role="status" aria-label={t("watchTitle")}>
+              <strong>{t("watchTitle")}</strong>
+              <button className="shut" aria-label={t("dismiss")} title={t("dismiss")} onClick={watch.dismiss}><Icon name="close" size={11} /></button>
+              <ul>{watch.changes.map((c) => {
+                const w = watched.find((o) => o.key === c.key)!;
+                return <li key={c.key} data-key={c.key}><span>{w.title}: {w.text(c.from)} → <b>{w.text(c.to)}</b></span><button aria-label={t("watchBackOf", w.title)} onClick={() => watch.back(c)}>{t("watchBack")}</button></li>;
+              })}</ul>
+            </div>
+          )}
         </div>
         <div ref={setProfileDock} className="dock" hidden={tool !== "utility"} />
         <div ref={setDock} className="dock" hidden={!terrain} />
@@ -1663,6 +1983,7 @@ export function App() {
           onSelected={(kind, count) => {
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
             setContextTab(kind === "parcel");
+            setPicks((n) => n + 1);
           }}
           onMeasured={(m) => {
             const want = calcWant.current;
@@ -1711,6 +2032,11 @@ export function App() {
             ...layerCommands(name).map((c, i) => ({ ...c, title: t((["layerCurrentShort", "layerRenameShort", "editJoin"] as const)[i]) })).toSpliced(1, 0, { ...as("layerIsolate", "menuIsolate"), run: () => void isolate(false, name) }), null,
             { ...as("layerIsolateFade", "menuFade"), run: () => void isolate(true, name) }, as("layerIsolateEnd", "menuIsolateEnd"),
           ] })} />}
+        {drawing && tool === "compare" && <Panel id="tool"><ComparePanel key={`d${opened}`} open onClose={close} file={diff?.file ?? ""} result={diff?.result ?? null} shown={diffShown} onShown={setDiffShown} busy={comparing} tolerance={tolerance} onTolerance={setTolerance}
+          onPick={() => void pickOlder().then((p) => (p ? compare(p) : undefined))} onAgain={() => diff && void compare(diff.file)} onClear={() => (setDiff(null), void compareClear().catch(() => {}))} onRow={showDiff}
+          onReport={() => diff && saveText(`-${t("compare")}`, [[t("compareShow"), t("propKind"), t("editLayer"), "E", "N", "Δ m", "m²", "m²"], ...diff.result.rows.map((r) => [t(`diff_${r.what}`), t(`kind_${r.kind}` as MessageKey), r.layer, formatSheet((r.box[0] + r.box[2]) / 2, 3), formatSheet((r.box[1] + r.box[3]) / 2, 3), r.shift ? formatSheet(r.shift, 4) : "", ...(r.area ? r.area.map((a) => formatSheet(a, 2)) : ["", ""])])].map((l) => l.map((v) => `"${(/^[=@\t]/.test(v) ? `'${v}` : v).replaceAll('"', '""')}"`).join(";")).join("\r\n"))} /></Panel>}
+        {drawing && tool === "ext" && extAt && <Panel id="tool"><ExtensionPanel key={`${extAt.ext}:${extAt.kind}:${extAt.id}`} open spec={extAt} start={extValues?.values ?? startValues(extAt)} editing={!!extValues} placing={!!placing} onClose={() => (setPlacing(null), close())}
+          onRun={(button, values) => asOne(extAt.title, () => extensions.run(extAt, button, values))} onPlace={(v) => setPlacing(placing ? null : v)} onUpdate={(v) => updateExtension(extAt, v)} /></Panel>}
         {drawing && tool === "blocks" && <Panel id="tool"><BlockPanel key={`q${opened}`} revision={edit.revision} run={note} selection={chosenIds} layer={layer} rules={modules.codeRules} onRules={changeModule("codeRules")} onClose={close}
           onPick={(p) => bring("insert", { block: p.name, from: p.from ? JSON.stringify(p.from) : "", values: p.tags.length ? JSON.stringify(Object.fromEntries(p.tags.map((g) => [g, ""]))) : "" })} onDrop={(on) => editPanel.current?.drop(on)}
           onTable={(name) => (setListing(name), setDialog("attributes"))} onSaid={(s) => addLog(s, "result")} /></Panel>}
@@ -1805,8 +2131,14 @@ export function App() {
         if (drop) void freeze(doubted).catch((x) => addLog(errorText(x), "error"));
       }} />}
       {dialog === "mergeLayer" && <MergeDialog names={[target]} layers={listed} onClose={() => setDialog("")} onMerge={(to) => void runEdit({ cmd: "mergeLayer", name: target, to }).then(() => layer === target && setLayer(to), (e) => setMessage({ kind: "error", title: t("layerMerge"), text: errorText(e) }))} />}
+      {dialog === "packages" && <PackageDialog modules={modules} crs={epsg} onApply={applyPackage} onClose={() => setDialog("")} />}
+      {dialog === "journal" && <JournalDialog list={journal.current} onSave={(csv) => saveText(`-${t("journalFile")}`, csv)} onClose={() => setDialog("")} />}
+      {dialog === "backups" && <BackupsDialog tab={tab} onOpen={(b) => void openFile({ backup: b })} onNow={drawing ? () => backup(true) : null} onClose={() => setDialog("")} />}
+      {dialog === "customize" && <CustomDialog commands={registry.current} tabs={ready} onKeys={() => setDialog("keys")} onClose={() => setDialog("")} />}
+      {dialog === "extensions" && <ExtensionsDialog extensions={extensions} onClose={() => setDialog("")} />}
+      <input ref={settingsFile} type="file" accept=".json" hidden aria-label={t("settingsImport")} onChange={(e) => (void loadSettings(e.target.files?.[0]), (e.target.value = ""))} />
       {dialog === "ruler" && <Calibration onClose={() => setDialog("")} />}
-      {dialog === "settings" && <SettingsView angles={angles} onAngles={changeModule("angles")} at={setting} north={north0} onClose={() => setDialog("")} />}
+      {dialog === "settings" && <SettingsView angles={angles} onAngles={changeModule("angles")} units={units} onUnits={changeModule("units")} user={user} at={setting} north={north0} onClose={() => setDialog("")} />}
       {dialog === "views" && <ViewsDialog views={saved0} onChange={changeModule("views")} onApply={applyView} onClose={() => setDialog("")} />}
       {dialog === "saveView" && <NameDialog title={t("viewSave")} keyed={VIEW_KEYS} onSave={saveView} onClose={() => setDialog("")} />}
       {dialog === "saveWorkspace" && <NameDialog title={t("workspaceSave")} onClose={() => setDialog("")} onSave={(name) => {

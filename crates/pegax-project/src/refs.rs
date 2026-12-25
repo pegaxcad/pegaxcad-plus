@@ -471,7 +471,7 @@ fn bucket(b: &Bucket, segs: Vec<[f32; 4]>) -> Bucket {
     Bucket { chunks: chunks.collect(), flags: vec![0; segs.len()], group: none(), source: none(), curve: none(), segs, ..b.clone() }
 }
 /// Çizimleri tek ekran verisinde toplar; katmanlar `numara|ad` olur.
-fn gather(list: &[(u32, Arc<Drawing>)]) -> Drawing {
+pub(crate) fn gather(list: &[(u32, Arc<Drawing>)]) -> Drawing {
     let mut out = Drawing::default();
     let Some(first) = list.first() else { return out };
     out.origin = first.1.origin;
