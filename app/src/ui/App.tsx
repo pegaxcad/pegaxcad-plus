@@ -20,6 +20,7 @@ import { Header } from "./Header";
 import { Ribbon, type RibbonItem } from "./Ribbon";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
 import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
+import { UtilityView } from "./UtilityView";
 import { JunctionPanel, type JunctionHandle } from "./JunctionPanel";
 import { GradingView } from "./GradingView";
 import { PitView } from "./PitView";
@@ -60,7 +61,7 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer">("");
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -378,7 +379,11 @@ export function App() {
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
   /** tam ekran hesap ekranı açık */
-  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road";
+  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road" || tool === "sewer";
+  // bu ekranlar zemine dayanır; yüzey, arazi paneli ilk açıldığında kurulur
+  useEffect(() => {
+    if (["volume", "pit", "grading", "sewer"].includes(tool) && !brief.ground) setTerrain(true);
+  }, [tool]);
   const go = (what: typeof tool) => setTool((v) => (v === what ? "" : what));
   const openSurvey = (tab: SurveyTab) => {
     setSurveyTab({ tab });
@@ -453,7 +458,7 @@ export function App() {
       null, draw("offset", "o offset otele"), draw("extend", "ex extend"), draw("trim", "tr trim buda"), draw("fillet", "f fillet"), draw("split", "br break bol"), draw("addVertex", "kose"),
       null, act("editExplode", "explode", "x explode"), act("editJoin", "join", "j join"),
     ] },
-    { title: t("menuCalc"), items: [draw("measure", "di dist olc"), draw("area", "aa area"), draw("azimuth", "semt aci"), null, ...tasks, null, command(t("roadMenu"), openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
+    { title: t("menuCalc"), items: [draw("measure", "di dist olc"), draw("area", "aa area"), draw("azimuth", "semt aci"), null, ...tasks, null, command(t("roadMenu"), openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), command(t("utilityView"), () => setTool("sewer"), { hint: t("utilityViewTitle"), on: tool === "sewer", names: "altyapi atiksu yagmur kanal baca boru sewer" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
     { title: t("menuModules"), items: [
       command(t("terrain"), () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
       panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"),
@@ -575,7 +580,8 @@ export function App() {
         {drawing && <CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} settings={modules.cadastre}
           onChange={changeModule("cadastre")} onDrawn={refresh} onMessage={setMessage} />}
         {drawing && <UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} onClose={close} canvas={canvas} dock={profileDock} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.utility}
-          onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} />}
+          onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} onView={() => setTool("sewer")} />}
+        {drawing && tool === "sewer" && <UtilityView key={`n${opened}`} {...calculation} layers={layers} settings={modules.utility} onChange={changeModule("utility")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} onPanel={() => setTool("utility")} />}
         {drawing && <JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.junction}
           onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} />}
         {drawing && tool === "solid" && <SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}

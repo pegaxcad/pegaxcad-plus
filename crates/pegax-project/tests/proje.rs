@@ -60,8 +60,9 @@ fn modules() -> Modules {
         json!({
             "layer": "KANAL", "names": "KANAL_NO", "spacing": 60.5, "sizes": "300 400", "fill": 55.5, "speed": [0.4, 3.3], "cover": z, "depth": 5.5, "n": 0.011,
             "slopes": [3.3, 1.0 / 0.03], "population": 1234.5, "perHead": 110.1, "industry": 1.1, "area": 2.2, "rain": "5 120", "entry": 7.5,
-            "runoff": 0.7, "basins": "HAVZA", "side": 0.35, "bed": 0.15,
-            "nodes": [{ "at": [465436.8261234567, 1e-7], "ground": 0.1 + 0.2, "load": null, "outlet": true, "head": 5.5 }],
+            "runoff": 0.7, "basins": "HAVZA", "side": 0.35, "bed": 0.15, "along": 3.3, "width": 0.9, "sand": 0.25, "rock": 2.2, "shore": 1.3, "paving": 0.4,
+            "outer": 1.13, "drop": 0.02, "crossings": [{ "layer": "SU", "d": 110.5, "cover": 1.0 / 3.0 }], "clear": 0.35, "agreed": { "cut": 1.0 / 3.0 },
+            "nodes": [{ "at": [465436.8261234567, 1e-7], "ground": 0.1 + 0.2, "load": null, "outlet": true, "head": 5.5, "invert": 1.0 / 3.0 }],
             "pipes": [{ "at": [1.0 / 3.0, 2.0], "d": 300.5, "slope": null, "pump": [10.5, 1.0 / 3.0], "reverse": true }]
         })
     };

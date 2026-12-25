@@ -11,7 +11,7 @@ use pegax_geom::math::{atan2, to_degrees};
 use pegax_landxml::{Network, Size, Structure};
 use pegax_model::Entity;
 use pegax_pipe::flow::{Rain, Sewage};
-use pegax_pipe::gravity::{self, Flags, Manhole, Reach, Rules};
+use pegax_pipe::gravity::{self, Flags, Manhole, Reach, Rules, Trench, Works};
 use pegax_pipe::pressure::{self, Law, Link};
 use pegax_terrain::scene::{Mesh, Part};
 use pegax_terrain::Terrain;
@@ -46,6 +46,22 @@ pub struct NodeEdit {
     pub outlet: bool,
     /// deponun su kotu
     pub head: Option<f64>,
+    /// bacadan çıkan borunun akar kotu
+    pub invert: Option<f64>,
+}
+/// Altından geçilecek mevcut hat; çizimde kotu yoktur, örtüsünden bulunur.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Crossing {
+    pub layer: String,
+    /// dış çap, mm
+    pub d: f64,
+    pub cover: f64,
+}
+impl Default for Crossing {
+    fn default() -> Crossing {
+        Crossing { layer: String::new(), d: 150.0, cover: 1.2 }
+    }
 }
 /// Elle verilen boru değeri; `at` borunun ortasıdır.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -87,6 +103,8 @@ pub struct Gravity {
     pub industry: f64,
     /// toplama alanı, ha: atıksuda sızma, yağmur suyunda (havza katmanı yoksa) akış
     pub area: f64,
+    /// boru boyunca eklenen debi, L/s · 100 m
+    pub along: f64,
     /// yağmur suyu: `dakika mm/saat` satırları
     pub rain: String,
     /// giriş süresi, dakika
@@ -98,8 +116,29 @@ pub struct Gravity {
     /// hendek: iki yanda çalışma payı ve yatak, m
     pub side: f64,
     pub bed: f64,
+    /// en az hendek genişliği, borunun üstündeki kum, yumuşak kayanın başladığı ve iksa gereken derinlik, kaplamada kırım payı, m
+    pub width: f64,
+    pub sand: f64,
+    pub rock: f64,
+    pub shore: f64,
+    pub paving: f64,
+    /// dış çapın iç çapa oranı; bu alan yokken kaydedilmiş projede 1
+    pub outer: f64,
+    /// bacada düşü, m
+    pub drop: f64,
+    pub crossings: Vec<Crossing>,
+    /// kesişen hatla düşey açıklık, m
+    pub clear: f64,
+    /// mukayesenin dayandığı keşif metrajı
+    pub agreed: Option<BTreeMap<String, f64>>,
     pub nodes: Vec<NodeEdit>,
     pub pipes: Vec<PipeEdit>,
+}
+impl Gravity {
+    fn trench(&self) -> Trench {
+        let Gravity { side, width, bed, sand, rock, shore, paving, outer, .. } = *self;
+        Trench { side, width, bed, sand, rock, shore, paving, outer }
+    }
 }
 impl Default for Gravity {
     fn default() -> Gravity {
@@ -118,12 +157,23 @@ impl Default for Gravity {
             per_head: 100.0,
             industry: 0.0,
             area: 0.0,
+            along: 0.0,
             rain: String::new(),
             entry: 5.0,
             runoff: 0.6,
             basins: String::new(),
             side: 0.3,
             bed: 0.1,
+            width: 0.8,
+            sand: 0.3,
+            rock: 2.5,
+            shore: 1.5,
+            paving: 0.5,
+            outer: 1.0,
+            drop: 0.0,
+            crossings: vec![],
+            clear: 0.3,
+            agreed: None,
             nodes: vec![],
             pipes: vec![],
         }
@@ -190,6 +240,16 @@ impl Default for Settings {
     }
 }
 
+impl Settings {
+    fn gravity(&self, net: Net) -> Result<&Gravity, TaskError> {
+        match net {
+            Net::Sewer => Ok(&self.sewer),
+            Net::Storm => Ok(&self.storm),
+            Net::Water => Err(TaskError::new("invalid", "")),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Net {
@@ -211,9 +271,29 @@ impl Net {
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Job {
     /// `draw`: planın çizileceği katmanların ön adı
-    Solve { net: Net, settings: Settings, draw: Option<String> },
+    /// `shift`: baca sürüklenirken eski ve yeni yeri; çizim değişmez
+    Solve {
+        net: Net,
+        settings: Settings,
+        draw: Option<String>,
+        #[serde(default)]
+        shift: Option<[P2; 2]>,
+    },
     /// `from` yakınındaki bacadan çıkışa boy kesit; `draw`: sol alt köşesi, katman ön adı, düşey abartı ve satır adları
-    Profile { net: Net, settings: Settings, from: P2, draw: Option<Place> },
+    Profile {
+        net: Net,
+        settings: Settings,
+        from: P2,
+        draw: Option<Place>,
+        #[serde(default)]
+        shift: Option<[P2; 2]>,
+    },
+    /// Şebekenin çevresinin eşyükseltileri ve altından geçilecek hatlar
+    Around { net: Net, settings: Settings },
+    /// Bacayı (çizgilerin köşesini ve adını) çizimde taşır; elle verilen değerlerin yeni yerlerini verir.
+    Move { net: Net, settings: Settings, from: P2, to: P2 },
+    /// Boy kesit paftası; `path` yoksa yalnız sayfa sayısı
+    Sheet { net: Net, settings: Settings, from: P2, plot: Box<pegax_plot::Settings>, words: Box<SheetWords>, path: Option<PathBuf> },
     /// LandXML boru ağı
     Export { net: Net, settings: Settings, name: String, path: PathBuf },
 }
@@ -227,6 +307,18 @@ pub struct Place {
     pub words: [String; 4],
 }
 
+/// Paftanın sözcükleri ve şebekeye özgü satır adları.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SheetWords {
+    #[serde(flatten)]
+    pub sheet: pegax_plot::Words,
+    pub pipe: String,
+    pub invert: String,
+    pub depth: String,
+    pub distance: String,
+}
+
 struct Span {
     a: usize,
     b: usize,
@@ -236,6 +328,8 @@ struct Span {
 struct Layout {
     nodes: Vec<P2>,
     spans: Vec<Span>,
+    /// çizgilerin köşesi olan bacalar sürüklenebilir; çizginin ortasında ya da yayın ucundaki sürüklenemez
+    loose: Vec<bool>,
 }
 
 /// Yakın noktaları birleştiren dizin.
@@ -260,7 +354,7 @@ impl Grid {
     }
 }
 
-fn layout(land: &Land, layer: &str, spacing: f64) -> Result<Layout, TaskError> {
+fn layout(land: &Land, layer: &str, spacing: f64, shift: Option<[P2; 2]>) -> Result<Layout, TaskError> {
     if layer.trim().is_empty() {
         return Err(TaskError::new("cad_layer", ""));
     }
@@ -275,6 +369,18 @@ fn layout(land: &Land, layer: &str, spacing: f64) -> Result<Layout, TaskError> {
             }
         }
     }
+    if let Some([from, to]) = shift {
+        if !to.iter().all(|v| v.is_finite()) {
+            return Err(TaskError::new("invalid", ""));
+        }
+        let put = |p: P2| if dist(p, from) <= TOL { to } else { p };
+        for e in &mut els {
+            if let El::Seg(a, b) = *e {
+                *e = El::Seg(put(a), put(b));
+            }
+        }
+        els.retain(|e| e.length() > TOL);
+    }
     let mut grid = Grid { cells: HashMap::new(), points: vec![] };
     for e in &els {
         grid.put(e.at(0.0));
@@ -285,6 +391,7 @@ fn layout(land: &Land, layer: &str, spacing: f64) -> Result<Layout, TaskError> {
     by_x.sort_by(|a, b| grid.points[*a][0].total_cmp(&grid.points[*b][0]));
     let mut spans: Vec<Span> = vec![];
     let mut seen: HashMap<[usize; 2], Vec<f64>> = HashMap::new();
+    let mut held: HashSet<usize> = HashSet::new();
     for e in &els {
         let l = e.length();
         let mut b = pegax_edit::prims::EMPTY;
@@ -311,6 +418,9 @@ fn layout(land: &Land, layer: &str, spacing: f64) -> Result<Layout, TaskError> {
                 let el = e.part(at(k), at(k + 1));
                 let (a, b) = (grid.put(el.at(0.0)), grid.put(el.at(1.0)));
                 let length = el.length();
+                let arc = matches!(e, El::Arc(_));
+                held.extend((arc || at(k) > 0.0).then_some(a));
+                held.extend((arc || at(k + 1) < 1.0).then_some(b));
                 // iki kez çizilmiş boru bir kez alınır
                 let twins = seen.entry([a.min(b), a.max(b)]).or_default();
                 if a != b && twins.iter().all(|v| (v - length).abs() > TOL) {
@@ -323,7 +433,8 @@ fn layout(land: &Land, layer: &str, spacing: f64) -> Result<Layout, TaskError> {
     if spans.is_empty() {
         return Err(TaskError::new("cad_empty", layer.trim()));
     }
-    Ok(Layout { nodes: grid.points, spans })
+    let loose = (0..grid.points.len()).map(|i| !held.contains(&i)).collect();
+    Ok(Layout { nodes: grid.points, spans, loose })
 }
 
 fn sizes(text: &str) -> Result<Vec<f64>, TaskError> {
@@ -341,6 +452,8 @@ fn within(v: f64, a: f64, b: f64) -> bool {
 struct Base {
     layout: Layout,
     names: Vec<String>,
+    /// bacanın adını veren yazı
+    texts: Vec<Option<u32>>,
     ground: Vec<Option<f64>>,
     node_edits: Vec<Option<NodeEdit>>,
     pipe_edits: Vec<Option<PipeEdit>>,
@@ -351,12 +464,12 @@ impl Base {
         terrain: &Terrain,
         net: Net,
         [layer, names]: [&str; 2],
-        spacing: f64,
+        (spacing, shift): (f64, Option<[P2; 2]>),
         nodes: &[NodeEdit],
         pipes: &[PipeEdit],
     ) -> Result<Base, TaskError> {
         let numbers = |v: &[Option<f64>]| v.iter().flatten().all(|x| x.is_finite());
-        let good = nodes.iter().all(|e| numbers(&[e.ground, e.load, e.head]))
+        let good = nodes.iter().all(|e| numbers(&[e.ground, e.load, e.head, e.invert]))
             && pipes.iter().all(|e| {
                 numbers(&[e.d, e.slope])
                     && e.d.is_none_or(|d| within(d, 10.0, 10_000.0))
@@ -366,26 +479,42 @@ impl Base {
         if !good {
             return Err(TaskError::new("invalid", ""));
         }
-        let layout = layout(land, layer, spacing)?;
+        let old = shift.map(|_| layout(land, layer, spacing, None)).transpose()?;
+        let layout = layout(land, layer, spacing, shift)?;
+        // sürüklenirken elle verilen değerler eski yerlerinde aranır, sırası aynı olan bacaya ve boruya taşınır
+        let old = old.filter(|o| o.nodes.len() == layout.nodes.len() && o.spans.len() == layout.spans.len());
+        let place = old.as_ref().unwrap_or(&layout);
         let near = |of: &mut dyn Iterator<Item = P2>, p: P2, most: f64| {
             of.enumerate().map(|(i, q)| (dist(p, q), i)).filter(|d| d.0 <= most).min_by(|a, b| a.0.total_cmp(&b.0)).map(|d| d.1)
         };
         let mut node_edits = vec![None; layout.nodes.len()];
         for e in nodes {
-            if let Some(i) = near(&mut layout.nodes.iter().copied(), e.at, SAME) {
-                node_edits[i] = Some(e.clone());
+            if let Some(i) = near(&mut place.nodes.iter().copied(), e.at, SAME) {
+                node_edits[i] = Some(NodeEdit { at: layout.nodes[i], ..e.clone() });
             }
         }
         let mut pipe_edits = vec![None; layout.spans.len()];
         for e in pipes {
-            if let Some(i) = near(&mut layout.spans.iter().map(|s| s.el.at(0.5)), e.at, SAME) {
-                pipe_edits[i] = Some(e.clone());
+            if let Some(i) = near(&mut place.spans.iter().map(|s| s.el.at(0.5)), e.at, SAME) {
+                pipe_edits[i] = Some(PipeEdit { at: layout.spans[i].el.at(0.5), ..e.clone() });
             }
         }
         let mut named: Vec<Option<String>> = vec![None; layout.nodes.len()];
+        let mut from_text = vec![None; layout.nodes.len()];
         if !names.trim().is_empty() {
             // yakın çiftten başlayarak: her yazı bir bacanın
-            let texts = land.texts(names);
+            let mut texts = land.texts(names);
+            // sürüklenen bacanın adı onunla gider: yazılar eski yerlerine göre dağıtılır
+            if let Some([from, to]) = shift {
+                let near = |t: &(u32, P2, String)| layout.nodes.iter().chain([&from]).all(|p| dist(*p, t.1) >= dist(from, t.1));
+                if let Some(t) = texts
+                    .iter_mut()
+                    .filter(|t| dist(t.1, from) <= NAME && near(t))
+                    .min_by(|a, b| dist(a.1, from).total_cmp(&dist(b.1, from)))
+                {
+                    t.1 = [t.1[0] + to[0] - from[0], t.1[1] + to[1] - from[1]];
+                }
+            }
             let mut by_x: Vec<usize> = (0..layout.nodes.len()).collect();
             by_x.sort_by(|a, b| layout.nodes[*a][0].total_cmp(&layout.nodes[*b][0]));
             let mut pairs = vec![];
@@ -400,6 +529,7 @@ impl Base {
                 if !used[t] && named[i].is_none() {
                     used[t] = true;
                     named[i] = Some(texts[t].2.clone());
+                    from_text[i] = Some(texts[t].0);
                 }
             }
         }
@@ -428,7 +558,11 @@ impl Base {
         let at = |p: P2| terrain.at(p[0], p[1]).map(|s| s.z).filter(|z| z.is_finite());
         let given = |i: usize| node_edits[i].as_ref().and_then(|e: &NodeEdit| e.ground);
         let ground = layout.nodes.iter().enumerate().map(|(i, p)| given(i).or_else(|| at(*p))).collect();
-        Ok(Base { layout, names, ground, node_edits, pipe_edits })
+        Ok(Base { layout, names, texts: from_text, ground, node_edits, pipe_edits })
+    }
+    fn nearest(&self, p: P2) -> usize {
+        let away = |i: usize| dist(self.layout.nodes[i], p);
+        (0..self.layout.nodes.len()).min_by(|a, b| away(*a).total_cmp(&away(*b))).unwrap_or(0)
     }
     fn missing(&self) -> Vec<usize> {
         (0..self.ground.len()).filter(|i| self.ground[*i].is_none()).collect()
@@ -451,7 +585,7 @@ impl Base {
         (1..n).filter_map(at).collect()
     }
     fn node_json(&self, i: usize) -> Value {
-        json!({ "name": self.names[i], "at": self.layout.nodes[i], "ground": self.ground[i], "load": self.load(i) * 1000.0 })
+        json!({ "name": self.names[i], "at": self.layout.nodes[i], "ground": self.ground[i], "load": self.load(i) * 1000.0, "loose": self.layout.loose[i] })
     }
     fn pipe_json(&self, k: usize) -> Value {
         let s = &self.layout.spans[k];
@@ -471,15 +605,19 @@ fn merge(mut a: Value, b: Value) -> Value {
     }
     a
 }
-/// Çapa göre boylar ve hendek hacimleri: `[çap mm, m]` ve toplam kazı, boru.
-fn bill(rows: impl Iterator<Item = (f64, f64, [f64; 2])>) -> Value {
-    let (mut lengths, mut cut, mut bore) = (BTreeMap::new(), 0.0, 0.0);
-    for (d, l, [c, b]) in rows {
-        *lengths.entry((d * 1000.0).round() as i64).or_insert(0.0) += l;
-        cut += c;
-        bore += b;
-    }
-    json!({ "lengths": lengths.into_iter().collect::<Vec<(i64, f64)>>(), "cut": cut, "bore": bore })
+/// Çapa göre boylar (`[çap mm, m]`) ve hendeğin metrajı.
+fn bill(rows: impl Iterator<Item = (f64, f64, Works)>) -> Value {
+    let mut lengths = BTreeMap::new();
+    let w: Works = rows
+        .map(|(d, l, w)| {
+            *lengths.entry((d * 1000.0).round() as i64).or_insert(0.0) += l;
+            w
+        })
+        .sum();
+    json!({
+        "lengths": lengths.into_iter().collect::<Vec<(i64, f64)>>(), "cut": w.cut, "bore": w.bore, "soil": w.soil, "rock": w.rock, "sand": w.sand,
+        "fill": w.fill, "shore": w.shore, "paving": w.paving,
+    })
 }
 
 /// Serbest yüzeyli şebekenin çözümü.
@@ -491,8 +629,32 @@ struct Solved {
     pipes: Vec<gravity::Pipe>,
     /// evsel pik, endüstriyel pik, sızma (m³/s); yağmur suyunda alan (ha) ve ortalama akış katsayısı
     source: Vec<f64>,
+    /// boru başına, mevcut hatlarla kesişmeler
+    crossings: Vec<Vec<Meet>>,
+}
+/// Mevcut hatla kesişme.
+#[derive(Clone, Copy, Debug)]
+struct Meet {
+    /// ayarlardaki sırası
+    of: usize,
+    /// boruda çizim yönündeki yeri, 0–1
+    t: f64,
+    /// hattın üst ve alt kotu
+    top: f64,
+    bottom: f64,
 }
 impl Solved {
+    /// Kesişmenin yeri, akış yönünde uzaklığı ve boruyla arasındaki açıklık.
+    fn meets(&self, k: usize, g: &Gravity) -> Vec<Value> {
+        let (p, r) = (&self.pipes[k], &self.reaches[k]);
+        let one = |m: &Meet| {
+            let s = r.length * if p.back { 1.0 - m.t } else { m.t };
+            let crown = p.up - p.slope * s + p.d + gravity::wall(p.d, g.outer);
+            let at = self.base.layout.spans[k].el.at(m.t);
+            json!({ "of": m.of, "at": at, "s": s, "top": m.top, "bottom": m.bottom, "gap": m.bottom - crown })
+        };
+        self.crossings[k].iter().map(one).collect()
+    }
     /// Bacadan çıkan akar kotu; çıkış ağzında gelen boruların en alçağı.
     fn invert(&self, i: usize) -> f64 {
         let ends = self.pipes.iter().filter_map(|p| if p.from == i { Some(p.up) } else { (p.to == i).then_some(p.down) });
@@ -508,7 +670,17 @@ impl Solved {
     }
 }
 fn flags(f: &Flags) -> Vec<&'static str> {
-    let all = [(f.over, "over"), (f.slow, "slow"), (f.fast, "fast"), (f.shallow, "shallow"), (f.deep, "deep"), (f.slope, "slope")];
+    let all = [
+        (f.over, "over"),
+        (f.slow, "slow"),
+        (f.fast, "fast"),
+        (f.shallow, "shallow"),
+        (f.deep, "deep"),
+        (f.slope, "slope"),
+        (f.cover, "cover"),
+        (f.clash, "clash"),
+        (f.step, "step"),
+    ];
     all.into_iter().filter(|f| f.0).map(|f| f.1).collect()
 }
 /// Şebekenin zemin kotu bulunamayan bacaları varsa yalnız çizgileri döner.
@@ -517,7 +689,50 @@ enum Gravitated {
     Bare(Base),
 }
 
-fn gravitate(land: &mut Land, terrain: &Terrain, net: Net, g: &Gravity) -> Result<Gravitated, TaskError> {
+/// Ekranda çizilen mevcut hat sayısı.
+const SHOWN: usize = 2000;
+
+fn bounds(e: &El) -> [f64; 4] {
+    let mut b = prims::EMPTY;
+    e.grow(&mut b);
+    b
+}
+
+/// Mevcut hatların borularla kesiştiği yerler; zemini okunamayan yer atlanır, `Base` zaten kotsuz bacayı bildirir.
+fn crossings(land: &Land, terrain: &Terrain, g: &Gravity, base: &Base) -> Vec<Vec<Meet>> {
+    let spans = &base.layout.spans;
+    let mut out = vec![vec![]; spans.len()];
+    let boxes: Vec<_> = spans.iter().map(|s| bounds(&s.el)).collect();
+    for (of, c) in
+        g.crossings.iter().enumerate().filter(|(_, c)| !c.layer.trim().is_empty() && !c.layer.trim().eq_ignore_ascii_case(g.layer.trim()))
+    {
+        for i in land.ids(&c.layer) {
+            for p in prims::of(land.editor.doc(), i as usize) {
+                let Prim::Curve { el, .. } = p else { continue };
+                let b = bounds(&el);
+                for (k, s) in spans.iter().enumerate() {
+                    let q = &boxes[k];
+                    if q[0] > b[2] || q[2] < b[0] || q[1] > b[3] || q[3] < b[1] {
+                        continue;
+                    }
+                    for (t, u) in s.el.meets(&el) {
+                        let at = s.el.at(t);
+                        let ground = terrain.at(at[0], at[1]).map(|v| v.z).filter(|z| z.is_finite());
+                        // köşesinden geçen hat, iki kenarında da bulunur
+                        let new = out[k].iter().all(|m: &Meet| (m.t - t).abs() * s.length > TOL);
+                        if let (true, true, true, Some(z)) = (within(t, 0.0, 1.0), within(u, 0.0, 1.0), new, ground) {
+                            let top = z - c.cover;
+                            out[k].push(Meet { of, t, top, bottom: top - c.d / 1000.0 });
+                        }
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+fn gravitate(land: &mut Land, terrain: &Terrain, net: Net, g: &Gravity, shift: Option<[P2; 2]>) -> Result<Gravitated, TaskError> {
     let good = within(g.spacing, 0.0, 1e4)
         && (g.spacing == 0.0 || g.spacing >= 1.0)
         && within(g.fill, 5.0, 93.0)
@@ -531,17 +746,28 @@ fn gravitate(land: &mut Land, terrain: &Terrain, net: Net, g: &Gravity) -> Resul
         && [g.population, g.per_head, g.industry, g.area].iter().all(|v| within(*v, 0.0, 1e9))
         && within(g.entry, 0.1, 1440.0)
         && within(g.runoff, 0.0, 1.0)
-        && [g.side, g.bed].iter().all(|v| within(*v, 0.0, 10.0));
+        && [g.side, g.bed, g.width, g.sand, g.shore, g.paving, g.clear].iter().all(|v| within(*v, 0.0, 10.0))
+        && within(g.rock, 0.0, 100.0)
+        && within(g.along, 0.0, 1e6)
+        && within(g.outer, 1.0, 2.0)
+        && within(g.drop, 0.0, 2.0)
+        && g.crossings.iter().all(|c| within(c.d, 0.0, 10_000.0) && within(c.cover, 0.0, 50.0));
     if !good {
         return Err(TaskError::new("invalid", ""));
     }
     let sizes = sizes(&g.sizes)?;
     let rain = if net == Net::Storm { Some(rain(&g.rain)?) } else { None };
-    let base = Base::new(land, terrain, net, [&g.layer, &g.names], g.spacing, &g.nodes, &g.pipes)?;
+    let base = Base::new(land, terrain, net, [&g.layer, &g.names], (g.spacing, shift), &g.nodes, &g.pipes)?;
     if !base.missing().is_empty() {
         return Ok(Gravitated::Bare(base));
     }
-    let nodes: Vec<Manhole> = base.ground.iter().enumerate().map(|(i, z)| Manhole { ground: z.unwrap_or(0.0), q: base.load(i) }).collect();
+    let nodes: Vec<Manhole> = base
+        .ground
+        .iter()
+        .enumerate()
+        .map(|(i, z)| Manhole { ground: z.unwrap_or(0.0), invert: base.node_edits[i].as_ref().and_then(|e| e.invert), q: base.load(i) })
+        .collect();
+    let crossings = crossings(land, terrain, g, &base);
     let whole: f64 = base.layout.spans.iter().map(|s| s.length).sum();
     let edit = |k: usize| base.pipe_edits[k].as_ref();
     let mut reaches: Vec<Reach> = (0..base.layout.spans.len())
@@ -554,6 +780,8 @@ fn gravitate(land: &mut Land, terrain: &Terrain, net: Net, g: &Gravity) -> Resul
                 ground: base.between(k, terrain),
                 d: edit(k).and_then(|e| e.d).map(|d| d / 1000.0),
                 slope: edit(k).and_then(|e| e.slope).map(|s| s / 1000.0),
+                under: crossings[k].iter().map(|m| [m.t, m.bottom - g.clear]).collect(),
+                q: g.along / 1000.0 * s.length / 100.0,
                 ..Default::default()
             }
         })
@@ -570,15 +798,16 @@ fn gravitate(land: &mut Land, terrain: &Terrain, net: Net, g: &Gravity) -> Resul
         // birim boya düşen debi
         let q = Sewage { population: g.population, use_per_head: g.per_head, industry: g.industry, area: g.area }.peak();
         let sum: f64 = q.iter().sum();
-        reaches.iter_mut().for_each(|r| r.q = sum * r.length / whole);
+        reaches.iter_mut().for_each(|r| r.q += sum * r.length / whole);
         q.to_vec()
     };
     let outlets: Vec<usize> = (0..nodes.len()).filter(|i| base.node_edits[*i].as_ref().is_some_and(|e| e.outlet)).collect();
     let routes = gravity::routes(&nodes, &reaches, &outlets);
     let slopes = g.slopes.map(|s| s.map(|v| v / 1000.0));
-    let rules = Rules { sizes, fill: g.fill / 100.0, speed: g.speed, cover: g.cover, depth: g.depth, n: g.n, slopes };
+    let rules =
+        Rules { sizes, fill: g.fill / 100.0, speed: g.speed, cover: g.cover, depth: g.depth, n: g.n, slopes, outer: g.outer, drop: g.drop };
     let pipes = gravity::design(&nodes, &reaches, &routes, &rules, rain.as_ref().map(|r| (r, g.entry)));
-    Ok(Gravitated::Done(Box::new(Solved { base, nodes, reaches, routes, pipes, source })))
+    Ok(Gravitated::Done(Box::new(Solved { base, nodes, reaches, routes, pipes, source, crossings })))
 }
 fn rain(text: &str) -> Result<Rain, TaskError> {
     let mut v = vec![];
@@ -642,14 +871,16 @@ fn gravity_json(s: &Solved, g: &Gravity) -> Value {
                 s.base.pipe_json(k),
                 json!({
                     "from": p.from, "to": p.to, "d": p.d * 1000.0, "slope": p.slope * 1000.0, "up": p.up, "down": p.down, "q": p.q * 1000.0,
-                    "fill": p.fill * 100.0, "v": p.v, "qFull": p.q_full * 1000.0, "vFull": p.v_full, "time": p.time, "flags": flags(&p.flags),
+                    "cover": p.cover, "crossings": s.meets(k, g), "fill": p.fill * 100.0, "v": p.v, "qFull": p.q_full * 1000.0, "vFull": p.v_full, "time": p.time, "flags": flags(&p.flags),
                 }),
             )
         })
         .collect();
     let out: f64 = s.pipes.iter().filter(|p| s.routes.outlets.contains(&p.to)).map(|p| p.q).sum();
-    let volume = |(p, r): (&gravity::Pipe, &Reach)| (p.d, r.length, gravity::trench(p, r, &s.nodes, g.side, g.bed));
+    let volume = |(p, r): (&gravity::Pipe, &Reach)| (p.d, r.length, gravity::trench(p, r, &s.nodes, &g.trench()));
     let bill = bill(s.pipes.iter().zip(&s.reaches).map(volume));
+    let deep: f64 = s.nodes.iter().zip(&inverts).map(|(n, z)| n.ground - z).sum();
+    let bill = merge(bill, json!({ "manholes": s.nodes.len(), "deep": deep }));
     json!({ "solved": true, "nodes": nodes, "pipes": pipes, "missing": 0, "out": out * 1000.0, "source": s.source, "bill": bill })
 }
 
@@ -662,9 +893,9 @@ struct Pressed {
 enum Watered {
     Done(Box<Pressed>),
     /// çözülemedi: nedeni (yoksa zemin kotu eksik); düğümler yine seçilebilir
-    Bare(Base, Option<TaskError>),
+    Bare(Box<Base>, Option<TaskError>),
 }
-fn press(land: &Land, terrain: &Terrain, w: &Water) -> Result<Watered, TaskError> {
+fn press(land: &Land, terrain: &Terrain, w: &Water, shift: Option<[P2; 2]>) -> Result<Watered, TaskError> {
     let good = if w.darcy { within(w.rough, 1e-5, 50.0) } else { within(w.rough, 20.0, 200.0) }
         && [w.population, w.per_head].iter().all(|v| within(*v, 0.0, 1e9))
         && within(w.peak, 0.1, 20.0)
@@ -677,9 +908,9 @@ fn press(land: &Land, terrain: &Terrain, w: &Water) -> Result<Watered, TaskError
         return Err(TaskError::new("invalid", ""));
     }
     let sizes = sizes(&w.sizes)?;
-    let base = Base::new(land, terrain, Net::Water, [&w.layer, &w.names], 0.0, &w.nodes, &w.pipes)?;
+    let base = Base::new(land, terrain, Net::Water, [&w.layer, &w.names], (0.0, shift), &w.nodes, &w.pipes)?;
     if !base.missing().is_empty() {
-        return Ok(Watered::Bare(base, None));
+        return Ok(Watered::Bare(Box::new(base), None));
     }
     let edit = |k: usize| base.pipe_edits[k].as_ref();
     let pump = |k: usize| edit(k).and_then(|e| e.pump);
@@ -698,7 +929,7 @@ fn press(land: &Land, terrain: &Terrain, w: &Water) -> Result<Watered, TaskError
         }
     }
     if nodes.iter().all(|n| n.fixed.is_none()) {
-        return Ok(Watered::Bare(base, Some(TaskError::new("util_no_tank", ""))));
+        return Ok(Watered::Bare(Box::new(base), Some(TaskError::new("util_no_tank", ""))));
     }
     let (law, rough) = if w.darcy { (Law::DarcyWeisbach, w.rough / 1000.0) } else { (Law::HazenWilliams, w.rough) };
     let pipes: Vec<pressure::Pipe> = (0..spans.len())
@@ -726,7 +957,7 @@ fn press(land: &Land, terrain: &Terrain, w: &Water) -> Result<Watered, TaskError
                 pressure::Fault::Invalid => TaskError::new("invalid", ""),
                 pressure::Fault::Diverged => TaskError::new("util_diverged", ""),
             };
-            return Ok(Watered::Bare(base, Some(e)));
+            return Ok(Watered::Bare(Box::new(base), Some(e)));
         }
     };
     Ok(Watered::Done(Box::new(Pressed { base, nodes, pipes, state })))
@@ -750,6 +981,7 @@ fn water_json(s: &Pressed, w: &Water) -> Value {
         })
         .collect();
     let mut rows = vec![];
+    let trench = Trench { side: w.side, width: 0.0, bed: w.bed, sand: 0.0, rock: 0.0, shore: f64::INFINITY, paving: 0.0, outer: 1.0 };
     let pipes: Vec<Value> = (0..s.pipes.len())
         .map(|k| {
             let (p, q) = (&s.pipes[k], s.state.q[k]);
@@ -758,11 +990,8 @@ fn water_json(s: &Pressed, w: &Water) -> Value {
             let own = match p.link {
                 Link::Pipe { length, d, .. } => {
                     let v = pressure::velocity(q, d);
-                    rows.push((
-                        d,
-                        length,
-                        [(w.cover + d + w.bed) * (d + 2.0 * w.side) * length, std::f64::consts::PI * d * d / 4.0 * length],
-                    ));
+                    let depth = w.cover + d + w.bed;
+                    rows.push((d, length, trench.works(d, &[[0.0, depth], [length, depth]])));
                     let flags = if v > w.speed * (1.0 + 1e-9) { vec!["fast"] } else { vec![] };
                     json!({ "d": d * 1000.0, "v": v, "loss": loss, "unit": loss / length * 1000.0, "pump": false, "flags": flags })
                 }
@@ -841,26 +1070,62 @@ fn down(s: &Solved, start: usize) -> Vec<usize> {
     }
     out
 }
-fn profile(s: &Solved, start: usize) -> Value {
+fn profile(s: &Solved, start: usize, g: &Gravity) -> Value {
     let way = down(s, start);
+    let mut crossings = vec![];
+    let node = |i: usize| json!({ "at": s.base.layout.nodes[i], "name": s.base.names[i], "ground": s.nodes[i].ground, "given": s.nodes[i].invert });
     let (mut nodes, mut pipes, mut ground, mut at) = (vec![], vec![], vec![], 0.0);
     for &k in &way {
         let (p, r) = (&s.pipes[k], &s.reaches[k]);
         if nodes.is_empty() {
-            nodes.push(json!({ "s": 0.0, "name": s.base.names[p.from], "ground": s.nodes[p.from].ground, "invert": p.up }));
+            nodes.push(merge(node(p.from), json!({ "s": 0.0, "invert": s.invert(p.from).min(p.up) })));
             ground.push([0.0, s.nodes[p.from].ground]);
         }
-        let mut g: Vec<[f64; 2]> = r.ground.iter().map(|[t, z]| [at + r.length * if p.back { 1.0 - t } else { *t }, *z]).collect();
-        g.sort_by(|a, b| a[0].total_cmp(&b[0]));
-        ground.append(&mut g);
+        let mut line: Vec<[f64; 2]> = r.ground.iter().map(|[t, z]| [at + r.length * if p.back { 1.0 - t } else { *t }, *z]).collect();
+        line.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        ground.append(&mut line);
+        crossings.extend(s.meets(k, g).into_iter().map(|m| {
+            let near = m["s"].as_f64().unwrap_or(0.0);
+            merge(m, json!({ "s": at + near }))
+        }));
         pipes.push(
             json!({ "s": [at, at + r.length], "up": p.up, "down": p.down, "d": p.d, "slope": p.slope * 1000.0, "water": p.fill * p.d }),
         );
         at += r.length;
         ground.push([at, s.nodes[p.to].ground]);
-        nodes.push(json!({ "s": at, "name": s.base.names[p.to], "ground": s.nodes[p.to].ground, "invert": s.invert(p.to).min(p.down) }));
+        nodes.push(merge(node(p.to), json!({ "s": at, "invert": s.invert(p.to).min(p.down) })));
     }
-    json!({ "nodes": nodes, "pipes": pipes, "ground": ground, "length": at })
+    json!({ "nodes": nodes, "pipes": pipes, "ground": ground, "crossings": crossings, "length": at })
+}
+/// Boy kesit paftasının girdisi.
+fn sheet(s: &Solved, start: usize, g: &Gravity) -> pegax_plot::section::Profile {
+    let (mut d, mut at) = (pegax_plot::section::Profile::default(), 0.0);
+    for k in down(s, start) {
+        let (p, r) = (&s.pipes[k], &s.reaches[k]);
+        if d.names.is_empty() {
+            d.names.push((0.0, s.base.names[p.from].clone()));
+            d.stations.push(0.0);
+            d.ground.push([0.0, s.nodes[p.from].ground]);
+        }
+        let mut line: Vec<[f64; 2]> = r.ground.iter().map(|[t, z]| [at + r.length * if p.back { 1.0 - t } else { *t }, *z]).collect();
+        line.sort_by(|a, b| a[0].total_cmp(&b[0]));
+        d.ground.append(&mut line);
+        d.crossings.extend(s.crossings[k].iter().map(|m| [at + r.length * if p.back { 1.0 - m.t } else { m.t }, m.bottom, m.top]));
+        let end = at + r.length;
+        d.design.extend([[at, p.up], [end, p.down]]);
+        d.pipes.push(pegax_plot::section::Tube {
+            ends: [at, end],
+            inverts: [p.up, p.down],
+            d: p.d,
+            wall: gravity::wall(p.d, g.outer),
+            slope: p.slope,
+        });
+        at = end;
+        d.stations.push(at);
+        d.names.push((at, s.base.names[p.to].clone()));
+        d.ground.push([at, s.nodes[p.to].ground]);
+    }
+    d
 }
 /// Boy kesiti çizim olarak: zemin, borunun akarı ve tepesi, bacalar ve altında cetvel.
 fn draw_profile(s: &Solved, start: usize, p: &Place) -> Vec<Entity> {
@@ -931,7 +1196,7 @@ impl Work {
         let mut e = self.editor();
         let mut land = Land { editor: &e, arcs: Arcs::default() };
         let (added, answer) = match job {
-            Job::Solve { net: Net::Water, settings, draw } => match press(&land, terrain, &settings.water)? {
+            Job::Solve { net: Net::Water, settings, draw, shift } => match press(&land, terrain, &settings.water, shift)? {
                 Watered::Bare(b, e) => (vec![], bare(&b, e)),
                 Watered::Done(s) => {
                     let mut plan = Plan { layer: draw.as_deref().unwrap_or(""), out: vec![] };
@@ -941,9 +1206,9 @@ impl Work {
                     (plan.out, water_json(&s, &settings.water))
                 }
             },
-            Job::Solve { net, settings, draw } => {
-                let g = if net == Net::Sewer { &settings.sewer } else { &settings.storm };
-                match gravitate(&mut land, terrain, net, g)? {
+            Job::Solve { net, settings, draw, shift } => {
+                let g = settings.gravity(net)?;
+                match gravitate(&mut land, terrain, net, g, shift)? {
                     Gravitated::Bare(b) => (vec![], bare(&b, None)),
                     Gravitated::Done(s) => {
                         let mut plan = Plan { layer: draw.as_deref().unwrap_or(""), out: vec![] };
@@ -954,16 +1219,12 @@ impl Work {
                     }
                 }
             }
-            Job::Profile { net, settings, from, draw } => {
-                let g = match net {
-                    Net::Sewer => &settings.sewer,
-                    Net::Storm => &settings.storm,
-                    Net::Water => return Err(TaskError::new("invalid", "")),
+            Job::Profile { net, settings, from, draw, shift } => {
+                let g = settings.gravity(net)?;
+                let Gravitated::Done(s) = gravitate(&mut land, terrain, net, g, shift)? else {
+                    return Err(TaskError::new("util_ground", ""));
                 };
-                let Gravitated::Done(s) = gravitate(&mut land, terrain, net, g)? else { return Err(TaskError::new("util_ground", "")) };
-                let start = (0..s.nodes.len())
-                    .min_by(|a, b| dist(s.base.layout.nodes[*a], from).total_cmp(&dist(s.base.layout.nodes[*b], from)))
-                    .unwrap_or(0);
+                let start = s.base.nearest(from);
                 let new = match &draw {
                     Some(p) if !(within(p.vertical, 0.1, 1000.0) && p.at.iter().all(|v| v.is_finite())) => {
                         return Err(TaskError::new("invalid", ""))
@@ -971,15 +1232,106 @@ impl Work {
                     Some(p) => draw_profile(&s, start, p),
                     None => vec![],
                 };
-                (new, profile(&s, start))
+                (new, profile(&s, start, g))
+            }
+            Job::Around { net, settings } => {
+                let layer = if net == Net::Water { &settings.water.layer } else { &settings.gravity(net)?.layer };
+                let l = layout(&land, layer, 0.0, None)?;
+                let b = crate::site::view(pegax_calc::raster::box_of(l.nodes.iter()));
+                // ince uzun hattın planı da ekranı doldursun
+                let short = 0.4 * (b[2] - b[0]).max(b[3] - b[1]);
+                let by = [0, 1].map(|k| ((short - (b[k + 2] - b[k])) / 2.0).max(0.0));
+                let b = [b[0] - by[0], b[1] - by[1], b[2] + by[0], b[3] + by[1]];
+                let contours = terrain.ground().map(|g| crate::site::lines(&crate::site::contours(&crate::site::around(&g, b), None)));
+                let crossings = if net == Net::Water { &vec![] } else { &settings.gravity(net)?.crossings };
+                let mut lines = vec![];
+                for (k, c) in crossings.iter().enumerate().filter(|c| !c.1.layer.trim().is_empty()) {
+                    for i in land.ids(&c.layer) {
+                        let mut points: Vec<P2> = vec![];
+                        for p in prims::of(land.editor.doc(), i as usize) {
+                            let Prim::Curve { el, .. } = p else { continue };
+                            let q = bounds(&el);
+                            if lines.len() >= SHOWN || q[0] > b[2] || q[2] < b[0] || q[1] > b[3] || q[3] < b[1] {
+                                continue;
+                            }
+                            let n = if matches!(el, El::Arc(_)) { 16 } else { 1 };
+                            let part: Vec<P2> = (0..=n).map(|j| el.at(j as f64 / n as f64)).collect();
+                            if points.last().is_some_and(|p| dist(*p, part[0]) > TOL) {
+                                lines.push(json!({ "of": k, "points": std::mem::take(&mut points) }));
+                            }
+                            points.extend(&part[usize::from(!points.is_empty())..]);
+                        }
+                        if !points.is_empty() {
+                            lines.push(json!({ "of": k, "points": points }));
+                        }
+                    }
+                }
+                (vec![], json!({ "view": b, "contours": contours, "crossings": lines }))
+            }
+            Job::Sheet { net, settings, from, plot, words, path } => {
+                let g = settings.gravity(net)?;
+                let Gravitated::Done(s) = gravitate(&mut land, terrain, net, g, None)? else {
+                    return Err(TaskError::new("util_ground", ""));
+                };
+                if !plot.valid() {
+                    return Err(TaskError::new("invalid", ""));
+                }
+                let mut w = words.sheet.clone();
+                (w.grade, w.design, w.difference, w.station) =
+                    (words.pipe.clone(), words.invert.clone(), words.depth.clone(), words.distance.clone());
+                let data = sheet(&s, s.base.nearest(from), g);
+                let mut pdf = pegax_plot::pdf::Pdf::default();
+                pegax_plot::section::profile(&mut pdf, &plot, &w, &data, &|q| w.num(q, 2)).map_err(crate::task::fault)?;
+                let count = pdf.pages();
+                if let Some(path) = path {
+                    let bytes = pdf.finish(&plot.title);
+                    pegax_io::replace(&path, |f| std::io::Write::write_all(f, &bytes)).map_err(|e| TaskError::new("save_io", e))?;
+                }
+                (vec![], json!({ "count": count }))
+            }
+            Job::Move { net, settings, from, to } => {
+                let (layer, names, spacing, nodes, pipes) = match net {
+                    Net::Water => (&settings.water.layer, &settings.water.names, 0.0, &settings.water.nodes, &settings.water.pipes),
+                    _ => settings.gravity(net).map(|g| (&g.layer, &g.names, g.spacing, &g.nodes, &g.pipes))?,
+                };
+                if !to.iter().all(|v| v.is_finite()) {
+                    return Err(TaskError::new("invalid", ""));
+                }
+                let base = Base::new(&land, terrain, net, [layer, names], (spacing, None), &[], &[])?;
+                let i = base.nearest(from);
+                if !base.layout.loose[i] {
+                    return Err(TaskError::new("util_held", ""));
+                }
+                let from = base.layout.nodes[i];
+                let moved = Base::new(&land, terrain, net, [layer, names], (spacing, Some([from, to])), nodes, pipes)?;
+                let kept = json!({
+                    "nodes": moved.node_edits.iter().flatten().collect::<Vec<_>>(), "pipes": moved.pipe_edits.iter().flatten().collect::<Vec<_>>()
+                });
+                let (mut old, mut new) = (vec![], vec![]);
+                for id in land.ids(layer) {
+                    let mut x = land.editor.entity(id)?;
+                    if pegax_edit::move_vertices(&mut x, from, to, TOL) {
+                        old.push(id);
+                        new.push(x);
+                    }
+                }
+                if let Some(id) = base.texts[i] {
+                    let mut x = land.editor.entity(id)?;
+                    if pegax_edit::transform(&mut x, &pegax_geom::Affine::translate(to[0] - from[0], to[1] - from[1])) {
+                        old.push(id);
+                        new.push(x);
+                    }
+                }
+                e.commit(old, &new)?;
+                return Ok(kept);
             }
             Job::Export { net, settings, name, path } => {
                 let n = match net {
-                    Net::Water => match press(&land, terrain, &settings.water)? {
+                    Net::Water => match press(&land, terrain, &settings.water, None)? {
                         Watered::Done(s) => water_network(&s, &name, settings.water.cover),
                         Watered::Bare(_, e) => return Err(e.unwrap_or(TaskError::new("util_ground", ""))),
                     },
-                    _ => match gravitate(&mut land, terrain, net, if net == Net::Sewer { &settings.sewer } else { &settings.storm })? {
+                    _ => match gravitate(&mut land, terrain, net, settings.gravity(net)?, None)? {
                         Gravitated::Done(s) => gravity_network(&s, &name),
                         Gravitated::Bare(_) => return Err(TaskError::new("util_ground", "")),
                     },
@@ -1015,7 +1367,7 @@ pub(crate) fn solids(land: &mut Land, terrain: &Terrain, settings: &Settings) ->
         if g.layer.is_empty() {
             continue;
         }
-        let Ok(Gravitated::Done(s)) = gravitate(land, terrain, net, g) else { continue };
+        let Ok(Gravitated::Done(s)) = gravitate(land, terrain, net, g, None) else { continue };
         let mut m = Mesh::new(part);
         for (k, p) in s.pipes.iter().enumerate() {
             let [a, b] = if p.back { [p.down, p.up] } else { [p.up, p.down] }.map(|z| z + p.d / 2.0);
@@ -1029,7 +1381,7 @@ pub(crate) fn solids(land: &mut Land, terrain: &Terrain, settings: &Settings) ->
         out.push(m);
     }
     if !settings.water.layer.is_empty() {
-        if let Ok(Watered::Done(s)) = press(land, terrain, &settings.water) {
+        if let Ok(Watered::Done(s)) = press(land, terrain, &settings.water, None) {
             let mut m = Mesh::new(Part::Water);
             for (p, span) in s.pipes.iter().zip(&s.base.layout.spans) {
                 let Link::Pipe { d, .. } = p.link else { continue };

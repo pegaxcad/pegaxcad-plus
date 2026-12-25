@@ -89,7 +89,7 @@ impl Work {
     }
 }
 
-fn fault(f: Fault) -> TaskError {
+pub(crate) fn fault(f: Fault) -> TaskError {
     let code = match f {
         Fault::Empty => "plot_empty",
         Fault::TooMany => "plot_many",

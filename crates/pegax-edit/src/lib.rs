@@ -12,7 +12,7 @@ mod track;
 mod transform;
 
 pub use ops::to_track;
-pub use request::{centroid, circle3, path, set_z, text, Request, Shape};
+pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, Shape};
 pub use track::Track;
 pub use transform::{flatten, transform};
 

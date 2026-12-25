@@ -4,6 +4,7 @@ use crate::pdf::{Label, Page, Pdf, P};
 use crate::plan::clip;
 use crate::plan::Fault;
 use crate::sheet::{self, scale_text, Settings, Words};
+use pegax_geom::math::{cos, sin};
 
 /// Yatay kurp: istasyonları ve değerleri. `dir`: +1 sola.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -32,6 +33,20 @@ pub struct Profile {
     /// düşey some noktaları: istasyon, kot, kurp boyu
     pub pvis: Vec<[f64; 3]>,
     pub bends: Vec<Bend>,
+    /// altyapı: borular, bacaların adları, kesişen hatlar (istasyon, alt ve üst kot). `design` akar kotudur, fark satırı derinlik olur
+    pub pipes: Vec<Tube>,
+    pub names: Vec<(f64, String)>,
+    pub crossings: Vec<[f64; 3]>,
+}
+/// Boy kesitte boru; kotlar içten, akardır.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tube {
+    pub ends: [f64; 2],
+    pub inverts: [f64; 2],
+    pub d: f64,
+    pub wall: f64,
+    /// aşağıya doğru eğim
+    pub slope: f64,
 }
 
 /// En kesit: eksenden uzaklık (sol eksi), kot.
@@ -144,7 +159,7 @@ pub fn pages(s: &Settings, d: &Profile) -> Result<Vec<[f64; 3]>, Fault> {
 fn rows(d: &Profile) -> [f64; 6] {
     let on = |b: bool, h: f64| if b { h } else { 0.0 };
     let design = !d.design.is_empty();
-    [on(d.pvis.len() > 1, 9.0), on(design, 13.0), 13.0, on(design, 12.0), 17.0, on(!d.bends.is_empty(), 12.0)]
+    [on(d.pvis.len() > 1 || !d.pipes.is_empty(), 9.0), on(design, 13.0), 13.0, on(design, 12.0), 17.0, on(!d.bends.is_empty(), 12.0)]
 }
 
 /// Boy kesit paftaları. `shown`: istasyonun yazılışı.
@@ -213,6 +228,7 @@ fn strip(p: &mut Page, s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64)
     curve(p, window, &d.ground, at);
     p.pen(black(DESIGN), 0.45);
     curve(p, window, &d.design, at);
+    tubes(p, s, d, [a, b], window, &at);
 
     // düşey kurplar
     for i in 1..d.pvis.len().saturating_sub(1) {
@@ -249,6 +265,7 @@ fn strip(p: &mut Page, s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64)
         p.ink(0);
         p.fit([fx0 + 2.0, (top + bottom) / 2.0], names[k], Label::new(2.2).at(0.0, 0.5), HEAD - 4.0);
         match k {
+            0 if !d.pipes.is_empty() => labels(p, w, d, [a, b], [bottom, top], &at),
             0 => grades(p, w, d, [a, b], [bottom, top], &at),
             5 => bends(p, w, d, [a, b], [bottom, top], &at),
             _ => {
@@ -257,6 +274,7 @@ fn strip(p: &mut Page, s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64)
                     let text = match k {
                         1 => w.num(z, 2),
                         2 => w.num(g, 2),
+                        3 if !d.pipes.is_empty() => w.num(g - z, 2),
                         3 if z - g >= 0.0 => format!("+{}", w.num(z - g, 2)),
                         3 => w.num(z - g, 2),
                         _ => shown(*q),
@@ -271,6 +289,57 @@ fn strip(p: &mut Page, s: &Settings, w: &Words, d: &Profile, shown: &dyn Fn(f64)
                     }
                 }
             }
+        }
+    }
+}
+
+/// Boruların dış tepesi, bacalar ve adları, kesişen hatlar.
+fn tubes(p: &mut Page, s: &Settings, d: &Profile, [a, b]: [f64; 2], window: [f64; 4], at: &impl Fn(f64, f64) -> P) {
+    let color = if s.black { 0 } else { DESIGN };
+    p.pen(color, 0.3);
+    for t in &d.pipes {
+        let up = t.d + t.wall;
+        curve(p, window, &[[t.ends[0], t.inverts[0] + up], [t.ends[1], t.inverts[1] + up]], at);
+    }
+    p.ink(0);
+    for (q, name) in d.names.iter().filter(|n| n.0 >= a - 1e-6 && n.0 <= b + 1e-6) {
+        let low = d.pipes.iter().flat_map(|t| [0, 1].map(|k| (t.ends[k], t.inverts[k]))).filter(|e| (e.0 - q).abs() < 1e-6);
+        let low = low.map(|e| e.1).fold(f64::INFINITY, f64::min);
+        let top = at(*q, value(&d.ground, *q));
+        p.pen(0, 0.2);
+        for side in [-0.6, 0.6] {
+            curve(p, window, &[[0.0, 0.0], [1.0, 1.0]], |k, _| [top[0] + side, if k == 0.0 { top[1] } else { at(*q, low)[1] }]);
+        }
+        p.text([top[0], (top[1] + 1.5).min(window[3] - 3.0)], name, Label::new(2.0).at(0.5, 0.0));
+    }
+    p.pen(0, 0.25);
+    for [q, bottom, top] in d.crossings.iter().filter(|c| c[0] >= a && c[0] <= b) {
+        let (x, y0, y1) = (at(*q, 0.0)[0], at(0.0, *bottom)[1], at(0.0, *top)[1]);
+        let r = ((y1 - y0) / 2.0).max(0.5);
+        let ring: Vec<P> =
+            (0..=24).map(|i| i as f64 * std::f64::consts::PI / 12.0).map(|t| [x + 0.5 * cos(t), (y0 + y1) / 2.0 + r * sin(t)]).collect();
+        p.line(&ring);
+    }
+}
+/// Boruların çapı, boyu ve eğimi.
+fn labels(p: &mut Page, w: &Words, d: &Profile, [a, b]: [f64; 2], [y0, y1]: [f64; 2], at: &impl Fn(f64, f64) -> P) {
+    for t in &d.pipes {
+        let (x0, x1) = (at(t.ends[0].max(a), 0.0)[0], at(t.ends[1].min(b), 0.0)[0]);
+        if x1 <= x0 {
+            continue;
+        }
+        p.pen(0, 0.13);
+        p.line(&[[x1, y0], [x1, y1]]);
+        let room = x1 - x0 - 2.0;
+        if room > 3.0 {
+            let mid = (x0 + x1) / 2.0;
+            p.fit(
+                [mid, y1 - 1.5],
+                &format!("Ø{}  L={}", w.num(t.d * 1000.0, 0), w.num(t.ends[1] - t.ends[0], 2)),
+                Label::new(1.8).at(0.5, 1.0),
+                room,
+            );
+            p.fit([mid, y0 + 1.5], &format!("J=‰{}", w.num(t.slope * 1000.0, 2)), Label::new(1.8).at(0.5, 0.0), room);
         }
     }
 }

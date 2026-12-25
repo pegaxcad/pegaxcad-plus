@@ -75,7 +75,9 @@ export const Notice = ({ kind, title, children }: { kind: "good" | "care" | "ale
 );
 
 /** Sürgü ve elle yazılabilen değeri. Sürgünün uçları (`min`, `max`) önerilen aralıktır; yazılan değer `low`–`high` içinde kalır. */
-export function Slide({ label, value, unit, digits, min, max, step, low = min, high = max, onChange, onDone }: {
+export function Slide({ label, value, unit, digits, min, max, step, low = min, high = max, sign, onChange, onDone }: {
+  /** değerin önündeki im */
+  sign?: string;
   label: string; value: number; unit: string; digits: number; min: number; max: number; step: number; low?: number; high?: number; onChange(v: number): void; onDone?(): void;
 }) {
   const id = useId();
@@ -94,7 +96,7 @@ export function Slide({ label, value, unit, digits, min, max, step, low = min, h
       <div>
         <label htmlFor={id}>{label}</label>
         <span>
-          <input className="exact" aria-label={t("spaceExact", label)} inputMode="decimal" value={text ?? formatNumber(value, digits)} size={Math.max(4, (text ?? formatNumber(value, digits)).length)} aria-invalid={text !== null && read(text) === null}
+          {sign}<input className="exact" aria-label={t("spaceExact", label)} inputMode="decimal" value={text ?? formatNumber(value, digits)} size={Math.max(sign ? 1 : 4, (text ?? formatNumber(value, digits)).length)} aria-invalid={text !== null && read(text) === null}
             onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={leave} onKeyDown={(e) => {
               if (e.key === "Enter") leave();
               if (e.key === "Escape") setText(null);

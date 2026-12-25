@@ -419,13 +419,22 @@ type CadastreJob =
 export const cadastre = <T>(job: CadastreJob) => task<T>("cadastre", { job });
 /** `pegax_project::UtilitySettings` */
 export type UtilityNet = "sewer" | "storm" | "water";
-export type UtilityNodeEdit = { at: P2; ground: number | null; /** L/s */ load: number | null; outlet: boolean; /** deponun su kotu */ head: number | null };
+export type UtilityNodeEdit = { at: P2; ground: number | null; /** L/s */ load: number | null; outlet: boolean; /** deponun su kotu */ head: number | null; /** çıkan borunun akar kotu */ invert?: number | null };
 export type UtilityPipeEdit = { at: P2; /** mm */ d: number | null; /** ‰ */ slope: number | null; /** L/s, m */ pump: P2 | null; reverse: boolean };
+/** Altından geçilecek mevcut hat: dış çapı (mm) ve örtüsü. */
+export type Crossing = { layer: string; d: number; cover: number };
 export interface GravitySettings {
   layer: string; names: string; spacing: number; sizes: string; fill: number; speed: P2; cover: number; depth: number; n: number; slopes: P2 | null;
   population: number; perHead: number; industry: number; area: number;
   rain: string; entry: number; runoff: number; basins: string;
-  side: number; bed: number; nodes: UtilityNodeEdit[]; pipes: UtilityPipeEdit[];
+  /** L/s · 100 m */
+  along: number;
+  side: number; bed: number; width: number; sand: number; rock: number; shore: number; paving: number;
+  /** dış çap / iç çap; bacada düşü; kesişen hatla açıklık */
+  outer: number; drop: number; crossings: Crossing[]; clear: number;
+  /** mukayesenin dayandığı keşif metrajı */
+  agreed: Record<string, number> | null;
+  nodes: UtilityNodeEdit[]; pipes: UtilityPipeEdit[];
 }
 export interface WaterSettings {
   layer: string; names: string; sizes: string; darcy: boolean; rough: number; population: number; perHead: number; peak: number; pressure: P2; speed: number; cover: number;
@@ -434,23 +443,30 @@ export interface WaterSettings {
 export interface UtilitySettings { sewer: GravitySettings; storm: GravitySettings; water: WaterSettings }
 export interface UtilityNode {
   name: string; at: P2; ground: number | null; load: number;
+  /** çizimde sürüklenebilir */
+  loose: boolean;
   invert?: number; depth?: number; outlet?: boolean;
   head?: number; pressure?: number; demand?: number; tank?: boolean; flag?: "low" | "high" | null;
 }
+export interface UtilityMeet { /** `crossings` içindeki sırası */ of: number; at: P2; s: number; top: number; bottom: number; gap: number }
+export interface UtilityBill { lengths: P2[]; cut: number; bore: number; soil: number; rock: number; sand: number; fill: number; shore: number; paving: number; manholes?: number; deep?: number }
 export interface UtilityPipe {
   ends: P2; at: P2; line: P2[]; length: number;
   /** akış yönünde düğüm sıraları */
   from?: number; to?: number;
   d?: number; q?: number; v?: number; flags?: string[];
-  slope?: number; up?: number; down?: number; fill?: number; qFull?: number; vFull?: number; time?: number;
+  slope?: number; up?: number; down?: number; fill?: number; qFull?: number; vFull?: number; time?: number; /** en az örtü, m */ cover?: number; crossings?: UtilityMeet[];
   loss?: number; unit?: number; pump?: boolean;
 }
 /** `solved` değilse yalnız yerler vardır: `missing` bacanın zemin kotu yok. */
-export interface UtilityResult { solved: boolean; missing: number; /** çözülemediyse nedeni */ fault?: { code: string; detail: string } | null; nodes: UtilityNode[]; pipes: UtilityPipe[]; out?: number; source?: number[]; bill?: { lengths: P2[]; cut: number; bore: number } }
-export interface UtilityProfile { nodes: { s: number; name: string; ground: number; invert: number }[]; pipes: { s: P2; up: number; down: number; d: number; slope: number; water: number }[]; ground: P2[]; length: number }
+export interface UtilityResult { solved: boolean; missing: number; /** çözülemediyse nedeni */ fault?: { code: string; detail: string } | null; nodes: UtilityNode[]; pipes: UtilityPipe[]; out?: number; source?: number[]; bill?: UtilityBill }
+export interface UtilityProfile { nodes: { s: number; at: P2; name: string; ground: number; invert: number; /** elle verilen akar */ given: number | null }[]; crossings: UtilityMeet[]; pipes: { s: P2; up: number; down: number; d: number; slope: number; water: number }[]; ground: P2[]; length: number }
 type UtilityJob = { net: UtilityNet; settings: UtilitySettings } & (
-  | { do: "solve"; draw: string | null }
-  | { do: "profile"; from: P2; draw: { at: P2; layer: string; vertical: number; words: [string, string, string, string] } | null }
+  | { do: "solve"; draw: string | null; shift?: [P2, P2] | null }
+  | { do: "profile"; from: P2; draw: { at: P2; layer: string; vertical: number; words: [string, string, string, string] } | null; shift?: [P2, P2] | null }
+  | { do: "around" }
+  | { do: "move"; from: P2; to: P2 }
+  | { do: "sheet"; from: P2; plot: PlotSettings; words: Record<string, string>; path: string }
   | { do: "export"; name: string; path: string }
 );
 /** `pegax_project::utility::Job` */

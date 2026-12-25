@@ -33,7 +33,7 @@ const grads = (rad: number) => (rad * 200) / Math.PI;
 const [LEFT, RIGHT] = [60, 16];
 
 /** Diyagramların ortak yatay ekseni: aynı istasyon hepsinde alt altadır. */
-function Diagram({ title, note, height, from, to, step, children }: { title: string; note: string | ((kx: number) => string); height: number; from: number; to: number; step: number; children: (x: (s: number) => number, width: number) => ReactNode }) {
+export function Diagram({ title, note, height, from, to, step, children, pad: [left, right] = [LEFT, RIGHT] }: { pad?: readonly [number, number]; title: string; note: string | ((kx: number) => string); height: number; from: number; to: number; /** düşey çizgi aralığı; 0: yok */ step: number; children: (x: (s: number) => number, width: number) => ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
   const [width, setWidth] = useState(860);
   useEffect(() => {
@@ -41,8 +41,8 @@ function Diagram({ title, note, height, from, to, step, children }: { title: str
     watch.observe(box.current!);
     return () => watch.disconnect();
   }, []);
-  const x = (s: number) => LEFT + ((s - from) * (width - LEFT - RIGHT)) / Math.max(to - from, 1e-6);
-  const marks = Array.from({ length: Math.min(200, Math.floor((to - from) / step) + 1) }, (_, i) => from + i * step);
+  const x = (s: number) => left + ((s - from) * (width - left - right)) / Math.max(to - from, 1e-6);
+  const marks = !step ? [] : Array.from({ length: Math.min(200, Math.floor((to - from) / step) + 1) }, (_, i) => from + i * step);
   return (
     <section className="diagram" aria-label={title}>
       <div className="charthead"><b>{title}</b><span className="soft">{typeof note === "string" ? note : note(x(from + 1) - x(from))}</span></div>
@@ -55,7 +55,7 @@ function Diagram({ title, note, height, from, to, step, children }: { title: str
     </section>
   );
 }
-const path = (points: Iterable<readonly [number, number]>, x: (v: number) => number, y: (v: number) => number) => {
+export const path = (points: Iterable<readonly [number, number]>, x: (v: number) => number, y: (v: number) => number) => {
   let [out, pen] = ["", "M"];
   for (const [a, b] of points) {
     if (Number.isNaN(a + b)) pen = "M";

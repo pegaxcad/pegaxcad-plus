@@ -146,7 +146,7 @@ fn road_profile(r: &RoadWorks) -> Profile {
     let bends =
         bends.map(|c| Bend { ts: c.ts, sc: c.sc, cs: c.cs, st: c.st, r: c.r, r2: c.r2, ls: c.ls, ls2: c.ls2, dir: c.dir }).collect();
     let pvis = d.profile.pvis.iter().map(|p| [p.s + d.start, p.z, p.l.unwrap_or(0.0)]).collect();
-    Profile { ground: line(1), design: line(2), stations, pvis, bends }
+    Profile { ground: line(1), design: line(2), stations, pvis, bends, ..Default::default() }
 }
 
 fn road_sections(r: &RoadWorks, w: &Words) -> Vec<Cross> {

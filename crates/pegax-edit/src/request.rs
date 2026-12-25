@@ -783,6 +783,13 @@ fn vertex(e: &mut Entity, k: usize, to: Option<P3>) -> bool {
     true
 }
 
+/// Nesnenin `from`'daki köşelerini `to`'ya taşır; kotları ve öteki köşeleri kalır.
+pub fn move_vertices(e: &mut Entity, from: P2, to: P2, tol: f64) -> bool {
+    let near = |p: &P3| crate::prims::dist([p[0], p[1]], from) <= tol;
+    let hits: Vec<(usize, P3)> = vertices(e).into_iter().enumerate().filter(|v| near(&v.1)).collect();
+    hits.into_iter().fold(false, |done, (k, p)| vertex(e, k, Some([to[0], to[1], p[2]])) || done)
+}
+
 fn insert_vertex(e: &mut Entity, p: P2) -> bool {
     if !crate::flatten(e) || !matches!(e.kind, Kind::LwPolyline | Kind::Polyline | Kind::Line) {
         return false;

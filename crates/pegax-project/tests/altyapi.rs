@@ -239,3 +239,130 @@ fn without_ground() {
     assert_eq!(solve(&w, "sewer", json!({ "layer": "KANAL", "sizes": "300 x" })).unwrap_err().0, "util_sizes");
     assert_eq!(solve(&w, "sewer", json!({ "layer": "KANAL", "fill": 120 })).unwrap_err().0, "invalid");
 }
+
+// ---- tasarımdaki yedi bacalı örnek (`referans/sentetik_atiksu.py`)
+
+fn designed() -> Work {
+    let w = Work::open(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../testdata/altyapi/atiksu.dxf")).unwrap().0;
+    let layer = w.editor().doc().layers.iter().position(|l| l.name == "ZEMIN");
+    w.current_terrain().update(&serde_json::from_value(json!({ "ground": { "kind": "points", "layer": layer } })).unwrap());
+    w
+}
+fn spot(x: f64, y: f64) -> [f64; 2] {
+    [465_000.0 + x, 4_204_000.0 + y]
+}
+fn criteria() -> Value {
+    json!({
+        "layer": "ATIKSU", "names": "BACA_NO", "sizes": "300", "fill": 50, "speed": [0.5, 3.0], "cover": 1.5, "depth": 5.0, "n": 0.013,
+        "slopes": [5.0, 200.0], "along": 4.0, "outer": 1.13, "drop": 0.02, "crossings": [{ "layer": "ICMESUYU", "d": 150, "cover": 1.2 }],
+        "nodes": [{ "at": spot(20.0, 40.0), "load": 5.0 }]
+    })
+}
+
+/// Beklenen sayılar tasarım dosyasındaki hesabın (`ALT.hesap`) çıktısıdır; zemin 5 m'lik üçgenlerden okunduğu için kotlar
+/// birkaç milimetre, 70 m'lik borunun eğimi ‰0,08 kadar oynar.
+#[test]
+fn the_designed_sewer() {
+    let w = designed();
+    let r = solve(&w, "sewer", criteria()).unwrap();
+    let want = [
+        [76.48529, 11.2169, 8.05941, 0.86358, 18.974, 1.5],
+        [75.05998, 33.61741, 11.06181, 1.39598, 16.935, 1.5],
+        [73.37575, 30.56961, 13.99684, 1.44707, 19.453, 1.5],
+        [75.66373, 5.0, 17.02339, 0.80317, 34.003, 2.10336],
+        [76.48529, 5.50809, 20.0828, 0.87072, 36.179, 1.5],
+        [70.17834, 34.77695, 22.88994, 1.74858, 24.059, 1.5],
+    ];
+    for (k, row) in want.iter().enumerate() {
+        let p = &list(&r, "pipes")[k];
+        for (key, (v, tol)) in
+            ["length", "slope", "q", "v", "fill", "cover"].iter().zip(row.iter().zip([1e-4, 0.08, 1e-4, 5e-3, 0.15, 5e-3]))
+        {
+            near(&p[*key], *v, tol);
+        }
+        assert_eq!(p["flags"], json!([]));
+    }
+    for (n, depth) in list(&r, "nodes").iter().zip([1.8195, 1.8395, 1.84148, 2.44919, 2.57376, 1.8395, 1.84759]) {
+        near(&n["depth"], depth, 5e-3);
+        assert_eq!(n["loose"], true);
+    }
+    let bill = &r["bill"];
+    let want = [("cut", 928.67, 2.0), ("rock", 13.85, 0.8), ("sand", 269.987, 1e-2), ("fill", 618.31, 2.0), ("shore", 1978.0, 4.0)];
+    for (key, v, tol) in want.into_iter().chain([("paving", 643.59, 1e-2), ("manholes", 7.0, 0.0001), ("deep", 14.21, 0.01)]) {
+        near(&bill[key], v, tol);
+    }
+    // içme suyunun altından 60 cm açıklıkla geçilir
+    let c = &r["pipes"][2]["crossings"];
+    assert_eq!(c.as_array().unwrap().len(), 1);
+    near(&c[0]["gap"], 0.6, 5e-3);
+    // çizgilerin kesişimi: (200,−50)–(262,110) ile (170,52)–(240,30)
+    let at = &c[0]["at"];
+    let (x, y) = (at[0].as_f64().unwrap() - 465_000.0, at[1].as_f64().unwrap() - 4_204_000.0);
+    assert!(((x - 200.0) * 160.0 - (y + 50.0) * 62.0).abs() < 1e-4 && ((x - 170.0) * -22.0 - (y - 52.0) * 70.0).abs() < 1e-4);
+
+    // B3'ün çıkışı elle 954,50: tasarımdaki gibi eğim ‰16,05'e, açıklık 30 cm'ye iner
+    let mut s = criteria();
+    s["nodes"].as_array_mut().unwrap().push(json!({ "at": spot(170.0, 52.0), "invert": 954.5 }));
+    let r = solve(&w, "sewer", s.clone()).unwrap();
+    let p = &r["pipes"][2];
+    near(&p["up"], 954.5, 1e-9);
+    near(&p["crossings"][0]["gap"], 0.3, 6e-3);
+    // B4'ün çıkışı girişinden yukarıda ve örtüsü az
+    s["nodes"][1] = json!({ "at": spot(240.0, 30.0), "invert": 954.2 });
+    let r = solve(&w, "sewer", s).unwrap();
+    let flags = r["pipes"][3]["flags"].as_array().unwrap();
+    assert!(flags.contains(&json!("step")) && flags.contains(&json!("cover")), "{flags:?}");
+    near(&r["pipes"][3]["cover"], 0.80984, 3e-3);
+}
+
+#[test]
+fn dragging_a_manhole() {
+    let w = designed();
+    // elle verilen akar kotu ve boru çapı bacayla birlikte gider
+    let mut given = criteria();
+    given["nodes"].as_array_mut().unwrap().push(json!({ "at": spot(240.0, 30.0), "invert": 952.0 }));
+    given["pipes"] = json!([{ "at": spot(205.0, 41.0), "d": 400 }]);
+    let mut s = json!({ "sewer": given });
+    let (from, to) = (spot(240.0, 30.0), spot(250.0, 45.0));
+    let shown = run(&w, json!({ "do": "solve", "net": "sewer", "settings": s, "shift": [from, to] })).unwrap();
+    near(&shown["pipes"][2]["length"], 80f64.hypot(7.0), 1e-6);
+    assert_eq!(shown["nodes"][3]["name"], "B4");
+    assert_eq!((&shown["pipes"][2]["d"], &shown["pipes"][3]["up"]), (&json!(400.0), &json!(952.0)));
+    // önizleme çizimi değiştirmez
+    near(&solve(&w, "sewer", criteria()).unwrap()["pipes"][2]["length"], 70f64.hypot(22.0), 1e-6);
+    let profile =
+        run(&w, json!({ "do": "profile", "net": "sewer", "settings": s, "from": spot(20.0, 40.0), "shift": [from, to] })).unwrap();
+    near(&profile["nodes"][3]["at"][1], to[1], 1e-6);
+    let kept = run(&w, json!({ "do": "move", "net": "sewer", "settings": s, "from": from, "to": to })).unwrap();
+    // bırakınca önizlenenin aynısı; adı da taşınmıştır
+    s["sewer"]["nodes"] = kept["nodes"].clone();
+    s["sewer"]["pipes"] = kept["pipes"].clone();
+    assert_eq!(solve(&w, "sewer", s["sewer"].clone()).unwrap(), shown);
+    let map = run(&w, json!({ "do": "around", "net": "sewer", "settings": s })).unwrap();
+    assert_eq!((list(&map, "crossings").len(), &map["crossings"][0]["points"][0]), (1, &json!(spot(200.0, -50.0))));
+    assert!(!map["contours"]["lines"].as_array().unwrap().is_empty());
+    // kolun bağlandığı kenar ortası taşınamaz
+    let w = open();
+    let r = solve(&w, "sewer", sewer()).unwrap();
+    let held = list(&r, "nodes").iter().find(|n| n["loose"] == false).unwrap()["at"].clone();
+    let e = run(&w, json!({ "do": "move", "net": "sewer", "settings": { "sewer": sewer() }, "from": held, "to": at(1.0, 1.0) }));
+    assert_eq!(e.unwrap_err().0, "util_held");
+}
+
+#[test]
+fn profile_sheet() {
+    let w = designed();
+    let words = json!({
+        "project": "", "title": "", "owner": "", "drawn": "", "checked": "", "approved": "", "date": "", "scale": "Ölçek", "system": "", "sheet": "Pafta",
+        "key": "", "north": "K", "profile": "Boy kesit", "cross": "", "horizontal": "Yatay", "vertical": "Düşey", "station": "", "ground": "Zemin kotu",
+        "design": "", "formation": "", "difference": "", "grade": "", "curves": "", "offset": "", "cut": "", "fill": "", "strip": "", "decimal": ",",
+        "systemName": "", "pipe": "Boru", "invert": "Akar kotu", "depth": "Derinlik", "distance": "Uzaklık"
+    });
+    let path = std::env::temp_dir().join(format!("pegax-atiksu-{}.pdf", std::process::id()));
+    let job = |plot: Value| json!({ "do": "sheet", "net": "sewer", "settings": { "sewer": criteria() }, "from": spot(20.0, 40.0), "plot": plot, "words": words, "path": path });
+    // 447 m, 1/1000: A3 yatayda (antetten kalan 300 mm kadar) iki sayfa, 1/2000'de bir
+    assert_eq!(run(&w, job(json!({}))).unwrap()["count"], 2);
+    assert_eq!(run(&w, job(json!({ "profileScale": 2000 }))).unwrap()["count"], 1);
+    assert!(std::fs::read(&path).unwrap().starts_with(b"%PDF"));
+    std::fs::remove_file(path).unwrap();
+}

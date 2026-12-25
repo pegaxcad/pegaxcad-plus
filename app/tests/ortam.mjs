@@ -19,7 +19,7 @@ export const shown = (v, digits) => {
 const MENU = {
   Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…"],
   Görünüm: ["Tümünü göster", "Katmanlar", "3B görünüm"],
-  Hesap: ["Nokta / GNSS içe aktar", "Kübaj hesapla", "Yol", "Temel kazısı", "Arazi düzenleme"],
+  Hesap: ["Nokta / GNSS içe aktar", "Kübaj hesapla", "Yol", "Altyapı ekranı", "Temel kazısı", "Arazi düzenleme"],
   Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak"],
 };
 /** Menüden bir iş. */

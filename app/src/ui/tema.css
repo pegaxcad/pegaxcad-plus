@@ -43,6 +43,11 @@
   --red-curve: #ffb4b4;
   --red-text: #ff8a8a;
   --lane-left: #b48cff;
+  /* altyapı ekranı */
+  --pipe-care: #ffd23f;
+  --existing: #4c8dff;
+  --existing-text: #8fb4ff;
+  --street: #1e252e;
   /* üç boyutlu görünüm: tasarımdaki 3B simülasyonun renkleri */
   --solid-ground: #465c3e;
   --solid-road: #969ca4;

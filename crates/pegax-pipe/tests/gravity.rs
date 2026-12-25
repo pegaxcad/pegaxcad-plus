@@ -1,17 +1,18 @@
 //! Serbest yüzeyli şebeke: elle kurulabilen örnekler ve rastgele ağda değişmezler.
 
 use pegax_pipe::flow::{full_flow, rational, ratios, Rain};
-use pegax_pipe::gravity::{design, routes, trench, Manhole, Pipe, Reach, Rules};
+use pegax_pipe::gravity::{design, routes, trench, Manhole, Pipe, Reach, Rules, Trench};
 
 fn rules() -> Rules {
     let sizes = [0.3, 0.4, 0.5, 0.6, 0.8, 1.0, 1.2, 1.6, 2.0].to_vec();
-    Rules { sizes, fill: 0.5, speed: [0.5, 3.5], cover: 2.7, depth: 6.0, n: 0.013, slopes: None }
+    Rules { sizes, fill: 0.5, speed: [0.5, 3.5], cover: 2.7, depth: 6.0, n: 0.013, slopes: None, outer: 1.0, drop: 0.0 }
 }
+const TRENCH: Trench = Trench { side: 0.3, width: 0.8, bed: 0.1, sand: 0.3, rock: 2.5, shore: 1.5, paving: 0.5, outer: 1.0 };
 fn near(a: f64, b: f64) {
     assert!((a - b).abs() < 1e-6, "{a} {b}");
 }
 fn chain(ground: &[f64], length: f64) -> (Vec<Manhole>, Vec<Reach>) {
-    let nodes = ground.iter().map(|g| Manhole { ground: *g, q: 0.0 }).collect();
+    let nodes = ground.iter().map(|g| Manhole { ground: *g, ..Default::default() }).collect();
     (nodes, (1..ground.len()).map(|i| Reach { a: i - 1, b: i, length, ..Default::default() }).collect())
 }
 fn run(n: &[Manhole], r: &[Reach], rules: &Rules) -> Vec<Pipe> {
@@ -54,7 +55,8 @@ fn a_dip_between_manholes_keeps_its_cover() {
         near(p.slope, 1.0 / 300.0);
         near(p.up, 95.0 + 1.0 / 6.0);
         // hendek: iki yamuk (4,8333 + 3 ve 3 + 4,1667)/2·50, yatak 0,1; genişlik 0,3 + 2·0,3
-        let [cut, bore] = trench(p, &r[0], &n, 0.3, 0.1);
+        let t = trench(p, &r[0], &n, &TRENCH);
+        let (cut, bore) = (t.cut, t.bore);
         near(cut, ((4.833_333_333 + 3.0) * 25.0 + (3.0 + 4.166_666_667) * 25.0 + 10.0) * 0.9);
         near(bore, 0.0225 * std::f64::consts::PI * 100.0);
     }
@@ -97,7 +99,7 @@ fn rational_method_along_the_longest_path() {
     let i = |t: f64| 500.0 * t.powf(-0.55);
     let rain = Rain::new([5.0, 10.0, 15.0, 30.0].map(|t| [t, i(t)]).to_vec()).unwrap();
     // iki kol birleşir: 0–2 (200 m), 1–2 (100 m), 2–3
-    let n: Vec<Manhole> = [102.0, 101.0, 100.0, 99.0].map(|g| Manhole { ground: g, q: 0.0 }).to_vec();
+    let n: Vec<Manhole> = [102.0, 101.0, 100.0, 99.0].map(|g| Manhole { ground: g, ..Default::default() }).to_vec();
     let reach = |a, b, length, ca| Reach { a, b, length, ca, ..Default::default() };
     let r = [reach(0, 2, 200.0, 1.2), reach(2, 1, 100.0, 0.4), reach(2, 3, 100.0, 0.5)];
     let w = routes(&n, &r, &[3]);
@@ -121,7 +123,8 @@ fn invariants_of_a_random_network() {
         (seed >> 33) as f64 / (1u64 << 31) as f64
     };
     let m = 15;
-    let mut n: Vec<Manhole> = (0..m * m).map(|i| Manhole { ground: 100.0 - (i % m) as f64 * 0.8 + 2.0 * random(), q: 0.0 }).collect();
+    let mut n: Vec<Manhole> =
+        (0..m * m).map(|i| Manhole { ground: 100.0 - (i % m) as f64 * 0.8 + 2.0 * random(), ..Default::default() }).collect();
     n[40].q = 0.01;
     let mut r = vec![];
     for i in 0..m * m {
@@ -153,4 +156,78 @@ fn invariants_of_a_random_network() {
         let Some(o) = next.map(|k| &p[k]) else { continue };
         assert!(p.iter().filter(|p| p.to == i).all(|p| p.down >= o.up - 1e-6 && p.d <= o.d && p.down + p.d >= o.up + o.d - 1e-6));
     }
+}
+
+#[test]
+fn trench_quantities_in_closed_form() {
+    // derinlik 1 m'den 4 m'ye 30 m'de doğrusal
+    let t = Trench { outer: 1.2, ..TRENCH };
+    let w = t.works(0.5, &[[0.0, 1.0], [30.0, 4.0]]);
+    let b = 0.6 + 0.6;
+    near(w.cut, b * 2.5 * 30.0);
+    // 2,5 m'nin altı: 15 m boyunca 0'dan 1,5 m'ye üçgen
+    near(w.rock, b * 1.5 * 15.0 / 2.0);
+    near(w.soil, w.cut - w.rock);
+    // 1,5 m'den derin: 25 m boyunca 1,5'ten 4'e, iki yüz
+    near(w.shore, 2.0 * (1.5 + 4.0) / 2.0 * 25.0);
+    let pipe = std::f64::consts::PI * 0.09 * 30.0;
+    near(w.bore, pipe);
+    // yatak 0,1 + boru 0,6 + üst 0,3 = 1 m, hendek her yerde en az o kadar
+    near(w.sand, b * 1.0 * 30.0 - pipe);
+    near(w.cut, w.sand + w.fill + w.bore);
+    near(w.paving, 1.7 * 30.0);
+    near(t.breadth(0.1), 0.8);
+}
+
+#[test]
+fn a_given_invert_and_a_line_to_pass_under() {
+    let (mut n, mut r) = chain(&[100.0, 99.0, 98.0], 100.0);
+    r.iter_mut().for_each(|r| r.q = 0.01);
+    let k = Rules { outer: 1.2, drop: 0.02, ..rules() };
+    // örtü dış tepeden: 2,7 + 0,3 + 0,03; bacada 2 cm düşü
+    let p = run(&n, &r, &k);
+    near(p[0].up, 96.97);
+    near(p[1].up, 95.95);
+    near(p[1].down, 94.97);
+    near(p[0].cover, 2.7);
+    // elle verilen kot: boru oradan başlar, sonda örtü sınırına iner
+    n[1].invert = Some(95.0);
+    let p = run(&n, &r, &k);
+    near(p[1].up, 95.0);
+    near(p[1].slope, 1.0 / 300.0);
+    assert_eq!(p[1].flags, Default::default());
+    // sığ verilen kot: örtü bozulur, gelen borunun üstünde kalır
+    n[1].invert = Some(96.5);
+    let p = run(&n, &r, &k);
+    near(p[1].cover, 99.0 - 96.83);
+    assert!(p[1].flags.cover && p[1].flags.step && !p[0].flags.cover);
+    n[1].invert = None;
+    // borunun dörtte birinde altından geçilecek hat: dış tepe 95 m'yi aşamaz
+    r[0].under = vec![[0.25, 95.0]];
+    for flip in [false, true] {
+        let mut r = r.clone();
+        if flip {
+            (r[0].a, r[0].b, r[0].under) = (1, 0, vec![[0.75, 95.0]]);
+        }
+        let p = run(&n, &r, &k);
+        near(p[0].up + 0.33 - 25.0 * p[0].slope, 95.0);
+        near(p[0].slope, 1.0 / 300.0);
+        assert!(!p[0].flags.clash);
+    }
+    // gelen boru varken şüt yapılmaz, boru dikleşir: dış tepesi başta 96,28
+    r[0].under.clear();
+    r[1].under = vec![[0.2, 94.28]];
+    let p = run(&n, &r, &k);
+    // ‰100 gerekir, sınır 1:15: başı düşürülür
+    near(p[1].slope, 1.0 / 15.0);
+    near(p[1].up, 94.28 - 0.33 + 20.0 / 15.0);
+    r[1].under = vec![[0.5, 94.28]];
+    let p = run(&n, &r, &k);
+    near(p[1].slope, 2.0 / 50.0);
+    near(p[1].up, 95.95);
+    r[1].under.clear();
+    r[0].under = vec![[0.25, 95.0]];
+    n[0].invert = Some(96.0);
+    r[0].slope = Some(0.01);
+    assert!(run(&n, &r, &k)[0].flags.clash);
 }

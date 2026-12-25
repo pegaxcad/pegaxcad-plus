@@ -19,10 +19,14 @@ pub struct Reach {
     /// verilmiş çap ve eğim
     pub d: Option<f64>,
     pub slope: Option<f64>,
+    /// altından geçilecek hatlar: (boya oran, borunun dış tepesinin çıkabileceği en yüksek kot)
+    pub under: Vec<[f64; 2]>,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Manhole {
     pub ground: f64,
+    /// bacadan çıkan borunun elle verilmiş akar kotu
+    pub invert: Option<f64>,
     /// bacada katılan debi, m³/s
     pub q: f64,
 }
@@ -53,7 +57,17 @@ pub struct Rules {
     pub n: f64,
     /// eğim sınırları; yoksa çapa göre [`slopes`]
     pub slopes: Option<[f64; 2]>,
+    /// dış çapın iç çapa oranı; örtü dış tepeden ölçülür
+    pub outer: f64,
+    /// bacada düşü, m
+    pub drop: f64,
 }
+/// Boru cidarı, m.
+pub fn wall(d: f64, outer: f64) -> f64 {
+    d * (outer - 1.0) / 2.0
+}
+/// Yuvarlanmış elle kotun örtüyü ve açıklığı bozmuş sayılmadığı pay, m.
+const SLACK: f64 = 0.005;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct Flags {
@@ -66,6 +80,12 @@ pub struct Flags {
     pub deep: bool,
     /// eğim sınırların dışında (elle verilmiş)
     pub slope: bool,
+    /// elle verilen kotta örtü yetmiyor
+    pub cover: bool,
+    /// altından geçtiği hatla arasındaki açıklık yetmiyor
+    pub clash: bool,
+    /// çıkış akar kotu, gelen borununkinden yüksek
+    pub step: bool,
 }
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Pipe {
@@ -85,6 +105,8 @@ pub struct Pipe {
     pub v: f64,
     pub q_full: f64,
     pub v_full: f64,
+    /// en az örtü, m
+    pub cover: f64,
     /// yağış süresi (boru başına ulaşma), dakika
     pub time: f64,
     /// başındaki bacada kendisine su gelen borular var
@@ -200,10 +222,24 @@ pub fn design(nodes: &[Manhole], reaches: &[Reach], routes: &Routes, rules: &Rul
         // yoğun küçük alanın debisi, seyrelen yağışla aşağıda azalmaz
         let q = (base + storm).max(i.most);
         let low: Vec<[f64; 2]> = r.ground.iter().map(|[t, z]| [if back { 1.0 - t } else { *t }, z - rules.cover]).collect();
-        let line =
-            Line { length: r.length, top: nodes[from].ground - rules.cover, end: nodes[to].ground - rules.cover, low, given: r.slope };
+        let turned = |[t, z]: &[f64; 2]| [if back { 1.0 - t } else { *t }, *z];
+        let under: Vec<[f64; 2]> = r.under.iter().map(turned).collect();
+        let line = Line {
+            length: r.length,
+            top: nodes[from].ground - rules.cover,
+            end: nodes[to].ground - rules.cover,
+            low: low.iter().chain(&under).copied().collect(),
+            given: r.slope,
+            fixed: nodes[from].invert.filter(|_| main),
+        };
         let mut p = size(q, &line, &i, r.d, rules);
         (p.from, p.to, p.back, p.time, p.fed) = (from, to, back, i.time, i.d > 0.0);
+        let crown = |t: f64| p.up - p.slope * t * r.length + p.d + wall(p.d, rules.outer);
+        let ends = [[0.0, line.top], [1.0, line.end]];
+        p.cover = low.iter().chain(&ends).map(|[t, z]| z + rules.cover - crown(*t)).fold(f64::INFINITY, f64::min);
+        p.flags.cover = p.cover < rules.cover - SLACK;
+        p.flags.clash = under.iter().any(|[t, z]| crown(*t) > z + SLACK);
+        p.flags.step = main && p.up > i.invert + 1e-6;
         p.flags.deep = nodes[from].ground - p.up > rules.depth || nodes[to].ground - p.down > rules.depth;
         let t = i.time + if p.v > 0.0 { r.length / p.v / 60.0 } else { 0.0 };
         let o = &mut into[to];
@@ -228,17 +264,28 @@ struct Line {
     end: f64,
     low: Vec<[f64; 2]>,
     given: Option<f64>,
+    /// baştaki akar kotu elle verilmiş
+    fixed: Option<f64>,
 }
 impl Line {
-    /// (tepe kotu, eğim): örtüyü her noktada sağlayan en sığ yerleşim.
-    fn lay(&self, start: f64, [least, most]: [f64; 2]) -> [f64; 2] {
+    /// (iç tepe kotu, eğim): örtüyü her noktada sağlayan en sığ yerleşim. `w`: cidar. Yukarıdan boru geliyorsa bacada gereksiz şüt
+    /// yapılmaz: boru gelenin hizasından başlar, gerektiği kadar dikleşir; en büyük eğim de yetmezse başı düşürülür.
+    fn lay(&self, start: f64, [least, most]: [f64; 2], w: f64) -> [f64; 2] {
         let l = self.length;
-        let mut z = start.min(self.top);
-        let grade = |z: f64| self.given.unwrap_or(((z - self.end) / l).max(least));
-        let over = |z: f64, s: f64| self.low.iter().map(|[t, g]| z - s * t * l - g).fold(z - s * l - self.end, f64::max).max(0.0);
+        let (top, end) = (self.top - w, self.end - w);
+        let mut z = start.min(top);
+        if start.is_finite() && self.given.is_none() {
+            let [z, s] = self.from(z, least, w);
+            if s <= most {
+                return [z, s];
+            }
+            return [self.low.iter().map(|[t, g]| g - w + most * t * l).fold(z.min(end + most * l), f64::min), most];
+        }
+        let grade = |z: f64| self.given.unwrap_or(((z - end) / l).max(least));
+        let over = |z: f64, s: f64| self.low.iter().map(|[t, g]| z - s * t * l - (g - w)).fold(z - s * l - end, f64::max).max(0.0);
         for _ in 0..50 {
             let s = grade(z);
-            let d = if s > most && self.given.is_none() { z - self.end - most * l } else { over(z, s) };
+            let d = if s > most && self.given.is_none() { z - end - most * l } else { over(z, s) };
             if d < 1e-9 {
                 break;
             }
@@ -247,15 +294,26 @@ impl Line {
         let s = grade(z).min(if self.given.is_none() { most } else { f64::INFINITY });
         [z - over(z, s), s]
     }
+    /// Verilen tepeden (`z`) başlayınca örtüyü sağlayan en küçük eğim.
+    fn from(&self, z: f64, least: f64, w: f64) -> [f64; 2] {
+        let l = self.length;
+        let need = |t: f64, g: f64| if t > 1e-9 { (z - (g - w)) / (t * l) } else { least };
+        let s = self.given.unwrap_or_else(|| self.low.iter().map(|[t, g]| need(*t, *g)).fold(need(1.0, self.end), f64::max).max(least));
+        [z, s]
+    }
 }
 
 fn size(q: f64, line: &Line, i: &Inflow, given: Option<f64>, rules: &Rules) -> Pipe {
     let limits = |d: f64| rules.slopes.unwrap_or_else(|| slopes(d));
     let lay = |d: f64| {
-        // tepeler eşlenir; akar, gelen akarın üstünde kalmaz
-        let start = i.crown.min(i.invert + d);
         let [least, most] = limits(d);
-        let [z, s] = line.lay(start, [least, most]);
+        let w = wall(d, rules.outer);
+        if let Some(z) = line.fixed {
+            return line.from(z + d, least, w);
+        }
+        // tepeler eşlenir; akar, gelen akarın üstünde kalmaz
+        let start = i.crown.min(i.invert + d) - rules.drop;
+        let [z, s] = line.lay(start, [least, most], w);
         let speed = |s: f64| velocity(q, d, s, rules.n);
         if line.given.is_some() || speed(s) <= rules.speed[1] {
             return [z, s];
@@ -270,7 +328,7 @@ fn size(q: f64, line: &Line, i: &Inflow, given: Option<f64>, rules: &Rules) -> P
                 a = m;
             }
         }
-        line.lay(start, [least.min(a), a.max(least)])
+        line.lay(start, [least.min(a), a.max(least)], w)
     };
     let fits = |d: f64, s: f64| q <= ratios(rules.fill)[0] * full_flow(d, s, rules.n) * (1.0 + 1e-9);
     let mut choice = given.map(|d| (d, lay(d)));
@@ -299,6 +357,7 @@ fn size(q: f64, line: &Line, i: &Inflow, given: Option<f64>, rules: &Rules) -> P
         shallow: q > 0.0 && h.is_some_and(|h| h * d < 0.02),
         deep: false,
         slope: s < least * (1.0 - 1e-9) || s > most * (1.0 + 1e-9),
+        ..Flags::default()
     };
     let full = [full_flow(d, s, rules.n), full_velocity(d, s, rules.n)];
     Pipe {
@@ -323,12 +382,93 @@ fn velocity(q: f64, d: f64, s: f64, n: f64) -> f64 {
     }
 }
 
-/// Hendek: iki yanda `side`, altta `bed` m; kesit dikdörtgendir. [kazı hacmi, boru hacmi]
-pub fn trench(p: &Pipe, r: &Reach, nodes: &[Manhole], side: f64, bed: f64) -> [f64; 2] {
+/// Hendeğin ölçüleri, m; kesiti dikdörtgendir.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Trench {
+    /// boru dışının iki yanında çalışma payı
+    pub side: f64,
+    /// en az taban genişliği
+    pub width: f64,
+    /// borunun altında ve üstünde kum
+    pub bed: f64,
+    pub sand: f64,
+    /// bundan derindeki kazı yumuşak kaya sayılır; 0: ayrılmaz
+    pub rock: f64,
+    /// bundan derin hendek iki yüzünden iksalanır
+    pub shore: f64,
+    /// kaplamanın hendekten fazla kırılan eni
+    pub paving: f64,
+    /// dış çapın iç çapa oranı
+    pub outer: f64,
+}
+/// Bir borunun ya da şebekenin metrajı, m³ ve m².
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Works {
+    pub cut: f64,
+    pub soil: f64,
+    pub rock: f64,
+    pub sand: f64,
+    pub fill: f64,
+    pub shore: f64,
+    pub paving: f64,
+    /// borunun dış hacmi
+    pub bore: f64,
+}
+impl std::iter::Sum for Works {
+    fn sum<I: Iterator<Item = Works>>(all: I) -> Works {
+        all.fold(Works::default(), |a, b| Works {
+            cut: a.cut + b.cut,
+            soil: a.soil + b.soil,
+            rock: a.rock + b.rock,
+            sand: a.sand + b.sand,
+            fill: a.fill + b.fill,
+            shore: a.shore + b.shore,
+            paving: a.paving + b.paving,
+            bore: a.bore + b.bore,
+        })
+    }
+}
+impl Trench {
+    pub fn breadth(&self, d: f64) -> f64 {
+        (d * self.outer + 2.0 * self.side).max(self.width)
+    }
+    /// `depth`: (uzaklık, hendek derinliği) noktaları; arası doğrusaldır, integral kesindir.
+    pub fn works(&self, d: f64, depth: &[[f64; 2]]) -> Works {
+        let (o, b) = (d * self.outer, self.breadth(d));
+        let layer = self.bed + o + self.sand;
+        let mut w = Works::default();
+        let mut long = 0.0;
+        for v in depth.windows(2) {
+            let ([x0, h0], [x1, h1]) = (v[0], v[1]);
+            long += x1 - x0;
+            // derinliğin eşik geçtiği yerlerde bölünür
+            let mut cuts = vec![0.0, 1.0];
+            cuts.extend([0.0, self.rock, self.shore, layer].iter().map(|k| (k - h0) / (h1 - h0)).filter(|t| *t > 0.0 && *t < 1.0));
+            cuts.sort_by(f64::total_cmp);
+            for c in cuts.windows(2) {
+                let h = (h0 + (h1 - h0) * (c[0] + c[1]) / 2.0).max(0.0);
+                let l = (c[1] - c[0]) * (x1 - x0);
+                w.cut += b * h * l;
+                w.rock += if self.rock > 0.0 { b * (h - self.rock).max(0.0) * l } else { 0.0 };
+                w.sand += b * h.min(layer) * l;
+                w.shore += if h > self.shore { 2.0 * h * l } else { 0.0 };
+            }
+        }
+        w.soil = w.cut - w.rock;
+        w.bore = std::f64::consts::PI * o * o / 4.0 * long;
+        w.fill = (w.cut - w.sand).max(0.0);
+        w.sand = (w.sand - w.bore).max(0.0);
+        w.paving = (b + self.paving) * long;
+        w
+    }
+}
+
+/// Borunun hendeği; derinlik boru yatağının altına kadardır.
+pub fn trench(p: &Pipe, r: &Reach, nodes: &[Manhole], t: &Trench) -> Works {
     let mut g: Vec<[f64; 2]> = vec![[0.0, nodes[r.a].ground], [1.0, nodes[r.b].ground]];
     g.splice(1..1, r.ground.iter().copied());
     let invert = |t: f64| p.up - p.slope * r.length * if p.back { 1.0 - t } else { t };
-    let depth = |[t, z]: [f64; 2]| (z - invert(t) + bed).max(0.0);
-    let area: f64 = g.windows(2).map(|w| (depth(w[0]) + depth(w[1])) / 2.0 * (w[1][0] - w[0][0]) * r.length).sum();
-    [area * (p.d + 2.0 * side), std::f64::consts::PI * p.d * p.d / 4.0 * r.length]
+    let foot = wall(p.d, t.outer) + t.bed;
+    let depth: Vec<[f64; 2]> = g.iter().map(|[k, z]| [k * r.length, z - invert(*k) + foot]).collect();
+    t.works(p.d, &depth)
 }

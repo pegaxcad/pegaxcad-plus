@@ -10,16 +10,20 @@ import type { CanvasHandle, Sketch } from "./Canvas";
 import { Check, Choice, csv, Field, Num, Table, Text, PanelHead } from "./form";
 import { SectionChart } from "./SectionChart";
 
-/** `pegax_project::UtilitySettings::default` */
+/** `pegax_project::UtilitySettings::default`; dış çap ve düşü dışında: onların Rust varsayılanı bu alanlar yokken kaydedilmiş projeyi olduğu gibi okur */
 const GRAVITY: GravitySettings = {
   layer: "", names: "", spacing: 0, sizes: "300 400 500 600 700 800 900 1000 1200 1400 1600 1800 2000", fill: 50, speed: [0.5, 3.5], cover: 2.7, depth: 6, n: 0.013, slopes: null, population: 0, perHead: 100, industry: 0, area: 0,
-  rain: "", entry: 5, runoff: 0.6, basins: "", side: 0.3, bed: 0.1, nodes: [], pipes: [],
+  rain: "", entry: 5, runoff: 0.6, basins: "", along: 0,
+  side: 0.3, bed: 0.1, width: 0.8, sand: 0.3, rock: 2.5, shore: 1.5, paving: 0.5, outer: 1.13, drop: 0.02, crossings: [], clear: 0.3, agreed: null, nodes: [], pipes: [],
 };
 export const UTILITY_DEFAULTS: UtilitySettings = {
   sewer: GRAVITY,
   storm: { ...GRAVITY, fill: 80, cover: 1.2, speed: [0.5, 5] },
   water: { layer: "", names: "", sizes: "100 125 150 200 250 300 350 400 500 600 800 1000", darcy: false, rough: 130, population: 0, perHead: 125, peak: 2.25, pressure: [20, 60], speed: 2, cover: 1, side: 0.3, bed: 0.1, nodes: [], pipes: [] },
 };
+export const utilitySettings = (given: UtilitySettings | undefined): UtilitySettings => ({
+  sewer: { ...UTILITY_DEFAULTS.sewer, ...given?.sewer }, storm: { ...UTILITY_DEFAULTS.storm, ...given?.storm }, water: { ...UTILITY_DEFAULTS.water, ...given?.water },
+});
 const NETS = ["sewer", "storm", "water"] as const;
 const COLORS: Record<UtilityNet, string> = { sewer: "#c98b4e", storm: "#5bb98c", water: "#4fb3d9" };
 const PICK = "#f2a33a";
@@ -39,6 +43,15 @@ const capital = (s: string) => s[0].toUpperCase() + s.slice(1);
 const num = (v: number, d = 2) => formatNumber(v, d);
 const plain = (v: number | null | undefined, d = 2) => (v == null ? null : formatSheet(v, d));
 const gap = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
+
+export const find = <T extends { at: P2 }>(list: readonly T[], at: P2) => list.find((e) => gap(e.at, at) <= SAME);
+/** Bacaya elle verilen değer; hepsi boşalınca kayıt kalkar. */
+export function withNode(list: readonly UtilityNodeEdit[], at: P2, c: Partial<UtilityNodeEdit>): UtilityNodeEdit[] {
+  const old = find(list, at);
+  const e: UtilityNodeEdit = { ...(old ?? { ground: null, load: null, outlet: false, head: null, invert: null }), ...c, at };
+  const kept = e.ground !== null || e.load !== null || e.outlet || e.head !== null || (e.invert ?? null) !== null;
+  return [...list.filter((o) => o !== old), ...(kept ? [e] : [])];
+}
 
 export interface UtilityHandle {
   click(p: { x: number; y: number }): void;
@@ -60,10 +73,12 @@ interface Props {
   onChange(s: UtilitySettings): void;
   onDrawn(): Promise<void>;
   onMessage(m: Message | null): void;
+  /** tam ekran altyapı ekranı */
+  onView(): void;
 }
 
-export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, revision, results, settings: given, onChange, onDrawn, onMessage }: Props) {
-  const s: UtilitySettings = { sewer: { ...UTILITY_DEFAULTS.sewer, ...given?.sewer }, storm: { ...UTILITY_DEFAULTS.storm, ...given?.storm }, water: { ...UTILITY_DEFAULTS.water, ...given?.water } };
+export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, revision, results, settings: given, onChange, onDrawn, onMessage, onView }: Props) {
+  const s = utilitySettings(given);
   const [net, setNet] = useState<UtilityNet>("sewer");
   const [result, setResult] = useState<{ net: UtilityNet; r: UtilityResult } | null>(null);
   const [profile, setProfile] = useState<UtilityProfile | null>(null);
@@ -78,7 +93,6 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
   const r = result?.net === net ? result.r : null;
   const done = !!r?.solved;
   const set = (c: Partial<GravitySettings> | Partial<WaterSettings>) => onChange({ ...s, [net]: { ...own, ...c } });
-  const find = <T extends { at: P2 }>(list: readonly T[], at: P2) => list.find((e) => gap(e.at, at) <= SAME);
   const node = picked?.node && r ? find(r.nodes, picked.at) : undefined;
   const pipe = picked && !picked.node && r ? find(r.pipes, picked.at) : undefined;
   const from = node?.at ?? (pipe && r ? r.nodes[pipe.from ?? pipe.ends[0]].at : undefined);
@@ -170,10 +184,7 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
   }, [open, r, node, pipe]);
 
   const editNode = (at: P2, c: Partial<UtilityNodeEdit>) => {
-    const old = find(own.nodes, at);
-    const e: UtilityNodeEdit = { ...(old ?? { ground: null, load: null, outlet: false, head: null }), ...c, at };
-    const kept = e.ground !== null || e.load !== null || e.outlet || e.head !== null;
-    set({ nodes: [...own.nodes.filter((o) => o !== old), ...(kept ? [e] : [])] });
+    set({ nodes: withNode(own.nodes, at, c) });
   };
   const editPipe = (at: P2, c: Partial<UtilityPipeEdit>) => {
     const old = find(own.pipes, at);
@@ -285,6 +296,7 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
         {layer(g ? "utilNames" : "utilJunctions", own.names, "utilNumbered", (names) => set({ names }))}
       </div>
       {!own.layer && <p className="hint">{t("utilHint")}</p>}
+      {g && g.layer && <button onClick={onView}>{t("utilityView")}</button>}
 
       {net === "sewer" && g && (
         <div className="pair">
@@ -329,6 +341,16 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
             </div>
           )}
           {trench}
+          <div className="pair">
+            {number("utilWidth", g.width, 0, 10, (width) => set({ width }))}
+            {number("utilSand", g.sand, 0, 10, (sand) => set({ sand }))}
+            {number("utilRock", g.rock, 0, 100, (rock) => set({ rock }))}
+            {number("utilShore", g.shore, 0, 10, (shore) => set({ shore }))}
+            {number("utilPaving", g.paving, 0, 10, (paving) => set({ paving }))}
+            {number("utilOuter", g.outer, 1, 2, (outer) => set({ outer }), [1, 1.13, 1.2])}
+            {number("utilDrop", g.drop, 0, 2, (drop) => set({ drop }), [0, 0.02, 0.05])}
+            {number("utilAlong", g.along, 0, 1e6, (along) => set({ along }))}
+          </div>
         </details>
       )}
       {net === "water" && (
@@ -363,6 +385,7 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
           <div className="pair" key={`${net}${node.at}`}>
             <Num label={t("utilGround")} value={nodeEdit?.ground ?? null} hint={node.ground === null ? "" : shown(node.ground)} onChange={(ground) => editNode(node.at, { ground })} />
             <Num label={t(g ? "utilLoad" : "utilDraw")} value={nodeEdit?.load ?? null} hint="0" onChange={(load) => editNode(node.at, { load })} />
+            {g && <Num label={t("utilGiven")} title={t("utilGivenHelp")} value={nodeEdit?.invert ?? null} hint={shown(node.invert)} onChange={(invert) => editNode(node.at, { invert })} />}
             {net === "water" && <Num label={t("utilTankLevel")} title={t("utilTankHelp")} value={nodeEdit?.head ?? null} hint={t("utilNotTank")} onChange={(head) => editNode(node.at, { head })} />}
           </div>
           {g && <Check label={t("utilIsOutlet")} value={!!nodeEdit?.outlet} onChange={(outlet) => editNode(node.at, { outlet })} />}

@@ -576,3 +576,34 @@ footer > button { flex: none; height: 22px; padding: 0 8px; background: none; bo
 .diagram .leftlane { stroke: var(--lane-left); stroke-width: 1.8; } .diagram .rightlane { stroke: var(--good); stroke-width: 1.8; }
 .diagram .massline { stroke: var(--accent); stroke-width: 2; }
 .mapkey.row.roadkey { right: auto; left: 14px; }
+
+/* altyapı ekranı */
+.space.utility { --inputs: 299px; --results: 329px; }
+.space.utility .plan { flex: 0 1 343px; min-height: 220px; }
+.space.utility .right { gap: 10px; }
+.space.utility .right .kv { grid-template-columns: max-content minmax(0, 1fr); }
+.space.utility .right .kv dd { white-space: nowrap; }
+.space.utility .right .kv + .hint { margin-top: 10px; }
+.space .left .auto { flex: none; border-color: var(--on-line); background: none; color: var(--select-light); font-weight: 500; }
+.space .left summary { font-size: 11px; color: var(--muted); }
+.ctl.sources fieldset { margin: 0; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; }
+.pipes { flex: 1 1 200px; min-height: 120px; overflow: auto; padding: 10px 12px 14px; border-top: 1px solid var(--line); }
+.space .pipes .grid { min-width: 680px; table-layout: fixed; }
+.space .pipes .grid th { padding: 6px 8px; border-bottom-color: var(--control); background: var(--panel); position: sticky; top: -10px; }
+.space .pipes .grid td { padding: 5px 8px; }
+.space .pipes .grid :is(th, td):first-child { width: 12%; font-family: inherit; } .space .pipes .grid :is(th, td):last-child { width: 24%; text-align: left; font-family: var(--font); }
+.space .pipes .grid th:first-child { font-family: var(--font); }
+.space .pipes td.good { color: var(--fine-text); } .pipes td.care { color: var(--pipe-care); } .pipes td.alert { color: var(--alert-text); }
+.mapkey.row.pipekeys { right: auto; left: 12px; }
+.mapkey.row .newline.ok { border-top: 3px solid var(--accent); } .mapkey.row .newline.care { border-top: 3px solid var(--pipe-care); } .mapkey.row .newline.bad { border-top: 3px solid var(--red-line); }
+.mapkey .soft { color: var(--muted); }
+.diagram .ground { stroke: var(--text-menu); stroke-width: 1.4; }
+.diagram .shaft { fill: var(--street); stroke: var(--muted); stroke-width: 0.8; }
+.diagram text.shaftname { font: 700 9px var(--font); fill: var(--text); }
+.diagram path.bore { fill: color-mix(in srgb, var(--accent) 25%, transparent); stroke: var(--accent); stroke-width: 1; }
+.diagram .water { stroke: var(--select); stroke-width: 1.4; }
+.diagram circle.existing { fill: var(--existing); }
+.diagram text.existingname { fill: var(--existing-text); }
+.diagram .invert { fill: color-mix(in srgb, var(--accent) 30%, transparent); stroke: var(--accent); stroke-width: 1.6; cursor: ns-resize; touch-action: none; }
+.diagram .invert.given { fill: var(--accent); }
+.diagram text.pipekey { fill: var(--accent); } .diagram text.waterkey { fill: var(--select); }
