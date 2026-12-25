@@ -20,6 +20,8 @@ pub struct Reader {
     section: String,
     /// açık blok tanımı: ad (yoksa içerik ulaşılamaz), taban, ilk nesne
     block: Option<(Option<String>, [f64; 2], u32)>,
+    /// açık blok dinamik
+    dynamic: bool,
     /// ENTITIES bölümündeki kayıt sırası
     index: u32,
     /// VERTEX'leri beklenen POLYLINE
@@ -114,6 +116,7 @@ impl Reader {
             ("BLOCKS", "BLOCK") => {
                 self.close_block();
                 let name = r.s(2).or(r.s(3)).map(|n| trim(n).to_uppercase());
+                self.dynamic = r.has(extra::DYNAMIC);
                 self.block = Some((name, [r.d(10), r.d(20)], self.doc.block_entities.len() as u32));
             }
             ("BLOCKS", "ENDBLK") => self.close_block(),
@@ -281,7 +284,7 @@ impl Reader {
         self.close_poly();
         if let Some((Some(name), base, start)) = self.block.take() {
             let end = self.doc.block_entities.len() as u32;
-            self.doc.set_block(Block { name, base, entities: start..end });
+            self.doc.set_block(Block { dynamic: self.dynamic, ..Block::new(name, base, start..end) });
         }
     }
 
@@ -325,9 +328,10 @@ impl Reader {
             self.poly = Some(Poly { in_block, common, source, ints, elevation: r.d(30), vflags: vec![], faces: vec![], own: Own::of(r) });
             return;
         }
-        let text = matches!(kind, Kind::Text | Kind::Attrib | Kind::MText);
+        let text = matches!(kind, Kind::Text | Kind::Attrib | Kind::MText | Kind::Attdef);
         let style = r.name(7).or(r.name(extra::STYLE)).filter(|s| text && !s.is_empty()).map_or(NameId::NONE, |s| self.doc.intern(s));
-        let tag = if kind == Kind::Attrib { r.name(2) } else { r.name(extra::TAG) }.map(|s| self.doc.intern(s));
+        let tag =
+            if kind == Kind::Attrib { r.name(2) } else { r.name(extra::TAG).filter(|_| kind != Kind::Attdef) }.map(|s| self.doc.intern(s));
         let t = table(&mut self.doc, in_block);
         geometry(kind, r, t, style);
         let id = t.finish(kind, &common, source);
@@ -479,15 +483,23 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
             doubles(t, &[10, 20, 30, 11, 21, 31, 12, 22, 32, 13, 23, 33]);
             t.push_i(r.int(70));
         }
-        Kind::Text | Kind::Attrib => {
+        Kind::Text | Kind::Attrib | Kind::Attdef => {
             doubles(t, &[10, 20, 30]);
             t.push_fs(&[r.d_or(40, 1.0), r.d(50), r.d_or(41, 1.0), r.d(51), r.d(11), r.d(21)]);
             t.push_i(r.int(72));
-            t.push_i(r.int(if kind == Kind::Attrib { 74 } else { 73 }));
+            t.push_i(r.int(if kind == Kind::Attrib || kind == Kind::Attdef && r.has(74) { 74 } else { 73 }));
             t.push_i(r.has(11) as i32);
             t.push_i(style.0 as i32);
-            t.push_i(r.int(73));
+            t.push_i(r.int(if kind == Kind::Attdef && r.has(74) { 74 } else { 73 }));
+            let flags = if kind == Kind::Text { r.int(extra::ATTRIB_FLAGS) } else { r.int(70) };
+            if flags != 0 || kind == Kind::Attdef {
+                t.push_i(flags);
+            }
             t.push_str(Some(&[r.s(1).unwrap_or("")]));
+            if kind == Kind::Attdef {
+                t.push_str(Some(&[r.name(2).unwrap_or("")]));
+                t.push_str(Some(&[r.s(3).unwrap_or("")]));
+            }
         }
         Kind::MText => {
             doubles(t, &[10, 20, 30]);

@@ -94,7 +94,8 @@ pub struct LineTypeRecord {
 }
 
 /// Yazı stili (STYLE tablosu).
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(default)]
 pub struct TextStyle {
     pub name: String,
     pub font: String,
@@ -116,6 +117,15 @@ pub struct Block {
     pub base: [f64; 2],
     /// [`Document::block_entities`] içindeki aralık
     pub entities: Range<u32>,
+    /// dinamik blok: görünümü okunur, parametreleri okunmaz
+    pub dynamic: bool,
+    /// silinmiş ya da geri alınmış tanım; sıralar değişmesin diye tabloda kalır
+    pub gone: bool,
+}
+impl Block {
+    pub fn new(name: String, base: [f64; 2], entities: Range<u32>) -> Block {
+        Block { name, base, entities, dynamic: false, gone: false }
+    }
 }
 
 /// Nesne türü. Yorumlar [`EntRef::f`] / [`EntRef::ints`] / [`EntRef::str`] düzenidir.
@@ -141,10 +151,11 @@ pub enum Kind {
     /// f: 4×(x,y,z), köşe sırası 1-2-4-3
     Solid,
     Trace,
-    /// f: x,y,z,yükseklik,açı°,genişlik çarpanı,eğim°,x2,y2; i: yatay, düşey, 2. nokta var, stil, DXF 73; s: yazı
+    /// f: x,y,z,yükseklik,açı°,genişlik çarpanı,eğim°,x2,y2; i: yatay, düşey, 2. nokta var, stil, DXF 73; s: yazı.
+    /// Bloğa bağlı öznitelikte i'nin altıncısı bayraktır ([`ATTRIB_HIDDEN`])
     Text,
     Attrib,
-    /// f: x,y,z,yükseklik,açı°,sarma genişliği,satır aralığı,yön x,yön y; i: bağlantı 1–9, yön var, stil; s: ham yazı
+    /// f: x,y,z,yükseklik,açı°,sarma genişliği,satır aralığı,yön x,yön y, varsa sütun sayısı ve arası; i: bağlantı 1–9, yön var, stil; s: ham yazı
     MText,
     /// f: x,y,z,sx,sy,sz,açı°,sütun aralığı,satır aralığı; i: sütun, satır; s: blok adı
     Insert,
@@ -163,7 +174,12 @@ pub enum Kind {
     Hatch,
     /// yardımcı çizgi; f: x,y,z ve doğrultu xyz; i: iki yöne de sonsuz (XLINE), yoksa ışın (RAY). Paftaya basılmaz.
     Ray,
+    /// Öznitelik tanımı. f ve i [`Kind::Text`] gibi, i'nin altıncısı bayrak; s: varsayılan değer, etiket, soru. Çizilmez.
+    Attdef,
 }
+
+/// Öznitelik görünmez.
+pub const ATTRIB_HIDDEN: i32 = 1;
 
 impl Kind {
     pub fn from_dxf(s: &str) -> Kind {
@@ -189,6 +205,7 @@ impl Kind {
             "OLE2FRAME" => Ole2Frame,
             "HATCH" => Hatch,
             "XLINE" | "RAY" => Ray,
+            "ATTDEF" => Attdef,
             _ => Other,
         }
     }
@@ -217,6 +234,7 @@ impl Kind {
             Ole2Frame => "OLE2FRAME",
             Hatch => "HATCH",
             Ray => "RAY",
+            Attdef => "ATTDEF",
         }
     }
 }
@@ -764,8 +782,13 @@ impl Document {
             t.widths.clear();
             t.transparency.clear();
             t.data.clear();
-            for k in (0..t.len()).filter(|k| t.kind[*k] == Kind::Spline) {
-                t.i[t.i_at[k] as usize + 4] = 0;
+            for k in 0..t.len() {
+                let i = t.i_at[k] as usize;
+                match t.kind[k] {
+                    Kind::Spline => t.i[i + 4] = 0,
+                    Kind::Text | Kind::Attrib if t.i_at[k + 1] as usize > i + 5 => t.i[i + 5] = 0,
+                    _ => {}
+                }
             }
         }
     }
@@ -913,6 +936,31 @@ impl Document {
         &self.blocks
     }
     pub fn block(&self, name: &str) -> Option<&Block> {
-        self.block_index.get(&name.to_uppercase()).map(|i| &self.blocks[*i as usize])
+        self.block_id(name).map(|i| &self.blocks[i])
+    }
+    /// Yaşayan bloğun sırası.
+    pub fn block_id(&self, name: &str) -> Option<usize> {
+        self.block_index.get(&name.to_uppercase()).map(|i| *i as usize).filter(|i| !self.blocks[*i].gone)
+    }
+    /// Tanımı yerinde değiştirir; adı aynı kalır.
+    pub fn put_block(&mut self, i: usize, b: Block) {
+        self.blocks[i] = b;
+    }
+    /// İçeriği tablonun sonuna ekler; aralığını verir.
+    pub fn push_content(&mut self, list: &[crate::Entity]) -> Range<u32> {
+        std::mem::swap(&mut self.entities, &mut self.block_entities);
+        let first = u(self.entities.len());
+        list.iter().for_each(|e| {
+            self.push(e);
+        });
+        let end = u(self.entities.len());
+        std::mem::swap(&mut self.entities, &mut self.block_entities);
+        first..end
+    }
+    /// Yalnız ilk `blocks` tanım ve `entities` içerik nesnesi kalır.
+    pub fn truncate_blocks(&mut self, blocks: usize, entities: usize) {
+        self.blocks.truncate(blocks);
+        self.block_index.retain(|_, k| (*k as usize) < blocks);
+        self.block_entities.truncate(entities);
     }
 }

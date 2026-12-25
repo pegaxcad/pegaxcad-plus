@@ -25,3 +25,23 @@ fn projections_agree_with_proj() {
     println!("gidiş-dönüş en çok {worst:.4} m");
     assert!(points > 1500 && methods.len() == 14, "{points} {methods:?}");
 }
+
+/// Arazi uzunluğu: elipsoitte Karney jeodeziği, sonra Euler eğrilik yarıçapıyla `h`'ye çıkarılmış boy (`proj_ornek.py uzunluk`).
+#[test]
+fn ground_lengths_match_geodesics() {
+    let mut worst = 0f64;
+    for l in include_str!("uzunluk.txt").lines() {
+        let v: Vec<f64> = l.split(' ').map(|x| x.parse().unwrap()).collect();
+        let [epsg, e0, n0, e1, n1, h, want] = v[..] else { panic!("{l}") };
+        let c = pegax_crs::by_epsg(epsg as i32).unwrap();
+        let grid = (e1 - e0).hypot(n1 - n0);
+        let got = grid * c.ground_factor([e0, n0], [e1, n1], h).unwrap();
+        // dosyadaki koordinatlar 0,1 mm'ye yuvarlıdır
+        assert!((got - want).abs() < 2e-4 + want * 1e-8, "{l}: {got}");
+        worst = worst.max((got - want).abs() / want.max(1000.0));
+    }
+    println!("en büyük bağıl fark {worst:e}");
+    // TM30'un orta meridyeninde, elipsoit üstünde ölçek 1'dir
+    let tm = pegax_crs::by_epsg(5254).unwrap();
+    assert!((tm.ground_factor([5e5, 4.4e6], [5e5, 4.401e6], 0.0).unwrap() - 1.0).abs() < 1e-9);
+}

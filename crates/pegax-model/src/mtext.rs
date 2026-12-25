@@ -1,9 +1,10 @@
 //! TEXT / MTEXT içerik çözümü: biçim kodları, paragraflar. Şartname: `DxfParser.kt` › `parseMtext`, `cleanCommon`.
 
 use crate::color::aci;
+use crate::drawing::{Run, BOLD, ITALIC, STRIKE, UNDERLINE};
 use crate::text::unescape_unicode;
 use regex::Regex;
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 
 macro_rules! re {
     ($n:ident, $p:literal) => {
@@ -135,6 +136,112 @@ pub fn parse(src: &str) -> MText {
     }
 }
 
+/// `\f` ya da yazı stilindeki tip adından yazı ailesi. Şekil (SHX) tipleri çizilemez: yok sayılır.
+pub fn family(font: &str) -> Option<&str> {
+    let f = crate::text::trim(font);
+    let (name, file) = match f.rsplit_once('.') {
+        Some((n, e)) if ["ttf", "otf", "ttc"].iter().any(|x| e.eq_ignore_ascii_case(x)) => (n, true),
+        Some((_, e)) if e.eq_ignore_ascii_case("shx") => return None,
+        _ => (f, false),
+    };
+    let known = [
+        ("arial", "Arial"),
+        ("arialn", "Arial Narrow"),
+        ("times", "Times New Roman"),
+        ("cour", "Courier New"),
+        ("calibri", "Calibri"),
+        ("tahoma", "Tahoma"),
+        ("verdana", "Verdana"),
+        ("georgia", "Georgia"),
+        ("consola", "Consolas"),
+        ("segoeui", "Segoe UI"),
+    ];
+    if let Some(k) = known.iter().find(|k| file && k.0.eq_ignore_ascii_case(name)) {
+        return Some(k.1);
+    }
+    // uzantısız AutoCAD şekil adları
+    let shape = ["", "txt", "simplex", "romans", "romand", "romanc", "isocp", "monotxt"].iter().any(|k| k.eq_ignore_ascii_case(name));
+    (!shape && !name.contains(['"', ';', '\\'])).then_some(name)
+}
+
+/// Satır içi biçimler (kalın, italik, altı ve üstü çizili, renk) ve ilk yazı tipi. `text`: [`parse`] ile temizlenmiş yazı;
+/// karakterler onunla birebir eşleşmezse biçim verilmez.
+pub fn runs(raw: &str, text: &str) -> (Option<Vec<Run>>, Option<Arc<str>>) {
+    if !raw.contains('\\') {
+        return (None, None);
+    }
+    let src = clean_common(raw);
+    let mut out: Vec<(char, u8, i32)> = vec![];
+    let mut font = None;
+    let (mut style, mut color) = (0u8, 0i32);
+    let mut stack = vec![];
+    let mut rest = src.as_str();
+    while let Some(ch) = rest.chars().next() {
+        rest = &rest[ch.len_utf8()..];
+        match ch {
+            '{' => stack.push((style, color)),
+            '}' => (style, color) = stack.pop().unwrap_or((style, color)),
+            '\t' => out.extend([(' ', style, color); 2]),
+            '\\' => {
+                let Some(k) = rest.chars().next() else { break };
+                rest = &rest[k.len_utf8()..];
+                let mut value = || {
+                    let (v, r) = rest.split_once(';').unwrap_or((rest, ""));
+                    rest = r;
+                    v
+                };
+                match k {
+                    'P' => out.push(('\n', style, color)),
+                    '~' => out.push((' ', style, color)),
+                    '\\' | '{' | '}' => out.push((k, style, color)),
+                    'L' => style |= UNDERLINE,
+                    'l' => style &= !UNDERLINE,
+                    'K' => style |= STRIKE,
+                    'k' => style &= !STRIKE,
+                    'O' | 'o' | 'N' | 'n' => {}
+                    'f' | 'F' => {
+                        let mut parts = value().split('|');
+                        if let (None, Some(f)) = (&font, parts.next().and_then(family)) {
+                            font = Some(Arc::from(f));
+                        }
+                        for p in parts {
+                            match p {
+                                "b1" => style |= BOLD,
+                                "b0" => style &= !BOLD,
+                                "i1" => style |= ITALIC,
+                                "i0" => style &= !ITALIC,
+                                _ => {}
+                            }
+                        }
+                    }
+                    'C' => color = value().parse().ok().filter(|c| (1..=255).contains(c)).map_or(0, aci),
+                    'c' => color = value().parse().ok().map_or(0, |c: i32| crate::color::true_color(c.swap_bytes() >> 8 & 0xFF_FFFF)),
+                    'S' => out.extend(value().replacen(['^', '#'], "/", 1).chars().map(|c| (c, style, color))),
+                    'H' | 'W' | 'Q' | 'T' | 'A' | 'p' => {
+                        value();
+                    }
+                    _ => out.extend([('\\', style, color), (k, style, color)]),
+                }
+            }
+            c => out.push((c, style, color)),
+        }
+    }
+    // temizlik baştaki boşlukları bırakır, sondakileri atar
+    let n = text.chars().count();
+    if out.len() < n || !text.chars().zip(&out).all(|(a, b)| a == b.0) {
+        return (None, font);
+    }
+    let (mut at, mut last, mut list) = (0u32, (0, 0), vec![]);
+    for (c, s, k) in &out[..n] {
+        if (*s, *k) != last {
+            last = (*s, *k);
+            list.push(Run { at, style: *s, color: *k });
+        }
+        at += c.len_utf16() as u32;
+    }
+    ((!list.is_empty()).then_some(list), font)
+}
+
 struct ParaStates {
     h: Vec<f64>,
     c: Vec<i32>,
@@ -240,6 +347,22 @@ mod tests {
         assert_eq!(m.colors, Some(vec![0, 0]));
         assert!(!m.serif);
         assert_eq!(m.first, None);
+    }
+
+    #[test]
+    fn inline_runs_follow_the_clean_text() {
+        let raw = r"\pql;{\fArial|b1|i0;Ada} 12\P{\C1;kır{\Lmızı}} \{x\}";
+        let text = parse(raw).text;
+        assert_eq!(text, "Ada 12\nkırmızı {x}");
+        let (runs, font) = runs(raw, &text);
+        let red = aci(1);
+        let want = [(0, BOLD, 0), (3, 0, 0), (7, 0, red), (10, UNDERLINE, red), (14, 0, 0)];
+        assert_eq!(runs.unwrap(), want.map(|(at, style, color)| Run { at, style, color }));
+        assert_eq!(font.as_deref(), Some("Arial"));
+        assert_eq!(
+            (family("arial.ttf"), family("romans.shx"), family("txt"), family("Tahoma")),
+            (Some("Arial"), None, None, Some("Tahoma"))
+        );
     }
 
     #[test]

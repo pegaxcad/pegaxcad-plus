@@ -1,4 +1,4 @@
-import { layout, type Layout, type Measurer } from "../drawing/textLayout";
+import { layout, type Layout, type Line, type Measurer } from "../drawing/textLayout";
 import type { View } from "../drawing/view";
 import { TEXT_ATTRIBUTES, TEXT_GEOMETRY, type Drawing } from "../drawing/wire";
 import { theme } from "../ui/theme";
@@ -10,12 +10,15 @@ const MIN_PX = 3;
 /** Kare başına üst sınır: çok yazılı çizimde kaydırma akıcı kalır. */
 const MAX_PER_FRAME = 15_000;
 const FONT_PX = 100;
-const font = (serif: boolean) => `${FONT_PX}px ${serif ? '"Times New Roman", serif' : theme("font")}`;
+const font = (serif: boolean, name = "") => `${FONT_PX}px ${name ? `"${name}", ` : ""}${serif ? '"Times New Roman", serif' : theme("font")}`;
+/** Kalın harfin çevresi çizilir, italik eğilir: genişlik değişmez, paftadaki gibidir (`pegax_plot::plan`). */
+const WEIGHT = 0.04;
+const SLANT = 0.2;
 
 /** Yazının ekranda ne olduğu: nokta numarası, kot etiketi, öteki. */
 const enum Tag { Plain, Number, Height }
-interface Part { drawing: Drawing | null; cache: Map<number, Layout>; hidden: Set<number>; tags: Uint8Array | null }
-const part = (drawing: Drawing | null): Part => ({ drawing, cache: new Map(), hidden: new Set(), tags: null });
+interface Part { fonts: Map<number, string>; drawing: Drawing | null; cache: Map<number, Layout>; hidden: Set<number>; tags: Uint8Array | null }
+const part = (drawing: Drawing | null): Part => ({ fonts: new Map(), drawing, cache: new Map(), hidden: new Set(), tags: null });
 const level = (d: Drawing, i: number) => d.texts.attributes[i * TEXT_ATTRIBUTES + 8];
 
 /** Yazılar, çizgi tuvalinin üstündeki saydam 2B tuvale çizilir. Yerleşim ilk görünüşte hesaplanıp saklanır. */
@@ -134,26 +137,60 @@ export class TextPainter {
       const reach = Math.max(h * n * 2 * Math.max(1, g[q + 4]), g[q + 6], g[q + 8]) * k;
       if (x + reach < left || y + reach < top || x - reach > left + width || y - reach > top + height) continue;
       let l = cache.get(i);
-      if (!l) cache.set(i, (l = layout(d.texts, i, this.measurer)));
+      const serif = (a[i * TEXT_ATTRIBUTES + 4] & 2) !== 0;
+      const no = a[i * TEXT_ATTRIBUTES + 11];
+      let name = no < 0 ? "" : q0.fonts.get(no);
+      if (name === undefined) q0.fonts.set(no, (name = d.texts.string(no)));
+      const face = font(serif, name);
+      if (!l) cache.set(i, (l = layout(d.texts, i, name ? { ...this.measurer, width: (s) => ((ctx.font = face), ctx.measureText(s).width / FONT_PX) } : this.measurer)));
       budget--;
       const r = (g[q + 3] * Math.PI) / 180 - v.turn;
       const [c, s] = [Math.cos(r), Math.sin(r)];
       const shear = Math.tan((g[q + 5] * Math.PI) / 180);
-      const serif = (a[i * TEXT_ATTRIBUTES + 4] & 2) !== 0;
-      ctx.font = font(serif);
+      ctx.font = face;
+      const [run, runs] = [a[i * TEXT_ATTRIBUTES + 9], a[i * TEXT_ATTRIBUTES + 10]];
       ctx.globalAlpha = p.outdated ? OUTDATED : !tint && pane.faded?.[layer] ? ASIDE : !tint && p.locked[layer] ? p.fade : 1;
       for (const line of l.lines) {
         const e = (line.em * k) / FONT_PX;
         const [sx, px, py] = [e * l.scaleX, x + (line.x * c - line.y * s) * k, y - (line.x * s + line.y * c) * k];
         // sütunlar: yazı x ekseni, yazı y ekseni (aşağı) + eğim
         ctx.setTransform(sx * c, -sx * s, e * (s - shear * c), e * (c + shear * s), px, py);
-        ctx.fillStyle = tint || css(line.color || a[i * TEXT_ATTRIBUTES + 1]);
-        ctx.fillText(line.text, 0, 0);
+        const color = line.color || a[i * TEXT_ATTRIBUTES + 1];
+        if (!runs) {
+          ctx.fillStyle = tint || css(color);
+          ctx.fillText(line.text, 0, 0);
+          continue;
+        }
+        for (const q of pieces(d.texts.runs.subarray(run * 3, (run + runs) * 3), line)) {
+          const along = ctx.measureText(line.text.slice(0, q.from)).width;
+          const lean = shear + (q.style & 2 ? SLANT : 0);
+          ctx.setTransform(sx * c, -sx * s, e * (s - lean * c), e * (c + lean * s), px, py);
+          ctx.fillStyle = ctx.strokeStyle = tint || css(q.color || color);
+          const part = line.text.slice(q.from, q.to);
+          ctx.fillText(part, along, 0);
+          ctx.lineWidth = WEIGHT * FONT_PX;
+          if (q.style & 1) ctx.strokeText(part, along, 0);
+          const width = ctx.measureText(part).width;
+          if (q.style & 4) ctx.fillRect(along, 0.095 * FONT_PX, width, 0.05 * FONT_PX);
+          if (q.style & 8) ctx.fillRect(along, -0.275 * FONT_PX, width, 0.05 * FONT_PX);
+        }
       }
     }
     ctx.globalAlpha = 1;
     return budget;
   }
+}
+
+/** Satırın aynı biçimdeki parçaları. */
+function pieces(runs: Int32Array, line: Line) {
+  const out = [{ from: 0, to: line.text.length, style: 0, color: 0 }];
+  for (let k = 0; k < runs.length; k += 3) {
+    const from = Math.max(runs[k] - line.at, 0);
+    if (from >= line.text.length) break;
+    out[out.length - 1].to = from;
+    out.push({ from, to: line.text.length, style: runs[k + 1], color: runs[k + 2] });
+  }
+  return out.filter((p) => p.to > p.from);
 }
 
 export const css = (argb: number) => `#${(argb & 0xffffff).toString(16).padStart(6, "0")}`;

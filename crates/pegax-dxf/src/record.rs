@@ -21,6 +21,10 @@ pub mod extra {
     pub const CONTROL_Z: i32 = 100_030;
     pub const FIT_Z: i32 = 100_031;
     pub const WIDTH: i32 = 100_043;
+    /// Öznitelik bayrakları (1 görünmez).
+    pub const ATTRIB_FLAGS: i32 = 100_070;
+    /// BLOCK kaydında: dinamik bloktur.
+    pub const DYNAMIC: i32 = 100_050;
     /// Kullanıcı alanı, `ad=değer`; nesne başına birden çok olur.
     pub const DATA: i32 = 101_000;
 }

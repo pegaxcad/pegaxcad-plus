@@ -9,7 +9,7 @@ use pegax_geom::math::{atan2, cos, hypot, sin, to_degrees, to_radians};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-const WGS84: (f64, f64) = (6378137.0, 298.257223563);
+pub(crate) const WGS84: (f64, f64) = (6378137.0, 298.257223563);
 static DATA: &[u8] = include_bytes!("../../../kaynak/data/crslib.bin");
 
 /// WGS84'e yedi parametreli dönüşüm: ötelemeler m, dönüklükler yay saniyesi, ölçek ppm.
@@ -121,6 +121,10 @@ impl Def {
             None => [lat, lon],
             Some(h) => from_xyz(h.forward(to_xyz(lat, lon, (self.a, self.rf))), WGS84),
         }
+    }
+    /// (doğu, kuzey) → kendi datumunda enlem, boylam (derece)
+    pub(crate) fn local(&self, e: f64, n: f64) -> [f64; 2] {
+        self.projection().inverse(e, n).map(to_degrees)
     }
     fn shift(&self) -> Option<&Helmert> {
         self.helmert.as_ref().filter(|h| h.t != [0.0; 3] || h.r != [0.0; 3] || h.ds != 0.0)

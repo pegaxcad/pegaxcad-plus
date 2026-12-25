@@ -187,6 +187,8 @@ pub struct Ent {
     pub vflags: i32,
     /// BLOCK adı
     pub name: String,
+    /// öznitelik tanımının sorusu
+    pub prompt: String,
     pub hatch: Option<Box<HatchData>>,
     pub ole: Vec<u8>,
 }
@@ -261,6 +263,8 @@ pub struct BlockHeader {
     pub base: [f64; 3],
     pub xref: bool,
     pub anonymous: bool,
+    /// uzantı sözlüğü
+    pub xdic: u64,
 }
 
 /// Sözlük: ad → nesne tutamacı.
@@ -330,6 +334,8 @@ pub struct Object<'a> {
     start: u64,
     /// son okunan nesnenin genişletilmiş verisi
     xdata: Vec<(u64, Xdata)>,
+    /// son okunan kaydın uzantı sözlüğü
+    xdic: u64,
 }
 
 impl<'a> Object<'a> {
@@ -347,7 +353,7 @@ impl<'a> Object<'a> {
             o.bs()?
         };
         let Some(kind) = Type::new(kind, f) else { return Ok(None) };
-        let mut ob = Object { kind, version: f.version, cs: &f.charset, hs: o.clone(), o, tx: None, start, xdata: vec![] };
+        let mut ob = Object { kind, version: f.version, cs: &f.charset, hs: o.clone(), o, tx: None, start, xdata: vec![], xdic: 0 };
         if f.version >= Version::R2010 {
             // sırasıyla veri, metin ve tutamaç akışları; sağlama dışarıda
             ob.hs.pos = ((len as u64 - 2) * 8).checked_sub(handle_bits).ok_or(Bad("tutamaç akışı"))?;
@@ -495,7 +501,7 @@ impl<'a> Object<'a> {
             self.hs.pos = self.start + self.o.rlu()?;
         }
         self.hs.handle(h)?; // sahip
-        self.reactors()?;
+        self.xdic = self.reactors()?;
         Ok(h)
     }
 
@@ -701,7 +707,7 @@ impl<'a> Object<'a> {
         if self.since(Version::R2004) && !xref && !overlay {
             self.o.bl()?; // nesne sayısı
         }
-        Ok(Record::Block(BlockHeader { name, base: self.o.p3bd()?, xref: xref || overlay, anonymous }))
+        Ok(Record::Block(BlockHeader { name, base: self.o.p3bd()?, xref: xref || overlay, anonymous, xdic: self.xdic }))
     }
 
     fn dictionary(&mut self) -> Res<Record> {
@@ -747,6 +753,7 @@ impl<'a> Object<'a> {
             v: [0.0; 4],
             vflags: 0,
             name: String::new(),
+            prompt: String::new(),
             hatch: None,
             ole: vec![],
         };
@@ -1026,6 +1033,9 @@ impl<'a> Object<'a> {
                 e.name = self.tv()?; // etiket
                 self.o.bs()?;
                 e.flags = self.o.rc()? as i32; // 1: görünmez
+                if self.kind == Type::Attdef {
+                    e.prompt = self.prompt().unwrap_or_default();
+                }
             }
         }
         e.fs(&[(10, ins[0]), (20, ins[1])]);
@@ -1045,6 +1055,17 @@ impl<'a> Object<'a> {
         e.codes.push((1, V::S(text)));
         e.style = self.hs.handle(0).unwrap_or(0);
         Ok(())
+    }
+
+    /// Öznitelik tanımının sorusu.
+    fn prompt(&mut self) -> Res<String> {
+        if self.since(Version::R2007) {
+            self.o.bit()?; // yeri kilitli
+        }
+        if self.since(Version::R2010) {
+            self.o.rc()?;
+        }
+        self.tv()
     }
 
     fn mtext(&mut self, e: &mut Ent) -> Res<()> {

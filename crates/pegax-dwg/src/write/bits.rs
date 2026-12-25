@@ -122,7 +122,13 @@ impl BitWriter {
         self.bit(true);
     }
     pub fn tv(&mut self, s: &str) {
-        let b = encode_1254(s);
+        self.bytes_of(&encode_1254(s));
+    }
+    /// Sekmeleri koruyan yazı (hakem boşluğa çevirir).
+    pub fn tabbed(&mut self, s: &str) {
+        self.bytes_of(&s.split('\t').map(encode_1254).collect::<Vec<_>>().join(&b'\t'));
+    }
+    fn bytes_of(&mut self, b: &[u8]) {
         let n = b.len().min(MAX_TEXT);
         self.bs(n as i32);
         self.raw(&b[..n]);

@@ -104,6 +104,11 @@ impl Tables {
         }
     }
 
+    /// Blok kaydının uzantı sözlüğünde dinamik blok tanımı var.
+    fn is_dynamic(&self, h: u64) -> bool {
+        self.blocks.get(h).and_then(|b| self.dicts.get(&b.xdic)).is_some_and(|d| d.find("ACAD_ENHANCEDBLOCK").is_some())
+    }
+
     /// `app` uygulamasının genişletilmiş verisi.
     fn xdata<'x>(&'x self, list: &'x [(u64, Xdata)], app: &'x str) -> impl Iterator<Item = &'x Xdata> {
         list.iter().filter(move |x| self.apps.get(&x.0).is_some_and(|n| n.eq_ignore_ascii_case(app))).map(|x| &x.1)
@@ -169,7 +174,8 @@ fn index(f: &File, full: bool) -> (Tables, Index) {
             Err(_) => continue,
         }
         match o.kind {
-            Type::End | Type::Attdef => {}
+            Type::End => {}
+            Type::Attdef if !full => {}
             Type::Ray | Type::XLine if !full => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
             Type::Unread => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
             Type::Block => {
@@ -326,6 +332,9 @@ impl<S: Sink> Writer<'_, S> {
             let name = self.t.block_name(h);
             self.s(2, &name);
             self.ds(&[(10, base[0]), (20, base[1])]);
+            if self.t.is_dynamic(h) {
+                self.out.extra(extra::DYNAMIC, "");
+            }
             for k in self.children(h) {
                 if let Some(e) = self.decode(k) {
                     self.entity(&e);
@@ -414,7 +423,7 @@ impl<S: Sink> Writer<'_, S> {
         self.out.g(0, kind);
         self.layer(c);
         self.color(c);
-        if c.lineweight >= 0 {
+        if c.lineweight >= 0 || c.lineweight < -1 && self.out.full() {
             self.i(370, c.lineweight);
         }
         match c.lt_flag {
@@ -501,6 +510,15 @@ impl<S: Sink> Writer<'_, S> {
                     self.out.g(7, &s.name);
                 }
             }
+            Type::Attdef if self.out.full() => {
+                self.plain("ATTDEF", e);
+                self.s(2, &e.name);
+                self.s(3, &e.prompt);
+                self.i(70, e.flags);
+                if let Some(s) = self.t.styles.get(e.style) {
+                    self.out.g(7, &s.name);
+                }
+            }
             Type::Ole2Frame => {
                 if !e.ole.is_empty() {
                     crate::ole::write(&e.ole, self.out, self.t.layer_name(e.c.layer));
@@ -546,12 +564,16 @@ impl<S: Sink> Writer<'_, S> {
             if self.ix.entries[k].kind != Type::Attrib {
                 continue;
             }
-            let Some(a) = self.decode(k).filter(|a| a.flags & 1 == 0) else { continue };
+            // görünmez özniteliği hakem atar; belgede gizli durur ve kaydedilir
+            let Some(a) = self.decode(k).filter(|a| a.flags & 1 == 0 || self.out.full()) else { continue };
             self.s(0, "TEXT");
             self.layer(&a.c);
             self.color(&a.c);
             self.codes(&a);
             self.out.extra(extra::TAG, &a.name.replace(['\r', '\n'], " "));
+            if a.flags != 0 {
+                self.out.extra(extra::ATTRIB_FLAGS, &a.flags.to_string());
+            }
             if let Some(s) = self.t.styles.get(a.style) {
                 self.out.extra(extra::STYLE, &s.name);
             }

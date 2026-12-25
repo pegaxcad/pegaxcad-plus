@@ -5,7 +5,12 @@ use crate::pdf::{turn, Label, Page, Pdf, P};
 use crate::sheet::{self, Settings, Split, Words};
 use crate::text;
 use pegax_geom::math::{atan2, hypot};
+use pegax_model::drawing::{BOLD, ITALIC, STRIKE, UNDERLINE};
 use pegax_model::Drawing;
+
+/// Yazı tipinin kalını ve eğiği yoktur: kalın harfin çevresi çizilir (em payı), italik eğilir. Ekranda da böyledir.
+const WEIGHT: f64 = 0.04;
+const SLANT: f64 = 0.2;
 
 /// Çizim ve katmanlarının görünürlüğü (katman sırasıyla; eksikse görünür).
 pub struct Layered<'a> {
@@ -423,11 +428,28 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
         let lean = lean.0 / lean.1;
         for q in lines {
             let (x, y) = (q.x * v.k, q.y * v.k);
-            let color = if q.color != 0 { q.color } else { t.color };
-            p.fade(opacity(color));
-            p.ink(paper_color(color, s.black));
-            let m = [cos * sx, sin * sx, cos * lean - sin, sin * lean + cos];
-            p.glyphs([at[0] + x * cos - y * sin, at[1] + x * sin + y * cos], m, q.em * v.k, &q.text);
+            let base = if q.color != 0 { q.color } else { t.color };
+            let em = q.em * v.k;
+            for (part, along, style, own) in text::pieces(t, &q, p.font()) {
+                let color = if own != 0 { own } else { base };
+                p.fade(opacity(color));
+                let color = paper_color(color, s.black);
+                p.ink(color);
+                let lean = lean + if style & ITALIC != 0 { SLANT } else { 0.0 };
+                let m = [cos * sx, sin * sx, cos * lean - sin, sin * lean + cos];
+                let to = |x: f64, y: f64| [at[0] + x * cos - y * sin, at[1] + x * sin + y * cos];
+                let x = x + along * em * sx;
+                if style & BOLD != 0 {
+                    p.pen(color, em * WEIGHT);
+                    p.bold(to(x, y), m, em, part);
+                } else {
+                    p.glyphs(to(x, y), m, em, part);
+                }
+                for (_, h) in [(UNDERLINE, -0.12), (STRIKE, 0.25)].iter().filter(|k| style & k.0 != 0) {
+                    p.pen(color, em * 0.05);
+                    p.line(&[to(x, y + h * em), to(x + p.font().width(part) * em * sx, y + h * em)]);
+                }
+            }
         }
     }
     p.fade(100);

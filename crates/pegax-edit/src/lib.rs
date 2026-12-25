@@ -5,6 +5,7 @@
 //! yalnız eklenenler yeniden üretilir ([`Editor::additions`]).
 
 mod area;
+mod block;
 mod bond;
 mod clean;
 mod cloud;
@@ -12,11 +13,14 @@ mod fence;
 mod grip;
 mod history;
 mod index;
+mod job;
 mod layers;
 pub mod linetypes;
 mod link;
+mod note;
 mod ops;
 mod patterns;
+mod place;
 pub mod prims;
 mod query;
 pub mod region;
@@ -27,26 +31,35 @@ mod shown;
 mod smooth;
 mod snap;
 mod stretch;
+mod table;
+mod tie;
 mod trace;
 mod track;
 mod transform;
+mod wording;
 
+pub use block::{attribute_text, valid_name as valid_block_name, AttributeRow, BlockRow};
 use bond::Flow;
 pub use bond::{Bound, Series, Spec};
 pub use history::{Done, Entry};
 use index::Index;
+pub use job::{CodeRule, DimKind, Job, Pick, Spot};
 use link::Bind;
 pub use link::{Link, Shows};
+pub use note::{AngleUnit, At, Auto, Data, DimStyle, LabelStyle, Note, Outside, Shape as NoteShape, Sign, Tables, Target, Tie, Tip};
 pub use ops::to_track;
 pub use patterns::{Fill, PATTERNS};
+pub use place::Decluttered;
 pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, Shape};
 pub use smooth::Smooth;
+pub use tie::PREFIX as NOTE_PREFIX;
 pub use track::Track;
 pub use transform::{flatten, transform};
+pub use wording::{Hit, Search};
 
 use pegax_geom::Affine;
 use pegax_model::document::FLAG_LOCKED;
-use pegax_model::{Document, Drawing, Entity, Kind, Layer, NameId};
+use pegax_model::{Block, Document, Drawing, Entity, Kind, Layer, NameId};
 use prims::{Box4, Prim};
 pub use query::{fold, Mistake, Query, Scope};
 pub use region::{Fence, FenceMode, Region};
@@ -99,6 +112,10 @@ struct Step {
     /// çizgi tiplerinin genel ölçeği
     scale: Option<(f64, f64)>,
     done: Done,
+    /// değişen kullanıcı blokları: sırası, eski ve yeni tanımı
+    blocks: Vec<(usize, Block, Block)>,
+    /// biçem tabloları
+    tables: Option<Box<(Tables, Tables)>>,
 }
 
 /// Denenen isteğin sonucu ([`Editor::attempt`]).
@@ -187,6 +204,27 @@ pub struct Changes {
     /// çizgi tiplerinin değişen genel ölçeği
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linetype_scale: Option<f64>,
+    /// eklenen ya da değişen bloklar; notların adsız blokları da buradadır
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub blocks: Vec<BlockDef>,
+    /// silinen bloklar
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub no_blocks: Vec<String>,
+    /// ölçü, işaret çizgisi, tablo ve semboller; `links` gibi sayılır
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<(u32, Note)>,
+    /// çizimin açılıştakinden ayrı biçem tabloları
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tables: Option<Tables>,
+}
+/// Blok tanımı ve içeriği.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct BlockDef {
+    pub name: String,
+    pub base: prims::P2,
+    pub entities: Vec<Entity>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub dynamic: bool,
 }
 impl Changes {
     pub fn is_empty(&self) -> bool {
@@ -197,6 +235,9 @@ impl Changes {
             && self.renamed.is_empty()
             && self.groups.is_empty()
             && self.linetype_scale.is_none()
+            && self.blocks.is_empty()
+            && self.no_blocks.is_empty()
+            && self.tables.is_none()
     }
 }
 
@@ -228,6 +269,16 @@ pub struct Editor {
     /// bağlı taramalar ve diziler; ölü üyesi olanlar geçersizdir
     fills: HashMap<u32, Bound>,
     series: Vec<Series>,
+    /// ölçü, işaret çizgisi, tablo ve semboller; silinenlerinki de durur
+    notes: HashMap<u32, Note>,
+    /// yazı stilleri `doc.styles`'ın aynısıdır
+    tables: Tables,
+    base_tables: Tables,
+    base_blocks: Vec<Block>,
+    /// çizimin dışından gelen değerler
+    outside: Outside,
+    /// yerinde düzenlenen blok
+    opened: Option<block::Opened>,
     /// yalnız deneniyor: yanıt özet olmaz
     trying: bool,
     /// nesne kilidi açılıyor
@@ -284,6 +335,12 @@ impl Editor {
             links: HashMap::new(),
             fills: HashMap::new(),
             series: vec![],
+            notes: HashMap::new(),
+            tables: Tables { texts: doc.styles.clone(), ..Default::default() },
+            base_tables: Tables { texts: doc.styles.clone(), ..Default::default() },
+            base_blocks: doc.blocks().to_vec(),
+            outside: Outside::default(),
+            opened: None,
             trying: false,
             unlocking: false,
             unfrozen: false,
@@ -362,7 +419,10 @@ impl Editor {
 
     fn locked(&self, id: u32) -> bool {
         let e = self.doc.entities.get(id as usize);
-        (e.is_locked() && !self.unlocking) || (e.is_frozen() && !self.unfrozen) || self.on_locked_layer(id)
+        (e.is_locked() && !self.unlocking)
+            || self.opened().is_some_and(|_| self.opened.as_ref().is_some_and(|o| id < o.first))
+            || (e.is_frozen() && !self.unfrozen)
+            || self.on_locked_layer(id)
     }
     /// Kendisi kilitli nesne seçilebilir (yoksa kilidi açılamaz); kilitli katmandaki seçilemez.
     fn on_locked_layer(&self, id: u32) -> bool {
@@ -391,37 +451,63 @@ impl Editor {
         self.commit_bound(removed, added, layers, Bind::Break)
     }
     /// Kaynağı değişen etiketler aynı adımda yeniden üretilir. Dönen kimlikler `added`'ınkilerdir.
-    fn commit_bound(&mut self, mut removed: Vec<u32>, added: &[Entity], layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
-        if removed.is_empty() && added.is_empty() {
+    fn commit_bound(&mut self, removed: Vec<u32>, added: &[Entity], layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
+        self.commit_flow(removed, Flow::new(self.doc.entities.len() as u32, vec![], added.to_vec()), layers, bind)
+    }
+    /// `f`: eklenecekler ve onlara verilmiş bağlar.
+    fn commit_flow(&mut self, removed: Vec<u32>, mut f: Flow, layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
+        if removed.is_empty() && f.list.is_empty() && f.defs.is_empty() {
             return Err(Fault::Nothing);
         }
         if removed.iter().any(|i| self.locked(*i)) {
             return Err(Fault::Locked);
         }
         let first = self.doc.entities.len() as u32;
-        for e in added {
+        for e in &f.list {
             if e.f.iter().any(|v| v.is_infinite()) {
                 return Err(Fault::Invalid);
             }
         }
-        if let Bind::Follow { heirs, .. } = bind {
+        let mine = f.list.len() as u32;
+        if let Bind::Follow { heirs, .. } | Bind::Renew(heirs) = bind {
             for (old, k) in heirs {
                 let root = self.origin(*old);
                 self.origins.insert(first + *k as u32, root);
             }
         }
-        let mut f = Flow { first, removed, list: added.to_vec(), links: vec![], fills: vec![], series: vec![], grown: vec![], broken: 0 };
+        f.removed = removed;
         self.follow_all(&mut f, bind)?;
+        self.label_new(&mut f, mine as usize, bind);
         for (name, color) in layers {
             self.doc.add_layer(name, *color);
         }
         self.links.extend(f.links.into_iter().map(|(k, l)| (first + k as u32, l)));
         self.fills.extend(f.fills.into_iter().map(|(k, b)| (first + k as u32, b)));
         self.series.extend(f.series);
+        self.notes.extend(f.notes.into_iter().map(|(k, n)| (first + k as u32, n)));
+        for (name, base, list) in f.blocks {
+            let entities = self.doc.push_content(&list);
+            self.doc.set_block(Block::new(name, base, entities));
+        }
         self.broken = f.broken;
         let list = f.list;
-        removed = f.removed;
+        let mut removed = f.removed;
+        removed.sort_unstable();
+        removed.dedup();
         let mut back: Vec<(usize, Layer, Layer)> = vec![];
+        let mut counts = vec![0; self.doc.layers.len()];
+        let tally = |doc: &Document, counts: &mut Vec<i32>, ids: &[u32], sign: i32| {
+            let d = shown::deleted(doc, ids.iter().map(|i| *i as usize));
+            counts.resize(doc.layers.len(), 0);
+            counts.iter_mut().zip(&d.layers).for_each(|(n, l)| *n += sign * l.count as i32);
+        };
+        let mut blocks = vec![];
+        if !f.defs.is_empty() {
+            // eskiler kendi tanımıyla sayılır ve ölçülür
+            tally(&self.doc, &mut counts, &removed, -1);
+            self.prepare();
+            blocks = f.defs.iter().map(|d| self.put_def(d)).collect();
+        }
         for e in &list {
             let id = self.doc.push(e);
             let name = e.layer.as_deref().unwrap_or("0");
@@ -442,18 +528,16 @@ impl Editor {
             self.mark(id, false);
         }
         removed.iter().for_each(|i| self.mark(*i, true));
-        let mine = first + added.len() as u32;
+        let mine = first + mine;
         let added: Vec<u32> = (first..self.doc.entities.len() as u32).collect();
-        let mut counts = vec![0; self.doc.layers.len()];
-        let mut tally = |ids: &mut dyn Iterator<Item = u32>, sign: i32| {
-            let d = shown::deleted(&self.doc, ids.map(|i| i as usize));
-            counts.iter_mut().zip(&d.layers).for_each(|(n, l)| *n += sign * l.count as i32);
-        };
-        tally(&mut removed.iter().copied(), -1);
-        tally(&mut added.iter().copied(), 1);
+        if blocks.is_empty() {
+            tally(&self.doc, &mut counts, &removed, -1);
+        }
+        tally(&self.doc, &mut counts, &added, 1);
         self.count(&counts, 1);
         self.push_step(removed, added, back);
         self.steps[self.at - 1].counts = counts;
+        self.steps[self.at - 1].blocks = blocks;
         Ok((first..mine).collect())
     }
     fn count(&mut self, delta: &[i32], sign: i32) {
@@ -462,7 +546,18 @@ impl Editor {
     }
     fn push_step(&mut self, removed: Vec<u32>, added: Vec<u32>, layers: Vec<(usize, Layer, Layer)>) {
         self.steps.truncate(self.at);
-        self.steps.push(Step { id: self.next, removed, added, layers, counts: vec![], groups: None, scale: None, done: Done::default() });
+        self.steps.push(Step {
+            id: self.next,
+            removed,
+            added,
+            layers,
+            counts: vec![],
+            groups: None,
+            scale: None,
+            done: Done::default(),
+            blocks: vec![],
+            tables: None,
+        });
         self.next += 1;
         self.at += 1;
     }
@@ -472,11 +567,18 @@ impl Editor {
         let later = self.steps.split_off(self.at);
         let (at, next, stale, layers) = (self.at, self.next, self.stale, self.doc.layers.len());
         let (series, broken) = (self.series.len(), self.broken);
+        let (blocks, content) = (self.doc.blocks().len(), self.doc.block_entities.len());
         // silinen taramanın kendisi "etkilenen tarama" değildir
         let own: BTreeSet<u32> = match &r {
             Request::Delete { ids } | Request::Explode { ids } => ids.iter().copied().collect(),
             _ => BTreeSet::new(),
         };
+        // düzenlemeyi bitirmek önceki adımları da değiştirir: denenmez
+        if matches!(&r, Request::Note { job } if matches!(**job, Job::Close { .. })) {
+            self.steps.extend(later);
+            return Err(Fault::Unsupported);
+        }
+        let opened = self.opened.clone();
         self.trying = true;
         let made = self.call(r);
         self.trying = false;
@@ -511,7 +613,9 @@ impl Editor {
         self.steps.truncate(at);
         self.steps.extend(later);
         self.doc.entities.truncate(n);
+        self.doc.truncate_blocks(blocks, content);
         self.doc.truncate_layers(layers);
+        self.notes.retain(|i, _| (*i as usize) < n);
         self.counts.truncate(layers);
         self.index.truncate(n);
         self.differ.retain(|i| (*i as usize) < n);
@@ -519,7 +623,7 @@ impl Editor {
         self.fills.retain(|i, _| (*i as usize) < n);
         self.origins.retain(|i, _| (*i as usize) < n);
         self.series.truncate(series);
-        (self.next, self.stale, self.broken) = (next, stale, broken);
+        (self.next, self.stale, self.broken, self.opened) = (next, stale, broken, opened);
         out
     }
     pub fn undo(&mut self) -> bool {
@@ -548,6 +652,14 @@ impl Editor {
         if let Some((old, new)) = s.scale {
             self.doc.linetype_scale = if back { old } else { new };
             self.stale = true;
+        }
+        if back {
+            s.blocks.into_iter().rev().for_each(|(k, old, _)| self.doc.put_block(k, old));
+        } else {
+            s.blocks.into_iter().for_each(|(k, _, new)| self.doc.put_block(k, new));
+        }
+        if let Some(t) = s.tables {
+            self.put_tables(if back { t.0 } else { t.1 });
         }
     }
 
@@ -774,11 +886,24 @@ impl Editor {
         let added: Vec<u32> = (self.base..t.len() as u32).filter(|i| !deleted(i)).collect();
         // kaydedilince eklenenler baştan numaralanır
         let place = |i: u32| if i < self.base { Some(i) } else { added.binary_search(&i).ok().map(|k| self.base + k as u32) };
-        let links =
-            self.links().into_iter().filter_map(|(id, l)| Some((place(id)? - self.base, Link { source: place(l.source)?, ..l.clone() })));
+        let links = self.links().into_iter().filter_map(|(id, l)| {
+            Some((place(id)? - self.base, Link { source: place(l.source)?, name: l.name.and_then(place), ..l.clone() }))
+        });
         let renamed = self.base_layers.iter().zip(&self.doc.layers).filter(|(b, l)| b.name != l.name);
         let groups = self.groups().into_iter().map(|g| Group { name: g.name, ids: g.ids.into_iter().filter_map(place).collect() });
+        let notes = self.notes().into_iter().filter_map(|(id, n)| {
+            let mut n = n.clone();
+            n.ties.iter_mut().for_each(|t| *t = t.and_then(|t| Some(note::Tie { source: place(t.source)?, ..t })));
+            n.uses = n.uses.iter().filter_map(|i| place(*i)).collect();
+            Some((place(id)?.checked_sub(self.base)?, n))
+        });
+        let notes: Vec<(u32, Note)> = notes.collect();
+        let (blocks, no_blocks) = self.changed_blocks();
         Changes {
+            notes,
+            blocks,
+            no_blocks,
+            tables: Some(&self.tables).filter(|t| **t != self.base_tables).cloned(),
             groups: groups.collect(),
             fills: self
                 .fills()
@@ -823,18 +948,31 @@ impl Editor {
         // çizimin kendi kilidi de silmeyi durdurmaz: fark, kilit açıkken yapılmış olabilir
         let locks: Vec<bool> = self.doc.layers.iter_mut().map(|l| std::mem::take(&mut l.locked)).collect();
         let first = self.doc.entities.len() as u32;
+        self.restore_blocks(c);
+        if let Some(t) = &c.tables {
+            self.put_tables(t.clone());
+        }
         let _ = self.commit(removed, &c.added);
         // başka dosyada, dosyanın kendi nesnesine bağ tutmaz: etiket düz yazı kalır
         for (label, l) in &c.links {
             let source = if l.source >= first || same { l.source } else { continue };
             if first + label < self.doc.entities.len() as u32 && self.alive(source) {
-                self.links.insert(first + label, l.clone());
+                let name = l.name.filter(|n| (*n >= first || same) && self.alive(*n));
+                self.links.insert(first + label, Link { name, ..l.clone() });
             }
         }
         let known = |e: &Editor, i: u32| (i >= first || same) && e.alive(i);
         for (id, b) in &c.fills {
             if known(self, first + id) && b.sources.iter().all(|i| known(self, *i)) {
                 self.fills.insert(first + id, b.clone());
+            }
+        }
+        for (id, n) in &c.notes {
+            if known(self, first + id) {
+                let mut n = n.clone();
+                n.ties.iter_mut().for_each(|t| *t = t.filter(|t| known(self, t.source)));
+                n.uses.retain(|i| known(self, *i));
+                self.notes.insert(first + id, n);
             }
         }
         for s in &c.series {
@@ -880,6 +1018,8 @@ impl Editor {
             groups: None,
             scale: None,
             done: Done::default(),
+            blocks: vec![],
+            tables: None,
         }];
         self.at = 1;
         if c.is_empty() {

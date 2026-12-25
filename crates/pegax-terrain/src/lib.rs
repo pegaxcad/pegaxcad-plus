@@ -992,6 +992,9 @@ fn labels(t: &Tin, contours: &[Contour]) -> Vec<TextItem> {
             para_height: None,
             para_color: None,
             serif: false,
+            runs: None,
+            font: None,
+            columns: None,
             source: -1,
             level: 0,
         })

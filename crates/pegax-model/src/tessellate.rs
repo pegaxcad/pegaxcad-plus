@@ -1,7 +1,7 @@
 //! Belge → ekran verisi. Şartname: `DxfParser.kt` › `Parser.emit` ve yardımcıları.
 
 use crate::color::{aci, true_color, WHITE};
-use crate::document::{Document, EntRef, EntityTable, Kind, LineType, NameId, BY_BLOCK};
+use crate::document::{Document, EntRef, EntityTable, Kind, LineType, NameId, ATTRIB_HIDDEN, BY_BLOCK};
 use crate::drawing::*;
 use crate::mtext;
 use crate::text::trim;
@@ -12,6 +12,7 @@ use pegax_geom::triangulate::ear_clip;
 use pegax_geom::Affine;
 use std::collections::{HashMap, HashSet};
 use std::f64::consts::PI;
+use std::sync::Arc;
 
 #[derive(Clone, Copy, Debug)]
 pub struct Options {
@@ -157,6 +158,8 @@ struct Tess<'a> {
     source: i32,
     /// en dıştaki nesnenin çizim sırası; blok içeriği yerleşiminkini alır
     level: i32,
+    /// ad sırasına göre yazı stilinin tipi
+    fonts: Vec<Option<Arc<str>>>,
     curves: Vec<Curve>,
     /// çizilecek yolun parçalarının eğrisi: (ilk parça, eğri) sıralı; `path` bitince boşalır
     of_curve: Vec<(usize, i32)>,
@@ -218,6 +221,7 @@ impl<'a> Tess<'a> {
             group: -1,
             source: -1,
             level: 0,
+            fonts: fonts(doc),
             curves: vec![],
             of_curve: vec![],
             dash_segs: 0,
@@ -419,8 +423,18 @@ impl<'a> Tess<'a> {
                 self.grow(x, y);
                 self.counted(st);
             }
-            Kind::Text | Kind::Attrib => self.text(f, ints, e.str(0).unwrap_or(""), &tfo, st),
-            Kind::MText => self.mtext(f, ints, e.str(0).unwrap_or(""), &tfo, st),
+            // görünmez öznitelik
+            Kind::Text | Kind::Attrib if ints.get(5).is_some_and(|v| v & ATTRIB_HIDDEN != 0) => {}
+            Kind::Text | Kind::Attrib => {
+                let n = self.texts.len();
+                self.text(f, ints, e.str(0).unwrap_or(""), &tfo, st);
+                self.font(n, ints[3]);
+            }
+            Kind::MText => {
+                let n = self.texts.len();
+                self.mtext(f, ints, e.str(0).unwrap_or(""), &tfo, st);
+                self.font(n, ints[2]);
+            }
             Kind::Insert => {
                 let frozen = !self.opt.deleted && self.is_frozen(e.layer());
                 if !frozen {
@@ -447,7 +461,7 @@ impl<'a> Tess<'a> {
                     self.emit(&doc.block_entities, b.entities.start as usize..b.entities.end as usize, tf, &inh, depth + 1);
                 }
             }
-            Kind::Other => {}
+            Kind::Other | Kind::Attdef => {}
         }
     }
 
@@ -680,6 +694,15 @@ impl<'a> Tess<'a> {
         });
     }
 
+    /// `n`'den sonra eklenen yazının tipi, stilinden.
+    fn font(&mut self, n: usize, style: i32) {
+        if self.doc.reduced {
+            return;
+        }
+        let Some(t) = self.texts.get_mut(n).filter(|t| t.font.is_none()) else { return };
+        t.font = self.fonts.get(style as u32 as usize).cloned().flatten();
+    }
+
     fn mtext(&mut self, f: &[f64], ints: &[i32], raw: &str, tf: &Affine, st: &Style) {
         let m = mtext::parse(raw);
         let rot = if ints[1] != 0 { to_degrees(atan2(f[8], f[7])) } else { f[4] };
@@ -687,6 +710,8 @@ impl<'a> Tess<'a> {
         let k = tf.scale().abs();
         let t = mtext::clean_common(&m.text);
         let t = t.trim_end_matches(['\n', ' ']).to_owned();
+        let (runs, font) = if self.doc.reduced { (None, None) } else { mtext::runs(raw, &t) };
+        let columns = (!self.doc.reduced).then(|| (f.get(9).copied().unwrap_or(1.0), f.get(10).copied().unwrap_or(0.0) * k));
         self.push_text(f[0], f[1], f[3], rot, t, tf, st, |t| {
             t.mtext = true;
             t.h_align = (at - 1) % 3;
@@ -701,6 +726,8 @@ impl<'a> Tess<'a> {
             t.para_height = m.heights;
             t.para_color = m.colors;
             t.serif = m.serif;
+            (t.runs, t.font) = (runs, font);
+            t.columns = columns.filter(|c| c.0 >= 2.0).map(|c| (c.0 as u32, c.1));
         });
     }
 
@@ -1157,6 +1184,15 @@ fn transform(p: &[f64], flip: bool, tf: &Affine) -> Vec<f64> {
     w
 }
 
+fn fonts(doc: &Document) -> Vec<Option<Arc<str>>> {
+    if doc.reduced || doc.styles.is_empty() {
+        return vec![];
+    }
+    let of: HashMap<String, &str> =
+        doc.styles.iter().filter_map(|s| Some((crate::text::sym_key(&s.name), mtext::family(&s.font)?))).collect();
+    doc.names().iter().map(|n| of.get(&crate::text::sym_key(n)).map(|f| Arc::from(*f))).collect()
+}
+
 /// Kabarıklıklı parçanın çemberi: merkez, başlangıç yarıçapı, ona dik yarıçap (yayın yönünde), açıklık (artı).
 fn bulge_circle(p: [f64; 3], q: [f64; 3]) -> ([f64; 2], [f64; 2], [f64; 2], f64) {
     let b = p[2];
@@ -1190,6 +1226,9 @@ fn plain_text(x: f64, y: f64, height: f64, rot_deg: f64, text: String, st: &Styl
         para_height: None,
         para_color: None,
         serif: false,
+        runs: None,
+        font: None,
+        columns: None,
         source,
         level: 0,
     }

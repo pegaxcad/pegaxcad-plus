@@ -59,6 +59,7 @@ pub fn type_of(e: &EntRef) -> &'static str {
         Kind::Trace => "Trace",
         Kind::Text => "Text",
         Kind::Attrib => "Attrib",
+        Kind::Attdef => "Attdef",
         Kind::MText => "MText",
         Kind::Insert => "Insert",
         Kind::Dimension => "Dimension",

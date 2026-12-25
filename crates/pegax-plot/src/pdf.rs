@@ -202,6 +202,12 @@ impl<'a> Page<'a> {
         let w = self.text_width(s, l.h);
         self.text(p, s, Label { h: if w > width { l.h * width / w } else { l.h }, ..l });
     }
+    /// Kalemle çevresi de çizilen (kalın) yazı.
+    pub fn bold(&mut self, p: P, m: [f64; 4], em: f64, s: &str) {
+        self.op("2 Tr");
+        self.glyphs(p, m, em, s);
+        self.op("0 Tr");
+    }
     /// Tabanının başı `p`'de, harf eksenleri `m` ile çevrilmiş yazı; `em` mm.
     pub fn glyphs(&mut self, p: P, m: [f64; 4], em: f64, s: &str) {
         if s.trim().is_empty() {

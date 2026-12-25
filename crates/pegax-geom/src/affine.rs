@@ -36,6 +36,14 @@ impl Affine {
     }
 
     /// Alan ölçeğinin karekökü (yazı yüksekliği, desen ölçeği).
+    pub fn inverse(&self) -> Option<Affine> {
+        let k = self.a * self.d - self.b * self.c;
+        if k == 0.0 || !k.is_finite() {
+            return None;
+        }
+        let (a, b, c, d) = (self.d / k, -self.b / k, -self.c / k, self.a / k);
+        Some(Affine { a, b, c, d, e: -(a * self.e + c * self.f), f: -(b * self.e + d * self.f) })
+    }
     pub fn scale(&self) -> f64 {
         (self.a * self.d - self.b * self.c).abs().sqrt()
     }

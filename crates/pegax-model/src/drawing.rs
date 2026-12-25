@@ -128,9 +128,30 @@ pub struct TextItem {
     pub para_height: Option<Vec<f64>>,
     pub para_color: Option<Vec<i32>>,
     pub serif: bool,
+    /// satır içi biçimler; yoksa düz
+    pub runs: Option<Vec<Run>>,
+    /// stilin ya da MTEXT'in yazı tipi adı
+    pub font: Option<std::sync::Arc<str>>,
+    /// sütun sayısı (en az 2) ve arası
+    pub columns: Option<(u32, f64)>,
     pub source: i32,
     pub level: i32,
 }
+
+/// Buradan sonraki biçime kadar geçerli satır içi biçim.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Run {
+    /// yazıdaki yeri, UTF-16 birimi (arayüz öyle sayar)
+    pub at: u32,
+    /// [`BOLD`] | [`ITALIC`] | [`UNDERLINE`] | [`STRIKE`]
+    pub style: u8,
+    /// ARGB; 0 yazının rengi
+    pub color: i32,
+}
+pub const BOLD: u8 = 1;
+pub const ITALIC: u8 = 2;
+pub const UNDERLINE: u8 = 4;
+pub const STRIKE: u8 = 8;
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Points {

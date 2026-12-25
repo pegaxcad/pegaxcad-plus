@@ -126,6 +126,10 @@ pub enum Shape {
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Request {
     State,
+    /// yazı, ölçü, etiket ve bloklar
+    Note {
+        job: Box<crate::job::Job>,
+    },
     /// isteği dener, sonucunu gösterir, geri sarar ([`Editor::attempt`])
     Preview {
         request: Box<Request>,
@@ -771,6 +775,10 @@ struct State<'a> {
     sets: Vec<SetRow>,
     groups: usize,
     linetype_scale: f64,
+    /// yerinde düzenlenen blok
+    opened: Option<String>,
+    /// not, bağı kopmuş not
+    notes: [usize; 2],
 }
 
 /// Vurgulanacak nesnelerin en çok çizilecek noktası.
@@ -782,12 +790,20 @@ impl Editor {
         let mut skipped = 0;
         // çitin aldığı nesne, geçmişe yazılır
         let mut count = 0;
-        let done = described(&r);
+        let mut done = described(&r);
         let before = self.next;
         self.broken = 0;
         let mut report = Value::Null;
         let added = match r {
             State => vec![],
+            Note { job } => {
+                let (made, r, name) = self.job(*job)?;
+                let Some(name) = name else { return Ok(r) };
+                report = r;
+                count = made.len();
+                done = Some(Done { cmd: name.into(), ..Default::default() });
+                made
+            }
             Preview { request } => return self.attempt(*request).map(|t| json!(t)),
             Stretch { ids, area, d } => {
                 finite(&d)?;
@@ -964,6 +980,11 @@ impl Editor {
                 let mut out = vec![];
                 for id in ids {
                     let locked = self.locked(id);
+                    if let Some(p) = self.note_grips(id) {
+                        let row = |(k, p)| json!({"id": id, "kind": GripKind::Vertex, "index": k, "p": p, "locked": locked});
+                        out.extend(p.iter().enumerate().map(row));
+                        continue;
+                    }
                     for g in grips(&self.entity(id)?) {
                         out.push(json!({"id": id, "kind": g.kind, "index": g.index, "p": g.p, "locked": locked}));
                     }
@@ -998,7 +1019,7 @@ impl Editor {
             FencePreview { fence, mode, visible } => {
                 let t = self.take(&fence, mode, &visible)?;
                 return Ok(
-                    json!({"parts": self.lines(&t.parts), "rest": self.lines(&t.rest), "count": t.ids.len(), "cut": t.cut, "whole": t.whole}),
+                    json!({"parts": self.lines_of(&t.parts), "rest": self.lines_of(&t.rest), "count": t.ids.len(), "cut": t.cut, "whole": t.whole}),
                 );
             }
             FenceDelete { fence, mode, visible } => {
@@ -1307,16 +1328,20 @@ impl Editor {
                             let n = out.len();
                             labels(&t, area, height, digits.min(6), &mut out);
                             if let Some(f) = &form {
-                                out[n..].iter_mut().for_each(|l| l.s = vec![Some(crate::link::fill(f, &e, &t, digits.min(6)))]);
+                                let facts = crate::link::Facts {
+                                    source: &e,
+                                    track: Some(&t),
+                                    edge: None,
+                                    name: None,
+                                    outside: &self.outside,
+                                    digits: digits.min(6),
+                                };
+                                let s = crate::link::fill(f, &facts);
+                                out[n..].iter_mut().for_each(|l| l.s = vec![Some(s.clone())]);
                             }
                             let shows = |k| if area { Shows::Area } else { Shows::Length(k) };
-                            links.extend((0..out.len() - n).map(|k| Link {
-                                source: *id,
-                                shows: shows(k),
-                                digits: digits.min(6),
-                                at: None,
-                                form: form.clone(),
-                            }));
+                            links
+                                .extend((0..out.len() - n).map(|k| Link { form: form.clone(), ..Link::new(*id, shows(k), digits.min(6)) }));
                         }
                     }
                 }
@@ -1563,6 +1588,11 @@ impl Editor {
             groups: self.groups().len(),
             linetype_scale: self.doc.linetype_scale,
             sets,
+            opened: self.opened().map(str::to_owned),
+            notes: {
+                let n = self.notes();
+                [n.len(), n.values().filter(|n| n.broken).count()]
+            },
         })
     }
 
@@ -1613,10 +1643,18 @@ impl Editor {
     fn hold(&mut self, items: &[Held], to: P2, z: Option<f64>, copy: bool, shared: bool) -> Result<Vec<u32>, Fault> {
         finite(&to)?;
         let at = |s: &Self, h: &Held| -> Result<P3, Fault> {
+            if let Some(p) = s.note_grips(h.id) {
+                return p.get(h.index).copied().ok_or(Fault::Nothing);
+            }
             let list = grips(&s.entity(h.id)?);
             list.into_iter().find(|g| g.kind == h.kind && g.index == h.index).map(|g| g.p).ok_or(Fault::Nothing)
         };
         let from = at(self, items.first().ok_or(Fault::Nothing)?)?;
+        if let ([h], false) = (items, copy) {
+            if self.note_grips(h.id).is_some() {
+                return self.drag_note(h.id, h.index, to);
+            }
+        }
         let d = [to[0] - from[0], to[1] - from[1]];
         let mut by: BTreeMap<u32, Vec<(Held, P3)>> = BTreeMap::new();
         for h in items {
@@ -1793,7 +1831,7 @@ impl Editor {
     }
 
     /// Çizimde olmayan nesnelerin çizgileri.
-    fn lines(&mut self, list: &[Entity]) -> Vec<Vec<P2>> {
+    pub(crate) fn lines_of(&mut self, list: &[Entity]) -> Vec<Vec<P2>> {
         let mut d = self.shell();
         list.iter().for_each(|e| {
             d.push(e);
@@ -1802,7 +1840,7 @@ impl Editor {
         Editor::new(d).0.outline(&ids)
     }
     /// Bloğun öznitelikleri: kimlik, etiket, değer.
-    fn attributes(&self, id: u32) -> Vec<(u32, String, String)> {
+    pub(crate) fn attributes(&self, id: u32) -> Vec<(u32, String, String)> {
         let t = &self.doc.entities;
         if t.get(id as usize).kind() != Kind::Insert {
             return vec![];
@@ -1912,6 +1950,13 @@ impl Editor {
             single["cloud"] = json!(cloud::ring_of(e).map(|r| r.0));
             single["form"] = json!(self.links.get(&ids[0]).and_then(|l| l.form.as_ref()));
             single["series"] = json!(self.series_of(ids[0]).map(|s| &s.spec));
+            let note = self.note(ids[0]);
+            single["note"] = json!(note);
+            single["measured"] =
+                json!(note.filter(|n| n.is_dimension()).and_then(|n| crate::note::value(n, &self.dim_style(&n.style), &self.outside)));
+            single["label"] = json!(self.links.get(&ids[0]));
+            single["block"] =
+                json!((e.kind == Kind::Insert && note.is_none_or(|n| !n.owns_block())).then(|| e.s.first().cloned().flatten()));
             single["width"] = json!((e.kind == Kind::LwPolyline).then_some(e.width));
             single["widths"] = json!(e.widths);
         }

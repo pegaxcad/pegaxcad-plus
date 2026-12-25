@@ -109,7 +109,7 @@ pub struct Entity {
 /// Yazı stili adının `ints` içindeki yeri.
 fn style_at(k: Kind) -> Option<usize> {
     match k {
-        Kind::Text | Kind::Attrib => Some(3),
+        Kind::Text | Kind::Attrib | Kind::Attdef => Some(3),
         Kind::MText => Some(2),
         _ => None,
     }

@@ -2,6 +2,7 @@
 """PROJ'dan bağımsız referans değerler (pyproj, tifffile, imagecodecs, numpy gerekir; CI'da çalışmaz, çıktısı depodadır).
 
   proj_ornek.py koordinat > crates/pegax-crs/tests/proj.txt      epsg enlem boylam doğu kuzey
+  proj_ornek.py uzunluk > crates/pegax-crs/tests/uzunluk.txt      epsg doğu kuzey doğu kuzey h arazi uzunluğu
   proj_ornek.py geoit us_nga_egm08_25.tif > crates/pegax-geoid/tests/egm2008.txt      enlem boylam N
 
 Girdi WGS84'tür; datum kayması kütüphanedeki Helmert ile, ama PROJ'un kendi işlemiyle uygulanır. Izgara tanımı (yöntem,
@@ -54,6 +55,28 @@ def koordinat():
             print(epsg, lat, lon, f"{east:.5f}", f"{north:.5f}")
 
 
+def uzunluk():
+    """İki ızgara noktası arasının arazideki boyu: elipsoitte jeodezik (Karney), sonra h kadar yukarıda Euler eğrilik yarıçapıyla."""
+    import math
+    from pyproj import CRS, Transformer
+
+    for epsg, e0, n0 in [(5254, 5e5, 4.4e6), (5254, 6.2e5, 4.4e6), (5257, 4.3e5, 4.55e6), (32635, 5e5, 4.4e6), (32635, 7.6e5, 4.1e6),
+                         (2320, 5.4e5, 4.42e6), (27700, 4e5, 3e5), (2154, 7e5, 6.6e6), (32733, 2.6e5, 6.3e6)]:
+        c = CRS.from_epsg(epsg)
+        back = Transformer.from_crs(c, c.geodetic_crs, always_xy=True)
+        g = c.get_geod()
+        for d, az, h in [(50, 10, 0), (1200, 75, 850.25), (1200, 165, 2400), (20000, 300, 1100)]:
+            e1, n1 = e0 + d * math.sin(math.radians(az)), n0 + d * math.cos(math.radians(az))
+            (x0, y0), (x1, y1) = back.transform(e0, n0), back.transform(e1, n1)
+            pm = c.prime_meridian.longitude
+            a, _, s = g.inv(x0 + pm, y0, x1 + pm, y1)
+            la, a = math.radians((y0 + y1) / 2), math.radians(a)
+            w = 1 - g.es * math.sin(la) ** 2
+            m, n = g.a * (1 - g.es) / w ** 1.5, g.a / w ** 0.5
+            r = 1 / (math.cos(a) ** 2 / m + math.sin(a) ** 2 / n)
+            print(epsg, f"{e0:.4f} {n0:.4f} {e1:.4f} {n1:.4f} {h} {s * (1 + h / r):.6f}")
+
+
 def geoit(path):
     import random, tifffile
 
@@ -66,4 +89,4 @@ def geoit(path):
 
 
 if __name__ == "__main__":
-    koordinat() if sys.argv[1] == "koordinat" else geoit(sys.argv[2])
+    {"koordinat": koordinat, "uzunluk": uzunluk}.get(sys.argv[1], lambda: geoit(sys.argv[2]))()

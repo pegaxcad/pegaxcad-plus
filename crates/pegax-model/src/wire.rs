@@ -36,12 +36,15 @@ pub enum Section {
     PointLayers,
     /// i32: noktaların çizim sırası düzeyi; hepsi 0 ise boş
     PointLevels,
-    /// f32×9: x, y (yerel), yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği
+    /// f32×10: x, y (yerel), yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği, sütun arası
     TextGeometry,
-    /// i32×9: katman, renk, yatay, düşey, bayrak (1 MTEXT, 2 serif), yazı no, ilk paragraf, paragraf sayısı (0: biçimsiz), düzey
+    /// i32×13: katman, renk, yatay, düşey, bayrak (1 MTEXT, 2 serif), yazı no, ilk paragraf, paragraf sayısı (0: biçimsiz), düzey,
+    /// ilk biçim, biçim sayısı, yazı tipi adı (yazı no, −1 yok), sütun sayısı
     TextAttributes,
     /// f64×5: ilk satır girintisi, sol girinti, hiza (−1 bağlantıya göre), yükseklik çarpanı, renk ARGB (0 yazının rengi)
     Paragraphs,
+    /// i32×3: yazıdaki yeri (UTF-16), biçim (1 kalın, 2 italik, 4 altı, 8 üstü çizili), renk ARGB (0 yazının rengi)
+    Runs,
     /// f64×9: merkez x,y (yerel), u x,y, v x,y, t0, t1, en büyük yarıçap; büyükten küçüğe
     Curves,
     /// i32×4: eğri, kova, ilk parça, sayı; eğriye göre sıralı
@@ -132,6 +135,8 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
     let layers: Vec<i32> =
         d.layers.iter().flat_map(|l| [l.color, l.visible as i32 | (l.locked as i32) << 1, l.count as i32, st.add(&l.name)]).collect();
     let mut paras: Vec<[f64; 5]> = vec![];
+    let mut runs: Vec<i32> = vec![];
+    let mut fonts: std::collections::HashMap<&str, i32> = Default::default();
     let text_attrs: Vec<i32> = d
         .texts
         .iter()
@@ -139,7 +144,15 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
             let first = paras.len();
             paras.extend(paragraphs(t));
             let flags = t.mtext as i32 | (t.serif as i32) << 1;
-            [t.layer as i32, t.color, t.h_align, t.v_align, flags, st.add(&t.text), first as i32, (paras.len() - first) as i32, t.level]
+            let run = runs.len() as i32 / 3;
+            runs.extend(t.runs.iter().flatten().flat_map(|r| [r.at as i32, r.style as i32, r.color]));
+            let font = t.font.as_deref().map_or(-1, |f| *fonts.entry(f).or_insert_with(|| st.add(f)));
+            #[rustfmt::skip]
+            let row = [
+                t.layer as i32, t.color, t.h_align, t.v_align, flags, st.add(&t.text), first as i32, (paras.len() - first) as i32, t.level,
+                run, runs.len() as i32 / 3 - run, font, t.columns.map_or(1, |c| c.0 as i32),
+            ];
+            row
         })
         .collect();
     st.at.push(st.bytes.len() as u32);
@@ -191,8 +204,17 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
             .iter()
             .flat_map(|t| {
                 let [x, y] = local(t.x, t.y);
-                let r = [t.height, t.rot_deg, t.width_factor, t.oblique_deg, t.wrap_width, t.line_spacing, t.fit_width];
-                let mut o = [x, y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
+                let r = [
+                    t.height,
+                    t.rot_deg,
+                    t.width_factor,
+                    t.oblique_deg,
+                    t.wrap_width,
+                    t.line_spacing,
+                    t.fit_width,
+                    t.columns.map_or(0.0, |c| c.1),
+                ];
+                let mut o = [x, y, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0];
                 o[2..].iter_mut().zip(r).for_each(|(o, v)| *o = v as f32);
                 o
             })
@@ -200,6 +222,7 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
     );
     w.section(Section::TextAttributes, i(text_attrs));
     w.section(Section::Paragraphs, paras.iter().flatten().map(|v| v.to_le_bytes()));
+    w.section(Section::Runs, i(runs));
     let (curves, runs) = curves(d);
     w.section(Section::Curves, curves.iter().flatten().map(|v| v.to_le_bytes()));
     w.section(Section::CurveRuns, i(runs));

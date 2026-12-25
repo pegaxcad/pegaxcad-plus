@@ -38,7 +38,7 @@ pub fn flatten(e: &mut Entity) -> bool {
     }
     (e.normal, e.ocs_z) = ([0.0, 0.0, 1.0], 0.0);
     // yazıyı ekran da aynalamaz
-    if n[2] < 0.0 && !world && !matches!(e.kind, Kind::Text | Kind::Attrib | Kind::MText) {
+    if n[2] < 0.0 && !world && !matches!(e.kind, Kind::Text | Kind::Attrib | Kind::Attdef | Kind::MText) {
         return apply(e, &Affine::scaling(-1.0, 1.0));
     }
     true
@@ -109,7 +109,7 @@ fn apply(e: &mut Entity, t: &Affine) -> bool {
                 (f[4], f[5]) = if mirror { (b, a) } else { (a, b) };
             }
         }
-        Kind::Text | Kind::Attrib => text(e, t, k, mirror, th),
+        Kind::Text | Kind::Attrib | Kind::Attdef => text(e, t, k, mirror, th),
         Kind::MText => mtext(e, t, k, mirror, th),
         Kind::Insert => {
             turn_all(t, &mut f[..2], 2);

@@ -51,6 +51,10 @@ pub struct Text<'a> {
     pub width_factor: f64,
     pub oblique: f64,
     pub mtext: Option<MText<'a>>,
+    /// öznitelik bayrakları
+    pub flags: i32,
+    /// öznitelik tanımı: etiket, soru
+    pub define: Option<(&'a str, &'a str)>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -380,7 +384,7 @@ impl<'a> Model<'a> {
             };
             let planar = match kind {
                 Kind::Circle | Kind::Arc | Kind::LwPolyline | Kind::Solid | Kind::Trace => true,
-                Kind::Text | Kind::Attrib | Kind::MText | Kind::Insert | Kind::Hatch => true,
+                Kind::Text | Kind::Attrib | Kind::Attdef | Kind::MText | Kind::Insert | Kind::Hatch => true,
                 Kind::Polyline => i[0] & (8 | 16 | 64) == 0,
                 _ => false,
             };
@@ -443,6 +447,12 @@ impl<'a> Model<'a> {
                     push(Shape::Text(t), vec![x, y, f[2]]);
                 }
             }
+            Kind::Attdef if self.curves => {
+                if let Some((mut t, x, y)) = text(e, fx) {
+                    t.define = Some((e.str(1).unwrap_or(""), e.str(2).unwrap_or("")));
+                    push(Shape::Text(t), vec![x, y, f[2]]);
+                }
+            }
             Kind::Insert => {
                 if let Some(name) = e.str(0) {
                     let clip = e.clip().map(<[f64]>::to_vec);
@@ -485,7 +495,7 @@ impl<'a> Model<'a> {
                 let tf = if flip { Affine::scaling(-1.0, 1.0) } else { Affine::IDENTITY };
                 push(Shape::Hatch { hatch: e.hatch(), tf, outline: outline.into_owned() }, p);
             }
-            Kind::Ole2Frame | Kind::Other | Kind::Ray => {}
+            Kind::Ole2Frame | Kind::Other | Kind::Ray | Kind::Attdef => {}
         }
     }
 
@@ -493,7 +503,7 @@ impl<'a> Model<'a> {
     pub fn dropped(&self) -> usize {
         let lost = |e: &EntRef| match e.kind() {
             Kind::Other => !FILLERS.contains(&e.type_name()),
-            Kind::Ray => !self.curves,
+            Kind::Ray | Kind::Attdef => !self.curves,
             k => k == Kind::Ole2Frame || e.is_paper(),
         };
         self.doc.unread + self.doc.entities.iter().filter(|e| !e.is_derived() && !e.is_deleted() && lost(e)).count()
@@ -567,7 +577,8 @@ fn text<'a>(e: &EntRef<'a>, fx: impl Fn(f64) -> f64) -> Option<(Text<'a>, f64, f
     let raw = e.str(0).unwrap_or("");
     let is_mtext = e.kind() == Kind::MText;
     let text: Cow<str> = if is_mtext { trim(&clean_mtext(raw)).to_owned().into() } else { trim(raw).into() };
-    if text.chars().all(is_space) {
+    // değeri boş tanım ve görünmez öznitelik de tanımdır
+    if text.chars().all(is_space) && e.kind() != Kind::Attdef && i.get(5).is_none_or(|v| *v == 0) {
         return None;
     }
     let mut t = Text {
@@ -581,6 +592,8 @@ fn text<'a>(e: &EntRef<'a>, fx: impl Fn(f64) -> f64) -> Option<(Text<'a>, f64, f
         width_factor: 1.0,
         oblique: 0.0,
         mtext: None,
+        flags: i.get(5).copied().unwrap_or(0),
+        define: None,
     };
     let (mut x, mut y) = (f[0], f[1]);
     if is_mtext {

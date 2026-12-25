@@ -97,6 +97,35 @@ impl Crs {
         // coğrafi kuzeyin griddeki doğrultusu batıya kaymışsa fark artıdır
         -pegax_geom::math::atan2(b[0] - a[0], b[1] - a[1])
     }
+    /// Arazideki uzunluğun ızgaradakine oranı: `a`–`b` doğrusunun, elipsoitten `h` m yukarıda ölçülen boyu / projeksiyondaki boyu
+    /// (ölçek katsayısı ve yükseklik indirgemesi birlikte). Oran uçlarda ve ortada, doğrultu boyunca ±500 m'lik kirişten bulunur;
+    /// Simpson kuralıyla ortalanır.
+    pub fn ground_factor(&self, a: [f64; 2], b: [f64; 2], h: f64) -> Option<f64> {
+        const D: f64 = 500.0;
+        let (dx, dy) = (b[0] - a[0], b[1] - a[1]);
+        let l = pegax_geom::math::hypot(dx, dy);
+        let u = if l > 0.0 { [dx / l, dy / l] } else { [0.0, 1.0] };
+        let place = |p: [f64; 2]| {
+            let ([lat, lon], ell) = match &self.kind {
+                Kind::Builtin(t) => (t.inverse(p[0], p[1]), library::WGS84),
+                Kind::Library(d) => (d.local(p[0], p[1]), (d.a, d.rf)),
+            };
+            let (la, lo) = (pegax_geom::math::to_radians(lat), pegax_geom::math::to_radians(lon));
+            let x = library::to_xyz(lat, lon, ell);
+            use pegax_geom::math::{cos, sin};
+            [x[0] + h * cos(la) * cos(lo), x[1] + h * cos(la) * sin(lo), x[2] + h * sin(la)]
+        };
+        let at = |t: f64| {
+            let q = |s: f64| [a[0] + dx * t + u[0] * s, a[1] + dy * t + u[1] * s];
+            let (p, q) = (place(q(-D)), place(q(D)));
+            let c = ((p[0] - q[0]).powi(2) + (p[1] - q[1]).powi(2) + (p[2] - q[2]).powi(2)).sqrt();
+            // kirişten yaya
+            (c + c * c * c / (24.0 * 6.371e6 * 6.371e6)) / (2.0 * D)
+        };
+        let k = (at(0.0) + 4.0 * at(0.5) + at(1.0)) / 6.0;
+        // sistemin çok dışında projeksiyonun tersi yoktur
+        (k.is_finite() && (0.5..2.0).contains(&k)).then_some(k)
+    }
     /// Bu sistemdeki noktayı `to` sistemine çevirir (WGS84 üzerinden).
     pub fn transform(&self, to: &Crs, e: f64, n: f64) -> [f64; 2] {
         let g = self.inverse(e, n);

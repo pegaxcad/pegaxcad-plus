@@ -292,6 +292,28 @@ pub(crate) struct Flow {
     /// yeniden üretilen etiket ve taramalar: eski kimlik, yeni sıra
     pub grown: Vec<(u32, usize)>,
     pub broken: usize,
+    pub notes: Vec<(usize, crate::Note)>,
+    /// notların içerikleri: adı, tabanı, nesneleri
+    pub blocks: Vec<(String, P2, Vec<Entity>)>,
+    /// değişen kullanıcı blokları
+    pub defs: Vec<crate::BlockDef>,
+}
+impl Flow {
+    pub fn new(first: u32, removed: Vec<u32>, list: Vec<Entity>) -> Flow {
+        Flow {
+            first,
+            removed,
+            list,
+            links: vec![],
+            fills: vec![],
+            series: vec![],
+            grown: vec![],
+            broken: 0,
+            notes: vec![],
+            blocks: vec![],
+            defs: vec![],
+        }
+    }
 }
 
 impl Editor {
@@ -344,7 +366,7 @@ impl Editor {
         fill(&hatch(style, z), &list, b.seed).map_err(|_| Fault::Unsupported)
     }
 
-    fn found(&self, f: &Flow, id: u32) -> Option<Entity> {
+    pub(crate) fn found(&self, f: &Flow, id: u32) -> Option<Entity> {
         if id >= f.first {
             f.list.get((id - f.first) as usize).cloned()
         } else {
@@ -516,6 +538,10 @@ impl Editor {
     }
     /// Etiket, tarama ve diziler: önce kullanıcının değiştirdiklerine, sonra yeniden üretilen dizi öğelerine bağlı olanlar.
     pub(crate) fn follow_all(&self, f: &mut Flow, bind: Bind) -> Result<(), Fault> {
+        if let Bind::Renew(_) = bind {
+            // kaynaklar aynı kaldı: yalnız kendileri yenilendi
+            return Ok(());
+        }
         let mut gone = f.removed.clone();
         self.follow_labels(f, &gone, bind)?;
         self.follow_fills(f, &gone, bind);
@@ -531,6 +557,10 @@ impl Editor {
             self.follow_labels(f, &old, bind)?;
             self.follow_fills(f, &old, bind);
         }
+        let mut last: BTreeMap<u32, usize> = heirs.into_iter().chain(next).collect();
+        last.extend(f.grown.iter().copied());
+        let gone = f.removed.clone();
+        self.follow_notes(f, &gone, &last, bind);
         Ok(())
     }
 }

@@ -2,7 +2,7 @@
 
 const enum Section {
   Meta, Layers, Buckets, Segments, Chunks, ChunkBoxes, Fills, Triangles, Points, PointLayers, PointLevels,
-  TextGeometry, TextAttributes, Paragraphs, Curves, CurveRuns, StringOffsets, StringBytes, Count,
+  TextGeometry, TextAttributes, Paragraphs, Runs, Curves, CurveRuns, StringOffsets, StringBytes, Count,
 }
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
@@ -41,18 +41,20 @@ export interface Drawing {
   texts: Texts;
 }
 
-export const TEXT_GEOMETRY = 9;
-export const TEXT_ATTRIBUTES = 9;
+export const TEXT_GEOMETRY = 10;
+export const TEXT_ATTRIBUTES = 13;
 export const PARAGRAPH = 5;
 export const CURVE = 9;
 
 export interface Texts {
   count: number;
-  /** x, y, yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği */
+  /** x, y, yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği, sütun arası */
   geometry: Float32Array;
-  /** katman, renk, yatay, düşey, bayrak, yazı no, ilk paragraf, paragraf sayısı, düzey */
+  /** katman, renk, yatay, düşey, bayrak, yazı no, ilk paragraf, paragraf sayısı, düzey, ilk biçim, biçim sayısı, yazı tipi (−1 yok), sütun sayısı */
   attributes: Int32Array;
   paragraphs: Float64Array;
+  /** yazıdaki yeri, biçim (1 kalın, 2 italik, 4 altı, 8 üstü çizili), renk (0 yazınınki) */
+  runs: Int32Array;
   string(i: number): string;
 }
 
@@ -95,6 +97,7 @@ export function decode(buf: ArrayBuffer): Drawing {
       geometry: f32(Section.TextGeometry),
       attributes: i32(Section.TextAttributes),
       paragraphs: f64(Section.Paragraphs),
+      runs: i32(Section.Runs),
       string,
     },
   };

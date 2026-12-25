@@ -303,7 +303,7 @@ fn text_box(e: &EntRef, f: &[f64], i: &[i32], raw: &str) -> Vec<P2> {
 pub(crate) fn frame(e: &EntRef, t: &Affine) -> Affine {
     let Some((n, z)) = e.normal() else { return *t };
     match e.kind() {
-        Kind::Line | Kind::Ray | Kind::Point | Kind::Face3d | Kind::Text | Kind::Attrib | Kind::MText => *t,
+        Kind::Line | Kind::Ray | Kind::Point | Kind::Face3d | Kind::Text | Kind::Attrib | Kind::Attdef | Kind::MText => *t,
         Kind::Polyline if e.ints()[0] & (8 | 16 | 64) != 0 => *t,
         _ if n[0].abs() > 1e-9 || n[1].abs() > 1e-9 => t.then(&Affine::ocs(n, z)),
         _ if n[2] < 0.0 => t.then(&Affine::scaling(-1.0, 1.0)),
@@ -356,6 +356,9 @@ fn entity(doc: &Document, table: &EntityTable, k: usize, t: &Affine, depth: u32,
             chain(out, &p, true, |_| 0.0, |_| true, t);
             out.push(Prim::Area(p.iter().map(|p| [t.x(p[0], p[1]), t.y(p[0], p[1])]).collect()));
         }
+        // blok içindeki tanım ve görünmez öznitelik çizilmez
+        Kind::Attdef => {}
+        Kind::Text | Kind::Attrib if i.get(5).is_some_and(|v| v & pegax_model::document::ATTRIB_HIDDEN != 0) => {}
         Kind::Text | Kind::Attrib | Kind::MText => {
             let b = text_box(&e, f, i, e.str(0).unwrap_or(""));
             out.push(Prim::Area(b.iter().map(|p| [t.x(p[0], p[1]), t.y(p[0], p[1])]).collect()));

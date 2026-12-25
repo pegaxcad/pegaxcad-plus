@@ -75,6 +75,7 @@ pub const CLASS_OBJECT: i32 = 499;
 mod ty {
     pub const TEXT: i32 = 1;
     pub const ATTRIB: i32 = 2;
+    pub const ATTDEF: i32 = 3;
     pub const BLOCK: i32 = 4;
     pub const ENDBLK: i32 = 5;
     pub const SEQEND: i32 = 6;
@@ -310,7 +311,8 @@ impl Objects {
 
     fn block(&mut self, b: &BlockIds, name: &str, items: &[Item], inserts: &[u64], layout: u64, mode: u8) {
         self.table_record(49, b.header, ids::BLOCK_CTL, name, |o, hs| {
-            (0..5).for_each(|_| o.bit(false));
+            // adsız, öznitelik tanımı var, dış başvuru…
+            (0..5).for_each(|k| o.bit(k == 1 && items.iter().any(|i| i.define)));
             o.bds(&[0.0; 3]);
             o.tv("");
             inserts.iter().for_each(|_| o.rc(1));
@@ -373,6 +375,8 @@ struct Item {
     part: u32,
     /// `Plan::attribs` aralığı
     attribs: Range<u32>,
+    /// öznitelik tanımı
+    define: bool,
 }
 
 #[derive(Default)]
@@ -547,7 +551,7 @@ impl<'m, 'a> Writer<'m, 'a> {
             for i in s.start..s.end {
                 let e = s.table.get(i);
                 let id = match e.kind() {
-                    Kind::Text | Kind::Attrib => NameId(e.ints()[3] as u32),
+                    Kind::Text | Kind::Attrib | Kind::Attdef => NameId(e.ints()[3] as u32),
                     Kind::MText => NameId(e.ints()[2] as u32),
                     _ => continue,
                 };
@@ -592,6 +596,13 @@ impl<'m, 'a> Writer<'m, 'a> {
             }
         };
         names(&self.m.space(), &mut used);
+        if !self.m.doc.reduced {
+            // yerleşimi olmayan adlı tanım da dosyada kalır (blok kütüphanesi)
+            let mut idle: Vec<&str> =
+                self.m.doc.blocks().iter().filter(|b| !b.gone && !b.name.starts_with('*')).map(|b| b.name.as_str()).collect();
+            idle.retain(|n| !used.iter().any(|u| u == n));
+            used.extend(idle.into_iter().map(str::to_owned));
+        }
         let mut k = 0;
         while k < used.len() {
             if let Some(s) = self.m.block(&used[k]) {
@@ -637,7 +648,8 @@ impl<'m, 'a> Writer<'m, 'a> {
                 let at = p.attribs.len() as u32;
                 let mut add = |part: usize| {
                     let h = self.objects.new_handle();
-                    p.items.push(Item { h, ent: i as u32, part: part as u32, attribs: at..at });
+                    let define = matches!(&e.shape, Shape::Text(t) if t.define.is_some());
+                    p.items.push(Item { h, ent: i as u32, part: part as u32, attribs: at..at, define });
                     h
                 };
                 match &e.shape {
@@ -922,10 +934,23 @@ impl<'m, 'a> Writer<'m, 'a> {
             }
             Shape::Text(t) => {
                 let style = self.style_handle(t.style);
+                let tabs = self.m.curves;
+                if let Some((tag, prompt)) = t.define {
+                    let tag = attribute_tag(tag);
+                    self.objects.entity(ty::ATTDEF, h, &c, |o, hs| {
+                        text(o, e, t);
+                        o.tv(&tag);
+                        o.bs(0);
+                        o.rc(t.flags as u8);
+                        o.tv(prompt);
+                        hs.h(5, style);
+                    });
+                    return;
+                }
                 let kind = if t.mtext.is_some() { ty::MTEXT } else { ty::TEXT };
                 self.objects.entity(kind, h, &c, |o, hs| {
                     if t.mtext.is_some() {
-                        mtext(o, e, t);
+                        mtext(o, e, t, tabs);
                     } else {
                         text(o, e, t);
                     }
@@ -1007,14 +1032,14 @@ impl<'m, 'a> Writer<'m, 'a> {
             let Some(x) = buf.pop() else { continue };
             let Shape::Text(t) = &x.shape else { continue };
             let c = self.common(&x, 0, h, if a > first { a - 1 } else { 0 }, if a + 1 < end { a + 1 } else { 0 });
-            let tag = sym_name(x.tag.and_then(|t| self.m.doc.name(t)).unwrap_or("")).replace(' ', "_");
+            let tag = attribute_tag(x.tag.and_then(|t| self.m.doc.name(t)).unwrap_or(""));
             let style = self.style_handle(t.style);
             self.objects.xdata = own_data(&x);
             self.objects.entity(ty::ATTRIB, a, &c, |o, hs| {
                 text(o, &x, t);
                 o.tv(&tag);
                 o.bs(0);
-                o.rc(0);
+                o.rc(t.flags as u8);
                 hs.h(5, style);
             });
         }
@@ -1037,6 +1062,11 @@ impl<'m, 'a> Writer<'m, 'a> {
             o.entity(ty::SEQEND, end, &Common { mode: 0, owner: h, prev: 0, next: 0, ..c }, |_, _| {});
         }
     }
+}
+
+/// Etikette boşluk olmaz.
+fn attribute_tag(s: &str) -> String {
+    sym_name(s).replace(' ', "_")
 }
 
 /// Genişletilmiş verisi yazılacak uygulamalar; yoksa dosya hakeminkiyle aynı kalır.
@@ -1155,7 +1185,7 @@ fn text(o: &mut BitWriter, e: &Ent, t: &Text) {
     }
 }
 
-fn mtext(o: &mut BitWriter, e: &Ent, t: &Text) {
+fn mtext(o: &mut BitWriter, e: &Ent, t: &Text, tabs: bool) {
     let Some(m) = &t.mtext else { return };
     let a = to_radians(t.rot);
     o.bds(&e.p);
@@ -1164,7 +1194,12 @@ fn mtext(o: &mut BitWriter, e: &Ent, t: &Text) {
     o.bs(m.attach.clamp(1, 9));
     o.bs(1);
     o.bds(&[0.0, 0.0]);
-    o.tv(&m.raw.replace('\r', "").replace('\n', "\\P"));
+    let raw = m.raw.replace('\r', "").replace('\n', "\\P");
+    if tabs {
+        o.tabbed(&raw);
+    } else {
+        o.tv(&raw);
+    }
 }
 
 fn spline(o: &mut BitWriter, c: &Nurbs, closed: bool) {
