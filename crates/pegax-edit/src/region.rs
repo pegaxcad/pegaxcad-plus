@@ -125,7 +125,7 @@ impl Region {
         if !self.closed {
             return 0.0;
         }
-        Track { els: self.els.clone(), closed: true, z: vec![] }.area().abs()
+        Track { els: self.els.clone(), closed: true, ..Default::default() }.area().abs()
     }
 
     /// Kutuya `d`'den yakın olabilecek kenarlar.

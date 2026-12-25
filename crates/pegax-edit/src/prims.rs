@@ -303,7 +303,7 @@ fn text_box(e: &EntRef, f: &[f64], i: &[i32], raw: &str) -> Vec<P2> {
 pub(crate) fn frame(e: &EntRef, t: &Affine) -> Affine {
     let Some((n, z)) = e.normal() else { return *t };
     match e.kind() {
-        Kind::Line | Kind::Point | Kind::Face3d | Kind::Text | Kind::Attrib | Kind::MText => *t,
+        Kind::Line | Kind::Ray | Kind::Point | Kind::Face3d | Kind::Text | Kind::Attrib | Kind::MText => *t,
         Kind::Polyline if e.ints()[0] & (8 | 16 | 64) != 0 => *t,
         _ if n[0].abs() > 1e-9 || n[1].abs() > 1e-9 => t.then(&Affine::ocs(n, z)),
         _ if n[2] < 0.0 => t.then(&Affine::scaling(-1.0, 1.0)),
@@ -392,6 +392,17 @@ fn entity(doc: &Document, table: &EntityTable, k: usize, t: &Affine, depth: u32,
             };
             let p: Vec<P2> = (0..=n).map(at).collect();
             chain(out, &p, false, |_| f[2], |i| !full && (i == 0 || i == n), t);
+        }
+        Kind::Ray => {
+            let far = pegax_model::tessellate::RAY;
+            let end = |k: f64| [f[0] + f[3] * k, f[1] + f[4] * k];
+            chain(out, &[end(if i[0] != 0 { -far } else { 0.0 }), end(far)], false, |_| f[2], |k| k == 0 && i[0] == 0, t);
+            node(out, f[0], f[1], f[2], false);
+        }
+        Kind::Spline if i[4] > 0 && e.curve().is_some() => {
+            let p = e.curve().map_or(vec![], |c| c.flatten(0.02));
+            let q: Vec<P2> = p.iter().map(|p| [p.1[0], p.1[1]]).collect();
+            chain(out, &q, false, |k| p[k].1[2], |k| i[0] & 1 == 0 && (k == 0 || k + 1 == p.len()), t);
         }
         Kind::Spline => {
             let (c, rest) = f.split_at(i[1] as usize);

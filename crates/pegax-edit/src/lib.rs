@@ -4,11 +4,16 @@
 //! hiçbir nesnenin sırası değişmez. Ekran da böyle güncellenir: açılışta yüklenen tamponda silinenlerin parçaları gizlenir,
 //! yalnız eklenenler yeniden üretilir ([`Editor::additions`]).
 
+mod bond;
+mod clean;
+mod cloud;
 mod fence;
+mod grip;
 mod history;
 mod index;
 mod link;
 mod ops;
+mod patterns;
 pub mod prims;
 mod query;
 pub mod region;
@@ -16,21 +21,29 @@ mod request;
 mod select;
 mod sets;
 mod shown;
+mod smooth;
 mod snap;
+mod stretch;
+mod trace;
 mod track;
 mod transform;
 
+use bond::Flow;
+pub use bond::{Bound, Series, Spec};
 pub use history::{Done, Entry};
 use index::Index;
 use link::Bind;
 pub use link::{Link, Shows};
 pub use ops::to_track;
+pub use patterns::{Fill, PATTERNS};
 pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, Shape};
+pub use smooth::Smooth;
 pub use track::Track;
 pub use transform::{flatten, transform};
 
 use pegax_geom::Affine;
-use pegax_model::{Document, Drawing, Entity, Kind, Layer, LineType, LineTypeElement, LineTypeRecord};
+use pegax_model::document::FLAG_LOCKED;
+use pegax_model::{Document, Drawing, Entity, Kind, Layer, LineType, LineTypeElement, LineTypeRecord, NameId};
 use prims::{Box4, Prim};
 pub use query::{fold, Mistake, Query, Scope};
 pub use region::{Fence, FenceMode, Region};
@@ -81,6 +94,28 @@ struct Step {
     /// grupların önceki ve sonraki hali
     groups: Option<(Vec<Group>, Vec<Group>)>,
     done: Done,
+}
+
+/// Denenen isteğin sonucu ([`Editor::attempt`]).
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Trial {
+    /// oluşacak nesnelerin çizgileri
+    pub lines: Vec<Vec<prims::P2>>,
+    /// yerini bırakacak ya da silinecek nesneler
+    pub removed: Vec<u32>,
+    /// değişen nesnelerin katmanları
+    pub layers: Vec<String>,
+    /// değişen nesnelerin katmanı ve türü
+    #[serde(skip)]
+    pub touched: Vec<(String, Kind)>,
+    /// yeniden üretilen ya da silinen bağlı etiket, tarama ve dizi
+    pub labels: usize,
+    pub fills: usize,
+    pub arrays: usize,
+    /// bağı kopacak olanlar
+    pub broken: usize,
+    pub report: serde_json::Value,
 }
 
 /// Katmanın değişen özellikleri; boş alan olduğu gibi kalır.
@@ -134,6 +169,12 @@ pub struct Changes {
     /// gruplar; üyeler, bağın kaynağı gibi sayılır
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<Group>,
+    /// bağlı taramalar; `links` gibi sayılır
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fills: Vec<(u32, Bound)>,
+    /// diziler; üyeler, bağın kaynağı gibi sayılır
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub series: Vec<Series>,
 }
 impl Changes {
     pub fn is_empty(&self) -> bool {
@@ -170,7 +211,14 @@ pub struct Editor {
     veil: HashSet<u32>,
     /// bağlı etiketler; silinenlerinki de durur (geri alınabilir)
     links: HashMap<u32, Link>,
-    /// son işlemde bağı kopan etiket
+    /// bağlı taramalar ve diziler; ölü üyesi olanlar geçersizdir
+    fills: HashMap<u32, Bound>,
+    series: Vec<Series>,
+    /// yalnız deneniyor: yanıt özet olmaz
+    trying: bool,
+    /// nesne kilidi açılıyor
+    unlocking: bool,
+    /// son işlemde bağı kopan etiket, tarama ve dizi
     broken: usize,
     /// ad sırasına göre, o katmandaki nokta sayısı
     points: Vec<i32>,
@@ -217,6 +265,10 @@ impl Editor {
             restored: false,
             veil: HashSet::new(),
             links: HashMap::new(),
+            fills: HashMap::new(),
+            series: vec![],
+            trying: false,
+            unlocking: false,
             broken: 0,
             points: vec![],
             origins: HashMap::new(),
@@ -282,11 +334,15 @@ impl Editor {
     }
 
     fn locked(&self, id: u32) -> bool {
+        (self.doc.entities.get(id as usize).is_locked() && !self.unlocking) || self.on_locked_layer(id)
+    }
+    /// Kendisi kilitli nesne seçilebilir (yoksa kilidi açılamaz); kilitli katmandaki seçilemez.
+    fn on_locked_layer(&self, id: u32) -> bool {
         let name = self.doc.entities.get(id as usize).layer();
         let Some(name) = self.doc.name(name).filter(|_| self.doc.layers.iter().any(|l| l.locked)) else { return false };
         self.doc.layers.iter().any(|l| l.locked && l.name.to_uppercase() == name.to_uppercase())
     }
-    /// Kilitli katmandakileri çıkarır; sayılarını verir.
+    /// Kilitlileri ve kilitli katmandakileri çıkarır; sayılarını verir.
     pub(crate) fn unlocked(&self, ids: &mut Vec<u32>) -> Result<usize, Fault> {
         let n = ids.len();
         ids.retain(|i| !self.alive(*i) || !self.locked(*i));
@@ -324,23 +380,17 @@ impl Editor {
                 self.origins.insert(first + *k as u32, root);
             }
         }
-        let mut follow = self.follow(&removed, added, first, bind).ok_or(Fault::Derived)?;
+        let mut f = Flow { first, removed, list: added.to_vec(), links: vec![], fills: vec![], series: vec![], grown: vec![], broken: 0 };
+        self.follow_all(&mut f, bind)?;
         for (name, color) in layers {
             self.doc.add_layer(name, *color);
         }
-        let mut list: Vec<Entity> = added.to_vec();
-        for (k, l, e) in follow.given {
-            list[k] = e;
-            self.links.insert(first + k as u32, l);
-        }
-        for (e, l) in follow.added {
-            if let Some(l) = l {
-                self.links.insert(first + list.len() as u32, l);
-            }
-            list.push(e);
-        }
-        removed.append(&mut follow.removed);
-        self.broken = follow.broken;
+        self.links.extend(f.links.into_iter().map(|(k, l)| (first + k as u32, l)));
+        self.fills.extend(f.fills.into_iter().map(|(k, b)| (first + k as u32, b)));
+        self.series.extend(f.series);
+        self.broken = f.broken;
+        let list = f.list;
+        removed = f.removed;
         for e in &list {
             let id = self.doc.push(e);
             if let Some(l) = &e.layer {
@@ -373,6 +423,62 @@ impl Editor {
         self.steps.push(Step { id: self.next, removed, added, layers, counts: vec![], groups: None, done: Done::default() });
         self.next += 1;
         self.at += 1;
+    }
+    /// İsteği dener ve iz bırakmadan geri sarar. Sonuç, onaylanınca oluşacak olanın aynısıdır.
+    pub fn attempt(&mut self, r: Request) -> Result<Trial, Fault> {
+        let n = self.doc.entities.len();
+        let later = self.steps.split_off(self.at);
+        let (at, next, stale, layers) = (self.at, self.next, self.stale, self.doc.layers.len());
+        let (series, broken) = (self.series.len(), self.broken);
+        // silinen taramanın kendisi "etkilenen tarama" değildir
+        let own: BTreeSet<u32> = match &r {
+            Request::Delete { ids } | Request::Explode { ids } => ids.iter().copied().collect(),
+            _ => BTreeSet::new(),
+        };
+        self.trying = true;
+        let made = self.call(r);
+        self.trying = false;
+        let out = made.map(|report| {
+            let s = &self.steps[at..];
+            let made: BTreeSet<u32> = s.iter().flat_map(|s| &s.added).copied().filter(|i| self.alive(*i)).collect();
+            let gone: BTreeSet<u32> = s.iter().flat_map(|s| &s.removed).copied().filter(|i| (*i as usize) < n).collect();
+            let old = |i: &u32| (*i as usize) < n && gone.contains(i);
+            let of = |i: &u32| {
+                let e = self.doc.entities.get(*i as usize);
+                (e.layer(), e.kind())
+            };
+            // ad kimliğiyle toplanır: nesne sayısı kadar metin üretilmesin
+            let mut touched: Vec<(NameId, Kind)> = gone.iter().chain(&made).map(of).collect();
+            touched.sort_unstable_by_key(|t| (t.0 .0, t.1 as u8));
+            touched.dedup();
+            let touched: Vec<(String, Kind)> = touched.into_iter().map(|t| (self.doc.name(t.0).unwrap_or("0").to_owned(), t.1)).collect();
+            let ids: Vec<u32> = made.iter().copied().collect();
+            Trial {
+                lines: self.outline(&ids),
+                layers: touched.iter().map(|t| t.0.clone()).collect::<BTreeSet<_>>().into_iter().collect(),
+                touched,
+                labels: self.links.keys().filter(|i| old(i) && !own.contains(i)).count(),
+                fills: self.fills.keys().filter(|i| old(i) && !own.contains(i)).count(),
+                arrays: self.series[..series].iter().filter(|s| s.copies.iter().flatten().any(&old)).count(),
+                broken: self.broken,
+                removed: gone.into_iter().collect(),
+                report,
+            }
+        });
+        while self.at > at && self.undo() {}
+        self.steps.truncate(at);
+        self.steps.extend(later);
+        self.doc.entities.truncate(n);
+        self.doc.truncate_layers(layers);
+        self.counts.truncate(layers);
+        self.index.truncate(n);
+        self.differ.retain(|i| (*i as usize) < n);
+        self.links.retain(|i, _| (*i as usize) < n);
+        self.fills.retain(|i, _| (*i as usize) < n);
+        self.origins.retain(|i, _| (*i as usize) < n);
+        self.series.truncate(series);
+        (self.next, self.stale, self.broken) = (next, stale, broken);
+        out
     }
     pub fn undo(&mut self) -> bool {
         let Some(i) = self.at.checked_sub(1).filter(|i| *i > 0 || !self.restored) else { return false };
@@ -532,6 +638,9 @@ impl Editor {
             if e.kind == Kind::Dimension {
                 e = ops::dimension_as_insert(&self.doc, &e).unwrap_or(e);
             }
+            if copy {
+                e.flags &= !FLAG_LOCKED;
+            }
             if transform(&mut e, t) {
                 done.push(*id);
                 out.push(e);
@@ -543,7 +652,7 @@ impl Editor {
         let skipped = locked + ids.len() - done.len();
         let pairs = pairs(&done);
         let made = if copy {
-            self.commit_bound(vec![], &out, &[], Bind::Copy(&pairs))?
+            self.commit_bound(vec![], &out, &[], Bind::Copy(&pairs, t))?
         } else {
             self.commit_bound(done, &out, &[], Bind::Follow { heirs: &pairs, turn: Some(t) })?
         };
@@ -726,6 +835,15 @@ impl Editor {
         let groups = self.groups().into_iter().map(|g| Group { name: g.name, ids: g.ids.into_iter().filter_map(place).collect() });
         Changes {
             groups: groups.collect(),
+            fills: self
+                .fills()
+                .into_iter()
+                .filter_map(|(id, b)| {
+                    let sources = b.sources.iter().map(|i| place(*i)).collect::<Option<_>>()?;
+                    Some((place(id)?.checked_sub(self.base)?, Bound { sources, seed: b.seed }))
+                })
+                .collect(),
+            series: self.series().filter_map(|s| s.mapped(place)).collect(),
             links: links.collect(),
             renamed: renamed.map(|(b, l)| (b.name.clone(), l.name.clone())).collect(),
             removed: if self.steps.is_empty() { vec![] } else { (0..self.base).filter(deleted).collect() },
@@ -761,6 +879,17 @@ impl Editor {
             let source = if l.source >= first || same { l.source } else { continue };
             if first + label < self.doc.entities.len() as u32 && self.alive(source) {
                 self.links.insert(first + label, l.clone());
+            }
+        }
+        let known = |e: &Editor, i: u32| (i >= first || same) && e.alive(i);
+        for (id, b) in &c.fills {
+            if known(self, first + id) && b.sources.iter().all(|i| known(self, *i)) {
+                self.fills.insert(first + id, b.clone());
+            }
+        }
+        for s in &c.series {
+            if s.all().all(|i| known(self, i)) {
+                self.series.push(s.clone());
             }
         }
         for g in &c.groups {

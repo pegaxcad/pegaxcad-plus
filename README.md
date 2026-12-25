@@ -56,6 +56,15 @@ cargo run --release -p pegax-edit --example sure 1000000
 ```
 Sonuçlar: [docs/adim-3.md](docs/adim-3.md).
 
+### Şartname Adım 4 (temel çizim ve değiştirme)
+```bash
+cd app && npm run build && npm run test:adim4
+```
+```bash
+cargo test -p pegax-edit --test cizim --test degistir && cargo test -p pegax-project --test bagli
+```
+Sonuçlar: [docs/adim-4.md](docs/adim-4.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

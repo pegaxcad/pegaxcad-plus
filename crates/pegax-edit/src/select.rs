@@ -29,6 +29,16 @@ pub(crate) fn measure(doc: &Document, e: &EntRef) -> Option<Measure> {
             let t = ops::to_track(&Entity::of(doc, e))?;
             Some(Measure { length: t.length(), area: if t.closed { t.area().abs() } else { 0.0 }, closed: t.closed })
         }
+        Kind::Ellipse | Kind::Spline => {
+            let (_, s) = ops::smooth(&Entity::of(doc, e))?;
+            let v: Vec<P2> = s.samples(0.005).into_iter().map(|p| p.1).collect();
+            let area = match &s {
+                _ if !s.closed() => 0.0,
+                crate::Smooth::Ellipse(f) => std::f64::consts::PI * f[6] * (f[3] * f[3] + f[4] * f[4]),
+                _ => Track { els: crate::bond::closed(&v), closed: true, ..Default::default() }.area().abs(),
+            };
+            Some(Measure { length: s.length(), area, closed: s.closed() })
+        }
         _ => None,
     }
 }
@@ -54,6 +64,7 @@ pub(crate) fn type_of(e: &EntRef) -> &'static str {
         Kind::Dimension => "Dimension",
         Kind::Ellipse => "Ellipse",
         Kind::Spline => "Spline",
+        Kind::Ray => "Ray",
         Kind::Leader => "Leader",
         Kind::Ole2Frame => "Ole2Frame",
         Kind::Hatch => "Hatch",
@@ -153,12 +164,13 @@ impl Editor {
         });
         d.fold(f64::INFINITY, f64::min)
     }
-    /// Tıklamanın adayları: en yakın önce; bir pikselden az farkta seçili olmayan, sonra üstteki, sonra küçük olan.
+    /// Tıklamanın adayları: en yakın önce; bir pikselden az farkta seçili olmayan, taramadan önce sınırı, sonra üstteki, sonra
+    /// küçük olan.
     pub fn choose(&mut self, p: P2, aim: &Aim) -> Choice {
         let b = [p[0] - aim.max, p[1] - aim.max, p[0] + aim.max, p[1] + aim.max];
         let near: Vec<(f64, u32)> =
             self.near(&b, aim.visible).into_iter().map(|i| (self.reach(p, i, aim), i)).filter(|c| c.0 <= aim.max).collect();
-        let (locked, mut open): (Vec<_>, Vec<_>) = near.into_iter().partition(|c| self.locked(c.1));
+        let (locked, mut open): (Vec<_>, Vec<_>) = near.into_iter().partition(|c| self.on_locked_layer(c.1));
         let first = open.iter().map(|c| c.0).fold(f64::INFINITY, f64::min);
         let size = |i: u32| {
             let b = self.index.get(i);
@@ -167,12 +179,14 @@ impl Editor {
         let selected: std::collections::HashSet<u32> = aim.selected.iter().copied().collect();
         let tied = |d: f64| d == first || d - first < aim.pixel;
         let order = |i: u32| self.doc.entities.get(i as usize).order();
+        let fill = |i: u32| self.doc.entities.get(i as usize).kind() == Kind::Hatch;
         open.sort_by(|a, b| {
             let far = |c: &(f64, u32)| if tied(c.0) { 0.0 } else { c.0 };
             let had = |c: &(f64, u32)| selected.contains(&c.1);
             far(a)
                 .total_cmp(&far(b))
                 .then(had(a).cmp(&had(b)))
+                .then(fill(a.1).cmp(&fill(b.1)))
                 .then((order(b.1), b.1).cmp(&(order(a.1), a.1)))
                 .then(size(a.1).total_cmp(&size(b.1)))
         });

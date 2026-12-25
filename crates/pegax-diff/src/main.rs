@@ -174,8 +174,11 @@ fn check(refs: &Path, data: &Path, name: &str) -> bool {
     // üçgenlemeyi değiştirebilir. Kayıtlar yukarıda bit bit karşılaştırıldı; çizim aynı metinden karşılaştırılır.
     let source = source.filter(|p| !(derived.exists() && p.extension().is_some_and(|e| e.eq_ignore_ascii_case("ncz"))));
     let path = source.unwrap_or(if derived.exists() { derived } else { data.join(name) });
-    let doc = match pegax_io::read_file(&path) {
-        Ok(d) => d,
+    let doc = match save::read(&path) {
+        Ok(mut d) => {
+            d.reduce();
+            d
+        }
         Err(e) => {
             println!("✗ {name}: {e}");
             return false;

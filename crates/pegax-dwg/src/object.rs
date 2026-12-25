@@ -3,6 +3,7 @@
 use crate::bits::{utf16, Bad, Bits, Res};
 use crate::file::{object_head, File, Version};
 use crate::text::Charset;
+use pegax_dxf::extra;
 use pegax_geom::math::{atan2, cos, hypot, sin, to_degrees};
 use pegax_model::color::aci;
 use std::f64::consts::PI;
@@ -37,6 +38,8 @@ pub enum Type {
     Ole2Frame,
     Ellipse,
     Spline,
+    Ray,
+    XLine,
     MText,
     Leader,
     LwPolyline,
@@ -91,8 +94,10 @@ impl Type {
             74 => Ole2Frame,
             77 => LwPolyline,
             78 => Hatch,
-            // SHAPE, VIEWPORT, REGION, 3DSOLID, BODY, RAY, XLINE, TOLERANCE, MLINE
-            33 | 34 | 37..=41 | 46 | 47 => Unread,
+            40 => Ray,
+            41 => XLine,
+            // SHAPE, VIEWPORT, REGION, 3DSOLID, BODY, TOLERANCE, MLINE
+            33 | 34 | 37..=39 | 46 | 47 => Unread,
             500.. => match f.classes.get(&t)?.0.as_str() {
                 "LWPOLYLINE" | "LWPLINE" => LwPolyline,
                 "HATCH" => Hatch,
@@ -160,6 +165,8 @@ pub struct Ent {
     pub elevation: f64,
     /// kayıtlara girmeyen kot (dünya z'si): bkz. [`pegax_dxf::extra::ELEVATION`]
     pub flat_z: f64,
+    /// hakemin okumadığı değerler; [`pegax_dxf::extra`] kodlarıyla
+    pub more: Vec<(i32, f64)>,
     pub normal: [f64; 3],
     /// VERTEX: x, y, z, bulge
     pub v: [f64; 4],
@@ -674,6 +681,7 @@ impl<'a> Object<'a> {
             owned: None,
             elevation: 0.0,
             flat_z: 0.0,
+            more: vec![],
             normal: [0.0, 0.0, 1.0],
             v: [0.0; 4],
             vflags: 0,
@@ -857,6 +865,10 @@ impl<'a> Object<'a> {
                 e.fs(&[(10, c[0]), (20, c[1]), (11, major[0]), (21, major[1]), (40, o.bd()?), (41, o.bd()?), (42, o.bd()?)]);
             }
             Type::Spline => self.spline(e)?,
+            Type::Ray | Type::XLine => {
+                let (p, d) = (self.o.p3bd()?, self.o.p3bd()?);
+                e.fs(&[(10, p[0]), (20, p[1]), (30, p[2]), (11, d[0]), (21, d[1]), (31, d[2])]);
+            }
             Type::Hatch => self.hatch(e)?,
             Type::Leader => {
                 let o = &mut self.o;
@@ -1046,8 +1058,10 @@ impl<'a> Object<'a> {
         }
         // köşe genişliklerinin hepsi aynıysa sabit genişlik (çerçeveler, kalın sınırlar)
         let (mut first, mut same) = (f64::NAN, true);
+        let mut widths = vec![];
         for _ in 0..n_width {
             let (a, b) = (o.bd()?, o.bd()?);
+            widths.extend([a, b]);
             if first.is_nan() {
                 first = a;
             }
@@ -1055,6 +1069,8 @@ impl<'a> Object<'a> {
         }
         if n_width > 0 && same && width == 0.0 {
             width = first;
+        } else if width == 0.0 && widths.iter().any(|w| *w > 0.0) {
+            e.more = widths.into_iter().map(|w| (extra::WIDTH, w)).collect();
         }
         e.i(70, (f & 0x200 != 0) as i32);
         if width > 0.0 {
@@ -1121,7 +1137,7 @@ impl<'a> Object<'a> {
             closed_flag = flags & 4 != 0;
             scenario = if parametrization == 15 || flags & 8 == 0 { 1 } else { 2 };
         }
-        o.bl()?; // derece
+        e.more.push((extra::DEGREE, o.bl()? as f64));
         let (mut knots, mut control, mut fit, mut weights, mut closed) = (0, 0, 0, false, false);
         if scenario == 2 {
             o.bd()?;
@@ -1139,18 +1155,20 @@ impl<'a> Object<'a> {
             weights = o.bit()?;
         }
         for _ in 0..knots {
-            o.bd()?;
+            e.more.push((extra::KNOT, o.bd()?));
         }
         e.i(70, (closed || closed_flag) as i32);
         for _ in 0..control {
             let p = o.p3bd()?;
+            e.more.push((extra::CONTROL_Z, p[2]));
             if weights {
-                o.bd()?;
+                e.more.push((extra::WEIGHT, o.bd()?));
             }
             e.fs(&[(10, p[0]), (20, p[1])]);
         }
         for _ in 0..fit {
             let p = o.p3bd()?;
+            e.more.push((extra::FIT_Z, p[2]));
             e.fs(&[(11, p[0]), (21, p[1])]);
         }
         Ok(())

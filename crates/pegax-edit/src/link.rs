@@ -39,7 +39,7 @@ pub(crate) enum Bind<'a> {
     /// eski nesne → `added` içindeki sırası; `turn`: hepsine uygulanan dönüşüm
     Follow { heirs: &'a [(u32, usize)], turn: Option<&'a Affine> },
     /// kopyalar: etiket kaynağıyla birlikte kopyalandıysa kopyası kopyaya bağlanır
-    Copy(&'a [(u32, usize)]),
+    Copy(&'a [(u32, usize)], &'a Affine),
 }
 
 fn track(e: &Entity) -> Option<Track> {
@@ -88,7 +88,8 @@ fn same_edge(old: &Entity, new: &Entity, k: usize) -> Option<usize> {
 #[derive(Default)]
 pub(crate) struct Derived {
     pub removed: Vec<u32>,
-    pub added: Vec<(Entity, Option<Link>)>,
+    /// son değer: yerine geçtiği etiket
+    pub added: Vec<(Entity, Option<Link>, u32)>,
     /// `added`'ın kullanıcı nesnelerine verilen bağlar
     pub given: Vec<(usize, Link, Entity)>,
     /// bağı kopanlar
@@ -117,7 +118,7 @@ impl Editor {
         let gone: BTreeMap<u32, ()> = removed.iter().map(|i| (*i, ())).collect();
         let (heirs, turn) = match bind {
             Bind::Follow { heirs, turn } => (heirs, turn),
-            Bind::Copy(pairs) => {
+            Bind::Copy(pairs, _) => {
                 let of: BTreeMap<u32, usize> = pairs.iter().copied().collect();
                 for (label, k) in pairs {
                     let Some(l) = self.links.get(label) else { continue };
@@ -160,7 +161,7 @@ impl Editor {
                     };
                     let at = l.at.map(|p| turn.map_or(p, |t| [t.x(p[0], p[1]), t.y(p[0], p[1])]));
                     let l = Link { source: first + s as u32, shows, at, ..l.clone() };
-                    derive(&e, &l, &added[s]).map(|e| (e, Some(l)))
+                    derive(&e, &l, &added[s]).map(|e| (e, Some(l), label))
                 });
                 out.removed.push(label);
                 match next {
@@ -169,7 +170,7 @@ impl Editor {
                     None if source.is_some() || matches!(bind, Bind::Remove) => {}
                     None => {
                         out.broken += 1;
-                        out.added.push((e, None));
+                        out.added.push((e, None, label));
                     }
                 }
             }

@@ -307,6 +307,11 @@ impl Reader {
                 }
             }
             Kind::LwPolyline if r.d(43) > 0.0 => t.set_width(id, r.d(43)),
+            Kind::LwPolyline => {
+                if let Some(w) = widths(r) {
+                    t.set_widths(id, w);
+                }
+            }
             _ => {}
         }
         if let Some(tag) = tag {
@@ -351,6 +356,28 @@ fn put<T>(list: &mut Vec<T>, v: T, name: impl Fn(&T) -> &str) {
         Some(x) => *x = v,
         None => list.push(v),
     }
+}
+
+/// Köşe köşe yazılmış genişlikler; hepsi sıfırsa yok.
+fn widths(r: &Rec) -> Option<Vec<f64>> {
+    let own: Vec<f64> = r.iter().filter(|(c, _)| *c == extra::WIDTH).filter_map(|(_, v)| v.real()).collect();
+    if !own.is_empty() {
+        return Some(own);
+    }
+    if !r.has(40) && !r.has(41) {
+        return None;
+    }
+    let mut w: Vec<f64> = vec![];
+    for (c, v) in r.iter() {
+        let (n, v) = (w.len(), v.real().filter(|v| *v > 0.0).unwrap_or(0.0));
+        match c {
+            10 => w.extend([0.0; 2]),
+            40 if n > 0 => w[n - 2] = v,
+            41 if n > 0 => w[n - 1] = v,
+            _ => {}
+        }
+    }
+    w.iter().any(|w| *w > 0.0).then_some(w)
 }
 
 /// Taramanın bütün 10/20 değerleri; döngüler arasında NaN çifti.
@@ -448,11 +475,17 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
         }
         Kind::Spline => {
             t.push_i(r.int(70));
-            for (a, b) in [(10, 20), (11, 21), (30, 30)] {
+            // DWG'den gelen kot, düğüm ve ağırlık ayrı kodludur
+            let own = r.has(extra::DEGREE);
+            let [cz, fz, knot, weight] = if own { [extra::CONTROL_Z, extra::FIT_Z, extra::KNOT, extra::WEIGHT] } else { [30, 31, 40, 41] };
+            for (a, b) in [(10, 20), (11, 21), (cz, cz)] {
                 let n = sequence(t, a, b);
                 t.push_i(n);
             }
-            sequence(t, 31, 31);
+            sequence(t, fz, fz);
+            t.push_i(if own { r.int(extra::DEGREE) } else { r.int(71) });
+            let tail = sequence(t, knot, knot) + sequence(t, weight, weight);
+            t.push_i(tail);
         }
         Kind::Leader => {
             sequence(t, 10, 20);
@@ -460,6 +493,10 @@ fn geometry(kind: Kind, r: &Rec, t: &mut EntityTable, style: NameId) {
         Kind::Ole2Frame => doubles(t, &[10, 20, 11, 21]),
         Kind::Hatch => {
             t.push_f(r.d(30));
+        }
+        Kind::Ray => {
+            doubles(t, &[10, 20, 30, 11, 21, 31]);
+            t.push_i((r.kind == "XLINE") as i32);
         }
         Kind::Other => t.push_str(Some(&[r.kind])),
         Kind::Polyline => unreachable!("VERTEX'lerle birlikte kapanır"),

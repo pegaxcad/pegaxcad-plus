@@ -82,7 +82,7 @@ fn split(t: &Track, r: &Region) -> (Vec<Track>, Vec<Track>) {
 
 /// Eğrinin ekranda ve seçimde kullanılan kirişleri.
 fn chords(list: &[Prim]) -> Option<Track> {
-    let mut t = Track { els: vec![], closed: false, z: vec![] };
+    let mut t = Track::default();
     for p in list {
         let Prim::Curve { el, z, .. } = p else { continue };
         if t.els.last().is_some_and(|l| dist(l.at(1.0), el.at(0.0)) > ON) {
@@ -239,7 +239,7 @@ impl Editor {
             }
         }
         if copy {
-            return self.commit_bound(vec![], &made, &[], Bind::Copy(&t.heirs));
+            return self.commit_bound(vec![], &made, &[], Bind::Copy(&t.heirs, &shift));
         }
         let n = made.len();
         made.extend(t.rest);

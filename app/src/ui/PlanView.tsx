@@ -22,11 +22,13 @@ export interface PlanShape {
 export interface PlanNote { at: P2; text: string; color?: string; mono?: boolean; size?: number; dy?: number; /** yerinden başlar */ start?: boolean }
 /** Ekranda sabit boyda im: daire ya da `along` verilirse ona dik çentik. */
 export interface PlanDot { at: P2; r: number; color: string; fill?: string; fade?: number; width?: number; along?: P2 }
-/** Sürüklenen: `row` yatay, `column` düşey kesit hattı (`at`: konumu), `area` çokgen, `spot` nokta. */
+/** Sürüklenen: `row` yatay, `column` düşey kesit hattı (`at`: konumu), `area` çokgen, `spot` nokta, `level` kot (düşey sürüklenir). */
 export type Grip =
   | { id: string; kind: "row" | "column"; at: number; letter: string; color: string }
   | { id: string; kind: "area"; ring: P2[] }
-  | { id: string; kind: "spot"; at: P2 };
+  | { id: string; kind: "spot" | "level"; at: P2 };
+/** Kot tutamağının, yerinin altına uzaklığı ve yarıçapı, piksel. */
+const [BELOW, KNOB] = [27, 8];
 export type Heat = { raster: SiteRaster; color(v: number, k: number): readonly [number, number, number, number] | null };
 
 /** Izgaranın değerleri. */
@@ -45,7 +47,7 @@ export function PlanView({ label, view, heat, shapes, notes, dots = [], grips = 
   notes: PlanNote[];
   dots?: PlanDot[];
   grips?: Grip[];
-  /** `by`: sürüklemenin başından beri kayma */
+  /** `by`: sürüklemenin başından beri kayma, m; `level`'da yukarı piksel */
   onDrag?(id: string, at: P2, by: P2): void;
   onDrop?(): void;
   /** boş yere tıklandı */
@@ -180,6 +182,19 @@ export function PlanView({ label, view, heat, shapes, notes, dots = [], grips = 
       g.fillStyle = theme(n.color ?? "text-menu");
       g.fillText(n.text, ...at);
     }
+    for (const c of grips) {
+      if (c.kind !== "level") continue;
+      const [x, y] = [sx(c.at[0]), sy(c.at[1]) + BELOW];
+      g.fillStyle = theme("canvas");
+      g.strokeStyle = theme("cut-text");
+      g.lineWidth = 1.2;
+      g.beginPath();
+      g.arc(x, y, KNOB, 0, 7);
+      g.fill();
+      g.moveTo(x, y - 5); g.lineTo(x, y + 5);
+      for (const d of [-1, 1]) (g.moveTo(x - 2.5, y + 2.5 * d), g.lineTo(x, y + 5 * d), g.lineTo(x + 2.5, y + 2.5 * d));
+      g.stroke();
+    }
     g.textAlign = "center";
     // ölçek
     if (now.k > 0 && view) {
@@ -199,6 +214,8 @@ export function PlanView({ label, view, heat, shapes, notes, dots = [], grips = 
   /** İmlecin altındaki tutamak; sonra çizilen önce. */
   const grab = (px: number, py: number): Grip | null => {
     const [x, y] = world(px, py);
+    const level = grips.find((c) => c.kind === "level" && Math.hypot(sx(c.at[0]) - px, sy(c.at[1]) + BELOW - py) < KNOB + 3);
+    if (level) return level;
     const near = grips.find((c) => (c.kind === "row" ? Math.abs(sy(c.at) - py) < 9 : c.kind === "column" ? Math.abs(sx(c.at) - px) < 9 : c.kind === "spot" && Math.hypot(sx(c.at[0]) - px, sy(c.at[1]) - py) < 14));
     const inside = (r: P2[]) => r.reduce((on, a, i) => {
       const b = r[(i + 1) % r.length];
@@ -209,7 +226,7 @@ export function PlanView({ label, view, heat, shapes, notes, dots = [], grips = 
     const letter = near && (near.kind === "spot" || (near.kind === "row" ? px < 32 : py > size[1] - 32));
     return letter || !area ? (near ?? null) : area;
   };
-  const cursor = (c: Grip | null) => (c ? { row: "ns-resize", column: "ew-resize", area: "move", spot: "move" }[c.kind] : onPick ? "crosshair" : "default");
+  const cursor = (c: Grip | null) => (c ? { row: "ns-resize", column: "ew-resize", area: "move", spot: "move", level: "ns-resize" }[c.kind] : onPick ? "crosshair" : "default");
 
   return (
     <div className="plan">
@@ -229,7 +246,7 @@ export function PlanView({ label, view, heat, shapes, notes, dots = [], grips = 
           if (!h.moved && Math.hypot(p[0] - h.start[0], p[1] - h.start[1]) < 3) return;
           h.moved = true;
           const w = world(...p);
-          if (h.grip) onDrag?.(h.grip.id, w, [w[0] - h.from[0], w[1] - h.from[1]]);
+          if (h.grip) onDrag?.(h.grip.id, w, h.grip.kind === "level" ? [0, h.start[1] - p[1]] : [w[0] - h.from[0], w[1] - h.from[1]]);
           else setPlace({ k: h.place.k, at: [h.place.at[0] - (p[0] - h.start[0]) / h.place.k, h.place.at[1] + (p[1] - h.start[1]) / h.place.k] });
         }}
         onPointerUp={(e) => {

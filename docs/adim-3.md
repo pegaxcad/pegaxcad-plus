@@ -78,7 +78,6 @@ Donanım [README](../README.md)'dedir (ekran kartsız). Testler: `npm run test:a
 **Tamam:** üzerine gelme, seçim kutusu, üst üste nesneler, çift tık; pencere, kesişen, kement, çitin beş şekli ve altı kipi, kırpma, çiti düzenleme ve kaydetme; seçim kipleri, nesne önce, komut önce, önceki ve son, seçim geçmişi; benzerini seç, sorguyla seç ve kural oluşturucu, mühendislik sorguları, kayıtlı sorgular, gruplar, canlı kümeler, seçim özeti; bütün yakalama türleri, harita yakalamaları, sürekli, tek seferlik ve geçici nokta, işaret, Tab, öncelik; orto, kutupsal, izleme, açı kilidi, kilit kutuları, geçici eksen, ızgara; koordinat girişinin bütün biçimleri, açı birimi ve yönü.
 
 **Eksik ya da ayrı davranan**
-- **Kilitli nesne:** kilit yalnız katmandadır; tek nesne kilitlenemez.
 - **Sorguda kullanıcı ek alanları:** nesnelere ek alan henüz konulamadığından sorgulanamaz.
 - **`@50<100g` ve `<50g`:** `g` yazılınca açı semttir (kuzeyden saat yönünde); `g`'siz açı doğudan derecedir.
 - **Nokta adı:** Netcad'den gelen adsız noktanın adı, yanındaki yazının ilk sözcüğünden alınır.

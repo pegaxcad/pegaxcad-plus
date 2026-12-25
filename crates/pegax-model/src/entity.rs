@@ -81,6 +81,9 @@ pub struct Entity {
     pub style: Option<String>,
     #[serde(default, skip_serializing_if = "is_default")]
     pub width: f64,
+    /// [`EntRef::widths`]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub widths: Option<Vec<f64>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
     /// [`EntRef::elevation`]
@@ -126,6 +129,7 @@ impl Entity {
             s: vec![],
             style: None,
             width: 0.0,
+            widths: None,
             tag: None,
             z: None,
             clip: None,
@@ -143,6 +147,7 @@ impl Entity {
             s: vec![],
             style: None,
             width: 0.0,
+            widths: None,
             tag: None,
             z: None,
             clip: None,
@@ -174,6 +179,7 @@ impl Entity {
             s: (0..).map_while(|k| e.has_str(k).then(|| e.str(k).map(str::to_owned))).collect(),
             style,
             width: e.width(),
+            widths: e.widths().map(<[f64]>::to_vec),
             tag: e.tag().and_then(name),
             z: e.elevation(),
             clip: e.clip().map(<[f64]>::to_vec),
@@ -194,6 +200,10 @@ impl Document {
         for (k, v) in x.i.iter().enumerate() {
             t.push_i(if style_at(x.kind) == Some(k) { style.0 as i32 } else { *v });
         }
+        // eski proje dosyasındaki eğrinin derecesi ve düğümü yoktur
+        if x.kind == Kind::Spline {
+            (x.i.len()..6).for_each(|_| t.push_i(0));
+        }
         x.s.iter().for_each(|s| t.push_str(s.as_deref().as_ref().map(std::slice::from_ref)));
         let c = Common {
             layer,
@@ -209,6 +219,9 @@ impl Document {
         let id = t.finish(x.kind, &c, t.len() as u32);
         if x.width != 0.0 {
             t.set_width(id, x.width);
+        }
+        if let Some(w) = &x.widths {
+            t.set_widths(id, w.clone());
         }
         if let Some(tag) = tag {
             t.set_tag(id, tag);

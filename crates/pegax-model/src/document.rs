@@ -1,4 +1,5 @@
 use crate::hatch::Hatch;
+use pegax_geom::Nurbs;
 use std::collections::{HashMap, HashSet};
 use std::ops::Range;
 
@@ -132,7 +133,8 @@ pub enum Kind {
     Dimension,
     /// f: merkez xyz, büyük eksen xyz, oran, t0, t1
     Ellipse,
-    /// f: kontrol x,y…, geçiş x,y…, kontrol z…, geçiş z…; i: bayrak, ilk üç dizinin uzunluğu (değer)
+    /// f: kontrol x,y…, geçiş x,y…, kontrol z…, geçiş z…, düğümler…, ağırlıklar…; i: bayrak, ilk üç dizinin uzunluğu (değer),
+    /// derece (0: eğri değil, noktaların kırığı), düğüm ve ağırlık sayısı. Bkz. [`EntRef::curve`]
     Spline,
     /// f: x,y…
     Leader,
@@ -140,6 +142,8 @@ pub enum Kind {
     Ole2Frame,
     /// f: kot; [`EntRef::hatch`]
     Hatch,
+    /// yardımcı çizgi; f: x,y,z ve doğrultu xyz; i: iki yöne de sonsuz (XLINE), yoksa ışın (RAY). Paftaya basılmaz.
+    Ray,
 }
 
 impl Kind {
@@ -165,6 +169,7 @@ impl Kind {
             "LEADER" => Leader,
             "OLE2FRAME" => Ole2Frame,
             "HATCH" => Hatch,
+            "XLINE" | "RAY" => Ray,
             _ => Other,
         }
     }
@@ -192,6 +197,7 @@ impl Kind {
             Leader => "LEADER",
             Ole2Frame => "OLE2FRAME",
             Hatch => "HATCH",
+            Ray => "RAY",
         }
     }
 }
@@ -202,6 +208,8 @@ pub const FLAG_HIDDEN: u8 = 2;
 pub const FLAG_DERIVED: u8 = 4;
 /// Düzenlemede silindi: çizilmez, seçilmez, kaydedilmez. Sırası yerinde kalır ki geri alma ve ekran eşlemesi bozulmasın.
 pub const FLAG_DELETED: u8 = 8;
+/// Kilitli nesne: değiştirilmez. Yalnız proje dosyasında saklanır.
+pub const FLAG_LOCKED: u8 = 16;
 
 /// Bütün nesnelerin ortak özellikleri.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -269,6 +277,7 @@ pub struct EntityTable {
     hatch: HashMap<u32, Box<Hatch>>,
     outline: HashMap<u32, Box<[f64]>>,
     width: HashMap<u32, f64>,
+    widths: HashMap<u32, Box<[f64]>>,
     tag: HashMap<u32, NameId>,
     elevation: HashMap<u32, f64>,
     order: HashMap<u32, i32>,
@@ -298,6 +307,7 @@ impl Default for EntityTable {
             hatch: HashMap::new(),
             outline: HashMap::new(),
             width: HashMap::new(),
+            widths: HashMap::new(),
             tag: HashMap::new(),
             elevation: HashMap::new(),
             order: HashMap::new(),
@@ -391,6 +401,43 @@ impl EntityTable {
     pub fn set_width(&mut self, id: u32, w: f64) {
         self.width.insert(id, w);
     }
+    /// Çoklu çizginin köşeden çıkan her parçasının başındaki ve sonundaki genişlik.
+    pub fn set_widths(&mut self, id: u32, w: Vec<f64>) {
+        self.widths.insert(id, w.into());
+    }
+    /// `n`'den sonraki nesneler hiç eklenmemiş gibi olur.
+    pub fn truncate(&mut self, n: usize) {
+        if n >= self.len() {
+            return;
+        }
+        let text = self.s[self.s_at[n] as usize..].iter().map(|s| s.0 as usize).min();
+        self.f.truncate(self.f_at[n] as usize);
+        self.i.truncate(self.i_at[n] as usize);
+        self.s.truncate(self.s_at[n] as usize);
+        text.into_iter().for_each(|t| self.text.truncate(t));
+        for v in [&mut self.f_at, &mut self.i_at, &mut self.s_at] {
+            v.truncate(n + 1);
+        }
+        self.kind.truncate(n);
+        self.flags.truncate(n);
+        self.layer.truncate(n);
+        self.color.truncate(n);
+        self.true_color.truncate(n);
+        self.lineweight.truncate(n);
+        self.linetype.truncate(n);
+        self.source.truncate(n);
+        let old = |k: &u32| (*k as usize) < n;
+        self.linetype_scale.retain(|k, _| old(k));
+        self.normal.retain(|k, _| old(k));
+        self.clip.retain(|k, _| old(k));
+        self.hatch.retain(|k, _| old(k));
+        self.outline.retain(|k, _| old(k));
+        self.width.retain(|k, _| old(k));
+        self.widths.retain(|k, _| old(k));
+        self.tag.retain(|k, _| old(k));
+        self.elevation.retain(|k, _| old(k));
+        self.order.retain(|k, _| old(k));
+    }
     /// Yazıyı, kendisinden önceki blok yerleşiminin özniteliği yapar.
     pub fn set_tag(&mut self, id: u32, tag: NameId) {
         self.tag.insert(id, tag);
@@ -428,6 +475,7 @@ impl<'a> EntRef<'a> {
     pub fn type_name(&self) -> &'a str {
         match self.kind() {
             Kind::Other => self.str(0).unwrap_or(""),
+            Kind::Ray if self.ints()[0] != 0 => "XLINE",
             k => k.dxf_name(),
         }
     }
@@ -459,6 +507,9 @@ impl<'a> EntRef<'a> {
     pub fn is_deleted(&self) -> bool {
         self.t.flags[self.i] & FLAG_DELETED != 0
     }
+    pub fn is_locked(&self) -> bool {
+        self.t.flags[self.i] & FLAG_LOCKED != 0
+    }
     pub fn flags(&self) -> u8 {
         self.t.flags[self.i]
     }
@@ -489,6 +540,14 @@ impl<'a> EntRef<'a> {
     /// Çoklu çizginin sabit genişliği; yoksa 0.
     pub fn width(&self) -> f64 {
         self.t.width.get(&(self.i as u32)).copied().unwrap_or(0.0)
+    }
+    /// Köşe köşe değişen genişlik (parça başı, parça sonu); yoksa hepsi [`width`](Self::width).
+    pub fn widths(&self) -> Option<&'a [f64]> {
+        self.t.widths.get(&(self.i as u32)).map(|b| &**b)
+    }
+    /// SPLINE'ın eğrisi; düğümleri bilinmiyorsa ya da tutarsızsa yok.
+    pub fn curve(&self) -> Option<Nurbs> {
+        (self.kind() == Kind::Spline).then(|| curve(self.f(), self.ints())).flatten()
     }
     /// Öznitelik etiketi (yazı bir blok yerleşimine bağlıysa).
     pub fn tag(&self) -> Option<NameId> {
@@ -523,6 +582,43 @@ impl<'a> EntRef<'a> {
     }
 }
 
+/// SPLINE'ın sayılarından eğri; düzen [`Kind::Spline`]'dadır.
+pub fn curve(f: &[f64], i: &[i32]) -> Option<Nurbs> {
+    let [flag, nc, nf, nz, degree, tail] = *i else { return None };
+    let (nc, nf, nz) = (nc as usize, nf as usize, nz as usize);
+    let tail = f.len().checked_sub(tail as usize).filter(|t| *t >= nc + nf + nz)?;
+    if degree <= 0 {
+        return None;
+    }
+    let z = |list: &[f64], k: usize, n: usize| if list.len() == n { list[k] } else { 0.0 };
+    if nc < 4 {
+        // yalnız geçiş noktaları: eğri onlardan geçirilir
+        let fz = &f[nc + nf + nz..tail];
+        let p: Vec<_> = f[nc..nc + nf].chunks_exact(2).enumerate().map(|(k, q)| [q[0], q[1], z(fz, k, nf / 2)]).collect();
+        return Nurbs::through(&p, flag & 1 != 0);
+    }
+    let n = nc / 2;
+    let (knots, w) = f[tail..].split_at_checked(n + degree as usize + 1)?;
+    let cz = &f[nc + nf..nc + nf + nz];
+    let point = |(k, q): (usize, &[f64])| [q[0], q[1], z(cz, k, n), w.get(k).copied().unwrap_or(1.0)];
+    Nurbs::new(degree as usize, knots.to_vec(), f[..nc].chunks_exact(2).enumerate().map(point).collect())
+}
+/// [`curve`]'ün tersi: eğrinin sayıları. `fit`: eğrinin geçtiği noktalar (tutamak olarak kalır).
+pub fn curve_data(c: &Nurbs, fit: &[[f64; 3]], closed: bool) -> (Vec<f64>, Vec<i32>) {
+    let n = c.ctrl.len();
+    let weighted = c.ctrl.iter().any(|p| p[3] != 1.0);
+    let mut f: Vec<f64> = c.ctrl.iter().flat_map(|p| [p[0], p[1]]).collect();
+    f.extend(fit.iter().flat_map(|p| [p[0], p[1]]));
+    f.extend(c.ctrl.iter().map(|p| p[2]));
+    f.extend(fit.iter().map(|p| p[2]));
+    f.extend(&c.knots);
+    if weighted {
+        f.extend(c.ctrl.iter().map(|p| p[3]));
+    }
+    let tail = c.knots.len() + if weighted { n } else { 0 };
+    (f, vec![closed as i32, 2 * n as i32, 2 * fit.len() as i32, n as i32, c.degree as i32, tail as i32])
+}
+
 /// Okunmuş çizim belgesi.
 #[derive(Clone, Debug)]
 pub struct Document {
@@ -551,6 +647,8 @@ pub struct Document {
     pub notes: Vec<Note>,
     /// her katmanın üçgenleri ayrı bir yüzeydir (LandXML); birlikte tek zemin sayılmaz
     pub separate_surfaces: bool,
+    /// hakemin bildiği hal ([`Document::reduce`]): genişlik çizilmez, eğri ve elips kırık olarak kaydedilir
+    pub reduced: bool,
 }
 
 /// Arayüzün çevirdiği not: kod ve metindeki yerler.
@@ -581,11 +679,23 @@ impl Default for Document {
             unread: 0,
             notes: vec![],
             separate_surfaces: false,
+            reduced: false,
         }
     }
 }
 
 impl Document {
+    /// Belgeyi hakemin bildiği hale indirir: SPLINE noktalarının kırığıdır, yardımcı çizgi ve çizgi genişliği çizilmez.
+    /// Yalnız karşılaştırma içindir.
+    pub fn reduce(&mut self) {
+        self.reduced = true;
+        for t in [&mut self.entities, &mut self.block_entities] {
+            t.widths.clear();
+            for k in (0..t.len()).filter(|k| t.kind[*k] == Kind::Spline) {
+                t.i[t.i_at[k] as usize + 4] = 0;
+            }
+        }
+    }
     pub fn intern(&mut self, s: &str) -> NameId {
         if let Some(i) = self.name_index.get(s) {
             return *i;
@@ -657,6 +767,11 @@ impl Document {
             locked: false,
         });
         self.intern(name)
+    }
+    /// Yalnız ilk `n` katman kalır.
+    pub fn truncate_layers(&mut self, n: usize) {
+        self.layers.truncate(n);
+        self.layer_index.retain(|_, k| (*k as usize) < n);
     }
     /// Açık 3B çoklu çizgi.
     pub fn push_polyline3(&mut self, layer: NameId, points: &[[f64; 3]]) {

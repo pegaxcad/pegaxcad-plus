@@ -655,27 +655,64 @@ export const fileName = (path: string) => path.split(/[\\/]/).pop() || t("untitl
 export type P2 = [number, number];
 /** `pegax_edit::Shape` */
 export type Shape =
-  | { kind: "path"; /** x, y, kot, kabarıklık */ points: [number, number, number, number][]; closed?: boolean }
+  | { kind: "path"; /** x, y, kot, kabarıklık */ points: [number, number, number, number][]; closed?: boolean; /** köşeden çıkan parçanın başı ve sonu, m */ widths?: P2[] }
+  | { kind: "sector"; c: P2; r: number; /** derece; `sweep` işaretli */ start: number; sweep: number; z?: number }
+  | { kind: "spline"; points: [number, number, number][]; closed?: boolean; /** noktalardan geçer; yoksa noktalar eğriyi çeker */ fit: boolean }
+  | { kind: "ellipse"; c: P2; /** büyük eksenin ucu, merkeze göre */ axis: P2; ratio: number; from?: number; to?: number; z?: number }
+  | { kind: "cloud"; ring: P2[]; size: number }
+  | { kind: "ray"; p: [number, number, number]; d: P2; both: boolean }
+  | { kind: "tangent"; a: number; pa: P2; b: number; pb: P2; r: number }
   | { kind: "circle"; c: P2; r: number; z?: number }
   | { kind: "arc"; a: P2; b: P2; c: P2; z?: number }
   | { kind: "fill"; points: P2[] }
   | { kind: "point"; p: [number, number, number]; name?: string; code?: string }
   | { kind: "text"; p: [number, number, number]; height: number; rot?: number; text: string; align?: [number, number] };
 type Seen = { visible: readonly boolean[] };
+/** Taramanın deseni (`pegax_edit::patterns::Fill`); açı derece, saydamlık yüzde. */
+export interface FillStyle { name: string; angle: number; scale: number; origin: P2; transparency: number }
+/** Dizinin kuralı (`pegax_edit::bond::Spec`). */
+export type ArraySpec =
+  | { kind: "rect"; rows: number; columns: number; u: P2; v: P2 }
+  | { kind: "polar"; c: P2; count: number; step: number; rotate: boolean }
+  | { kind: "path"; count: number; spacing: number | null; align: boolean };
+export type PlineOp = { op: "reverse" | "decurve" | "close" | "open" } | { op: "width"; start: number; end: number; index?: number } | { op: "clean"; tol: number };
+/** Eşlenebilecek özellikler. */
+export const TRAITS = ["layer", "color", "linetype", "lineweight", "height", "style", "width", "fill"] as const;
+export type Trait = (typeof TRAITS)[number];
+export const FLAWS = ["zero", "twin", "overlap", "vertex"] as const;
+export type Flaw = (typeof FLAWS)[number];
+/** Seçilinin tutamağı. */
+export interface Grip { id: number; kind: "vertex" | "mid" | "center" | "radius" | "axis" | "way"; index: number; p: [number, number, number]; locked: boolean }
 /** Çizimi değiştiren istekler (`pegax_edit::Request`); yanıtları `EditState`. */
 export type Change =
   | { cmd: "state" | "undo" | "redo" }
   | { cmd: "add"; shapes: Shape[]; layer: string; color?: number | null }
-  | { cmd: "delete" | "explode" | "join"; ids: number[] }
+  | { cmd: "delete" | "explode"; ids: number[] }
+  | { cmd: "join"; ids: number[]; tol?: number }
+  | { cmd: "stretch"; ids: number[]; area: P2[]; d: P2 }
+  | { cmd: "align"; ids: number[]; pairs: [P2, P2][]; scale: boolean; copy: boolean }
+  | { cmd: "series"; ids: number[]; path: number | null; spec: ArraySpec }
+  | { cmd: "seriesEdit"; id: number; spec: ArraySpec }
+  | { cmd: "seriesBreak"; id: number }
+  | { cmd: "hatch"; at?: P2; area?: [number, number, number, number]; visible?: readonly boolean[]; ids?: number[]; style: FillStyle; layer: string }
+  | { cmd: "hatchEdit"; ids: number[]; style: FillStyle }
+  | { cmd: "cloudOf"; ids: number[]; size: number; keep: boolean }
+  | ({ cmd: "trimLine"; path: P2[]; extend: boolean } & Seen)
+  | { cmd: "break"; id: number; a: P2; b: P2 }
+  | { cmd: "pline"; ids: number[]; op: PlineOp }
+  | { cmd: "match"; from: number; ids: number[]; what: readonly Trait[] }
+  | { cmd: "lock"; ids: number[]; on: boolean }
+  | ({ cmd: "clean"; ids?: number[]; tol: number; what: readonly Flaw[] } & Seen)
+  | { cmd: "grip"; items: { id: number; kind: Grip["kind"]; index: number }[]; to: P2; z?: number; copy: boolean; shared: boolean }
   | { cmd: "move"; ids: number[]; d: P2; copy: boolean }
   | { cmd: "rotate"; ids: number[]; c: P2; deg: number; copy: boolean }
   | { cmd: "scale"; ids: number[]; c: P2; k: number; copy: boolean }
   | { cmd: "mirror"; ids: number[]; a: P2; b: P2; copy: boolean }
-  | { cmd: "offset"; id: number; distance: number; side: P2 }
+  | { cmd: "offset"; id: number; distance: number; side: P2; /** uzaklık bu noktaya kadar */ through?: P2; replace?: boolean; layer?: string; count?: number }
   | ({ cmd: "trim" | "extend"; id: number; x: number; y: number } & Seen)
   | { cmd: "split" | "insertVertex"; id: number; x: number; y: number }
-  | { cmd: "fillet"; a: number; pa: P2; b: number; pb: P2; r: number }
-  | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null }
+  | { cmd: "fillet"; a: number; pa: P2; b: number; pb: P2; r: number; chamfer?: P2; index?: number }
+  | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null; shared?: boolean }
   | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string; /** bağlı etiketin bağını koparır */ unlink?: boolean }
   | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string; /** nesne değişince yenilenir */ linked?: boolean }
   | { cmd: "array"; ids: number[]; rows: number; columns: number; d: P2 }
@@ -715,6 +752,23 @@ export interface EditState {
   /** canlı kümeler ve üye sayıları */
   sets: LiveSet[];
   groups: number;
+  /** hizalamanın bulduğu dönüşüm */
+  report?: Fitted;
+}
+export interface Fitted { scale: number; /** derece */ rotation: number; residuals: P2[]; m0: number | null }
+/** Denenen değişikliğin sonucu; çizim değişmez (`pegax_edit::Trial`). */
+export interface Trial {
+  lines: P2[][];
+  removed: number[];
+  /** değişecek bağlı etiket, tarama, dizi; bağı kopacak olanlar */
+  labels: number;
+  fills: number;
+  arrays: number;
+  broken: number;
+  /** yeniden hesaplanacaklar */
+  effects: ("surface" | "contours" | "volume" | "sections" | "road")[];
+  /** hizalamanın sonucu ya da tarama sınırının açık yerleri */
+  report: { report?: Fitted; gaps?: [P2, P2][] } | null;
 }
 export interface LiveSet { name: string; count: number }
 export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING, linked: 0, sets: [] as LiveSet[], groups: 0 };
@@ -731,7 +785,9 @@ export interface Info {
   color: number | null;
   length: number | null;
   area: number | null;
-  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
+  /** kendisi kilitli olanlar */
+  locked: number;
+  single: { fill: FillStyle | null; /** sınırına bağlı tarama */ bound: boolean; cloud: P2[] | null; /** içinde olduğu dizi */ series: ArraySpec | null; width: number | null; widths: number[] | null;  kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 /** `pegax_project::layers` */
@@ -791,6 +847,12 @@ export const editWindow = (a: P2, b: P2, crossing: boolean, turn: number, visibl
 export const editExtent = (ids: number[]) => edit<[number, number, number, number] | null>({ cmd: "extent", ids });
 export const editAll = (visible: readonly boolean[]) => edit<number[]>({ cmd: "all", visible });
 export const editOutline = (ids: number[]) => edit<P2[][]>({ cmd: "outline", ids });
+export const editTrial = (request: Change) => edit<Trial>({ cmd: "preview", request });
+/** Seçimin tutamakları; `limit`'ten çok nesnede yok. */
+export const editGrips = (ids: number[], limit: number) => edit<Grip[]>({ cmd: "grips", ids, limit });
+export const editPatterns = () => edit<string[]>({ cmd: "patterns" });
+export const editSeriesOf = (id: number) => edit<{ spec: ArraySpec; ids: number[]; path: number | null } | null>({ cmd: "seriesOf", id });
+export const editAudit = (ids: number[], visible: readonly boolean[], tol: number) => edit<{ zero: number[]; twins: [number, number][]; overlaps: number[][]; vertices: [number, number][] }>({ cmd: "audit", ids, visible, tol });
 export const editInfo = (ids: number[]) => edit<Info>({ cmd: "info", ids });
 /** Nesnelerin ekran geometrisi: seçim ve vurgu. */
 export const editGlow = async (ids: number[]): Promise<Drawing> => decode(await invoke<ArrayBuffer>("glow", { ids }));

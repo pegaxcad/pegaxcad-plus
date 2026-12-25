@@ -19,10 +19,17 @@ pub struct Hatch {
     /// derece
     pub angle: f64,
     pub scale: f64,
+    /// yüzde saydam; 0 dolu, 90 en çok (DXF 440)
+    #[serde(default, skip_serializing_if = "opaque")]
+    pub transparency: f64,
     /// DXF 75: 0 olağan, 1 en dış, 2 yoksay
     pub style: i32,
     /// DXF 76: 0 kullanıcı, 1 hazır, 2 özel desen
     pub kind: i32,
+}
+
+fn opaque(v: &f64) -> bool {
+    *v == 0.0
 }
 
 impl Hatch {

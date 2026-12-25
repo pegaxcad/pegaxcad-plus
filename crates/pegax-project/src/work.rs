@@ -82,7 +82,7 @@ impl Work {
         match &*drawn {
             Some((n, d)) if *n == e.revision() => d.clone(),
             _ => {
-                let options = pegax_model::tessellate::Options { line_types: true, ..Default::default() };
+                let options = pegax_model::tessellate::Options { line_types: true, guides: false, ..Default::default() };
                 let d = Arc::new(pegax_model::tessellate(e.doc(), options));
                 *drawn = Some((e.revision(), d.clone()));
                 d

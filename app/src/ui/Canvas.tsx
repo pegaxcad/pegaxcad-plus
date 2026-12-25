@@ -55,6 +55,8 @@ export interface CanvasHandle {
   /** Nokta görünmüyorsa görünümü ona taşır; `center` ise görünse de ortalar. */
   reveal(p: readonly [number, number], center?: boolean): void;
   view(): View;
+  /** Görünen yerin sınır kutusu. */
+  seen(): [number, number, number, number];
   views(): View[];
   /** Noktaların hepsi görünecek kadar uzaklaşır ya da yaklaşır. */
   frame(points: readonly (readonly [number, number])[]): void;
@@ -393,6 +395,11 @@ export function Canvas(props: Props) {
     boxes: () => boxes.current!,
     pixel: () => 1 / c.views[Math.min(c.over, count() - 1)].scale,
     view: () => target(act()),
+    seen() {
+      const v = target(act());
+      const [hw, hh] = reach(v);
+      return [v.x - hw, v.y - hh, v.x + hw, v.y + hh];
+    },
     views: () => c.views.slice(0, count()).map((_, i) => target(i)),
     frame(points) {
       if (!points.length) return;

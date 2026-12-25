@@ -286,3 +286,30 @@ fn backdrop_fills_the_map_window() {
     assert!((m[0] - window[0]).abs() < 2e-3 && (m[3] - window[1]).abs() < 2e-3 && m[1] == 0.0 && m[2] == 0.0);
     assert!(at < page.iter().position(|l| l.ends_with("0.77 w")).unwrap());
 }
+
+/// Taramanın saydamlığı kâğıda da geçer, sonraki çizimi etkilemez.
+#[test]
+fn transparent_fill_is_transparent_on_paper() {
+    let mut d = drawing(&[[0.0, 0.0, 40.0, 40.0]]);
+    let argb = |alpha: u32| (alpha << 24 | 0x12_3456) as i32;
+    let fill = |alpha| pegax_model::drawing::Fill {
+        color: argb(alpha),
+        solid: true,
+        layer: 0,
+        keep: false,
+        level: 0,
+        source: Default::default(),
+        tris: vec![[0.0, 0.0, 40.0, 0.0, 40.0, 40.0]],
+    };
+    d.fills = vec![fill(102), fill(255)];
+    let s = Settings::default();
+    let parts = [Layered { drawing: &d, visible: &[] }];
+    let list = plan::sheets(&s, &parts, &[]).unwrap();
+    let mut pdf = Pdf::default();
+    plan::draw(&mut pdf, &s, &words(), &parts, &list, vec![]);
+    let bytes = pdf.finish("deneme");
+    let page = contents(&bytes).remove(0);
+    assert_eq!(page.iter().filter(|l| l.ends_with(" gs")).collect::<Vec<_>>(), ["/A40 gs", "/A100 gs"]);
+    let has = |t: &[u8]| bytes.windows(t.len()).any(|w| w == t);
+    assert!(has(b"/ExtGState << /A40 << /ca 0.4 >> /A100 << /ca 1 >> >>"));
+}

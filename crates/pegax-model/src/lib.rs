@@ -19,7 +19,7 @@ pub mod text;
 pub mod wire;
 
 pub use document::{
-    Block, Document, EntRef, EntityTable, Kind, Layer, LayerState, LineType, LineTypeElement, LineTypeRecord, NameId, TextStyle,
+    curve_data, Block, Document, EntRef, EntityTable, Kind, Layer, LayerState, LineType, LineTypeElement, LineTypeRecord, NameId, TextStyle,
 };
 pub use drawing::Drawing;
 pub use entity::Entity;

@@ -6,7 +6,7 @@ use pegax_model::{tessellate_some, Document, Drawing};
 use serde::Serialize;
 use std::collections::HashSet;
 
-const OPTIONS: Options = Options { line_types: true, by_index: true, deleted: false, clip: None };
+const OPTIONS: Options = Options { line_types: true, by_index: true, deleted: false, clip: None, guides: true };
 
 pub fn draw(doc: &Document, veil: &HashSet<u32>) -> Drawing {
     tessellate_some(doc, OPTIONS, (0..doc.entities.len()).filter(|i| !veil.contains(&(*i as u32))), None)

@@ -11,7 +11,7 @@ export const SETTING_GROUPS = {
   look: ["theme", "language", "cursor", "badge", "fade"],
   view: ["zoomStep", "animate", "pxmm", "trueNorth", "follow", "quickRight"],
   map: ["map", "satellite", "mapPlot"],
-  select: ["pickBox", "clickNew", "pickList", "pickFill", "pickInside"],
+  select: ["pickBox", "clickNew", "pickList", "pickFill", "pickInside", "gripLimit", "shared"],
   snap: ["snapReach", "snapOrder", "tentative", "polarStep"],
   units: ["unit", "digits", "angle", "angleWay"],
 } as const;
@@ -104,6 +104,8 @@ export function SettingsView({ at, north, angles, onAngles, onClose }: { at: Set
     pickList: check("pickList"),
     pickFill: check("pickFill"),
     pickInside: check("pickInside"),
+    gripLimit: <input type="number" min={0} max={100000} value={s.gripLimit} onChange={(e) => e.target.validity.valid && e.target.value && setSettings({ gripLimit: Number(e.target.value) })} />,
+    shared: check("shared"),
     snapReach: pixels("snapReach", 4, 30),
     tentative: check("tentative"),
     polarStep: select(String(s.polarStep), [5, 9, 10, 15, 18, 22.5, 30, 45, 90].map((v) => [String(v), `${formatNumber(v, v % 1 ? 1 : 0)}° · ${formatNumber(v / 0.9, 2).replace(/[.]?0+$/, "")} g`] as const), (v) => setSettings({ polarStep: Number(v) })),

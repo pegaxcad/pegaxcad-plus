@@ -133,6 +133,13 @@ impl Index {
         }
         self.trees.push(Tree::new(&self.boxes, from, n));
     }
+    /// Yalnız ilk `n` kutu kalır.
+    pub fn truncate(&mut self, n: usize) {
+        self.boxes.truncate(n);
+        while self.trees.last().is_some_and(|t| t.to > n) {
+            self.trees.pop();
+        }
+    }
     /// Kutusu `q`'ya değenler, kimlik sırasında. Görünür parçası olmayanın kutusu terstir, hiç çıkmaz.
     pub fn query(&self, q: &Box4) -> Vec<u32> {
         let mut out = vec![];

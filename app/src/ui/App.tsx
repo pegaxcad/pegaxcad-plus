@@ -16,7 +16,7 @@ import { CrsPicker } from "./CrsPicker";
 import { NameDialog } from "./Dialog";
 import { DEFAULT_LAYOUT, Dock, DockDrag, DockWindow, normal, Panel, PANEL_IDS, panelTitle, type Layout, type PanelId } from "./docks";
 import { CommandLine, type Again, type Line, type Prompt } from "./CommandLine";
-import { ArrayDialog, HistoryDialog, KINDS, MergeDialog, ShortcutsDialog } from "./CommandDialogs";
+import { CleanDialog, HistoryDialog, KINDS, MergeDialog, ShortcutsDialog } from "./CommandDialogs";
 import { QueryDialog, SimilarDialog } from "./QueryDialog";
 import { ContextMenu, type MenuAt } from "./ContextMenu";
 import { bindings, chord, LATER, LATER_KEYS, useKeymap } from "./keymap";
@@ -208,7 +208,7 @@ export function App() {
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
   /** açık pencere */
-  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "array" | "macro" | "renameLayer" | "mergeLayer">("");
+  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer">("");
   /** adı değişecek ya da birleştirilecek katman */
   const [target, setTarget] = useState("");
   /** açılan sorgu penceresinin ilk yazısı */
@@ -1008,13 +1008,15 @@ export function App() {
       command("settings", () => openSetting(null), { ...always, names: "settings options tercih tema dil", icon: "settings" }),
     ] },
     { title: t("menuDraw"), items: [
-      draw("segment", "line cizgi"), draw("line", "pline polyline coklu"), draw("polygon", "alan kapali"), draw("rect", "rectangle"), draw("regular", "polygon cokgen"), draw("circle", "circle"), draw("arc", "arc"),
-      null, draw("point", "point nokta"), draw("text", "text yazi"), command("editHatch", () => editPanel.current?.hatch(), { hint: t("editHatchHint"), names: "hatch dolgu solid" }),
+      draw("segment", "line cizgi"), draw("line", "pline polyline coklu"), draw("polygon", "alan kapali"), draw("rect", "rectangle"), draw("regular", "polygon cokgen"), draw("circle", "circle"), draw("arc", "arc"), draw("spline", "spline egri"), draw("ellipse", "ellipse elips"), draw("cloud", "revcloud revizyon bulut"),
+      null, draw("point", "point nokta"), draw("text", "text yazi"), draw("hatch", "hatch dolgu solid desen"),
+      null, draw("xline", "xline yardimci sonsuz construction"), draw("ray", "ray isin yardimci"),
     ] },
     { title: t("menuChange"), items: [
-      draw("move", "move tasi"), draw("copy", "copy"), draw("rotate", "rotate"), draw("scale", "scale"), draw("mirror", "mirror"),
-      null, command("editArray", () => (editPanel.current?.selected().length ? setDialog("array") : addLog(t("editSelectFirst"), "error")), { names: "array dizi" }), draw("match", "matchprop ozellik esle"), draw("offset", "offset otele"), draw("extend", "extend"), draw("trim", "trim buda"), draw("fillet", "fillet"), draw("split", "break bol"), draw("addVertex", "kose"),
-      null, act("editExplode", "explode", "explode"), act("editJoin", "join", "join"),
+      draw("move", "move tasi"), draw("copy", "copy"), draw("rotate", "rotate"), draw("scale", "scale"), draw("mirror", "mirror"), draw("stretch", "stretch esnet"), draw("align", "align hizala helmert"), draw("array", "array dizi"),
+      null, draw("match", "matchprop ozellik esle"), draw("offset", "offset otele"), draw("parallel", "parallel paralel tasi kopyala"), draw("extend", "extend"), draw("trim", "trim buda"), draw("corner", "elemana kadar uzat kisalt kose"), draw("fillet", "fillet"), draw("chamfer", "chamfer pah"), draw("split", "break bol"), draw("break", "break kir"), draw("addVertex", "kose"), draw("pline", "pedit polyline duzenle kalinlik"),
+      null, act("editExplode", "explode", "explode"), act("editJoin", "join", "join"), act("arrayBreak", "seriesBreak", "array dizi coz"),
+      null, act("editLock", "lock", "lock kilitle"), act("editUnlock", "unlock", "unlock kilit ac"), command("cleanDrawing", () => setDialog("clean"), { hint: t("cleanHint"), names: "overkill audit temizlik cift nesne" }),
     ] },
     { title: t("menuCalc"), items: [draw("measure", "dist olc"), draw("area", "area"), draw("azimuth", "semt aci"), draw("identify", "id koordinat"), command("editList", () => editPanel.current?.list(), { hint: t("editListHint"), names: "list liste bilgi" }), null, ...tasks, null, command("roadMenu", openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), command("utilityView", () => setTool("sewer"), { hint: t("utilityViewTitle"), on: tool === "sewer", names: "altyapi atiksu yagmur kanal baca boru sewer" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
     { title: t("menuModules"), items: [
@@ -1049,14 +1051,14 @@ export function App() {
       return setMenu({ ...at, title: t("menuCommand"), items: [byId("commandFinish"), byId("commandBack"), ...options, ...(e.wantsPoint() ? [{ title: t("menuOnce"), sub: once }] : []), byId("commandCancel")] });
     }
     gripped.current = e.grip();
-    if (gripped.current >= 0) return setMenu({ ...at, title: t("menuGrip"), items: gripCommands });
+    if (gripped.current >= 0) return setMenu({ ...at, title: t("menuGrip"), items: gripCommands.filter((_, i) => { const k = e.gripKind(gripped.current); return k === "vertex" || (k === "mid" ? i !== 2 : !i); }) });
     const ids = e.selected();
     if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: [
       ...ran.current.recent.flatMap((id) => registry.current.find((c) => c.id === id) ?? []), ...(ran.current.recent.length ? [null] : []),
       as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), view, byId("settings"),
     ] });
     const { uses } = ran.current;
-    const fit = ["editMove", "editCopy", "editRotate", "editOffset", "editMirror", "editScale", "editArray", "editHatch", "editExplode", "editJoin", "editList", "editLabelLengths", "editLabelArea"].map((id) => (id === "editCopy" ? as(id, "menuCopyTo") : byId(id === "editLabelArea" ? "quickArea" : id)));
+    const fit = ["editMove", "editCopy", "editRotate", "editOffset", "editMirror", "editScale", "editStretch", "editArray", "editHatch", "editExplode", "editJoin", "editList", "editLabelLengths", "editLabelArea"].map((id) => (id === "editCopy" ? as(id, "menuCopyTo") : byId(id === "editLabelArea" ? "quickArea" : id)));
     // eşitlikte yukarıdaki sıra kalır
     const often = [...fit].sort((a, b) => (uses[b.id] ?? 0) - (uses[a.id] ?? 0));
     setMenu({ ...at, title: t("menuSelection"), items: [
@@ -1088,14 +1090,14 @@ export function App() {
   const tabs: RibbonTab[] = [
     { id: "home", title: t("tabHome"), groups: [] },
     { id: "draw", title: t("menuDraw"), groups: [
-      { title: t("groupLines"), items: [by("editSegment", "segment"), by("editLine", "line"), by("editPolygon", "polygon"), by("editRect", "rect"), by("editRegular", "polygon"), by("editCircle", "circle"), by("editArc", "arc")] },
-      { title: t("groupMarks"), items: [by("editPoint", "point"), by("editText", "text")] },
+      { title: t("groupLines"), items: [by("editSegment", "segment"), by("editLine", "line"), by("editPolygon", "polygon"), by("editRect", "rect"), by("editRegular", "polygon"), by("editCircle", "circle"), by("editArc", "arc"), by("editSpline", "spline"), by("editEllipse", "ellipse"), by("editCloud", "cloud")] },
+      { title: t("groupMarks"), items: [by("editPoint", "point"), by("editText", "text"), by("editHatch", "hatch"), by("editXline", "guide"), by("editRay", "guide")] },
     ] },
     { id: "change", title: t("menuChange"), groups: [
-      { title: t("groupTransform"), items: [by("editMove", "move"), by("editCopy", "copy"), by("editRotate", "rotate"), by("editScale", "scale"), by("editMirror", "mirror")] },
-      { title: t("groupShape"), items: [by("editOffset", "offset"), by("editExtend", "extend"), by("editTrim", "trim"), by("editFillet", "fillet"), by("editSplit", "split"), by("editAddVertex", "addVertex")] },
+      { title: t("groupTransform"), items: [by("editMove", "move"), by("editCopy", "copy"), by("editRotate", "rotate"), by("editScale", "scale"), by("editMirror", "mirror"), by("editStretch", "stretch"), by("editAlign", "align"), by("editArray", "array")] },
+      { title: t("groupShape"), items: [by("editOffset", "offset"), by("editExtend", "extend"), by("editTrim", "trim"), by("editCorner", "corner"), by("editFillet", "fillet"), by("editChamfer", "chamfer"), by("editBreak", "break"), by("editAddVertex", "addVertex"), by("editPline", "line")] },
       { title: t("groupOrder"), small: true, items: orderCommands },
-      { title: t("menuEdit"), small: true, items: [by("editUndo", "undo"), by("editRedo", "redo"), by("editDelete", "erase"), by("editExplode", "explode"), by("editJoin", "join")] },
+      { title: t("menuEdit"), small: true, items: [by("editUndo", "undo"), by("editRedo", "redo"), by("editDelete", "erase"), by("editExplode", "explode"), by("editJoin", "join"), by("editMatch", "brush"), by("editLock", "lock"), by("cleanDrawing", "clean")] },
     ] },
     { id: "map", title: t("tabMap"), groups: [
       { title: t("groupData"), items: [by("taskImport", "import"), by("taskExport", "export"), by("survey", "survey")] },
@@ -1341,7 +1343,11 @@ export function App() {
         changeModule("fences")([...fences.filter((f) => f.name !== name), named]);
         setFence(named);
       }} />}
-      {dialog === "array" && <ArrayDialog onClose={() => setDialog("")} onArray={(a) => editPanel.current?.change({ cmd: "array", ...a }, true)} />}
+      {dialog === "clean" && <CleanDialog ids={editPanel.current?.selected() ?? []} visible={visible} onClose={() => setDialog("")} onClean={(tol, what) => {
+        const ids = editPanel.current?.selected() ?? [];
+        editPanel.current?.select([]);
+        void runEdit({ cmd: "clean", ids, visible, tol, what }).catch((e) => addLog(errorText(e), "error"));
+      }} />}
       {dialog === "macro" && <NameDialog title={t("macroSave")} onClose={() => {
         ran.current.steps = null;
         setRecording(false);

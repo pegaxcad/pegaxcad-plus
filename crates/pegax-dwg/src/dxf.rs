@@ -133,7 +133,7 @@ struct Writer<'a, S> {
 
 /// Dönüş: türü okunmadığı için atlanan varlık sayısı.
 pub fn write<S: Sink>(f: &File, out: &mut S) -> usize {
-    let (t, ix) = index(f);
+    let (t, ix) = index(f, out.full());
     let mut w = Writer { f, t, ix, used_filters: vec![], out };
     w.header();
     w.tables();
@@ -145,7 +145,7 @@ pub fn write<S: Sink>(f: &File, out: &mut S) -> usize {
 }
 
 /// Tablo kayıtları bütün, varlıklar yalnız yer ve sahibiyle. Bozuk nesne atlanır.
-fn index(f: &File) -> (Tables, Index) {
+fn index(f: &File, full: bool) -> (Tables, Index) {
     let mut t = Tables::default();
     let mut entries = Table::default();
     let mut dicts = HashMap::new();
@@ -163,6 +163,7 @@ fn index(f: &File) -> (Tables, Index) {
         }
         match o.kind {
             Type::End | Type::Attdef => {}
+            Type::Ray | Type::XLine if !full => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
             Type::Unread => unread += o.entity_common().is_ok_and(|c| c.mode != 1) as usize,
             Type::Block => {
                 if let Ok(e) = o.entity() {
@@ -428,6 +429,9 @@ impl<S: Sink> Writer<'_, S> {
             }
         }
         self.elevation(e.flat_z);
+        for (c, v) in &e.more {
+            self.out.extra(*c, &v.to_string());
+        }
     }
     fn elevation(&mut self, z: f64) {
         if z != 0.0 && z.is_finite() {
@@ -451,6 +455,8 @@ impl<S: Sink> Writer<'_, S> {
             Type::Point => self.plain("POINT", e),
             Type::Ellipse => self.plain("ELLIPSE", e),
             Type::Spline => self.plain("SPLINE", e),
+            Type::Ray if self.out.full() => self.plain("RAY", e),
+            Type::XLine if self.out.full() => self.plain("XLINE", e),
             Type::Face3d => self.plain("3DFACE", e),
             Type::Solid => self.plain("SOLID", e),
             Type::Trace => self.plain("TRACE", e),

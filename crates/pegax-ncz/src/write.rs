@@ -76,7 +76,8 @@ pub fn z32(z: f64) -> f64 {
 
 /// Belgeyi yazar. Nesneler akar; başlık en son doldurulur.
 pub fn write(doc: &Document, out: &mut (impl Write + Seek)) -> Result<Summary, Error> {
-    let model = Model::new(doc);
+    let mut model = Model::new(doc);
+    model.curves = false;
     let (layers, table) = layer_table(&model)?;
     let mut w = Writer {
         m: &model,
@@ -460,6 +461,8 @@ impl<'a, W: Write> Writer<'_, 'a, W> {
                 }
                 Ok(())
             }
+            // `curves` kapalı: kırık olarak gelir, yardımcı çizgi hiç gelmez
+            Shape::Curve { .. } | Shape::Ellipse { .. } | Shape::Ray { .. } => Ok(()),
             Shape::Hatch { hatch: None, outline, .. } => {
                 for w in outline.windows(4).step_by(2).filter(|w| w.iter().all(|v| v.is_finite())) {
                     self.line(s, [w[0], w[1], p[2]], [w[2], w[3], p[2]], total)?;

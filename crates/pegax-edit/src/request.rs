@@ -1,5 +1,8 @@
 //! Arayüzün istekleri: JSON'dan gelir, JSON döner. Masaüstü kabuğu ve arayüz testi aynı yoldan geçer.
 
+use crate::bond::{self, Bound, Spec, ARRAY};
+use crate::clean::Flaw;
+use crate::grip::{grips, GripKind};
 use crate::index::parallel;
 use crate::link::{Bind, Link, Shows};
 use crate::prims::{self, dist, El, Prim, P2, P3};
@@ -8,10 +11,12 @@ use crate::select::{measure, type_of};
 use crate::sets::SetRow;
 use crate::shown::Hidden;
 use crate::snap::Seek;
+use crate::stretch::stretch;
 use crate::track::{polyline3, Track};
-use crate::{finite, ops, Aim, Done, Editor, Fault, LayerStyle, Scope, SnapKind};
+use crate::{cloud, finite, ops, Aim, Done, Editor, Fault, Fill, LayerStyle, Scope, Smooth, SnapKind};
 use pegax_geom::math::{atan2, hypot, to_degrees};
 use pegax_geom::Affine;
+use pegax_model::document::FLAG_LOCKED;
 use pegax_model::{Entity, Kind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -30,6 +35,9 @@ pub enum Shape {
         points: Vec<[f64; 4]>,
         #[serde(default)]
         closed: bool,
+        /// köşeden çıkan parçaların başı ve sonu, m; boşsa ince çizgi
+        #[serde(default)]
+        widths: Vec<P2>,
     },
     Circle {
         c: P2,
@@ -63,13 +71,178 @@ pub enum Shape {
         align: [i32; 2],
     },
     /// dolu alan
-    Fill { points: Vec<P2> },
+    Fill {
+        points: Vec<P2>,
+    },
+    /// merkez, yarıçap, başlangıç doğrultusu ve işaretli açıklık (derece)
+    Sector {
+        c: P2,
+        r: f64,
+        start: f64,
+        sweep: f64,
+        #[serde(default)]
+        z: f64,
+    },
+    /// noktalardan geçen (`fit`) ya da onların çektiği eğri
+    Spline {
+        points: Vec<P3>,
+        #[serde(default)]
+        closed: bool,
+        fit: bool,
+    },
+    /// `axis`: büyük eksenin ucu, merkeze göre; `from`, `to`: elips yayı, eksenden derece (çevre üzerindeki gerçek açı)
+    Ellipse {
+        c: P2,
+        axis: P2,
+        ratio: f64,
+        #[serde(default)]
+        from: f64,
+        #[serde(default = "turn")]
+        to: f64,
+        #[serde(default)]
+        z: f64,
+    },
+    Cloud {
+        ring: Vec<P2>,
+        size: f64,
+    },
+    /// yardımcı çizgi; `both`: iki yöne de sonsuz
+    Ray {
+        p: P3,
+        d: P2,
+        both: bool,
+    },
+    /// iki nesneye teğet daire
+    Tangent {
+        a: u32,
+        pa: P2,
+        b: u32,
+        pb: P2,
+        r: f64,
+    },
 }
 
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "cmd", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Request {
     State,
+    /// isteği dener, sonucunu gösterir, geri sarar ([`Editor::attempt`])
+    Preview {
+        request: Box<Request>,
+    },
+    /// `area` içindeki köşeleri taşır
+    Stretch {
+        ids: Vec<u32>,
+        area: Vec<P2>,
+        d: P2,
+    },
+    /// kaynak–hedef nokta çiftleriyle taşır ve döndürür; `scale`: ölçekler de. İkiden çok çiftte en küçük kareler
+    Align {
+        ids: Vec<u32>,
+        pairs: Vec<[P2; 2]>,
+        scale: bool,
+        copy: bool,
+    },
+    /// ilişkili dizi
+    Series {
+        ids: Vec<u32>,
+        path: Option<u32>,
+        spec: Spec,
+    },
+    /// nesnenin içinde olduğu dizi
+    SeriesOf {
+        id: u32,
+    },
+    SeriesEdit {
+        id: u32,
+        spec: Spec,
+    },
+    /// öğeler bağsız nesne olur
+    SeriesBreak {
+        id: u32,
+    },
+    /// `at`'ı çevreleyen sınırı ya da `ids`'teki kapalı nesneleri tarar; sınır açıksa `gaps` döner
+    Hatch {
+        at: Option<P2>,
+        /// sınırın aranacağı kutu (görünen alan)
+        #[serde(default)]
+        area: Option<[f64; 4]>,
+        #[serde(default)]
+        visible: Vec<bool>,
+        #[serde(default)]
+        ids: Vec<u32>,
+        style: Fill,
+        layer: Option<String>,
+        color: Option<i32>,
+    },
+    HatchEdit {
+        ids: Vec<u32>,
+        style: Fill,
+    },
+    Patterns,
+    /// kapalı nesneden bulut; `keep`: nesne kalır
+    CloudOf {
+        ids: Vec<u32>,
+        size: f64,
+        #[serde(default)]
+        keep: bool,
+    },
+    /// çekilen çizginin değdiği nesneleri orada budar ya da uzatır
+    TrimLine {
+        path: Vec<P2>,
+        extend: bool,
+        visible: Vec<bool>,
+    },
+    /// iki yer arasını çıkarır
+    Break {
+        id: u32,
+        a: P2,
+        b: P2,
+    },
+    Pline {
+        ids: Vec<u32>,
+        op: Pline,
+    },
+    /// `from`'un seçilen özelliklerini aktarır
+    Match {
+        from: u32,
+        ids: Vec<u32>,
+        what: Vec<Trait>,
+    },
+    Lock {
+        ids: Vec<u32>,
+        on: bool,
+    },
+    Audit {
+        #[serde(default)]
+        ids: Vec<u32>,
+        visible: Vec<bool>,
+        tol: f64,
+    },
+    Clean {
+        #[serde(default)]
+        ids: Vec<u32>,
+        visible: Vec<bool>,
+        tol: f64,
+        what: Vec<Flaw>,
+    },
+    /// seçimin tutamakları; `limit`'ten çok nesnede yok
+    Grips {
+        ids: Vec<u32>,
+        limit: usize,
+    },
+    /// ilk tutamak `to`'ya gelir, ötekiler aynı kadar taşınır
+    Grip {
+        items: Vec<Held>,
+        to: P2,
+        #[serde(default)]
+        z: Option<f64>,
+        #[serde(default)]
+        copy: bool,
+        /// köşeyi paylaşan komşu parseller de taşınır
+        #[serde(default)]
+        shared: bool,
+    },
     Pick {
         x: f64,
         y: f64,
@@ -240,6 +413,17 @@ pub enum Request {
         id: u32,
         distance: f64,
         side: P2,
+        /// verilirse uzaklık bu noktaya kadardır
+        #[serde(default)]
+        through: Option<P2>,
+        /// asıl nesne silinir: paralel taşıma
+        #[serde(default)]
+        replace: bool,
+        /// yeni nesnenin katmanı; yoksa kaynağınki
+        #[serde(default)]
+        layer: Option<String>,
+        #[serde(default = "once")]
+        count: usize,
     },
     Trim {
         id: u32,
@@ -260,12 +444,20 @@ pub enum Request {
         b: u32,
         pb: P2,
         r: f64,
+        /// yuvarlatma yerine pah: iki yandan boy
+        #[serde(default)]
+        chamfer: Option<P2>,
+        /// çoklu çizginin yalnız bu köşesi
+        #[serde(default)]
+        index: Option<usize>,
     },
     Explode {
         ids: Vec<u32>,
     },
     Join {
         ids: Vec<u32>,
+        #[serde(default)]
+        tol: f64,
     },
     Split {
         id: u32,
@@ -277,6 +469,9 @@ pub enum Request {
         id: u32,
         index: usize,
         to: Option<P3>,
+        /// köşeyi paylaşan komşu parseller de taşınır
+        #[serde(default)]
+        shared: bool,
     },
     InsertVertex {
         id: u32,
@@ -431,6 +626,57 @@ impl Like {
     }
 }
 
+/// Çoklu çizgi düzenlemesi.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum Pline {
+    Reverse,
+    /// yayları düz çizgi yapar
+    Decurve,
+    /// bütün parçalar, ya da `index` köşesinden çıkan
+    Width {
+        start: f64,
+        end: f64,
+        #[serde(default)]
+        index: Option<usize>,
+    },
+    /// ardışık çift köşeleri siler
+    Clean {
+        tol: f64,
+    },
+    Close,
+    Open,
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Trait {
+    Layer,
+    Color,
+    Linetype,
+    Lineweight,
+    /// yazı yüksekliği
+    Height,
+    /// yazı stili
+    Style,
+    /// çoklu çizgi genişliği
+    Width,
+    /// tarama deseni
+    Fill,
+}
+/// Tutulan tutamak.
+#[derive(Clone, Copy, Debug, Deserialize)]
+pub struct Held {
+    pub id: u32,
+    pub kind: GripKind,
+    pub index: usize,
+}
+fn once() -> usize {
+    1
+}
+fn turn() -> f64 {
+    360.0
+}
+
 /// Birlikte sıralanan nesneler.
 #[derive(Clone, Copy, Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -488,8 +734,192 @@ impl Editor {
         let done = described(&r);
         let before = self.next;
         self.broken = 0;
+        let mut report = Value::Null;
         let added = match r {
             State => vec![],
+            Preview { request } => return self.attempt(*request).map(|t| json!(t)),
+            Stretch { ids, area, d } => {
+                finite(&d)?;
+                let mut ids = self.group(&ids);
+                skipped = self.unlocked(&mut ids)?;
+                self.edit(&ids, |e| stretch(e, &|p| prims::inside(&area, p), d))?
+            }
+            Align { ids, pairs, scale, copy } => {
+                let (t, r) = helmert(&pairs, scale)?;
+                report = r;
+                self.turned(&ids, &t, copy, &mut skipped)?
+            }
+            Series { ids, path, spec } => {
+                let ids: Vec<u32> = self.group(&ids).into_iter().filter(|i| Some(*i) != path).collect();
+                if ids.is_empty() {
+                    return Err(Fault::Nothing);
+                }
+                let list = ids.iter().map(|i| self.entity(*i)).collect::<Result<Vec<_>, _>>()?;
+                let along = path.map(|p| self.entity(p)).transpose()?;
+                let copies = spec.copies(&list, along.as_ref())?;
+                if copies.is_empty() {
+                    return Err(Fault::TooLarge);
+                }
+                let made = self.commit(vec![], &copies.concat())?;
+                let copies = made.chunks(ids.len()).map(<[u32]>::to_vec).collect();
+                self.series.push(bond::Series { sources: ids, path, spec, copies });
+                made
+            }
+            SeriesOf { id } => {
+                let s = self.series_of(id);
+                return Ok(json!(s.map(|s| json!({"spec": s.spec, "ids": s.members().collect::<Vec<_>>(), "path": s.path}))));
+            }
+            SeriesEdit { id, spec } => {
+                let k = self.series.iter().position(|s| s.members().any(|i| i == id) && s.all().all(|i| self.alive(i)));
+                let k = k.ok_or(Fault::Nothing)?;
+                let s = self.series[k].clone();
+                let list = s.sources.iter().map(|i| self.entity(*i)).collect::<Result<Vec<_>, _>>()?;
+                let along = s.path.map(|p| self.entity(p)).transpose()?;
+                let new = spec.copies(&list, along.as_ref())?.concat();
+                let old: Vec<u32> = s.copies.concat();
+                // eski kayıt yerinde kalır: geri alınınca yeniden geçerlidir
+                let kept = self.series.remove(k);
+                let made = self.replace(old, &new);
+                self.series.insert(k, kept);
+                let made = made?;
+                let copies = made.chunks(s.sources.len()).map(<[u32]>::to_vec).collect();
+                self.series.push(bond::Series { spec, copies, ..s });
+                made
+            }
+            SeriesBreak { id } => {
+                let k = self.series.iter().position(|s| s.members().any(|i| i == id) && s.all().all(|i| self.alive(i)));
+                let k = k.ok_or(Fault::Nothing)?;
+                let kept = self.series.remove(k);
+                let made = self.edit(&kept.sources[..1], |_| true);
+                self.series.insert(k, kept);
+                made?
+            }
+            Hatch { at, area, visible, ids, style, layer, color } => {
+                if !style.is_valid() {
+                    return Err(Fault::Invalid);
+                }
+                let (mut out, mut bounds) = (vec![], vec![]);
+                if let Some(p) = at {
+                    finite(&p)?;
+                    let area = area.unwrap_or([f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY]);
+                    match self.boundary(p, &area, &visible) {
+                        Ok((_, b)) => bounds.push(b),
+                        Err(gaps) => return Ok(json!({"gaps": gaps.as_chunks::<2>().0})),
+                    }
+                } else {
+                    let ids = self.group(&ids);
+                    bounds.extend(ids.iter().map(|i| Bound { sources: vec![*i], seed: None }));
+                }
+                let n = bounds.len();
+                bounds.retain(|b| match self.fill_from(&style, b) {
+                    Ok(mut e) => {
+                        e.layer = Some(layer.clone().unwrap_or_else(|| "0".into()));
+                        e.color = color.unwrap_or(256);
+                        out.push(e);
+                        true
+                    }
+                    Err(_) => false,
+                });
+                if out.is_empty() {
+                    return Err(if n == 0 { Fault::Nothing } else { Fault::Unsupported });
+                }
+                skipped = n - out.len();
+                let made = self.commit(vec![], &out)?;
+                self.fills.extend(made.iter().copied().zip(bounds));
+                made
+            }
+            HatchEdit { mut ids, style } => {
+                if !style.is_valid() {
+                    return Err(Fault::Invalid);
+                }
+                skipped = self.unlocked(&mut ids)?;
+                self.edit(&ids, |e| {
+                    let h = e.hatch.as_mut().filter(|_| e.kind == Kind::Hatch);
+                    h.map(|h| style.apply(h)).is_some()
+                })?
+            }
+            Patterns => return Ok(json!(std::iter::once("SOLID").chain(crate::PATTERNS.iter().map(|p| p.0)).collect::<Vec<_>>())),
+            CloudOf { ids, size, keep } => {
+                let mut ids = self.group(&ids);
+                if !keep {
+                    skipped = self.unlocked(&mut ids)?;
+                }
+                let (mut old, mut new) = (vec![], vec![]);
+                for id in &ids {
+                    let e = self.entity(*id)?;
+                    let base = cloud::ring_of(&e).map(|r| r.1).or_else(|| bond::ring(&e));
+                    if let Some(c) = base.and_then(|r| cloud::cloud(&r, size, &e.like(Kind::LwPolyline, vec![0.0], vec![1]))) {
+                        old.push(*id);
+                        new.push(c);
+                    }
+                }
+                if new.is_empty() {
+                    return Err(Fault::Unsupported);
+                }
+                if keep {
+                    self.commit(vec![], &new)?
+                } else {
+                    self.replace(old, &new)?
+                }
+            }
+            TrimLine { path, extend, visible } => {
+                finite(path.as_flattened())?;
+                let (made, n) = self.trim_line(&path, extend, &visible)?;
+                count = n;
+                made
+            }
+            Break { id, a, b } => {
+                let e = self.entity(id)?;
+                self.replace(vec![id], &ops::split_between(&e, a, b)?)?
+            }
+            Pline { mut ids, op } => {
+                skipped = self.unlocked(&mut ids)?;
+                let n = ids.len();
+                let made = self.edit(&ids, |e| pline(e, op))?;
+                skipped += n - made.len();
+                made
+            }
+            Match { from, mut ids, what } => {
+                let s = self.entity(from)?;
+                ids.retain(|i| *i != from);
+                skipped = self.unlocked(&mut ids)?;
+                self.edit(&ids, |e| alike(e, &s, &what))?
+            }
+            Lock { ids, on } => {
+                self.unlocking = true;
+                let made = self.edit(&ids, |e| {
+                    let was = e.flags;
+                    e.flags = if on { was | FLAG_LOCKED } else { was & !FLAG_LOCKED };
+                    e.flags != was
+                });
+                self.unlocking = false;
+                made?
+            }
+            Audit { ids, visible, tol } => return Ok(json!(self.audit(&ids, &visible, tol)?)),
+            Clean { ids, visible, tol, what } => {
+                let a = self.audit(&ids, &visible, tol)?;
+                let on = |f, n: usize| if what.contains(&f) { n } else { 0 };
+                count = on(Flaw::Zero, a.zero.len())
+                    + on(Flaw::Twin, a.twins.len())
+                    + on(Flaw::Overlap, a.overlaps.len())
+                    + on(Flaw::Vertex, a.vertices.len());
+                self.clean(&a, &what, tol)?
+            }
+            Grips { ids, limit } => {
+                let ids = self.group(&ids);
+                if ids.len() > limit {
+                    return Ok(json!([]));
+                }
+                let mut out = vec![];
+                for id in ids {
+                    let locked = self.locked(id);
+                    for g in grips(&self.entity(id)?) {
+                        out.push(json!({"id": id, "kind": g.kind, "index": g.index, "p": g.p, "locked": locked}));
+                    }
+                }
+                return Ok(json!(out));
+            }
+            Grip { items, to, z, copy, shared } => self.hold(&items, to, z, copy, shared)?,
             Pick { x, y, max, visible } => return Ok(json!(self.pick([x, y], max, &visible))),
             Window { a, b, turn, crossing, visible } => {
                 let free = self.free(&visible);
@@ -582,7 +1012,12 @@ impl Editor {
                 return Ok(json!(self.around([x, y], &[])));
             }
             Add { shapes, layer, color } => {
-                let list = shapes.iter().map(|s| shape(s, layer.as_deref(), color)).collect::<Result<Vec<_>, _>>()?;
+                let resolved = |s: &Shape| match s {
+                    Shape::Tangent { a, pa, b, pb, r } => self.tangent((*a, *pa), (*b, *pb), *r),
+                    s => Ok(s.clone()),
+                };
+                let of = |s| shape(&resolved(s)?, layer.as_deref(), color);
+                let list = shapes.iter().map(of).collect::<Result<Vec<_>, _>>()?;
                 self.commit(vec![], &list)?
             }
             Delete { ids } => {
@@ -607,16 +1042,42 @@ impl Editor {
                 let (p, q) = (ux * ux - uy * uy, 2.0 * ux * uy);
                 self.turned(&ids, &about(a, Affine { a: p, b: q, c: q, d: -p, e: 0.0, f: 0.0 }), copy, &mut skipped)?
             }
-            Offset { id, distance, side } => {
+            Offset { id, distance, side, through, replace, layer, count: times } => {
                 let mut e = self.entity(id)?;
                 if !crate::flatten(&mut e) {
                     return Err(Fault::Unsupported);
                 }
-                let t = Track::of(&e).ok_or(Fault::Unsupported)?;
-                finite(&[distance])?;
-                let sign = if left_of(&t, side) { 1.0 } else { -1.0 };
-                let o = t.offset(sign * distance.abs()).ok_or(Fault::TooLarge)?;
-                self.commit(vec![], &[o.entity(&e)])?
+                finite(&[distance, side[0], side[1]])?;
+                if times == 0 || times > 1000 {
+                    return Err(Fault::Invalid);
+                }
+                let side = through.unwrap_or(side);
+                let s = Smooth::of(&e);
+                let t = Track::of(&e);
+                let (left, near) = match (&s, &t) {
+                    (Some(s), _) => (s.left(side), s.nearest(side).1),
+                    (_, Some(t)) => (left_of(t, side), t.nearest(side).1),
+                    _ => return Err(Fault::Unsupported),
+                };
+                let d = if through.is_some() { near } else { distance.abs() } * if left { 1.0 } else { -1.0 };
+                let mut out = vec![];
+                for k in 1..=times {
+                    let d = d * k as f64;
+                    let mut o = match (&s, &t) {
+                        (Some(s), _) => s.offset(d, &e)?,
+                        (_, Some(t)) => t.offset(d).ok_or(Fault::TooLarge)?.entity(&e),
+                        _ => return Err(Fault::Unsupported),
+                    };
+                    if let Some(l) = &layer {
+                        o.layer = Some(l.clone());
+                    }
+                    out.push(o);
+                }
+                if replace {
+                    self.replace(vec![id], &out)?
+                } else {
+                    self.commit(vec![], &out)?
+                }
             }
             Trim { id, x, y, visible } => {
                 let e = self.entity(id)?;
@@ -630,17 +1091,22 @@ impl Editor {
                 let others = self.others(id, &[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY], &visible);
                 self.replace(vec![id], &[ops::extend(&e, [x, y], &others)?])?
             }
-            Fillet { a, pa, b, pb, r } => {
-                finite(&[r])?;
-                if r < 0.0 {
+            Fillet { a, pa, b, pb, r, chamfer, index } => {
+                let [p, q] = chamfer.unwrap_or([r; 2]);
+                finite(&[r, p, q])?;
+                if r < 0.0 || p < 0.0 || q < 0.0 {
                     return Err(Fault::Invalid);
                 }
+                let cut = if chamfer.is_some() { ops::Cut::Chamfer(p, q) } else { ops::Cut::Round(r) };
                 let x = self.entity(a)?;
                 if a == b {
-                    self.replace(vec![a], &[ops::fillet_all(&x, r)?])?
+                    self.replace(vec![a], &[ops::cut_corners(&x, cut, index)?])?
                 } else {
                     let y = self.entity(b)?;
-                    self.replace(vec![a, b], &ops::fillet(&x, pa, &y, pb, r)?)?
+                    let lines = [&x, &y].iter().all(|e| ops::to_track(e).is_some_and(|t| matches!(t.els[..], [El::Seg(..)])));
+                    let made =
+                        if lines && chamfer.is_none() { ops::fillet(&x, pa, &y, pb, r)? } else { ops::corner_of(&x, pa, &y, pb, cut)? };
+                    self.replace(vec![a, b], &made)?
                 }
             }
             Explode { ids } => {
@@ -667,10 +1133,11 @@ impl Editor {
                 }
                 self.commit(done, &out)?
             }
-            Join { mut ids } => {
+            Join { mut ids, tol } => {
+                finite(&[tol])?;
                 let locked = self.unlocked(&mut ids)?;
                 let list = ids.iter().map(|i| self.entity(*i)).collect::<Result<Vec<_>, _>>()?;
-                let made = ops::join(&list)?;
+                let made = ops::join(&list, tol)?;
                 let used: Vec<u32> = made.iter().flat_map(|m| m.1.iter().map(|k| ids[*k])).collect();
                 skipped = locked + ids.len() - used.len();
                 self.commit(used, &made.into_iter().map(|m| m.0).collect::<Vec<_>>())?
@@ -679,9 +1146,18 @@ impl Editor {
                 let e = self.entity(id)?;
                 self.replace(vec![id], &ops::split(&e, [x, y])?)?
             }
-            Vertex { id, index, to } => {
+            Vertex { id, index, to, shared } => {
                 if let Some(p) = to {
                     finite(&p)?;
+                }
+                if let (Some(p), true) = (to, shared) {
+                    let mut e = self.entity(id)?;
+                    crate::flatten(&mut e);
+                    if let Some(q) = vertices(&e).get(index).filter(|q| q[2] == p[2]) {
+                        let made = self.share(id, [q[0], q[1]], [p[0], p[1]])?;
+                        self.describe(done.unwrap_or_default());
+                        return Ok(self.answer(made, 0, report));
+                    }
                 }
                 self.edit(&[id], |e| vertex(e, index, to))?
             }
@@ -919,7 +1395,7 @@ impl Editor {
             }
         };
         if let Some(mut d) = done.filter(|_| self.next != before) {
-            if matches!(&d.cmd[..], "add" | "label" | "array" | "paste") {
+            if matches!(&d.cmd[..], "add" | "label" | "array" | "paste" | "hatch") {
                 d.count = added.len();
             }
             if count > 0 {
@@ -927,7 +1403,18 @@ impl Editor {
             }
             self.describe(d);
         }
-        Ok(self.state(added, skipped))
+        Ok(self.answer(added, skipped, report))
+    }
+    /// Denenirken özet çıkarılmaz: her fare hareketinde bütün katmanlar sayılmasın.
+    fn answer(&mut self, added: Vec<u32>, skipped: usize, report: Value) -> Value {
+        if self.trying {
+            return json!({"added": added.len(), "skipped": skipped, "report": report});
+        }
+        let mut v = self.state(added, skipped);
+        if !report.is_null() {
+            v["report"] = report;
+        }
+        v
     }
 
     /// Değişiklikten sonra arayüzün bilmesi gerekenler.
@@ -959,6 +1446,192 @@ impl Editor {
             groups: self.groups().len(),
             sets,
         })
+    }
+
+    /// İki nesneye teğet, `r` yarıçaplı daire: merkezi, ikisinin `r` uzaktaki paralellerinin tıklanan yerlere yakın kesişimi.
+    fn tangent(&self, a: (u32, P2), b: (u32, P2), r: f64) -> Result<Shape, Fault> {
+        finite(&[r])?;
+        if r <= 0.0 {
+            return Err(Fault::Invalid);
+        }
+        let pick = |(id, p): (u32, P2)| -> Result<(El, f64), Fault> {
+            let t = ops::to_track(&self.entity(id)?).ok_or(Fault::Unsupported)?;
+            Ok((t.els[(t.nearest(p).0 as usize).min(t.els.len() - 1)], t.z[0]))
+        };
+        let ((x, z), (y, _)) = (pick(a)?, pick(b)?);
+        // yayda içeriden de değebilir: yarıçaptan büyük dairenin merkezi öteki yandadır
+        let shifted = |e: &El| -> Vec<El> {
+            match e {
+                El::Seg(..) => {
+                    let t = Track { els: vec![*e], closed: false, z: vec![0.0; 2], w: vec![] };
+                    [r, -r].iter().filter_map(|d| t.offset(*d)).map(|t| t.els[0]).collect()
+                }
+                El::Arc(k) => [k.r + r, (k.r - r).abs()]
+                    .iter()
+                    .filter(|r| **r > 1e-12)
+                    .map(|r| El::Arc(prims::Arc { r: *r, start: 0.0, sweep: std::f64::consts::TAU, ..*k }))
+                    .collect(),
+            }
+        };
+        // dairenin değdiği yer: taşıyan doğru ya da çember üzerinde
+        let foot = |e: &El, c: P2| match e {
+            El::Seg(p, q) => {
+                let (l, d) = (dist(*p, *q), [q[0] - p[0], q[1] - p[1]]);
+                prims::lerp(*p, *q, ((c[0] - p[0]) * d[0] + (c[1] - p[1]) * d[1]) / (l * l))
+            }
+            El::Arc(k) => {
+                let l = dist(k.c, c).max(1e-300);
+                let s = if (l - (k.r - r).abs()).abs() < (l - k.r - r).abs() && k.r < r { -k.r / l } else { k.r / l };
+                [k.c[0] + (c[0] - k.c[0]) * s, k.c[1] + (c[1] - k.c[1]) * s]
+            }
+        };
+        let (px, py) = (shifted(&x), shifted(&y));
+        let all = px.iter().flat_map(|p| py.iter().flat_map(move |q| p.meets(q).into_iter().map(move |m| p.at(m.0))));
+        let far = |c: &P2| dist(foot(&x, *c), a.1) + dist(foot(&y, *c), b.1);
+        let c = all.min_by(|p, q| far(p).total_cmp(&far(q))).ok_or(Fault::NoIntersection)?;
+        Ok(Shape::Circle { c, r, z })
+    }
+    /// Tutamakları sürükler.
+    fn hold(&mut self, items: &[Held], to: P2, z: Option<f64>, copy: bool, shared: bool) -> Result<Vec<u32>, Fault> {
+        finite(&to)?;
+        let at = |s: &Self, h: &Held| -> Result<P3, Fault> {
+            let list = grips(&s.entity(h.id)?);
+            list.into_iter().find(|g| g.kind == h.kind && g.index == h.index).map(|g| g.p).ok_or(Fault::Nothing)
+        };
+        let from = at(self, items.first().ok_or(Fault::Nothing)?)?;
+        let d = [to[0] - from[0], to[1] - from[1]];
+        let mut by: BTreeMap<u32, Vec<(Held, P3)>> = BTreeMap::new();
+        for h in items {
+            by.entry(h.id).or_default().push((*h, at(self, h)?));
+        }
+        if shared && !copy && z.is_none_or(|z| z == from[2]) {
+            // tek köşe ya da tek kenar; aynı yerdeki tutamaklar birdir
+            let one = items.iter().all(|h| at(self, h).is_ok_and(|p| dist([p[0], p[1]], [from[0], from[1]]) <= crate::stretch::SHARED));
+            let e = self.entity(items[0].id)?;
+            let ring = matches!(e.kind, Kind::LwPolyline | Kind::Polyline) && cloud::ring_of(&e).is_none();
+            if one && ring && ops::to_track(&e).is_some_and(|t| t.closed) {
+                if items[0].kind == GripKind::Vertex {
+                    return self.share(items[0].id, [from[0], from[1]], to);
+                }
+                let mut e = e;
+                crate::flatten(&mut e);
+                let v = vertices(&e);
+                let (a, b) = (v[items[0].index], v[(items[0].index + 1) % v.len()]);
+                let straight = Track::of(&e).is_some_and(|t| t.els.len() == v.len() && matches!(t.els[items[0].index], El::Seg(..)));
+                if straight {
+                    let start = self.revision();
+                    let made = self.share(items[0].id, [a[0], a[1]], [a[0] + d[0], a[1] + d[1]])?;
+                    let next = made.iter().copied().find(|i| {
+                        self.entity(*i)
+                            .is_ok_and(|e| vertices(&e).iter().any(|p| dist([p[0], p[1]], [b[0], b[1]]) <= crate::stretch::SHARED))
+                    });
+                    if let Some(id) = next {
+                        self.share(id, [b[0], b[1]], [b[0] + d[0], b[1] + d[1]])?;
+                    }
+                    self.merge(start, Done::default());
+                    let last = self.steps[self.at - 1].added.clone();
+                    return Ok(last.into_iter().filter(|i| self.alive(*i)).collect());
+                }
+            }
+        }
+        let mut ids: Vec<u32> = by.keys().copied().collect();
+        if !copy {
+            self.unlocked(&mut ids)?;
+        }
+        let (mut old, mut new) = (vec![], vec![]);
+        for id in ids {
+            let mut e = self.entity(id)?;
+            let all =
+                by[&id].iter().all(|(h, p)| crate::grip::drag(&mut e, h.kind, h.index, [p[0] + d[0], p[1] + d[1], z.unwrap_or(p[2])]));
+            if all {
+                old.push(id);
+                new.push(e);
+            }
+        }
+        if old.is_empty() {
+            return Err(Fault::Unsupported);
+        }
+        if copy {
+            new.iter_mut().for_each(|e| e.flags &= !FLAG_LOCKED);
+            return self.commit(vec![], &new);
+        }
+        let changed: BTreeMap<u32, Entity> = old.iter().copied().zip(new).collect();
+        let mut queue = changed.into_values();
+        self.edit(&old, |e| queue.next().map(|n| *e = n).is_some())
+    }
+    /// Çizginin değdiği nesneleri orada budar ya da o yandaki uçlarını uzatır. İkinci değer: değişen nesne sayısı.
+    fn trim_line(&mut self, path: &[P2], extend: bool, visible: &[bool]) -> Result<(Vec<u32>, usize), Fault> {
+        let line: Vec<El> = path.windows(2).filter(|w| w[0] != w[1]).map(|w| El::Seg(w[0], w[1])).collect();
+        let mut b = prims::EMPTY;
+        line.iter().for_each(|e| e.grow(&mut b));
+        let mut ids = self.near(&b, visible);
+        self.unlocked(&mut ids)?;
+        let this = &*self;
+        let on = this.on(visible);
+        let near = |b: &prims::Box4, id: u32| -> Vec<Prim> {
+            let ids = this.index.query(b).into_iter().filter(|i| *i != id && on(*i));
+            ids.flat_map(|i| prims::of(&this.doc, i as usize)).collect()
+        };
+        let one = |k: usize| -> Option<Vec<Entity>> {
+            let id = ids[k];
+            let mut hits: Vec<P2> = vec![];
+            for p in prims::of(&this.doc, id as usize) {
+                let Prim::Curve { el, .. } = p else { continue };
+                for l in &line {
+                    let within = |t: f64| (-1e-9..=1.0 + 1e-9).contains(&t);
+                    hits.extend(l.meets(&el).into_iter().filter(|m| within(m.0) && within(m.1)).map(|m| l.at(m.0)));
+                }
+            }
+            if hits.is_empty() {
+                return None;
+            }
+            let e = this.entity(id).ok()?;
+            if extend {
+                let bounds = *this.index.get(id);
+                // sınır, genişleyen çevrede aranır
+                let mut r = dist([bounds[0], bounds[1]], [bounds[2], bounds[3]]).max(1.0);
+                while r < 1e7 {
+                    let b = crate::index::grown(&bounds, r);
+                    if let Ok(x) = ops::extend(&e, hits[0], &near(&b, id)) {
+                        let own = ops::to_track(&x).zip(ops::to_track(&e)).map(|(x, e)| x.length() - e.length());
+                        if own.is_none_or(|d| d <= r) {
+                            return Some(vec![x]);
+                        }
+                    }
+                    r *= 4.0;
+                }
+                return None;
+            }
+            let others = near(this.index.get(id), id);
+            let mut parts = vec![e];
+            let mut any = false;
+            for h in hits {
+                // çizgi nesneyi birkaç yerde kesebilir: her yer, onu taşıyan parçada budanır
+                let far = |e: &Entity| match ops::to_track(e) {
+                    Some(t) => t.nearest(h).1,
+                    None => ops::smooth(e).map_or(f64::INFINITY, |s| s.1.nearest(h).1),
+                };
+                let Some(k) = (0..parts.len()).find(|k| far(&parts[*k]) < 1e-6) else { continue };
+                if let Ok(p) = ops::trim(&parts[k], h, &others) {
+                    parts.splice(k..=k, p);
+                    any = true;
+                }
+            }
+            any.then_some(parts)
+        };
+        let made = parallel(ids.len(), one);
+        let mut hit: Vec<(u32, Vec<Entity>)> = ids.iter().copied().zip(made).filter_map(|(i, m)| Some((i, m?))).collect();
+        if hit.is_empty() {
+            return Err(Fault::NoIntersection);
+        }
+        drop(on);
+        // her nesnenin ilk parçası onun devamıdır; bütünüyle silinenler sonda
+        hit.sort_by_key(|h| h.1.is_empty());
+        let old: Vec<u32> = hit.iter().map(|h| h.0).collect();
+        let n = old.len();
+        let mut new: Vec<Entity> = hit.iter_mut().filter(|h| !h.1.is_empty()).map(|h| h.1.remove(0)).collect();
+        new.extend(hit.into_iter().flat_map(|h| h.1));
+        Ok((self.replace(old, &new)?, n))
     }
 
     fn turned(&mut self, ids: &[u32], t: &Affine, copy: bool, skipped: &mut usize) -> Result<Vec<u32>, Fault> {
@@ -1076,6 +1749,12 @@ impl Editor {
             single["title"] = json!(name.map(|n| n.0));
             single["linked"] = json!(ids.iter().any(|i| self.links.contains_key(i)));
             single["attributes"] = json!(self.attributes(ids[0]));
+            single["fill"] = json!(e.hatch.as_ref().map(Fill::of));
+            single["bound"] = json!(self.fills().contains_key(&ids[0]));
+            single["cloud"] = json!(cloud::ring_of(e).map(|r| r.0));
+            single["series"] = json!(self.series_of(ids[0]).map(|s| &s.spec));
+            single["width"] = json!((e.kind == Kind::LwPolyline).then_some(e.width));
+            single["widths"] = json!(e.widths);
         }
         json!({
             "count": ids.len(),
@@ -1084,13 +1763,11 @@ impl Editor {
             "color": color,
             "length": measured.then_some(length),
             "area": (area > 0.0).then_some(area),
+            "locked": ids.iter().filter(|i| self.doc.entities.get(**i as usize).is_locked()).count(),
             "single": single,
         })
     }
 }
-
-/// Dizide en çok nesne.
-const ARRAY: usize = 200_000;
 
 /// İsteğin geçmişteki adı ve özeti; çizimi değiştirmeyen isteklerin yoktur.
 fn described(r: &Request) -> Option<Done> {
@@ -1102,12 +1779,26 @@ fn described(r: &Request) -> Option<Done> {
         Rotate { ids, deg, .. } => ("rotate", ids.len(), Some(*deg)),
         Scale { ids, k, .. } => ("scale", ids.len(), Some(*k)),
         Mirror { ids, .. } => ("mirror", ids.len(), None),
-        Offset { distance, .. } => ("offset", 1, Some(distance.abs())),
+        Offset { distance, through, .. } => ("offset", 1, through.is_none().then_some(distance.abs())),
+        Stretch { ids, d, .. } => ("stretch", ids.len(), Some(hypot(d[0], d[1]))),
+        Align { ids, .. } => ("align", ids.len(), None),
+        Series { .. } | SeriesEdit { .. } | SeriesBreak { .. } => ("array", 1, None),
+        Hatch { .. } => ("hatch", 1, None),
+        HatchEdit { ids, .. } => ("props", ids.len(), None),
+        CloudOf { ids, .. } => ("cloud", ids.len(), None),
+        TrimLine { extend, .. } => (if *extend { "extend" } else { "trim" }, 0, None),
+        Break { .. } => ("split", 1, None),
+        Pline { ids, .. } => ("pline", ids.len(), None),
+        Match { ids, .. } => ("match", ids.len(), None),
+        Lock { ids, on } => (if *on { "lock" } else { "unlock" }, ids.len(), None),
+        Clean { .. } => ("clean", 0, None),
+        Grip { .. } => ("vertex", 1, None),
+        Fillet { chamfer: Some(c), .. } => ("chamfer", 1, Some(c[0])),
         Trim { .. } => ("trim", 1, None),
         Extend { .. } => ("extend", 1, None),
         Fillet { r, .. } => ("fillet", 1, Some(*r)),
         Explode { ids } => ("explode", ids.len(), None),
-        Join { ids } => ("join", ids.len(), None),
+        Join { ids, .. } => ("join", ids.len(), None),
         Split { .. } => ("split", 1, None),
         Vertex { .. } | InsertVertex { .. } | Bend { .. } => ("vertex", 1, None),
         Props { ids, .. } => ("props", ids.len(), None),
@@ -1124,7 +1815,145 @@ fn described(r: &Request) -> Option<Done> {
     Some(Done { cmd: cmd.into(), count, value, name: None })
 }
 
-fn about(c: P2, t: Affine) -> Affine {
+/// Kaynak–hedef çiftlerinden benzerlik dönüşümü ve raporu. Koordinatlar ağırlık merkezine indirgenir: büyük değerlerde
+/// basamak yitmez.
+fn helmert(pairs: &[[P2; 2]], scale: bool) -> Result<(Affine, Value), Fault> {
+    finite(pairs.as_flattened().as_flattened())?;
+    let n = pairs.len() as f64;
+    if pairs.is_empty() {
+        return Err(Fault::Nothing);
+    }
+    let mean = |k: usize| [0, 1].map(|c| pairs.iter().map(|p| p[k][c] - pairs[0][k][c]).sum::<f64>() / n + pairs[0][k][c]);
+    let (s, d) = (mean(0), mean(1));
+    let (mut p, mut q, mut l) = (0.0, 0.0, 0.0);
+    for [a, b] in pairs {
+        let (u, v) = ([a[0] - s[0], a[1] - s[1]], [b[0] - d[0], b[1] - d[1]]);
+        p += u[0] * v[0] + u[1] * v[1];
+        q += u[0] * v[1] - u[1] * v[0];
+        l += u[0] * u[0] + u[1] * u[1];
+    }
+    let (mut a, mut b) = if pairs.len() == 1 { (1.0, 0.0) } else { (p / l, q / l) };
+    let k = hypot(a, b);
+    if !k.is_finite() || k < 1e-12 {
+        return Err(Fault::Invalid);
+    }
+    if !scale {
+        (a, b) = (a / k, b / k);
+    }
+    let t = Affine { a, b, c: -b, d: a, e: d[0] - (a * s[0] - b * s[1]), f: d[1] - (b * s[0] + a * s[1]) };
+    let left: Vec<P2> = pairs
+        .iter()
+        .map(|[x, y]| {
+            let u = [x[0] - s[0], x[1] - s[1]];
+            [a * u[0] - b * u[1] - (y[0] - d[0]), b * u[0] + a * u[1] - (y[1] - d[1])]
+        })
+        .collect();
+    let sum: f64 = left.as_flattened().iter().map(|v| v * v).sum();
+    let free = 2.0 * n - if scale { 4.0 } else { 3.0 };
+    let m0 = (pairs.len() > 2).then(|| (sum / free).sqrt());
+    let r = json!({"scale": if scale { k } else { 1.0 }, "rotation": to_degrees(atan2(b, a)), "a": a, "b": b, "e": t.e, "f": t.f, "residuals": left, "m0": m0});
+    Ok((t, r))
+}
+
+/// Çoklu çizgi düzenlemesi; değişen yoksa `false`.
+fn pline(e: &mut Entity, op: Pline) -> bool {
+    if !crate::flatten(e) {
+        return false;
+    }
+    if let Pline::Reverse = op {
+        if e.kind == Kind::Spline {
+            let (mut p, fit) = crate::grip::spline_points(e);
+            let closed = e.i[0] & 1 != 0;
+            p.reverse();
+            return match (Smooth::of(e), fit) {
+                (Some(Smooth::Spline(c, _)), false) => {
+                    *e = crate::smooth::spline(&c.reversed(), &[], closed, e);
+                    true
+                }
+                _ => crate::grip::respline(e, &p, fit, closed).map(|s| *e = s).is_some(),
+            };
+        }
+    } else if e.kind == Kind::Line {
+        // genişlik ancak çoklu çizgide durur
+        let (Pline::Width { .. }, Some(t)) = (op, Track::of(e)) else { return false };
+        if t.z[0] != t.z[1] {
+            return false;
+        }
+        *e = t.entity(&e.like(Kind::LwPolyline, vec![0.0], vec![0]));
+    }
+    let Some(mut t) = Track::of(e).filter(|_| matches!(e.kind, Kind::Line | Kind::LwPolyline | Kind::Polyline)) else { return false };
+    let before = e.clone();
+    match op {
+        Pline::Reverse => {
+            t = t.reversed();
+            *e = t.entity(e);
+        }
+        Pline::Decurve => {
+            t.els.iter_mut().for_each(|e| *e = El::Seg(e.at(0.0), e.at(1.0)));
+            if t.els.iter().any(|e| e.length() < 1e-9) {
+                return false;
+            }
+            *e = t.entity(e);
+        }
+        Pline::Width { start, end, index } => {
+            if e.kind != Kind::LwPolyline || [start, end].iter().any(|w| !w.is_finite() || *w < 0.0) {
+                return false;
+            }
+            let n = (e.f.len() - 1) / 3;
+            let mut w = e.widths.take().unwrap_or_else(|| vec![e.width; 2 * n]);
+            w.resize(2 * n, 0.0);
+            for (k, p) in w.as_chunks_mut::<2>().0.iter_mut().enumerate() {
+                if index.is_none_or(|i| i == k) {
+                    *p = [start, end];
+                }
+            }
+            let same = w.iter().all(|x| *x == w[0]);
+            (e.width, e.widths) = if same { (w[0], None) } else { (0.0, Some(w)) };
+        }
+        Pline::Clean { tol } => return crate::clean::dedupe(e, tol.max(0.0)) > 0,
+        Pline::Close | Pline::Open => {
+            let on = matches!(op, Pline::Close);
+            if t.closed == on || e.kind == Kind::Line || on && vertices(e).len() < 3 {
+                return false;
+            }
+            e.i[0] ^= 1;
+        }
+    }
+    *e != before
+}
+
+/// `s`'nin özelliklerini aktarır; değişen yoksa `false`.
+fn alike(e: &mut Entity, s: &Entity, what: &[Trait]) -> bool {
+    let before = e.clone();
+    let is_text = |e: &Entity| matches!(e.kind, Kind::Text | Kind::Attrib | Kind::MText);
+    for t in what {
+        match t {
+            Trait::Layer => e.layer.clone_from(&s.layer),
+            Trait::Color => (e.color, e.true_color) = (s.color, s.true_color),
+            Trait::Linetype => {
+                e.linetype.clone_from(&s.linetype);
+                e.linetype_scale = s.linetype_scale;
+            }
+            Trait::Lineweight => e.lineweight = s.lineweight,
+            Trait::Height if is_text(e) && is_text(s) => e.f[3] = s.f[3],
+            Trait::Style if is_text(e) && is_text(s) => e.style.clone_from(&s.style),
+            Trait::Width if e.kind == Kind::LwPolyline && s.kind == Kind::LwPolyline && s.widths.is_none() => {
+                (e.width, e.widths) = (s.width, None);
+            }
+            Trait::Fill => {
+                if let (Some(h), Some(o)) = (&mut e.hatch, &s.hatch) {
+                    let loops = (std::mem::take(&mut h.loops), std::mem::take(&mut h.loop_flags));
+                    *h = o.clone();
+                    (h.loops, h.loop_flags) = loops;
+                }
+            }
+            _ => {}
+        }
+    }
+    *e != before
+}
+
+pub(crate) fn about(c: P2, t: Affine) -> Affine {
     Affine::translate(c[0], c[1]).then(&t).then(&Affine::translate(-c[0], -c[1]))
 }
 
@@ -1157,7 +1986,7 @@ fn left_of(t: &Track, p: P2) -> bool {
     }
 }
 /// Parçanın bir ucundaki doğrultu.
-fn heading(e: &El, t: f64) -> P2 {
+pub(crate) fn heading(e: &El, t: f64) -> P2 {
     match e {
         El::Seg(a, b) => [b[0] - a[0], b[1] - a[1]],
         El::Arc(a) => {
@@ -1216,10 +2045,80 @@ pub fn path(points: &[[f64; 4]], closed: bool) -> Option<Entity> {
 
 fn shape(s: &Shape, layer: Option<&str>, color: Option<i32>) -> Result<Entity, Fault> {
     let mut e = match s {
-        Shape::Path { points, closed } => {
+        Shape::Path { points, closed, widths } => {
             finite(points.as_flattened())?;
-            path(points, *closed).ok_or(Fault::Invalid)?
+            finite(widths.as_flattened())?;
+            let mut e = path(points, *closed).ok_or(Fault::Invalid)?;
+            if widths.as_flattened().iter().any(|w| *w > 0.0) {
+                if e.kind == Kind::Line {
+                    e = Track::of(&e).filter(|t| t.z[0] == t.z[1]).ok_or(Fault::Invalid)?.entity(&Entity::new(
+                        Kind::LwPolyline,
+                        vec![0.0],
+                        vec![0],
+                    ));
+                }
+                let n = vertices(&e).len();
+                let mut w = widths.clone();
+                w.resize(n, [0.0; 2]);
+                let used = if *closed { n } else { n - 1 };
+                if w[..used].as_flattened().iter().all(|x| *x == w[0][0]) {
+                    e.width = w[0][0];
+                } else {
+                    e.widths = Some(w.as_flattened().to_vec());
+                }
+            }
+            e
         }
+        Shape::Sector { c, r, start, sweep, z } => {
+            finite(&[c[0], c[1], *r, *start, *sweep, *z])?;
+            if *r <= 0.0 || *sweep == 0.0 || sweep.abs() >= 360.0 {
+                return Err(Fault::Invalid);
+            }
+            let (s, t) = if *sweep < 0.0 { (start + sweep, *start) } else { (*start, start + sweep) };
+            Entity::new(Kind::Arc, vec![c[0], c[1], *z, *r, s.rem_euclid(360.0), t.rem_euclid(360.0)], vec![])
+        }
+        Shape::Spline { points, closed, fit } => {
+            finite(points.as_flattened())?;
+            crate::grip::respline(&Entity::new(Kind::Other, vec![], vec![]), points, *fit, *closed).ok_or(Fault::Invalid)?
+        }
+        Shape::Ellipse { c, axis, ratio, from, to, z } => {
+            finite(&[c[0], c[1], axis[0], axis[1], *ratio, *from, *to, *z])?;
+            let l = hypot(axis[0], axis[1]);
+            if l < 1e-9 || *ratio <= 0.0 {
+                return Err(Fault::Invalid);
+            }
+            let quarter = std::f64::consts::FRAC_PI_2;
+            // çevredeki gerçek açıdan parametreye
+            let param = |deg: f64| {
+                let a = pegax_geom::math::to_radians(deg);
+                let p = atan2(pegax_geom::math::sin(a) / ratio, pegax_geom::math::cos(a));
+                p + ((a - p) / (4.0 * quarter)).round() * 4.0 * quarter
+            };
+            let whole = (to - from - 360.0).abs() < 1e-9;
+            let (mut s, mut t) = if whole { (0.0, 4.0 * quarter) } else { (param(*from), param(*to)) };
+            let (mut a, mut k) = (*axis, *ratio);
+            if k > 1.0 {
+                (a, k) = ([-a[1] * k, a[0] * k], 1.0 / k);
+                if !whole {
+                    (s, t) = (s - quarter, t - quarter);
+                }
+            }
+            Entity::new(Kind::Ellipse, vec![c[0], c[1], *z, a[0], a[1], 0.0, k, s, t], vec![])
+        }
+        Shape::Cloud { ring, size } => {
+            finite(ring.as_flattened())?;
+            cloud::cloud(ring, *size, &Entity::new(Kind::Other, vec![], vec![])).ok_or(Fault::Invalid)?
+        }
+        Shape::Ray { p, d, both } => {
+            finite(&[p[0], p[1], p[2], d[0], d[1]])?;
+            let l = hypot(d[0], d[1]);
+            if l < 1e-9 {
+                return Err(Fault::Invalid);
+            }
+            Entity::new(Kind::Ray, vec![p[0], p[1], p[2], d[0] / l, d[1] / l, 0.0], vec![*both as i32])
+        }
+        // çağıran nesneleri bilir ve daireye çevirir
+        Shape::Tangent { .. } => return Err(Fault::Unsupported),
         Shape::Circle { c, r, z } => {
             finite(&[c[0], c[1], *r, *z])?;
             if *r <= 0.0 {
@@ -1289,7 +2188,7 @@ fn layout(e: &Entity) -> Option<(usize, usize, bool)> {
     }
 }
 
-fn vertices(e: &Entity) -> Vec<P3> {
+pub(crate) fn vertices(e: &Entity) -> Vec<P3> {
     match layout(e) {
         Some((first, step, z)) => e.f[first..]
             .chunks_exact(step)
@@ -1308,9 +2207,15 @@ fn vertices(e: &Entity) -> Vec<P3> {
     }
 }
 
-fn vertex(e: &mut Entity, k: usize, to: Option<P3>) -> bool {
+pub(crate) fn vertex(e: &mut Entity, k: usize, to: Option<P3>) -> bool {
     if !crate::flatten(e) {
         return false;
+    }
+    if e.kind == Kind::Spline {
+        return match to {
+            Some(p) => crate::grip::drag(e, GripKind::Vertex, k, p),
+            None => crate::grip::spline_edit(e, k, None),
+        };
     }
     let v = vertices(e);
     let (Some(old), Some((first, step, z))) = (v.get(k), layout(e)) else {
@@ -1347,6 +2252,9 @@ fn vertex(e: &mut Entity, k: usize, to: Option<P3>) -> bool {
             if e.kind == Kind::Polyline {
                 e.i.remove(3 + k);
             }
+            if let Some(w) = e.widths.as_mut().filter(|w| w.len() >= 2 * k + 2) {
+                w.drain(2 * k..2 * k + 2);
+            }
         }
     }
     true
@@ -1377,7 +2285,10 @@ fn bend(e: &mut Entity, k: usize, arc: bool) -> bool {
     was != e.f[1 + 3 * k + 2]
 }
 
-fn insert_vertex(e: &mut Entity, p: P2) -> bool {
+pub(crate) fn insert_vertex(e: &mut Entity, p: P2) -> bool {
+    if e.kind == Kind::Spline {
+        return crate::flatten(e) && crate::grip::spline_edit(e, 0, Some(p));
+    }
     if !crate::flatten(e) || !matches!(e.kind, Kind::LwPolyline | Kind::Polyline | Kind::Line) {
         return false;
     }
@@ -1392,6 +2303,10 @@ fn insert_vertex(e: &mut Entity, p: P2) -> bool {
     let el = t.els[i];
     t.els.splice(i..=i, [el.part(0.0, u), el.part(u, 1.0)]);
     t.z.insert(i + 1, z);
+    if let Some([a, b]) = t.w.get(i).copied() {
+        let m = a + (b - a) * u;
+        t.w.splice(i..=i, [[a, m], [m, b]]);
+    }
     if e.kind == Kind::Line {
         e.kind = Kind::LwPolyline;
         e.i = vec![0];
@@ -1423,7 +2338,7 @@ fn single(e: &Entity) -> Value {
     json!({
         "kind": format!("{:?}", e.kind),
         "vertices": vertices(&w),
-        "closed": t.as_ref().is_some_and(|t| t.closed),
+        "closed": t.as_ref().map_or_else(|| ops::smooth(e).is_some_and(|s| s.1.closed()), |t| t.closed),
         "curved": t.as_ref().is_some_and(|t| t.els.iter().any(|e| matches!(e, El::Arc(_)))),
         "text": is_text.then(|| if e.kind == Kind::MText { pegax_model::mtext::parse(&s(0).unwrap_or_default()).text } else { s(0).unwrap_or_default() }),
         "height": is_text.then(|| e.f[3]),

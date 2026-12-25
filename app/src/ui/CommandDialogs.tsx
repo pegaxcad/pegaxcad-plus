@@ -1,7 +1,7 @@
 /** Komutların pencereleri: kısayollar, işlem geçmişi, sorguyla seçme, dizi, katman birleştirme. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCount, formatNumber, parseNumber, t, type MessageKey } from "../i18n";
-import { editHistory, errorText, type History, type P2, type StepDone } from "./api";
+import { editAudit, editHistory, FLAWS, type Flaw, errorText, type History, type StepDone } from "./api";
 import { search, type Command } from "./commands";
 import { Dialog } from "./Dialog";
 import { assign, assignable, bindings, chord, LATER, LATER_KEYS, readProfile, setKeymap, useKeymap } from "./keymap";
@@ -125,7 +125,7 @@ export function ShortcutsDialog({ commands, onClose }: { commands: readonly Comm
 }
 
 const TITLES: Record<string, MessageKey> = {
-  add: "menuDraw", delete: "editDelete", move: "editMove", copy: "editCopy", rotate: "editRotate", scale: "editScale", mirror: "editMirror", offset: "editOffset", trim: "editTrim", extend: "editExtend", fillet: "editFillet",
+  add: "menuDraw", delete: "editDelete", move: "editMove", copy: "editCopy", rotate: "editRotate", scale: "editScale", mirror: "editMirror", offset: "editOffset", trim: "editTrim", extend: "editExtend", fillet: "editFillet", chamfer: "editChamfer", stretch: "editStretch", align: "editAlign", hatch: "editHatch", cloud: "editCloud", pline: "editPline", match: "editMatch", lock: "editLock", unlock: "editUnlock", clean: "cleanDrawing",
   explode: "editExplode", join: "editJoin", split: "editSplit", vertex: "historyVertex", props: "properties", label: "editLabels", array: "editArray", paste: "editPaste", arrange: "groupOrder", layer: "layers", group: "groups",
 };
 /** "Ofset: 3 nesne, 2.50 m" */
@@ -157,28 +157,40 @@ export function HistoryDialog({ revision, onGoto, onClose }: { revision: number;
   );
 }
 
-export const KINDS = ["Line", "Polygon", "LwPolyline", "Polyline", "Circle", "Arc", "Point", "Text", "MText", "Insert", "Hatch", "Spline", "Ellipse", "Dimension", "Leader", "Solid", "Attrib", "Trace", "Face3d", "Ole2Frame", "Other"];
-export interface ArrayOf { rows: number; columns: number; d: P2 }
-/** Dikdörtgen dizi: satır, sütun ve aralıkları. */
-export function ArrayDialog({ onArray, onClose }: { onArray(a: ArrayOf): void; onClose(): void }) {
-  const [f, setF] = useState({ rows: "2", columns: "3", x: "10", y: "10" });
-  const [rows, columns, x, y] = [f.rows, f.columns, f.x, f.y].map((s) => parseNumber(s) ?? NaN);
-  const whole = (n: number) => Number.isInteger(n) && n >= 1;
-  const ok = whole(rows) && whole(columns) && rows * columns > 1 && Number.isFinite(x) && Number.isFinite(y);
-  const field = (k: keyof typeof f, label: string, good: boolean) => <label className="field">{label}<input value={f[k]} aria-invalid={!good} onChange={(e) => setF({ ...f, [k]: e.target.value })} /></label>;
+export const KINDS = ["Line", "Polygon", "LwPolyline", "Polyline", "Circle", "Arc", "Point", "Text", "MText", "Insert", "Hatch", "Spline", "Ellipse", "Ray", "Dimension", "Leader", "Solid", "Attrib", "Trace", "Face3d", "Ole2Frame", "Other"];
+/** Çizim temizliği: önce bulunanlar sayılır, seçilenler onayla düzeltilir. Seçim varsa yalnız onda. */
+export function CleanDialog({ ids, visible, onClean, onClose }: { ids: number[]; visible: readonly boolean[]; onClean(tol: number, what: Flaw[]): void; onClose(): void }) {
+  const [text, setText] = useState("0.001");
+  const [found, setFound] = useState<Record<Flaw, number> | null>(null);
+  const [off, setOff] = useState<readonly Flaw[]>([]);
+  const [error, setError] = useState("");
+  const tol = parseNumber(text) ?? NaN;
+  const ok = tol > 0;
+  useEffect(() => {
+    let live = true;
+    setFound(null);
+    if (!ok) return;
+    editAudit(ids, visible, tol).then(
+      (a) => live && setFound({ zero: a.zero.length, twin: a.twins.length, overlap: a.overlaps.length, vertex: a.vertices.reduce((s, v) => s + v[1], 0) }),
+      (e) => live && setError(errorText(e)),
+    );
+    return () => void (live = false);
+  }, [tol]);
+  const chosen = FLAWS.filter((k) => found?.[k] && !off.includes(k));
   return (
-    <Dialog title={t("editArray").replace(/…$/, "")} onClose={onClose}>
-      <form onSubmit={(e) => {
+    <Dialog title={t("cleanDrawing").replace(/…$/, "")} onClose={onClose}>
+      <form className="cleaning" data-found={found ? JSON.stringify(found) : undefined} onSubmit={(e) => {
         e.preventDefault();
-        if (!ok) return;
+        if (!chosen.length) return;
         onClose();
-        onArray({ rows, columns, d: [x, y] });
+        onClean(tol, chosen);
       }}>
-        {field("rows", t("arrayRows"), whole(rows))}
-        {field("columns", t("arrayColumns"), whole(columns))}
-        {field("x", t("arrayX"), Number.isFinite(x))}
-        {field("y", t("arrayY"), Number.isFinite(y))}
-        <div className="acts"><button type="button" onClick={onClose}>{t("dialogCancel")}</button><button className="primary" disabled={!ok}>{t("editApply")}</button></div>
+        <p className="hint">{ids.length ? t("cleanSelected", formatCount(ids.length)) : t("cleanAll")}</p>
+        <label className="field">{t("cleanTol")}<input value={text} aria-invalid={!ok} onChange={(e) => setText(e.target.value)} /></label>
+        {FLAWS.map((k) => <label key={k} className="check"><input type="checkbox" name={k} disabled={!found?.[k]} checked={!!found?.[k] && !off.includes(k)} onChange={(e) => setOff(e.target.checked ? off.filter((o) => o !== k) : [...off, k])} />{t(`flaw_${k}`)}<output>{found ? formatCount(found[k]) : "…"}</output></label>)}
+        {found && !FLAWS.some((k) => found[k]) && <p className="hint" role="status">{t("cleanNothing")}</p>}
+        {error && <p className="warn">{error}</p>}
+        <div className="acts"><button type="button" onClick={onClose}>{t("dialogCancel")}</button><button className="primary" disabled={!chosen.length}>{t("cleanFix")}</button></div>
       </form>
     </Dialog>
   );

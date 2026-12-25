@@ -34,8 +34,8 @@ export const STROKES = -1;
 
 export type Rgb = readonly [number, number, number];
 export type Kind = "fill" | "line" | "wide" | "point";
-/** Ekran kartına verilecek tek çizim çağrısı. Birim: çizgi parçası, üçgen ya da nokta. `px`: çizgi kalınlığı. */
-export interface Draw { kind: Kind; scene: number; color: Rgb; px: number; first: number; count: number; level: number }
+/** Ekran kartına verilecek tek çizim çağrısı. Birim: çizgi parçası, üçgen ya da nokta. `px`: çizgi kalınlığı, `alpha`: opaklık (yalnız taramada 1'den küçük olur). */
+export interface Draw { kind: Kind; scene: number; color: Rgb; alpha: number; px: number; first: number; count: number; level: number }
 export interface ImageDraw { kind: "image"; canvas: HTMLCanvasElement; level: number }
 
 /** Noktalar düzey ve katman sırasına dizilir: açık katmanlar ardışık aralık olur. `order`: çizimdeki noktanın dizideki yeri. */
@@ -89,11 +89,11 @@ function scene(s: Ready, index: number, v: View, look: Look, strokes: Strokes, o
   const [cx, cy] = [v.x - d.origin.x, v.y - d.origin.y];
   const [hw, hh] = reach(v);
   const [x0, y0, x1, y1] = [cx - hw, cy - hh, cx + hw, cy + hh];
-  if (look.show.fills) for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", scene: index, color: look.color(f.layer, f.color), px: 0, first: f.first, count: f.count, level: f.level });
+  if (look.show.fills) for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", scene: index, color: look.color(f.layer, f.color), alpha: (f.color >>> 24) / 255 || 1, px: 0, first: f.first, count: f.count, level: f.level });
   const line = (b: Drawing["buckets"][number], scene: number, first: number, count: number) => {
     const px = (look.show.weights ? weightOf(b.lineweight, look.pxmm) : 1) + look.more;
     // ekran kartının kendi çizgisi bir aygıt pikselidir: sık pikselli ekranda ince kalır
-    out.push({ kind: px * devicePixelRatio > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), px, first, count, level: b.level });
+    out.push({ kind: px * devicePixelRatio > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), alpha: 1, px, first, count, level: b.level });
   };
 
   // yakından kirişleri görünen yaylar
@@ -141,7 +141,7 @@ function scene(s: Ready, index: number, v: View, look: Look, strokes: Strokes, o
     flush();
     for (const e of exact) if (e.bucket === k) line(b, STROKES, e.first, e.count);
   });
-  for (const r of points.runs) if (on(r.layer)) out.push({ kind: "point", scene: index, color: look.color(r.layer, d.layers[r.layer].color), px: 0, first: r.first, count: r.count, level: r.level });
+  for (const r of points.runs) if (on(r.layer)) out.push({ kind: "point", scene: index, color: look.color(r.layer, d.layers[r.layer].color), alpha: 1, px: 0, first: r.first, count: r.count, level: r.level });
 }
 
 /** Güncel olmayan hesap sonucunun opaklığı. */

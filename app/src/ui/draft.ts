@@ -14,7 +14,7 @@ export type Typed = { point: [number, number, number | null] } | { number: numbe
 /**
  * Yazılan koordinat ya da sayı:
  * `x,y` · `x,y,z` · `x;y;z` (virgül ondalık olabilir) · `@dx,dy` (son noktadan) · `@uzunluk<açı` (derece, doğudan saat yönünün tersine) ·
- * `@uzunluk<açıg` (grad semt, kuzeyden saat yönünde) · `@s semt mesafe` (semt grad; `g`, `d` ya da `°` ile birimi) · tek sayı. Her sayının yerine işlem yazılabilir (`12.5*2+0.3`). Anlaşılmazsa null. `decimal`: "2,5" koordinat değil sayıdır.
+ * `@uzunluk<açıg` (grad semt, kuzeyden saat yönünde) · `@s semt mesafe` (semt grad; `g`, `d` ya da `°` ile birimi) · tek sayı. Her sayının yerine işlem yazılabilir (`12.5*2+0.3`). Anlaşılmazsa null. `decimal`: "2,5" koordinat değil sayıdır; "500010,4400020" yine koordinattır.
  */
 export function parseInput(text: string, last: P2 | null, decimal = false): Typed | null {
   const s = text.trim();
@@ -22,6 +22,7 @@ export function parseInput(text: string, last: P2 | null, decimal = false): Type
   const body = relative ? s.slice(1) : s;
   if (relative && !last) return null;
   const [ox, oy] = relative ? last! : [0, 0];
+  decimal &&= !/^[+-]?\d{4,},[+-]?\d{4,}$/.test(body);
   const bearing = relative && /^s\s*(\S+?)(g|d|°)?\s+(\S+)$/i.exec(body);
   if (bearing) {
     const [a, l] = [value(bearing[1]), value(bearing[3])];

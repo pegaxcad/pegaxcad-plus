@@ -130,7 +130,7 @@ fn entity<R: Read>(c: &mut Compare<R>, doc: &Document, e: &EntRef) {
                 c.arr(Some("desen"), |c| h.lines.iter().for_each(|p| c.nums(None, it(p))));
             });
         }
-        Kind::Other => {}
+        Kind::Other | Kind::Ray => {}
     }
 }
 

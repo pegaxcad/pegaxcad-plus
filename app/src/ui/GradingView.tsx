@@ -40,6 +40,8 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
   const [fast, setFast] = useState(false);
   const [size, setSize] = useState<P2>([40, 25]);
   const held = useRef<P2[] | null>(null);
+  /** kotu sürüklenen platformun ilk kotu */
+  const lifted = useRef<number | null>(null);
   const [busy, act] = useActs(t("grading"), onMessage);
   const { alternatives, ...own } = s;
   const { result, fault, code } = useLatest(s.pads.length ? JSON.stringify([revision, fast, own]) : null, () => siteGrading(s, fast));
@@ -103,18 +105,24 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
       ],
     };
   }, [r, shapes, s.pads]);
-  const grips: Grip[] = r ? [...s.pads.map((p, i): Grip => ({ id: String(i), kind: "area", ring: p.ring })), { id: "a", kind: "row", at: r.at, letter: "A", color: "text" }, { id: "g", kind: "spot", at: r.gate }] : [];
+  const grips: Grip[] = r ? [...s.pads.map((p, i): Grip => ({ id: String(i), kind: "area", ring: p.ring })), ...s.pads.map((p, i): Grip => ({ id: `z${i}`, kind: "level", at: middle(p.ring) })), { id: "a", kind: "row", at: r.at, letter: "A", color: "text" }, { id: "g", kind: "spot", at: r.gate }] : [];
   const drag = (id: string, at: P2, by: P2) => {
     if (id === "a") return set({ section: Math.min(r!.view[3], Math.max(r!.view[1], at[1])) });
     setFast(true);
     if (id === "g") return set({ gate: at });
+    if (id[0] === "z") {
+      const i = Number(id.slice(1));
+      lifted.current ??= level(i);
+      // bir piksel 2 cm; kot 5 cm'ye yuvarlanır
+      return pad(i, { z: Math.round((lifted.current + by[1] * 0.02) * 20) / 20 });
+    }
     const i = Number(id);
     held.current ??= s.pads[i].ring;
     const [dx, dy] = by.map(Math.round);
     pad(i, { ring: held.current.map(([x, y]): P2 => [x + dx, y + dy]), z: Math.round(level(i) * 100) / 100 });
   };
   const drop = () => {
-    held.current = null;
+    held.current = lifted.current = null;
     setFast(false);
   };
 

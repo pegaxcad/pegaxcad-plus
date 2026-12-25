@@ -28,7 +28,8 @@ fn normalized(a: f64) -> f64 {
 /// Ters normalli (0,0,−1) nesneyi düz koordinata çevirir. Eğik düzlemdeki nesne çevrilemez: `false`.
 pub fn flatten(e: &mut Entity) -> bool {
     let n = e.normal;
-    let world = matches!(e.kind, Kind::Line | Kind::Point | Kind::Face3d) || e.kind == Kind::Polyline && e.i[0] & (8 | 16 | 64) != 0;
+    let world =
+        matches!(e.kind, Kind::Line | Kind::Point | Kind::Face3d | Kind::Ray) || e.kind == Kind::Polyline && e.i[0] & (8 | 16 | 64) != 0;
     if n == [0.0, 0.0, 1.0] {
         return true;
     }
@@ -81,6 +82,12 @@ fn apply(e: &mut Entity, t: &Affine) -> bool {
                 f[1..].as_chunks_mut::<3>().0.iter_mut().for_each(|v| v[2] = -v[2]);
             }
             e.width *= k;
+            e.widths.iter_mut().flatten().for_each(|w| *w *= k);
+            // bulutun taban halkası: yay boyu, 0, köşeler
+            if let Some(o) = &mut e.outline {
+                turn_all(t, &mut o[2..], 2);
+                o[0] *= k;
+            }
         }
         Kind::Polyline => {
             // çok yüzlü ağda yüz kayıtlarının koordinatı yoktur
@@ -128,6 +135,11 @@ fn apply(e: &mut Entity, t: &Affine) -> bool {
         Kind::Spline => {
             let n = (e.i[1] + e.i[2]) as usize;
             turn_all(t, &mut f[..n], 2);
+        }
+        Kind::Ray => {
+            turn_all(t, &mut f[..2], 2);
+            let (x, y) = (f[3], f[4]);
+            (f[3], f[4]) = (t.a * x + t.c * y, t.b * x + t.d * y);
         }
         Kind::Leader => turn_all(t, f, 2),
         Kind::Ole2Frame => {

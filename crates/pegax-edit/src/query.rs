@@ -166,7 +166,7 @@ impl Field {
 }
 
 /// Türlerin adları; [`crate::select::type_of`].
-const KINDS: [(&[&str], &[&str]); 18] = [
+const KINDS: [(&[&str], &[&str]); 19] = [
     (&["Point"], &["nokta", "point"]),
     (&["Line"], &["çizgi", "doğru", "line"]),
     (&["LwPolyline", "Polyline", "Polygon"], &["çoklu çizgi", "polyline"]),
@@ -178,6 +178,7 @@ const KINDS: [(&[&str], &[&str]); 18] = [
     (&["Attrib"], &["öznitelik", "attribute"]),
     (&["Hatch"], &["tarama", "hatch"]),
     (&["Spline"], &["eğri", "spline"]),
+    (&["Ray"], &["yardımcı çizgi", "ray"]),
     (&["Ellipse"], &["elips", "ellipse"]),
     (&["Dimension"], &["ölçü", "dimension"]),
     (&["Leader"], &["kılavuz", "leader"]),

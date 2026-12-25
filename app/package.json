@@ -18,6 +18,7 @@
     "test:adim1": "node tests/adim1-arayuz.mjs && node tests/adim1-goruntu.mjs",
     "test:adim2": "node tests/adim2.mjs",
     "test:adim3": "node tests/adim3.mjs",
+    "test:adim4": "node tests/adim4.mjs",
     "test:milyon": "node tests/adim1-milyon.mjs"
   },
   "dependencies": {

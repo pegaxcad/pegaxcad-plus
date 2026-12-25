@@ -13,7 +13,7 @@ use crate::hatch::Hatch;
 use crate::text::{eq_ignore_case, fold_case, is_space, trim};
 use crate::{Document, EntRef, EntityTable, Kind, NameId};
 use pegax_geom::math::{atan2, cos, sin, to_degrees, to_radians};
-use pegax_geom::Affine;
+use pegax_geom::{Affine, Nurbs};
 use regex::Regex;
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -70,7 +70,23 @@ pub enum Shape<'a> {
         closed: bool,
         bulge: Vec<f64>,
         width: f64,
+        /// her parçanın başı ve sonu; boşsa hepsi `width`
+        widths: Vec<f64>,
         solid: bool,
+    },
+    /// `p`: kontrol noktaları
+    Curve {
+        curve: Nurbs,
+        closed: bool,
+    },
+    Ellipse {
+        axis: [f64; 3],
+        ratio: f64,
+        t: [f64; 2],
+    },
+    Ray {
+        d: [f64; 3],
+        both: bool,
     },
     Circle {
         r: f64,
@@ -149,6 +165,9 @@ impl Ent<'_> {
                     *start += th;
                     *end += th;
                 }
+            }
+            Shape::Ellipse { axis, .. } | Shape::Ray { d: axis, .. } => {
+                (axis[0], axis[1]) = (t.a * axis[0] + t.c * axis[1], t.b * axis[0] + t.d * axis[1]);
             }
             Shape::Path { bulge, .. } if mirror => bulge.iter_mut().for_each(|b| *b = -*b),
             Shape::Text(x) => {
@@ -237,6 +256,8 @@ pub struct Model<'a> {
     pub layers: Vec<Layer>,
     /// ad sırası → katman
     layer_of: Vec<Option<u32>>,
+    /// biçim elipsi, eğriyi ve yardımcı çizgiyi tanır; tanımazsa kırık yazılır, yardımcı çizgi yazılmaz
+    pub curves: bool,
 }
 
 /// Model alanı ya da bir blok tanımı.
@@ -251,7 +272,7 @@ pub struct Space<'a> {
 impl<'a> Model<'a> {
     pub fn new(doc: &'a Document) -> Self {
         let mut index = HashMap::from([(fold_case("0"), 0u32)]);
-        let mut m = Model { doc, layers: vec![new_layer("0")], layer_of: vec![None; doc.names().len()] };
+        let mut m = Model { doc, layers: vec![new_layer("0")], layer_of: vec![None; doc.names().len()], curves: !doc.reduced };
         let mut find = |layers: &mut Vec<Layer>, name: &str| {
             *index.entry(fold_case(name)).or_insert_with(|| {
                 layers.push(new_layer(name));
@@ -363,7 +384,7 @@ impl<'a> Model<'a> {
             }
             out.push(x);
         };
-        let path = |closed, bulge| Shape::Path { closed, bulge, width: 0.0, solid: false };
+        let path = |closed, bulge| Shape::Path { closed, bulge, width: 0.0, widths: vec![], solid: false };
         match kind {
             Kind::Line => push(Shape::Line, f.to_vec()),
             Kind::Point => push(Shape::Point, vec![f[0], f[1], if f[2].is_nan() { 0.0 } else { f[2] }]),
@@ -377,7 +398,16 @@ impl<'a> Model<'a> {
                 if v.len() >= 2 {
                     let bulge = bulges(v.clone().map(|q| if q[2] == 0.0 { 0.0 } else { q[2] * if flip { -1.0 } else { 1.0 } }));
                     let p = v.flat_map(|q| [fx(q[0]), q[1], f[0]]).collect();
-                    push(Shape::Path { closed: i[0] & 1 != 0, bulge, width: e.width(), solid: false }, p);
+                    push(
+                        Shape::Path {
+                            closed: i[0] & 1 != 0,
+                            bulge,
+                            width: e.width(),
+                            widths: e.widths().map_or(vec![], <[f64]>::to_vec),
+                            solid: false,
+                        },
+                        p,
+                    );
                 }
             }
             Kind::Polyline if i[0] & (16 | 64) != 0 => mesh_faces(f, i, |p| push(Shape::Face, p)),
@@ -395,7 +425,7 @@ impl<'a> Model<'a> {
             }
             Kind::Solid | Kind::Trace => {
                 let p = [0, 1, 3, 2].iter().flat_map(|k| [f[3 * k], f[3 * k + 1], 0.0]).collect();
-                push(Shape::Path { closed: true, bulge: vec![], width: 0.0, solid: true }, p);
+                push(Shape::Path { closed: true, bulge: vec![], width: 0.0, widths: vec![], solid: true }, p);
             }
             Kind::Text | Kind::Attrib | Kind::MText => {
                 if let Some((t, x, y)) = text(e, fx) {
@@ -413,16 +443,26 @@ impl<'a> Model<'a> {
                     push(Shape::Insert { name, sx: 1.0, sy: 1.0, rot: 0.0, clip: None }, vec![0.0; 3]);
                 }
             }
+            Kind::Ellipse if self.curves => {
+                push(Shape::Ellipse { axis: [f[3], f[4], f[5]], ratio: f[6], t: [f[7], f[8]] }, f[..3].to_vec());
+            }
             Kind::Ellipse => {
                 let (full, p) = ellipse(f);
                 push(path(full, vec![]), p);
             }
             Kind::Spline => {
-                let p = spline(f, i);
+                let curve = e.curve();
+                if let Some(c) = curve.as_ref().filter(|_| self.curves) {
+                    let p = c.ctrl.iter().flat_map(|q| [q[0], q[1], q[2]]).collect();
+                    return push(Shape::Curve { curve: c.clone(), closed: i[0] & 1 != 0 }, p);
+                }
+                // eğriyi tanımayan biçime sık kırığı yazılır
+                let p = curve.map_or_else(|| spline(f, i), |c| c.flatten(0.02).into_iter().flat_map(|q| q.1).collect());
                 if p.len() >= 6 {
-                    push(path(i[0] & 1 != 0, vec![]), p);
+                    push(path(i[0] & 1 != 0 && i[4] == 0, vec![]), p);
                 }
             }
+            Kind::Ray if self.curves => push(Shape::Ray { d: [f[3], f[4], f[5]], both: i[0] != 0 }, f[..3].to_vec()),
             Kind::Leader => {
                 if f.len() >= 4 {
                     push(path(false, vec![]), f.chunks_exact(2).flat_map(|q| [fx(q[0]), q[1], 0.0]).collect());
@@ -434,7 +474,7 @@ impl<'a> Model<'a> {
                 let tf = if flip { Affine::scaling(-1.0, 1.0) } else { Affine::IDENTITY };
                 push(Shape::Hatch { hatch: e.hatch(), tf, outline: outline.into_owned() }, p);
             }
-            Kind::Ole2Frame | Kind::Other => {}
+            Kind::Ole2Frame | Kind::Other | Kind::Ray => {}
         }
     }
 
@@ -442,6 +482,7 @@ impl<'a> Model<'a> {
     pub fn dropped(&self) -> usize {
         let lost = |e: &EntRef| match e.kind() {
             Kind::Other => !FILLERS.contains(&e.type_name()),
+            Kind::Ray => !self.curves,
             k => k == Kind::Ole2Frame || e.is_paper(),
         };
         self.doc.unread + self.doc.entities.iter().filter(|e| !e.is_derived() && !e.is_deleted() && lost(e)).count()
@@ -568,7 +609,9 @@ fn ellipse(f: &[f64]) -> (bool, Vec<f64>) {
 fn spline(f: &[f64], i: &[i32]) -> Vec<f64> {
     let (ctl, rest) = f.split_at(i[1] as usize);
     let (fit, rest) = rest.split_at(i[2] as usize);
-    let (ctl_z, fit_z) = rest.split_at(i[3] as usize);
+    let (ctl_z, rest) = rest.split_at(i[3] as usize);
+    // geçiş kotlarından sonra düğüm ve ağırlıklar gelir
+    let fit_z = &rest[..rest.len().saturating_sub(i[5].unsigned_abs() as usize)];
     // hakem x,y,z'yi tek dizide sayar: en az 6 değer
     let (xy, z) = if fit.len() + fit_z.len() >= 6 { (fit, fit_z) } else { (ctl, ctl_z) };
     // kot bazı noktalarda eksikse hangisinin olduğu bilinmez (hakem koordinatları kaydırır, izlenmez): hepsi 0

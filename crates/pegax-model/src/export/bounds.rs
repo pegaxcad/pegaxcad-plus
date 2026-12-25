@@ -321,6 +321,13 @@ fn segments(e: &Ent, mut f: impl FnMut(f64, f64, f64, f64)) {
                 f(x, y, e.x(j), e.y(j));
             }
         }
+        Shape::Curve { curve, .. } => {
+            curve.flatten(0.1).windows(2).for_each(|w| f(w[0].1[0], w[0].1[1], w[1].1[0], w[1].1[1]));
+        }
+        Shape::Ellipse { axis, ratio, t } => {
+            let (_, p) = super::ellipse(&[e.x(0), e.y(0), 0.0, axis[0], axis[1], 0.0, *ratio, t[0], t[1]]);
+            p.windows(6).step_by(3).for_each(|w| f(w[0], w[1], w[3], w[4]));
+        }
         Shape::Circle { r } | Shape::Arc { r, .. } => {
             let (s, mut end) = if let Shape::Arc { start, end, .. } = e.shape { (start, end) } else { (0.0, 360.0) };
             if end <= s {
@@ -340,7 +347,7 @@ fn segments(e: &Ent, mut f: impl FnMut(f64, f64, f64, f64)) {
                 f(w[0], w[1], w[2], w[3]);
             }
         }
-        Shape::Point | Shape::Text(_) | Shape::Insert { .. } => {}
+        Shape::Point | Shape::Text(_) | Shape::Insert { .. } | Shape::Ray { .. } => {}
     }
 }
 

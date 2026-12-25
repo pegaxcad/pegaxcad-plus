@@ -13,6 +13,14 @@ pub mod extra {
     /// Düzlemsel nesnenin dünya kotu. Hakemin DWG okuyucusu bunu (görüntüde gerekmediği için) atar; kayıtta eş yükselti
     /// eğrisinin kotu silinmesin diye korunur. Hakemden bilinçli ayrılık: bkz. CLAUDE.md.
     pub const ELEVATION: i32 = 100_038;
+    /// SPLINE'ın derecesi, düğümleri, ağırlıkları, kontrol ve geçiş noktalarının kotları; LWPOLYLINE'ın köşe genişlikleri.
+    /// Hakem bunları okumaz.
+    pub const DEGREE: i32 = 100_071;
+    pub const KNOT: i32 = 100_040;
+    pub const WEIGHT: i32 = 100_041;
+    pub const CONTROL_Z: i32 = 100_030;
+    pub const FIT_Z: i32 = 100_031;
+    pub const WIDTH: i32 = 100_043;
 }
 
 /// Kayıt çıkışı: `g(0, tür)` yeni kayıt başlatır. DXF dışındaki okuyucular (DWG, NCZ) metin üretmeden buraya yazar.
@@ -25,6 +33,10 @@ pub trait Sink {
     }
     /// DXF karşılığı olmayan ya da görüntüyü değiştirmemesi gereken bilgi ([`extra`]); DXF metni yazan çıkışlar yok sayar.
     fn extra(&mut self, _code: i32, _v: &str) {}
+    /// Hakemin okumadığı nesne türleri de (yardımcı çizgi) isteniyor mu?
+    fn full(&self) -> bool {
+        false
+    }
 }
 
 /// Grup değeri: dosyadan ödünç metin ya da (DXF metninden geçmeyen okuyucularda) doğrudan sayı.
@@ -145,6 +157,9 @@ impl Sink for Builder {
     }
     fn extra(&mut self, code: i32, v: &str) {
         self.g(code, v);
+    }
+    fn full(&self) -> bool {
+        true
     }
     fn gd(&mut self, code: i32, v: f64) {
         if self.open {

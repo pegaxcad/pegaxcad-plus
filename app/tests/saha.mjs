@@ -185,13 +185,25 @@ const grading = async () => {
     // görünüm: parsel 150 × 100 ve payı; P2'nin ortası (90, 54.5)
     const cut = await total("cut").innerText();
     const k = Math.min(plan.width / 169, plan.height / 119);
-    const p2 = [plan.x + plan.width / 2 + 10 * k, plan.y + plan.height / 2 + 4 * k];
+    const mid = [plan.x + plan.width / 2 + 10 * k, plan.y + plan.height / 2 + 0.5 * k];
+    const p2 = [mid[0] - 10 * k, mid[1] + 4 * k];
     await page.mouse.move(...p2);
     assert.equal(await canvas.evaluate((c) => c.style.cursor), "move");
     await page.mouse.down();
     await page.mouse.move(p2[0] - 14 * k, p2[1], { steps: 6 });
     await page.mouse.up();
     await page.waitForFunction((v) => document.querySelector(".space .total.cut b").innerText !== v, cut);
+    // kot tutamağı: 50 piksel yukarı = +1,00 m (şartname T7.24)
+    const z = space.getByLabel("Kot", { exact: true }).nth(1);
+    const [was, moved] = [Number(await z.inputValue()), await total("cut").innerText()];
+    const knob = [mid[0] - 14 * k, mid[1] + 27];
+    await page.mouse.move(...knob);
+    assert.equal(await canvas.evaluate((c) => c.style.cursor), "ns-resize");
+    await page.mouse.down();
+    await page.mouse.move(knob[0], knob[1] - 50, { steps: 5 });
+    await page.mouse.up();
+    await page.waitForFunction((v) => document.querySelector(".space .total.cut b").innerText !== v, moved);
+    assert.ok(Math.abs(Number(await z.inputValue()) - was - 1) < 0.026, `kot ${was} → ${await z.inputValue()}`);
     await space.getByRole("button", { name: "Alternatif olarak kaydet" }).click();
     await space.getByText("Alternatif A").waitFor();
     // dengeleme: fark kapanır

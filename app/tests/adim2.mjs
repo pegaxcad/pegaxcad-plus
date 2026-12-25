@@ -95,9 +95,9 @@ async function session(options, f) {
 /** Şartnamenin kısayol tablosu: yazılan, başlaması gereken komut, komut satırındaki istem (araçlarda) ya da geldiği adım. */
 const SHORTS = [
   ["L", "Çizgi", "Başlangıç noktası"], ["PL", "Polyline", "Başlangıç noktası"], ["C", "Daire", "Merkez"], ["A", "Yay", "Başlangıç noktası"], ["REC", "Dikdörtgen", "Köşe"], ["POL", "Düzgün çokgen", "Merkez ya da kenar sayısı"],
-  ["H", "Tarama"], ["PO", "Nokta", "Yeri"], ["SPL", 4],
-  ["E", "Sil"], ["M", "Taşı", "Nesneleri seçin"], ["CO", "Kopyala", "Nesneleri seçin"], ["O", "Ofset", "Ötelenecek çizgi"], ["TR", "Kırp", "Nesneyi seçin"], ["EX", "Uzat", "Nesneyi seçin"], ["MI", "Aynala", "Nesneleri seçin"], ["S", 4],
-  ["RO", "Döndür", "Nesneleri seçin"], ["SC", "Ölçekle", "Nesneleri seçin"], ["AR", "Dizi"], ["F", "Köşe yuvarla", "İlk çizgi"], ["CHA", 4], ["X", "Patlat"], ["PE", 4], ["J", "Birleştir"], ["BR", "Böl", "Nesneyi seçin"],
+  ["H", "Tarama", "Taranacak alanın içi"], ["PO", "Nokta", "Yeri"], ["SPL", "Eğri (spline)", "Başlangıç noktası"],
+  ["E", "Sil"], ["M", "Taşı", "Nesneleri seçin"], ["CO", "Kopyala", "Nesneleri seçin"], ["O", "Ofset", "Ötelenecek çizgi"], ["TR", "Kırp", "Kırpılacak parça"], ["EX", "Uzat", "Uzatılacak uç"], ["MI", "Aynala", "Nesneleri seçin"], ["S", "Esnet", "Esnetilecek köşeleri"],
+  ["RO", "Döndür", "Nesneleri seçin"], ["SC", "Ölçekle", "Nesneleri seçin"], ["AR", "Dizi", "Nesneleri seçin"], ["F", "Köşe yuvarla", "İlk çizgi"], ["CHA", "Pah", "İlk çizgi ya da pah"], ["X", "Patlat"], ["PE", "Çoklu çizgi düzenle", "Nesneleri seçin"], ["J", "Birleştir"], ["BR", "Kır", "Kırılacak nesnede"],
   ["DI", "Mesafe", "Başlangıç noktası"], ["AA", "Alan", "Başlangıç noktası"], ["LI", "Listele"], ["ID", "Koordinat oku", "Yeri"],
   ["LA", "Katmanlar"], ["MA", "Özellik eşle", "Örnek nesne"], ["I", 6], ["B", 6], ["MT", 6], ["DT", 6], ["DIM", 6], ["MLD", 6],
   ["Z", "Pencereyle yakınlaştır"], ["P", "Kaydır"],
@@ -383,15 +383,6 @@ async function commandTests() {
       // etkisiyle: seçim isteyenler
       await check("E (seçimle)", async () => { await click(E + 70, N); await type("E"); return (await ids()).length === start.length - 1 ? "" : "silmedi"; });
       await clean();
-      await check("AR (pencere)", async () => {
-        await click(E + 70, N); await type("AR");
-        const d = page.getByRole("dialog");
-        await d.waitFor();
-        await d.getByLabel("Satır", { exact: true }).fill("2"); await d.getByLabel("Sütun", { exact: true }).fill("3");
-        await d.getByLabel(/^Sütun aralığı/).fill("50"); await d.getByLabel(/^Satır aralığı/).fill("40");
-        await page.keyboard.press("Enter"); await page.waitForTimeout(200);
-        return (await added()).length === 5 ? "" : `${(await added()).length} kopya`;
-      });
       await clean();
       await check("H (seçimle)", async () => { await click(E + 20, N); await type("H"); const l = await added(); const i = await info(l); return l.length === 1 && i.kinds.Hatch === 1 && (await outlines(l))[0].length >= 4 ? "" : JSON.stringify(i); });
       await clean();

@@ -9,6 +9,7 @@ use std::path::Path;
 /// `source`: hakemin kaydettiği çizim. Dönüş: özet, dosya boyu.
 pub fn compare(source: &Path, reference: &Path) -> Result<(Summary, usize), String> {
     let mut doc = read(source)?;
+    doc.reduce();
     // hakem katman kilidini kaydetmez, Rust kaydeder; korunduğu `pegax-project/tests/katman.rs`'te sınanır
     doc.layers.iter_mut().for_each(|l| l.locked = false);
     let r = std::fs::read(reference).map_err(|e| e.to_string())?;
@@ -25,9 +26,10 @@ pub fn compare(source: &Path, reference: &Path) -> Result<(Summary, usize), Stri
 }
 
 /// Hakemin gördüğü belge: DWG okuyucusu düzlemsel nesnelerin kotunu atar, Rust korur ([`extra::ELEVATION`]). Kotun
-/// korunduğu `pegax-dwg/tests/kayit.rs`'te sınanır; burada süzülür ki kalan her şey bayt bayt karşılaştırılabilsin.
-fn read(source: &Path) -> Result<Document, String> {
-    let mut b = NoElevation(Builder::default());
+/// korunduğu `pegax-dwg/tests/kayit.rs`'te sınanır; burada süzülür ki kalan her şey bayt bayt karşılaştırılabilsin. Eğrinin
+/// düğümleri ve kotları, köşe köşe genişlik ve yardımcı çizgi de öyledir (`full`).
+pub fn read(source: &Path) -> Result<Document, String> {
+    let mut b = Known(Builder::default());
     let unread = pegax_io::with_bytes(source, |x| {
         let binary = pegax_dwg::is_dwg(x) || pegax_ncz::is_ncz(x);
         binary.then(|| crate::records::write_dxf(x, &mut b)).transpose()
@@ -40,8 +42,8 @@ fn read(source: &Path) -> Result<Document, String> {
     Ok(doc)
 }
 
-struct NoElevation(Builder);
-impl Sink for NoElevation {
+struct Known(Builder);
+impl Sink for Known {
     fn g(&mut self, code: i32, v: &str) {
         self.0.g(code, v);
     }
@@ -49,7 +51,7 @@ impl Sink for NoElevation {
         self.0.gd(code, v);
     }
     fn extra(&mut self, code: i32, v: &str) {
-        if code != extra::ELEVATION {
+        if matches!(code, extra::LAYER_LINEWEIGHT | extra::TAG | extra::STYLE | extra::DERIVED) {
             self.0.extra(code, v);
         }
     }

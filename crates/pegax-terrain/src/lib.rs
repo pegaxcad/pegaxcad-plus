@@ -637,6 +637,8 @@ pub struct Terrain {
     choices: Mutex<Vec<Choice>>,
     work: Mutex<Work>,
     ground: Mutex<Option<Arc<Tin>>>,
+    /// son hesabın ayarları
+    last: Mutex<Settings>,
     /// en son istenen hesabın numarası; süren hesap eskiyse bırakılır
     wanted: AtomicU64,
 }
@@ -653,6 +655,7 @@ impl Terrain {
             choices: Mutex::new(base.choices()),
             work: Mutex::new(Work::new(base)),
             ground: Mutex::new(None),
+            last: Mutex::default(),
             wanted: AtomicU64::new(0),
         }
     }
@@ -678,6 +681,31 @@ impl Terrain {
         let mine = self.wanted.fetch_add(1, SeqCst) + 1;
         self.solve(s, || self.wanted.load(SeqCst) == mine)
     }
+    /// Verilen katman ve türde nesneler değişince yeniden hesaplanacak sonuçlar.
+    pub fn affected(&self, touched: &[(String, Kind)]) -> Vec<&'static str> {
+        let s = lock(&self.last);
+        let layers = &lock(&self.work).layers;
+        let on = |source: &Source| {
+            let (layer, kinds) = match source {
+                Source::None => return false,
+                Source::Triangles { layer } => (layer, &[Kind::Face3d, Kind::Solid, Kind::Trace, Kind::Polyline][..]),
+                Source::Points { layer } => (layer, &[Kind::Point, Kind::Polyline][..]),
+            };
+            let name = layer.map(|l| layers.get(l as usize));
+            touched.iter().any(|(l, k)| kinds.contains(k) && name.is_none_or(|n| n == Some(l)))
+        };
+        let ground = on(&s.ground);
+        let against = matches!(&s.reference, Reference::Surface { source } if on(source));
+        let either = ground || against;
+        let list = [
+            ("surface", ground),
+            ("contours", ground),
+            ("volume", either && s.reference != Reference::None),
+            ("sections", either && s.section.path.len() > 1),
+            ("road", ground && s.road.is_some()),
+        ];
+        list.into_iter().filter(|l| l.1).map(|l| l.0).collect()
+    }
     /// Süren [`update_latest`](Self::update_latest) bırakılır.
     pub fn interrupt(&self) {
         self.wanted.fetch_add(1, SeqCst);
@@ -685,6 +713,7 @@ impl Terrain {
     fn solve(&self, s: &Settings, go: impl Fn() -> bool) -> Option<Report> {
         let mut w = lock(&self.work);
         let r = w.update(s, go)?;
+        lock(&self.last).clone_from(s);
         *lock(&self.ground) = get!(w.graph.get(w.n.ground), Ground).as_ref().map(|g| g.tin.clone());
         Some(r)
     }

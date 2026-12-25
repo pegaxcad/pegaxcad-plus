@@ -294,10 +294,17 @@ fn edits_travel_with_the_project() {
     );
     let square = w.editor().doc().entities.len() as u32 - 1;
     edit(&w, json!({"cmd": "label", "ids": [square], "area": true, "height": 1, "digits": 2, "layer": null, "linked": true}));
+    edit(&w, json!({"cmd": "hatch", "ids": [square], "style": {"name": "ANSI31"}, "layer": null, "color": null}));
+    let source = w.editor().doc().entities.len() as u32 - 1;
+    edit(
+        &w,
+        json!({"cmd": "series", "ids": [source], "path": null, "spec": {"kind": "rect", "rows": 1, "columns": 2, "u": [50, 0], "v": [0, 0]}}),
+    );
     let old = w.origin().layers.last().map(|l| l.0.clone()).unwrap();
     let old = if old == "YENİ KATMAN" { w.origin().layers[1].0.clone() } else { old };
     edit(&w, json!({"cmd": "renameLayer", "name": old, "to": "ADI DEĞİŞEN"}));
     let changes = w.origin().changes;
+    assert_eq!((changes.fills.len(), changes.series.len()), (1, 1));
     assert_eq!((changes.links.len(), changes.renamed.clone()), (1, vec![(old, "ADI DEĞİŞEN".to_owned())]));
     let layers = w.origin().layers.len();
     let file = pegax_project::save(&file, &w.origin(), state(json!({"ground": {"kind": "none"}}), vec![true; layers])).unwrap();
@@ -332,7 +339,7 @@ fn edits_travel_with_the_project() {
     let (o, _) = Work::open(other).unwrap();
     let got = o.restore(&pegax_project::open(&file).unwrap().project);
     assert_eq!((got.changed, got.skipped), (true, 40));
-    assert_eq!((o.origin().changes.removed.len(), o.origin().changes.added.len()), (0, 23));
+    assert_eq!((o.origin().changes.removed.len(), o.origin().changes.added.len()), (0, 25));
     // düzenlemesiz proje eski sürümle de açılır
     let version = |o: &Origin| {
         let f = pegax_project::save(&d.0.join("s"), o, state(json!({"ground": {"kind": "none"}}), vec![])).unwrap();

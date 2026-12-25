@@ -13,7 +13,7 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 | T2.07 | Tekrar | geçti | Enter ve Boşluk yineler; yarıçap 7.5 varsayılan gelir |
 | T2.08 | Geçmiş | geçti | F2 ile 35 → 226 piksel; satıra tıklanınca komut yeniden başlar |
 | T2.09 | Makro | geçti | beş adım F4'e bağlandı; sonuç elle yapılanla bit bit aynı, geçmişte tek adım |
-| T2.10 | Kısayollar | **kaldı** | 47 kısayol doğru; 10'unun komutu henüz yok (aşağıda) |
+| T2.10 | Kısayollar | **kaldı** | 47 kısayol doğru; 6'sının komutu henüz yok (aşağıda) |
 | T2.11 | Kısayol çakışması | geçti | uyarı çıkar, onaysız atanmaz |
 | T2.12 | Esc | geçti | 3 parça kalır, yarım parça gider |
 | T2.13 | Geri adım | geçti | son köşe geri alınır, komut sürer |
@@ -33,7 +33,6 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 ## Komutu henüz olmayan kısayollar
 | Kısayol | Komut | Geleceği adım |
 |---|---|---|
-| SPL, S, CHA, PE | spline, esnet, pah, polyline düzenle | 4 |
 | I, B, MT, DT, DIM, MLD | blok ekle, blok tanımla, yazılar, ölçü, işaret çizgisi | 6 |
 
 Bu adlar ayrılmıştır: yazılınca hangi adımda geleceği söylenir, başka komuta atanamaz. Tek satırlı yazı şimdi `T` iledir.
@@ -43,7 +42,7 @@ Bu adlar ayrılmıştır: yazılınca hangi adımda geleceği söylenir, başka 
 
 **Eksik ya da ayrı davranan**
 - **Netcad profili:** ayrı profil var, ama tuş eşlemesi verilmediği için AutoCAD ile aynıdır.
-- **Tutamaç menüsü:** köşe işlemleri vardır; Bölüm 7'nin öteki işlemleri Adım 4'tedir.
+- **Tutamaç menüsü:** köşe işlemleri vardır; Bölüm 7'nin öteki işlemleri [Adım 4](adim-4.md)'te geldi.
 - **Modül ve arazi panelleri:** sağ tık orada menü açmaz, eskisi gibi çizimi bitirir. Ortak istem de yalnız çizim komutlarındadır.
 - **Yazım yanlışı:** Enter öneriyi kendiliğinden çalıştırmaz; ok tuşu ya da tıklama gerekir.
 - **Makro:** noktalar kaydedildiği koordinatla yinelenir. Hesap panellerindeki işlemler kaydedilmez.

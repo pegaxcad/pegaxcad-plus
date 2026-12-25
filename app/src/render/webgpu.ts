@@ -7,7 +7,7 @@ import { area, resize, type Renderer } from "./renderer";
 const SHADER = /* wgsl */ `
 struct View { center: vec4f, turn: vec4f, px: vec2f, mark: vec2f }
 @group(0) @binding(0) var<uniform> view: View;
-// renk ve çizgi kalınlığı
+// renk; çizgide kalınlık, dolguda opaklık
 @group(1) @binding(0) var<uniform> color: vec4f;
 
 fn project(p: vec2f) -> vec2f {
@@ -36,6 +36,7 @@ fn project(p: vec2f) -> vec2f {
 }
 
 @fragment fn paint() -> @location(0) vec4f { return vec4f(color.rgb, 1); }
+@fragment fn tint() -> @location(0) vec4f { return vec4f(color.rgb * color.w, color.w); }
 `;
 const PICTURE = /* wgsl */ `
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -64,18 +65,19 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
       entries: [{ binding: 0, visibility: GPUShaderStage.VERTEX | GPUShaderStage.FRAGMENT, buffer: { hasDynamicOffset: true } }],
     }),
   );
+  const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" } as const;
+  const blend = { color: over, alpha: over };
   const pipeline = (entryPoint: string, topology: GPUPrimitiveTopology, stepMode: GPUVertexStepMode) =>
     device.createRenderPipelineAsync({
       layout: device.createPipelineLayout({ bindGroupLayouts: layouts }),
       vertex: { module, entryPoint, buffers: [entryPoint === "wide"
         ? { arrayStride: 16, stepMode, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }, { shaderLocation: 1, offset: 8, format: "float32x2" }] }
         : { arrayStride: 8, stepMode, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] }] },
-      fragment: { module, entryPoint: "paint", targets: [{ format }] },
+      fragment: topology === "triangle-list" ? { module, entryPoint: "tint", targets: [{ format, blend }] } : { module, entryPoint: "paint", targets: [{ format }] },
       primitive: { topology },
       multisample: { count: 4 },
     });
   const pictures = device.createShaderModule({ code: PICTURE });
-  const over = { srcFactor: "one", dstFactor: "one-minus-src-alpha", operation: "add" } as const;
   const [fill, line, point, wide, picture] = await Promise.all([
     pipeline("shape", "triangle-list", "vertex"),
     pipeline("shape", "line-list", "vertex"),
@@ -84,7 +86,7 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
     device.createRenderPipelineAsync({
       layout: "auto",
       vertex: { module: pictures, entryPoint: "full" },
-      fragment: { module: pictures, entryPoint: "copy", targets: [{ format, blend: { color: over, alpha: over } }] },
+      fragment: { module: pictures, entryPoint: "copy", targets: [{ format, blend }] },
       primitive: { topology: "triangle-strip" },
       multisample: { count: 4 },
     }),
@@ -165,7 +167,7 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
         colorGroup = bind(1, colorBuffer, 16);
         colorData = new Float32Array((need * 2) / 4);
       }
-      draws.flat().forEach((d, i) => d.kind !== "image" && colorData.set([...d.color, d.px], (i * ALIGN) / 4));
+      draws.flat().forEach((d, i) => d.kind !== "image" && colorData.set([...d.color, d.kind === "fill" ? d.alpha : d.px], (i * ALIGN) / 4));
       device.queue.writeBuffer(colorBuffer, 0, colorData, 0, need / 4);
 
       const spent: GPUTexture[] = [];

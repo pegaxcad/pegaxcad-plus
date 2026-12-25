@@ -31,8 +31,8 @@ void main() {
 }`;
 const FRAGMENT = `#version 300 es
 precision mediump float;
-uniform vec3 color; out vec4 c;
-void main() { c = vec4(color, 1); }`;
+uniform vec4 color; out vec4 c;
+void main() { c = vec4(color.rgb * color.a, color.a); }`;
 const PICTURE = `#version 300 es
 out vec2 t;
 void main() { t = vec2(gl_VertexID & 1, gl_VertexID >> 1); gl_Position = vec4(t * 2.0 - 1.0, 0, 1); t.y = 1.0 - t.y; }`;
@@ -148,7 +148,8 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
             if (u === wide) gl.enableVertexAttribArray(1);
             else gl.disableVertexAttribArray(1);
           }
-          gl.uniform3f(u.color, ...d.color);
+          gl.uniform4f(u.color, ...d.color, d.alpha);
+          if (d.alpha < 1) gl.enable(gl.BLEND);
           const pages = d.scene === STROKES ? [strokeBuffer] : scenes[d.scene]!.pages[stored(d.kind)];
           if (u === wide) gl.uniform1f(u.width, d.px);
           else gl.uniform2f(u.mark, d.kind === "point" ? px[0] * POINT_HALF : 0, d.kind === "point" ? px[1] * POINT_HALF : 0);
@@ -170,6 +171,7 @@ export async function createWebGl(canvas: HTMLCanvasElement, onLost: () => void)
             if (isPoint) gl.drawArraysInstanced(gl.LINES, 0, 4, count);
             else gl.drawArrays(d.kind === "line" ? gl.LINES : gl.TRIANGLES, first * n, count * n);
           });
+          if (d.alpha < 1) gl.disable(gl.BLEND);
         }
       });
     },

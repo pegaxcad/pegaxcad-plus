@@ -205,6 +205,14 @@ input[type="checkbox"] { accent-color: var(--select); margin: 0; }
 .properties .tools { gap: 6px; margin-top: 8px; }
 .properties .tools button { padding: 5px 6px; }
 .properties .check { display: flex; align-items: center; gap: 8px; margin-top: 8px; }
+.properties .chips { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 8px; }
+.properties .chips button { padding: 3px 8px; font-size: 11px; }
+.properties .chips button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+.properties .effects { margin-top: 8px; padding: 6px 8px; border: 1px solid var(--control); border-radius: var(--radius-small); }
+.properties .effects ul { margin: 0; padding: 0; }
+.properties .effects li { list-style: none; color: var(--accent); }
+.cleaning .check { display: flex; align-items: center; gap: 8px; padding: 3px 0; }
+.cleaning .check output { margin-left: auto; font: 11px var(--mono); }
 .properties details { margin-top: 12px; }
 .properties summary { color: var(--muted); cursor: pointer; }
 

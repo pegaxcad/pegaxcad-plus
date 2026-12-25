@@ -26,6 +26,12 @@ impl Work {
             Request::Snaps { .. } => return Ok(self.aimed(r)),
             Request::Ask { text, .. } => self.bind_axis(&[text]),
             Request::Sets { list } => self.bind_axis(&list.iter().map(|l| &l.1).collect::<Vec<_>>()),
+            Request::Preview { request } => {
+                let t = self.editor().attempt((**request).clone())?;
+                let mut v = json!(t);
+                v["effects"] = json!(self.terrain().affected(&t.touched));
+                return Ok(v);
+            }
             _ => {}
         }
         self.editor().call(r)
@@ -38,7 +44,7 @@ impl Work {
         let axis = self.terrain().works().map(|w| {
             let a = &w.design().alignment;
             let p: Vec<[f64; 2]> = a.stations(SAG).into_iter().map(|s| a.at(s).p).collect();
-            Track { els: p.windows(2).map(|w| El::Seg(w[0], w[1])).collect(), closed: false, z: vec![0.0; p.len()] }
+            Track { els: p.windows(2).map(|w| El::Seg(w[0], w[1])).collect(), closed: false, z: vec![0.0; p.len()], w: vec![] }
         });
         self.editor().set_axis(axis);
     }

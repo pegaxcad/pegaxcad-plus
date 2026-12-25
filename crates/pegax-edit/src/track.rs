@@ -5,12 +5,14 @@ use pegax_geom::math::{atan2, tan, to_degrees, to_radians};
 use pegax_model::{Entity, Kind};
 use std::f64::consts::TAU;
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub struct Track {
     pub els: Vec<El>,
     pub closed: bool,
     /// köşe kotları: parça sayısından bir fazla
     pub z: Vec<f64>,
+    /// parçaların başındaki ve sonundaki genişlik; boşsa hepsi nesneninkidir
+    pub w: Vec<P2>,
 }
 
 fn bulge_of(e: &El) -> f64 {
@@ -20,13 +22,18 @@ fn bulge_of(e: &El) -> f64 {
     }
 }
 
+/// Bir kabarıklıkla yazılamayacak kadar açık yay.
+fn halved(e: &El) -> bool {
+    matches!(e, El::Arc(a) if a.sweep.abs() > TAU * 0.75)
+}
+
 impl Track {
     /// Dünya koordinatındaki ([`crate::transform::flatten`]) nesneden; bu türde değilse `None`.
     pub fn of(e: &Entity) -> Option<Track> {
         let f = &e.f;
         let bulged = |v: &[[f64; 4]], closed: bool| {
             let n = v.len();
-            let (mut els, mut z) = (vec![], vec![v.first()?[2]]);
+            let (mut els, mut z, mut w) = (vec![], vec![v.first()?[2]], vec![]);
             for i in 0..if closed { n } else { n - 1 } {
                 let (a, b) = (v[i], v[(i + 1) % n]);
                 let (p, q) = ([a[0], a[1]], [b[0], b[1]]);
@@ -35,8 +42,11 @@ impl Track {
                 }
                 els.push(if a[3].abs() > 1e-9 { El::Arc(Arc::bulge(p, q, a[3])) } else { El::Seg(p, q) });
                 z.push(b[2]);
+                if let Some(l) = &e.widths {
+                    w.push([l.get(2 * i).copied().unwrap_or(0.0), l.get(2 * i + 1).copied().unwrap_or(0.0)]);
+                }
             }
-            (!els.is_empty()).then_some(Track { els, closed, z })
+            (!els.is_empty()).then_some(Track { els, closed, z, w })
         };
         match e.kind {
             Kind::Line => bulged(&[[f[0], f[1], f[2], 0.0], [f[3], f[4], f[5], 0.0]], false),
@@ -57,12 +67,12 @@ impl Track {
             }
             Kind::Circle => {
                 let a = Arc { c: [f[0], f[1]], r: f[3], start: 0.0, sweep: TAU };
-                Some(Track { els: vec![El::Arc(a)], closed: true, z: vec![f[2]; 2] })
+                Some(Track { els: vec![El::Arc(a)], closed: true, z: vec![f[2]; 2], w: vec![] })
             }
             Kind::Arc => {
                 let s = (f[5] - f[4]).rem_euclid(360.0);
                 let a = Arc { c: [f[0], f[1]], r: f[3], start: to_radians(f[4]), sweep: to_radians(if s == 0.0 { 360.0 } else { s }) };
-                Some(Track { els: vec![El::Arc(a)], closed: false, z: vec![f[2]; 2] })
+                Some(Track { els: vec![El::Arc(a)], closed: false, z: vec![f[2]; 2], w: vec![] })
             }
             _ => None,
         }
@@ -92,6 +102,18 @@ impl Track {
         };
         if e.kind == Kind::LwPolyline {
             e.width = like.width;
+            if !self.w.is_empty() {
+                let mut w = vec![];
+                for (el, [a, b]) in self.els.iter().zip(&self.w) {
+                    if halved(el) {
+                        w.extend([*a, (a + b) / 2.0, (a + b) / 2.0, *b]);
+                    } else {
+                        w.extend([*a, *b]);
+                    }
+                }
+                w.resize(2 * v.len(), 0.0);
+                (e.width, e.widths) = (0.0, Some(w));
+            }
         }
         e
     }
@@ -101,7 +123,7 @@ impl Track {
         for (i, e) in self.els.iter().enumerate() {
             let p = e.at(0.0);
             match e {
-                El::Arc(a) if a.sweep.abs() > TAU * 0.75 => {
+                El::Arc(a) if halved(e) => {
                     let m = e.at(0.5);
                     let k = tan(a.sweep / 8.0);
                     v.extend([([p[0], p[1], self.z[i]], k), ([m[0], m[1], (self.z[i] + self.z[i + 1]) / 2.0], k)]);
@@ -154,16 +176,19 @@ impl Track {
         if let ([El::Arc(a)], true) = (&self.els[..], self.closed) {
             let sweep = if t1 > t0 { t1 - t0 } else { t1 - t0 + 1.0 };
             let el = El::Arc(Arc { start: a.start + a.sweep * t0, sweep: a.sweep * sweep, ..*a });
-            return Some(Track { els: vec![el], closed: false, z: self.z.clone() });
+            return Some(Track { els: vec![el], closed: false, z: self.z.clone(), w: self.w.clone() });
         }
         let ranges = if t1 > t0 { vec![(t0, t1)] } else { vec![(t0, n), (0.0, t1)] };
-        let mut out = Track { els: vec![], closed: false, z: vec![self.z_at(t0)] };
+        let mut out = Track { els: vec![], closed: false, z: vec![self.z_at(t0)], w: vec![] };
         for (a, b) in ranges {
             for i in a as usize..(b.ceil() as usize).min(self.els.len()) {
                 let (u, v) = ((a - i as f64).max(0.0), (b - i as f64).min(1.0));
                 let e = if (u, v) == (0.0, 1.0) { self.els[i] } else { self.els[i].part(u, v) };
                 if v > u && e.length() > 1e-9 {
                     out.els.push(e);
+                    if let Some([a, b]) = self.w.get(i) {
+                        out.w.push([a + (b - a) * u, a + (b - a) * v]);
+                    }
                     out.z.push(self.z_at(i as f64 + v.min(1.0 - f64::EPSILON)).min(f64::MAX));
                     if v == 1.0 {
                         *out.z.last_mut().unwrap() = self.z[i + 1];
@@ -179,7 +204,12 @@ impl Track {
             El::Seg(a, b) => El::Seg(*b, *a),
             El::Arc(a) => El::Arc(Arc { start: a.start + a.sweep, sweep: -a.sweep, ..*a }),
         };
-        Track { els: self.els.iter().rev().map(turn).collect(), closed: self.closed, z: self.z.iter().rev().copied().collect() }
+        Track {
+            els: self.els.iter().rev().map(turn).collect(),
+            closed: self.closed,
+            z: self.z.iter().rev().copied().collect(),
+            w: self.w.iter().rev().map(|w| [w[1], w[0]]).collect(),
+        }
     }
 
     /// `d` kadar yana (sola artı) paralel. Kaybolan parçalar atılır, komşular kesiştirilir.
@@ -209,7 +239,8 @@ impl Track {
             let Some(k) = lost else {
                 let mut z: Vec<f64> = joined.iter().map(|(_, i)| self.z[*i]).collect();
                 z.push(if self.closed { z[0] } else { self.z[joined[joined.len() - 1].1 + 1] });
-                let out = Track { els: joined.into_iter().map(|e| e.0).collect(), closed: self.closed, z };
+                let w = joined.iter().filter_map(|(_, i)| self.w.get(*i).copied()).collect();
+                let out = Track { els: joined.into_iter().map(|e| e.0).collect(), closed: self.closed, z, w };
                 // kapalı şekil ters döndüyse öteleme sığmamıştır
                 let mid = |e: &El| self.nearest(e.at(0.5)).1 >= d.abs() * (1.0 - 1e-6);
                 let fits = !self.closed || out.area() * self.area() > 0.0 && out.els.iter().all(mid);

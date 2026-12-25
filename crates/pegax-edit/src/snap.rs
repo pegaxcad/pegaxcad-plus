@@ -362,10 +362,12 @@ mod tests {
             els: vec![El::Arc(Arc { c: [5.0, 1.0], r: 3.0, start: 0.0, sweep: PI }), El::Seg([2.0, 1.0], [8.0, 1.0])],
             closed: true,
             z: vec![0.0; 3],
+            w: vec![],
         };
         let c = mass_center(&half).unwrap();
         assert!((c[0] - 5.0).abs() < 1e-12 && (c[1] - 1.0 - 4.0 / PI).abs() < 1e-12, "{c:?}");
-        let full = Track { els: vec![El::Arc(Arc { c: [5.0, 1.0], r: 3.0, start: 0.0, sweep: TAU })], closed: true, z: vec![0.0; 2] };
+        let full =
+            Track { els: vec![El::Arc(Arc { c: [5.0, 1.0], r: 3.0, start: 0.0, sweep: TAU })], closed: true, z: vec![0.0; 2], w: vec![] };
         let c = mass_center(&full).unwrap();
         assert!((c[0] - 5.0).abs() < 1e-12 && (c[1] - 1.0).abs() < 1e-12, "{c:?}");
     }

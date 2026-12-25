@@ -4,7 +4,7 @@ use super::bits::{crc, BitWriter};
 use super::file::dimension_defaults;
 use crate::object::LINEWEIGHTS;
 use pegax_geom::math::{atan2, cos, sin, to_degrees, to_radians};
-use pegax_geom::Affine;
+use pegax_geom::{Affine, Nurbs};
 use pegax_model::color::aci;
 use pegax_model::export::{block_name, det, java_order, sym_name, Color, Ent, Model, Shape, Space, Text};
 use pegax_model::hatch::Hatch;
@@ -83,6 +83,10 @@ mod ty {
     pub const POINT: i32 = 27;
     pub const FACE3D: i32 = 28;
     pub const SOLID: i32 = 31;
+    pub const ELLIPSE: i32 = 35;
+    pub const SPLINE: i32 = 36;
+    pub const RAY: i32 = 40;
+    pub const XLINE: i32 = 41;
     pub const DICTIONARY: i32 = 42;
     pub const MTEXT: i32 = 44;
     pub const LWPOLYLINE: i32 = 77;
@@ -849,9 +853,19 @@ impl<'m, 'a> Writer<'m, 'a> {
                 [0, 1, 3, 2].iter().for_each(|k| o.rds(&[e.x(*k), e.y(*k)]));
                 o.be();
             }),
-            Shape::Path { closed, bulge, width, .. } => {
+            Shape::Ellipse { axis, ratio, t } => o.entity(ty::ELLIPSE, h, &c, |o, _| {
+                o.bds(&e.p);
+                o.bds(axis);
+                o.bds(&[0.0, 0.0, 1.0, *ratio, t[0], t[1]]);
+            }),
+            Shape::Curve { curve, closed } => o.entity(ty::SPLINE, h, &c, |o, _| spline(o, curve, *closed)),
+            Shape::Ray { d, both } => o.entity(if *both { ty::XLINE } else { ty::RAY }, h, &c, |o, _| {
+                o.bds(&e.p);
+                o.bds(d);
+            }),
+            Shape::Path { closed, bulge, width, widths, .. } => {
                 if (0..n).all(|k| (e.z(k) - e.z(0)).abs() < 1e-9) {
-                    o.entity(ty::LWPOLYLINE, h, &c, |o, _| lwpolyline(o, e, *closed, bulge, *width));
+                    o.entity(ty::LWPOLYLINE, h, &c, |o, _| lwpolyline(o, e, *closed, bulge, *width, widths));
                 } else {
                     self.polyline3d(e, *closed, h, &c);
                 }
@@ -1053,9 +1067,25 @@ fn mtext(o: &mut BitWriter, e: &Ent, t: &Text) {
     o.tv(&m.raw.replace('\r', "").replace('\n', "\\P"));
 }
 
-fn lwpolyline(o: &mut BitWriter, e: &Ent, closed: bool, bulge: &[f64], width: f64) {
+fn spline(o: &mut BitWriter, c: &Nurbs, closed: bool) {
+    let weighted = c.ctrl.iter().any(|p| p[3] != 1.0);
+    o.bl(1);
+    o.bl(c.degree as i32);
+    o.bit(weighted);
+    o.bit(closed);
+    o.bit(false);
+    o.bds(&[1e-7, 1e-7]);
+    o.bl(c.knots.len() as i32);
+    o.bl(c.ctrl.len() as i32);
+    o.bit(weighted);
+    o.bds(&c.knots);
+    c.ctrl.iter().for_each(|p| o.bds(&p[..if weighted { 4 } else { 3 }]));
+}
+
+fn lwpolyline(o: &mut BitWriter, e: &Ent, closed: bool, bulge: &[f64], width: f64, widths: &[f64]) {
+    let widths = if widths.len() == 2 * e.n() { widths } else { &[] };
     let (n, z) = (e.n(), e.z(0));
-    let flags = [(closed, 0x200), (width > 0.0, 4), (z != 0.0, 8), (!bulge.is_empty(), 0x10)];
+    let flags = [(closed, 0x200), (width > 0.0, 4), (z != 0.0, 8), (!bulge.is_empty(), 0x10), (!widths.is_empty(), 0x20)];
     o.bs(flags.iter().filter(|f| f.0).map(|f| f.1).sum());
     if width > 0.0 {
         o.bd(width);
@@ -1067,12 +1097,16 @@ fn lwpolyline(o: &mut BitWriter, e: &Ent, closed: bool, bulge: &[f64], width: f6
     if !bulge.is_empty() {
         o.bl(n as i32);
     }
+    if !widths.is_empty() {
+        o.bl(n as i32);
+    }
     o.rds(&e.p[..2]);
     for k in 1..n {
         o.dd(e.x(k), e.x(k - 1));
         o.dd(e.y(k), e.y(k - 1));
     }
     o.bds(bulge);
+    o.bds(widths);
 }
 
 fn hatch(o: &mut BitWriter, h: &Hatch, t: &Affine, z: f64) {

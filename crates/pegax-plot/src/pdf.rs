@@ -1,7 +1,7 @@
 //! Vektör PDF 1.7 yazıcısı. Ölçüler sayfada milimetre, sol alt köşeden.
 
 use crate::font::Font;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Write;
 
 const MM: f64 = 72.0 / 25.4;
@@ -14,6 +14,8 @@ pub struct Pdf {
     used: BTreeMap<u16, char>,
     pages: Vec<([f64; 2], Vec<u8>)>,
     images: Vec<(Vec<u8>, [u32; 2])>,
+    /// kullanılan opaklıklar, yüzde
+    alphas: BTreeSet<u8>,
 }
 
 /// Üç kanallı JPEG'in eni ve boyu, piksel; başka dosyada `None`.
@@ -60,6 +62,9 @@ pub struct Page<'a> {
     width: f64,
     stroke: u32,
     fill: u32,
+    /// dolgunun opaklığı, yüzde
+    alpha: u8,
+    alphas: &'a mut BTreeSet<u8>,
 }
 
 /// Sayı: en çok `N` ondalık, gereksiz sıfırsız.
@@ -111,6 +116,14 @@ impl<'a> Page<'a> {
         if self.fill != rgb {
             self.fill = rgb;
             self.color(rgb, "rg");
+        }
+    }
+    /// Sonraki dolguların opaklığı, yüzde (1–100).
+    pub fn fade(&mut self, percent: u8) {
+        if self.alpha != percent {
+            self.alpha = percent;
+            self.alphas.insert(percent);
+            self.op(&format!("/A{percent} gs"));
         }
     }
     pub fn dash(&mut self, pattern: &[f64]) {
@@ -222,7 +235,17 @@ pub fn turn(deg: f64) -> (f64, f64) {
 impl Pdf {
     /// `size` mm.
     pub fn page(&mut self, size: [f64; 2], draw: impl FnOnce(&mut Page)) {
-        let mut p = Page { size, font: &self.font, used: &mut self.used, out: vec![], width: -1.0, stroke: 0, fill: 0 };
+        let mut p = Page {
+            size,
+            font: &self.font,
+            used: &mut self.used,
+            out: vec![],
+            width: -1.0,
+            stroke: 0,
+            fill: 0,
+            alpha: 100,
+            alphas: &mut self.alphas,
+        };
         p.nums(&[MM, 0.0, 0.0, MM, 0.0, 0.0], 6);
         p.op("cm 1 J 1 j /F 1 Tf");
         draw(&mut p);
@@ -282,10 +305,12 @@ impl Pdf {
         let first = 9 + 2 * self.pages.len();
         let images: String = (0..self.images.len()).map(|i| format!("/I{i} {} 0 R ", first + i)).collect();
         let images = if images.is_empty() { images } else { format!(" /XObject << {images}>>") };
+        let alphas: String = self.alphas.iter().map(|a| format!("/A{a} << /ca {} >> ", *a as f64 / 100.0)).collect();
+        let alphas = if alphas.is_empty() { alphas } else { format!(" /ExtGState << {alphas}>>") };
         for (i, (size, content)) in self.pages.iter().enumerate() {
             let [pw, ph] = size.map(|v| (v * MM * 1000.0).round() / 1000.0);
             w.object(&format!(
-                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >>{images} >> /Contents {} 0 R >>",
+                "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 {pw} {ph}] /Resources << /Font << /F 4 0 R >>{images}{alphas} >> /Contents {} 0 R >>",
                 10 + 2 * i
             ));
             w.stream("", content);

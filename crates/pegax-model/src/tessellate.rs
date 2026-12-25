@@ -23,14 +23,18 @@ pub struct Options {
     pub deleted: bool,
     /// Çizgi ve dolgular bu kutuya (dünya) kırpılır: çok yakın bakışta f32'ye sığan kesin parça.
     pub clip: Option<[f64; 4]>,
+    /// yardımcı çizgiler ([`Kind::Ray`]) de; çıktıda yoktur
+    pub guides: bool,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { line_types: true, by_index: false, deleted: false, clip: None }
+        Options { line_types: true, by_index: false, deleted: false, clip: None, guides: true }
     }
 }
 
+/// Yardımcı çizginin çizilen yarı boyu, m.
+pub const RAY: f64 = 1e6;
 const DASH_LIMIT: u64 = 6_000_000;
 const MAX_LT_TEXTS: usize = 200_000;
 const OLE_LABEL: &str = "Gömülü tablo (OLE / Excel)";
@@ -292,7 +296,12 @@ impl<'a> Tess<'a> {
                 self.path(&[f[0], f[1], f[3], f[4]], false, false, tf, st, Real::All, pat);
                 self.counted(st);
             }
-            Kind::LwPolyline => self.bulge_path(f[1..].chunks_exact(3).map(|v| [v[0], v[1], v[2]]), ints[0] & 1 != 0, flip, &tfo, st, pat),
+            Kind::LwPolyline => {
+                if !self.doc.reduced && (e.width() > 0.0 || e.widths().is_some()) {
+                    self.band(e, flip, &tfo, st);
+                }
+                self.bulge_path(f[1..].chunks_exact(3).map(|v| [v[0], v[1], v[2]]), ints[0] & 1 != 0, flip, &tfo, st, pat);
+            }
             Kind::Polyline => self.old_polyline(f, ints, n[2] < 0.0, tf, st, pat),
             Kind::Hatch => self.hatch(e, flip, &tfo, st),
             Kind::Circle => {
@@ -335,6 +344,24 @@ impl<'a> Tess<'a> {
                 }
             }
             Kind::Ellipse => self.ellipse(f, &tfo, st, pat),
+            Kind::Ray if self.doc.reduced || !self.opt.guides => {}
+            Kind::Ray => {
+                // çizimin kutusunu büyütmez
+                let bounds = self.bounds;
+                let end = |k: f64| [f[0] + f[3] * k, f[1] + f[4] * k];
+                let (a, b) = (end(if ints[0] != 0 { -RAY } else { 0.0 }), end(RAY));
+                self.path(&[a[0], a[1], b[0], b[1]], false, false, tf, st, Real::None, None);
+                self.bounds = bounds;
+                self.grow(tf.x(f[0], f[1]), tf.y(f[0], f[1]));
+                self.counted(st);
+            }
+            Kind::Spline if ints[4] > 0 && e.curve().is_some() => {
+                let c = e.curve().unwrap_or_else(|| unreachable!());
+                let p: Vec<f64> =
+                    c.flatten(if self.opt.clip.is_some() { 0.004 } else { 0.03 }).iter().flat_map(|q| [q.1[0], q.1[1]]).collect();
+                self.path(&p, false, false, &tfo, st, Real::Ends(p.len() / 2), pat);
+                self.counted(st);
+            }
             Kind::Spline => {
                 let (ctl, rest) = f.split_at(ints[1] as usize);
                 let fit = &rest[..ints[2] as usize];
@@ -722,7 +749,12 @@ impl<'a> Tess<'a> {
     fn hatch(&mut self, e: &EntRef<'a>, flip: bool, tf: &Affine, st: &Style) {
         let Some(h) = e.hatch() else { return };
         // gradyan dolgu: ilk rengiyle düz dolgu
-        let st = &h.grad_color.map_or(*st, |color| Style { color, lt: None, lts: 1.0, ..*st });
+        let mut st = h.grad_color.map_or(*st, |color| Style { color, lt: None, lts: 1.0, ..*st });
+        if h.transparency > 0.0 {
+            let alpha = (255.0 * (1.0 - h.transparency.min(90.0) / 100.0)).round() as i32;
+            st.color = st.color & 0xFF_FFFF | alpha << 24;
+        }
+        let st = &st;
         if h.solid {
             h.loops.iter().for_each(|p| self.fill(p, flip, tf, st, true, false));
         } else {
@@ -766,6 +798,72 @@ impl<'a> Tess<'a> {
             let f = &mut self.fills[fi];
             f.tris.push([a[0], a[1], b[0], b[1], c[0], c[1]]);
             f.source.push(self.source);
+        }
+    }
+
+    /// Genişliği olan çoklu çizginin dolu kuşağı: köşelerde gönye, keskin dönüşte küt.
+    fn band(&mut self, e: &EntRef<'a>, flip: bool, tf: &Affine, st: &Style) {
+        let (v, closed): (Vec<&[f64]>, bool) = (e.f()[1..].chunks_exact(3).collect(), e.ints()[0] & 1 != 0);
+        let n = v.len();
+        let widths = e.widths();
+        let at = |k: usize| widths.and_then(|w| Some([*w.get(2 * k)?, *w.get(2 * k + 1)?])).unwrap_or([e.width(); 2]);
+        // yolun kırıkları: yer, o yerde biten ve başlayan genişlik
+        let mut p: Vec<([f64; 2], f64, f64)> = vec![];
+        for s in 0..if closed { n } else { n.saturating_sub(1) } {
+            let (a, b, w) = (v[s], v[(s + 1) % n], at(s));
+            let mut m = vec![a[0], a[1]];
+            if a[2].abs() > 1e-9 {
+                bulge_arc(a[0], a[1], b[0], b[1], a[2], &mut m);
+            }
+            m.extend(&b[..2]);
+            let k = m.len() / 2 - 1;
+            if let Some(l) = p.last_mut() {
+                l.2 = w[0];
+            } else {
+                p.push(([a[0], a[1]], w[0], w[0]));
+            }
+            p.extend((1..=k).map(|i| {
+                let x = w[0] + (w[1] - w[0]) * i as f64 / k as f64;
+                ([m[2 * i], m[2 * i + 1]], x, x)
+            }));
+        }
+        p.dedup_by(|b, a| b.0 == a.0);
+        if p.len() < 2 {
+            return;
+        }
+        let dir = |a: [f64; 2], b: [f64; 2]| {
+            let l = hypot(b[0] - a[0], b[1] - a[1]);
+            [(b[0] - a[0]) / l, (b[1] - a[1]) / l]
+        };
+        let d: Vec<[f64; 2]> = p.windows(2).map(|w| dir(w[0].0, w[1].0)).collect();
+        // köşenin sol yanı, yarı genişlik başına; gönye uzunsa yok
+        let side = |k: usize, own: [f64; 2], other: Option<[f64; 2]>| {
+            let m = other.map(|o| {
+                let c = 1.0 + own[0] * o[0] + own[1] * o[1];
+                (c, [-(own[1] + o[1]), own[0] + o[0]])
+            });
+            let u = m.filter(|m| m.0 > 0.5).map_or([-own[1], own[0]], |(c, m)| [m[0] / c, m[1] / c]);
+            (p[k].0, u)
+        };
+        let last = d.len() - 1;
+        for k in 0..=last {
+            let before = if k > 0 { Some(d[k - 1]) } else { closed.then(|| d[last]) };
+            let after = if k < last { Some(d[k + 1]) } else { closed.then(|| d[0]) };
+            let ((a, u), (b, w)) = (side(k, d[k], before), side(k + 1, d[k], after));
+            let (r, s) = (p[k].2 / 2.0, p[k + 1].1 / 2.0);
+            let q = [
+                a[0] + u[0] * r,
+                a[1] + u[1] * r,
+                b[0] + w[0] * s,
+                b[1] + w[1] * s,
+                b[0] - w[0] * s,
+                b[1] - w[1] * s,
+                a[0] - u[0] * r,
+                a[1] - u[1] * r,
+            ];
+            if r > 0.0 || s > 0.0 {
+                self.fill(&q, flip, tf, st, true, true);
+            }
         }
     }
 

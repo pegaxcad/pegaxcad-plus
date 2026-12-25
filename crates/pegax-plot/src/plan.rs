@@ -367,6 +367,7 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
     let w = |x: f32, y: f32| v.at(o[0] + x as f64, o[1] + y as f64);
     for f in d.fills.iter().filter(|f| l.shows(f.layer)) {
         p.ink(paper_color(f.color, s.black));
+        p.fade(((f.color as u32 >> 24) as f64 / 2.55).round().max(1.0) as u8);
         let near = |t: &[P; 3]| {
             let r = |i: usize| t.iter().fold((f64::INFINITY, f64::NEG_INFINITY), |b, q| (b.0.min(q[i]), b.1.max(q[i])));
             let ((x0, x1), (y0, y1)) = (r(0), r(1));
@@ -374,6 +375,7 @@ fn content(p: &mut Page, v: &Place, s: &Settings, words: &Words, l: &Layered) {
         };
         p.triangles(f.tris.iter().map(|t| [w(t[0], t[1]), w(t[2], t[3]), w(t[4], t[5])]).filter(near));
     }
+    p.fade(100);
     let mut run: Vec<P> = vec![];
     for b in d.buckets.iter().filter(|b| l.shows(b.layer)) {
         p.pen(paper_color(b.color, s.black), if b.lineweight > 0 { b.lineweight as f64 / 100.0 } else { s.line_width });
