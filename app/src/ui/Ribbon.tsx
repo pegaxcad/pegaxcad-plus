@@ -28,13 +28,14 @@ interface Props {
   tool: Tool | "";
   layers: Layer[];
   layer: string;
-  onPick(item: RibbonItem): void;
+  /** giriş sekmesindeki düğmenin komutu */
+  home(item: RibbonItem): Command;
   onLayer(name: string): void;
   /** yeni katman ekler ya da rengini değiştirir */
   onChangeLayer(name: string, color: number): void;
 }
 
-export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, onPick, onLayer, onChangeLayer }: Props) {
+export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, home, onLayer, onChangeLayer }: Props) {
   const open = tabs.find((k) => k.id === tab);
   return (
     <div className="ribbon">
@@ -43,7 +44,7 @@ export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, onPick
         <div key={g.title} className="group" role="group" aria-label={g.title}>
           <div className={g.small ? "small" : undefined}>
             {g.items.map((c) => (
-              <button key={c.title} aria-pressed={c.on} disabled={c.disabled} title={[c.hint, c.keys].filter(Boolean).join(" · ") || c.title} onClick={c.run}>
+              <button key={c.id} data-command={c.id} aria-pressed={c.on} disabled={c.disabled} title={[c.hint, c.keys?.split(" ")[0]].filter(Boolean).join(" · ") || c.title} onClick={c.run}>
                 {c.icon && <Icon name={c.icon} size={g.small ? 13 : 18} />}
                 <span>{c.title.replace(/…$/, "")}</span>
               </button>
@@ -56,11 +57,11 @@ export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, onPick
         <div key={title} className="group" role="group" aria-label={t(title)}>
           <div>
             {items.map((k) => {
-              const name = `edit${k[0].toUpperCase()}${k.slice(1)}` as MessageKey;
+              const c = home(k);
               return (
-                <button key={k} aria-pressed={tool === k} disabled={disabled} title={t(`${name}Hint` as MessageKey)} onClick={() => onPick(k)}>
+                <button key={k} data-command={c.id} aria-pressed={tool === k} disabled={c.disabled} title={c.hint} onClick={c.run}>
                   <Icon name={k} />
-                  {t(name)}
+                  {c.title}
                 </button>
               );
             })}

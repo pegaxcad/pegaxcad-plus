@@ -283,6 +283,18 @@ fn edits_travel_with_the_project() {
     edit(&w, json!({"cmd": "delete", "ids": ids[..20]}));
     edit(&w, json!({"cmd": "move", "ids": ids[20..], "d": [3, 4], "copy": false}));
     edit(&w, json!({"cmd": "add", "layer": "YENİ KATMAN", "color": null, "shapes": [{"kind": "circle", "c": [1, 2], "r": 3}]}));
+    // nesnesine bağlı alan yazısı ve adı değişen katman
+    edit(
+        &w,
+        json!({"cmd": "add", "layer": "YENİ KATMAN", "color": null, "shapes": [{"kind": "path", "closed": true, "points": [[0, 0, 0, 0], [8, 0, 0, 0], [8, 4, 0, 0]]}]}),
+    );
+    let square = w.editor().doc().entities.len() as u32 - 1;
+    edit(&w, json!({"cmd": "label", "ids": [square], "area": true, "height": 1, "digits": 2, "layer": null, "linked": true}));
+    let old = w.origin().layers.last().map(|l| l.0.clone()).unwrap();
+    let old = if old == "YENİ KATMAN" { w.origin().layers[1].0.clone() } else { old };
+    edit(&w, json!({"cmd": "renameLayer", "name": old, "to": "ADI DEĞİŞEN"}));
+    let changes = w.origin().changes;
+    assert_eq!((changes.links.len(), changes.renamed.clone()), (1, vec![(old, "ADI DEĞİŞEN".to_owned())]));
     let layers = w.origin().layers.len();
     let file = pegax_project::save(&file, &w.origin(), state(json!({"ground": {"kind": "none"}}), vec![true; layers])).unwrap();
     // kurtarma kopyası da aynı düzenlemeyi taşır
@@ -295,6 +307,16 @@ fn edits_travel_with_the_project() {
         assert_eq!((got.changed, got.skipped, got.visible.len()), (false, 0, layers));
         assert_eq!(format!("{:?}", o.origin().changes), format!("{:?}", w.origin().changes));
         assert_eq!(o.editor().counts(), w.editor().counts());
+        assert!(o.origin().layers.iter().any(|l| l.0 == "ADI DEĞİŞEN"));
+        // bağ açılınca da sürer: nesne ölçeklenince yazı yeni alanı gösterir
+        let link = |w: &Work| w.editor().links().iter().next().map(|(id, l)| (*id, l.source)).unwrap();
+        let (label, source) = link(&o);
+        edit(&o, json!({"cmd": "scale", "ids": [source], "c": [0, 0], "k": 2, "copy": false}));
+        let (text, _) = link(&o);
+        assert!(text != label);
+        let shown = o.edit(serde_json::from_value(json!({"cmd": "info", "ids": [text]})).unwrap()).unwrap();
+        assert!(shown["single"]["text"].as_str().unwrap().contains("64"), "{shown}");
+        edit(&o, json!({"cmd": "undo"}));
         // kendi dosyasının üstüne yazılmaz
         assert!(matches!(o.save(&sample()), Err(SaveError::InPlace)));
         let out = d.0.join("cikti.ncz");
@@ -306,7 +328,7 @@ fn edits_travel_with_the_project() {
     let (o, _) = Work::open(other).unwrap();
     let got = o.restore(&pegax_project::open(&file).unwrap().project);
     assert_eq!((got.changed, got.skipped), (true, 40));
-    assert_eq!((o.origin().changes.removed.len(), o.origin().changes.added.len()), (0, 21));
+    assert_eq!((o.origin().changes.removed.len(), o.origin().changes.added.len()), (0, 23));
     // düzenlemesiz proje eski sürümle de açılır
     let version = |o: &Origin| {
         let f = pegax_project::save(&d.0.join("s"), o, state(json!({"ground": {"kind": "none"}}), vec![])).unwrap();

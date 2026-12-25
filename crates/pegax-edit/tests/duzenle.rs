@@ -562,3 +562,21 @@ fn detail_is_exact() {
     assert!((s[0][0] as f64 + 0.1).abs() < 1e-6 && (s[0][2] as f64 - 0.1).abs() < 1e-6, "{s:?}");
     assert!(e.detail(q, 1).is_none());
 }
+
+/// Tek seferlik yakalama: istenen tür, nesnenin uzak bir yerine gelince de bulunur.
+#[test]
+fn a_named_snap_reaches_across_the_object() {
+    let mut e = new();
+    add(&mut e, json!({"kind": "circle", "c": [30, 0], "r": 5, "z": 7}));
+    add(&mut e, json!({"kind": "path", "points": [[100, 0, 0, 0], [140, 0, 0, 0]]}));
+    let mut at = |x: f64, y: f64, only: Value| {
+        let s = call(&mut e, json!({"cmd": "snap", "x": x, "y": y, "max": 0.5, "from": null, "visible": [], "only": only})).unwrap();
+        (s["x"].as_f64(), s["y"].as_f64())
+    };
+    assert_eq!(at(33.0, 4.0, json!("center")), (Some(30.0), Some(0.0)));
+    assert_eq!(at(110.0, 0.1, json!("mid")), (Some(120.0), Some(0.0)));
+    assert_eq!(at(125.0, 0.0, json!("end")), (Some(140.0), Some(0.0)));
+    // istenmeden merkez ancak yanına gelince önerilir; tür nesnede yoksa nokta yoktur
+    assert_ne!(at(33.0, 4.0, Value::Null), (Some(30.0), Some(0.0)));
+    assert_eq!(at(110.0, 0.0, json!("center")), (None, None));
+}

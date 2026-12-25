@@ -112,9 +112,19 @@ impl Recovery {
             Some(s) => s.0.clone(),
             None => {
                 std::fs::create_dir_all(&self.folder)?;
-                let id = format!("{}-{now}", std::process::id());
-                self.slot = Some((id.clone(), self.lock(&id)?));
-                id
+                // aynı milisaniyede yazan öteki sekmenin adı doludur: sıradaki boş ad alınır
+                let mut at = now;
+                loop {
+                    let id = format!("{}-{at}", std::process::id());
+                    match self.lock(&id) {
+                        Ok(key) => {
+                            self.slot = Some((id.clone(), key));
+                            break id;
+                        }
+                        Err(e) if e.kind() == io::ErrorKind::WouldBlock => at += 1,
+                        Err(e) => return Err(e),
+                    }
+                }
             }
         };
         let path = self.data(&id);

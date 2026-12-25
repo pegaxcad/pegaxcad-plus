@@ -610,6 +610,27 @@ impl Document {
             u(layers.len()) - 1
         }) as usize
     }
+    /// Katmanın adını, nesneleriyle (blokların içindekiler de) birlikte değiştirir. Yeni ad başka katmanınsa ya da eskisi yoksa yanlış.
+    pub fn rename_layer(&mut self, old: &str, new: &str) -> bool {
+        let (from, to) = (old.to_uppercase(), new.to_uppercase());
+        let Some(k) = self.layer_index.get(&from).copied() else { return false };
+        if from != to && self.layer_index.contains_key(&to) {
+            return false;
+        }
+        // büyük/küçük harfi ayrı yazılmış adlar da aynı katmandır
+        let was: HashSet<NameId> = self.names.iter().enumerate().filter(|n| n.1.to_uppercase() == from).map(|n| NameId(u(n.0))).collect();
+        let id = self.intern(new);
+        for t in [&mut self.entities, &mut self.block_entities] {
+            t.layer.iter_mut().filter(|l| was.contains(l)).for_each(|l| *l = id);
+        }
+        self.layer_index.remove(&from);
+        self.layer_index.insert(to.clone(), k);
+        if self.frozen.remove(&from) {
+            self.frozen.insert(to);
+        }
+        self.layers[k as usize].name = new.into();
+        true
+    }
     /// "0" katmanı her çizimde vardır.
     pub fn ensure_layer0(&mut self) {
         self.layer_or_insert("0", || Layer {

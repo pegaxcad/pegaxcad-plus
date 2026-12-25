@@ -1,18 +1,19 @@
 /** Çizim araçlarının geometrisi: koordinat girişi, önizleme. Kalıcı geometriyi Rust kurar (`pegax-edit`). */
+import { evaluate } from "../calc";
 import type { P2 } from "./api";
 
 export type Vertex = [x: number, y: number, z: number, bulge: number];
 
 const RAD = Math.PI / 180;
 const NUMBER = /^[+-]?(\d+[.,]?\d*|[.,]\d+)$/;
-const value = (s: string) => (NUMBER.test(s.trim()) ? Number(s.trim().replace(",", ".")) : NaN);
+const value = evaluate;
 
 export type Typed = { point: [number, number, number | null] } | { number: number };
 
 /**
  * Yazılan koordinat ya da sayı:
  * `x,y` · `x,y,z` · `x;y;z` (virgül ondalık olabilir) · `@dx,dy` (son noktadan) · `@uzunluk<açı` (derece, doğudan saat yönünün tersine) ·
- * `@uzunluk<açıg` (grad semt, kuzeyden saat yönünde) · tek sayı. Anlaşılmazsa null. `decimal`: "2,5" koordinat değil sayıdır.
+ * `@uzunluk<açıg` (grad semt, kuzeyden saat yönünde) · tek sayı. Her sayının yerine işlem yazılabilir (`12.5*2+0.3`). Anlaşılmazsa null. `decimal`: "2,5" koordinat değil sayıdır.
  */
 export function parseInput(text: string, last: P2 | null, decimal = false): Typed | null {
   const s = text.trim();
@@ -29,6 +30,8 @@ export function parseInput(text: string, last: P2 | null, decimal = false): Type
     return { point: [last[0] + l * Math.cos(r), last[1] + l * Math.sin(r), null] };
   }
   if (!relative && NUMBER.test(body) && (decimal || !/^[+-]?\d+,\d+$/.test(body))) return { number: value(body) };
+  // işlemde virgül ondalık olabilir de koordinat ayırabilir de: yalnız uzunluk beklenirken ondalıktır
+  if (!relative && !/[;\s]/.test(body) && (decimal || !body.includes(",")) && !Number.isNaN(value(body))) return { number: value(body) };
   const parts = body.split(/[;\s]/.test(body) ? /[;\s]+/ : ",").filter(Boolean).map(value);
   if (parts.length < 2 || parts.length > 3 || parts.some(Number.isNaN)) return null;
   return { point: [ox + parts[0], oy + parts[1], parts[2] ?? null] };
@@ -95,6 +98,12 @@ export function arc3(a: P2, b: P2, c: P2): P2[] {
 }
 export const circle = (c: P2, r: number): P2[] =>
   Array.from({ length: 73 }, (_, i): P2 => [c[0] + r * Math.cos((i * Math.PI) / 36), c[1] + r * Math.sin((i * Math.PI) / 36)]);
+
+/** Düzgün çokgen: merkez, bir köşe, kenar sayısı. */
+export function ngon(c: P2, p: P2, n: number): P2[] {
+  const [r, a] = [distance(c, p), Math.atan2(p[1] - c[1], p[0] - c[0])];
+  return Array.from({ length: n }, (_, i): P2 => (i ? [c[0] + r * Math.cos(a + (2 * Math.PI * i) / n), c[1] + r * Math.sin(a + (2 * Math.PI * i) / n)] : p));
+}
 
 /** Yakın eksene (yatay, düşey) indirir. */
 export const ortho = (from: P2, p: P2): P2 => (Math.abs(p[0] - from[0]) >= Math.abs(p[1] - from[1]) ? [p[0], from[1]] : [from[0], p[1]]);

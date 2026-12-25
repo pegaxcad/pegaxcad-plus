@@ -294,9 +294,16 @@ async fn terrain_choices(state: tauri::State<'_, Open>) -> Result<Vec<Choice>, C
 
 /// Arazi ayarlarını uygular; yalnız etkilenen sonuçlar yeniden hesaplanır.
 #[tauri::command]
-async fn terrain_update(settings: Settings, state: tauri::State<'_, Open>) -> Result<Report, CommandError> {
+async fn terrain_update(settings: Settings, state: tauri::State<'_, Open>) -> Result<Option<Report>, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(work.current_terrain().update(&settings))).await
+    blocking(move || Ok(work.current_terrain().update_latest(&settings))).await
+}
+
+/// Süren arazi hesabını bıraktırır: ayar değişti, yenisi gelecek.
+#[tauri::command]
+fn terrain_interrupt(state: tauri::State<'_, Open>) -> Result<(), CommandError> {
+    state.get()?.terrain().interrupt();
+    Ok(())
 }
 
 /// Eşyükseltiler ve üçgenler: çizimle aynı ikili biçim.
@@ -485,6 +492,7 @@ fn main() {
             locate,
             terrain_choices,
             terrain_update,
+            terrain_interrupt,
             terrain_overlay,
             terrain_at,
             terrain_heights,

@@ -39,6 +39,7 @@ use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, HashMap};
+use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 /// Yüzeyin kaynağı. Katman, çizimin katman sırasıdır; `None`: bütün katmanlar.
@@ -416,6 +417,8 @@ struct Work {
     /// çizimin katman adları
     layers: Vec<String>,
     n: Nodes,
+    /// hesaplanan düğümler, adlarıyla
+    made: Vec<(&'static str, NodeId)>,
 }
 
 impl Work {
@@ -494,6 +497,27 @@ impl Work {
             };
             Value::Cross(Some(Arc::new(pegax_calc::earthwork::cross_section(d, &g.tin, s.clamp(0.0, d.alignment.length)))))
         });
+        let mut made = vec![];
+        for (id, name) in [
+            (ground, "zemin"),
+            (reference, "karşılaştırma"),
+            (raw_ground, "ham zemin"),
+            (raw_reference, "ham karşılaştırma"),
+            (along, "boy kesit"),
+            (across, "en kesit"),
+            (cross_area, "kesit alanı"),
+            (info, "yüzey özeti"),
+            (quality, "kalite"),
+            (contours, "eşyükselti"),
+            (volume, "hacim"),
+            (overlay, "ekran"),
+            (design, "yol"),
+            (works, "yol kübajı"),
+            (road_cross, "yol en kesiti"),
+        ] {
+            g.name(id, name);
+            made.push((name, id));
+        }
         let n = Nodes {
             base,
             ground_spec,
@@ -523,10 +547,11 @@ impl Work {
             volume,
             overlay,
         };
-        Work { graph: g, layers, n }
+        Work { graph: g, layers, n, made }
     }
 
-    fn update(&mut self, s: &Settings) -> Report {
+    /// `go` yanlış olunca bırakır; kalan hesap sıradakine kalır.
+    fn update(&mut self, s: &Settings, go: impl Fn() -> bool) -> Option<Report> {
         let (source, level) = match s.reference {
             Reference::None => (Source::None, None),
             Reference::Level { z } => (Source::None, Some(z)),
@@ -551,9 +576,9 @@ impl Work {
         ] {
             g.set(id, v).expect("girdi düğümü");
         }
-        let changed = g.update();
+        let changed = g.update_while(go)?;
         let c = get!(g.get(n.contours), Contours);
-        Report {
+        Some(Report {
             surface: get!(g.get(n.info), Info).clone(),
             quality: get!(g.get(n.quality), Quality).as_ref().map(|q| QualityInfo {
                 long_edge: q.long_edge.len(),
@@ -585,7 +610,7 @@ impl Work {
                 RoadReport::new(r, d, get!(g.get(n.works), Works).as_deref(), cross)
             }),
             road_changed: [n.design, n.works, n.road_cross].iter().any(|i| changed.contains(i)),
-        }
+        })
     }
 }
 
@@ -612,6 +637,8 @@ pub struct Terrain {
     choices: Mutex<Vec<Choice>>,
     work: Mutex<Work>,
     ground: Mutex<Option<Arc<Tin>>>,
+    /// en son istenen hesabın numarası; süren hesap eskiyse bırakılır
+    wanted: AtomicU64,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -622,10 +649,16 @@ impl Terrain {
     /// Çizimin üçgen modelini devralır (`d.tin` boşalır). Hiçbir yüzey kurulmaz; ilk [`update`](Self::update) bekler.
     pub fn new(doc: &Document, d: &mut Drawing) -> Terrain {
         let base = Arc::new(Base::new(doc, d));
-        Terrain { choices: Mutex::new(base.choices()), work: Mutex::new(Work::new(base)), ground: Mutex::new(None) }
+        Terrain {
+            choices: Mutex::new(base.choices()),
+            work: Mutex::new(Work::new(base)),
+            ground: Mutex::new(None),
+            wanted: AtomicU64::new(0),
+        }
     }
     /// Çizim düzenlendi: yüzey kaynakları yenilenir. Katman sıraları aynı kalmalıdır; sonuçlar sıradaki [`update`](Self::update)'te.
     pub fn rebase(&self, doc: &Document, d: &mut Drawing) {
+        self.interrupt();
         let base = Arc::new(Base::new(doc, d));
         *lock(&self.choices) = base.choices();
         let mut w = lock(&self.work);
@@ -637,10 +670,28 @@ impl Terrain {
         lock(&self.choices).clone()
     }
     pub fn update(&self, s: &Settings) -> Report {
+        self.solve(s, || true).expect("durdurulmayan hesap")
+    }
+    /// [`update`](Self::update); bu sırada yenisi istenirse ya da [`interrupt`](Self::interrupt) çağrılırsa bırakır: `None`.
+    /// Süren düğüm biter, sıradakine geçilmez.
+    pub fn update_latest(&self, s: &Settings) -> Option<Report> {
+        let mine = self.wanted.fetch_add(1, SeqCst) + 1;
+        self.solve(s, || self.wanted.load(SeqCst) == mine)
+    }
+    /// Süren [`update_latest`](Self::update_latest) bırakılır.
+    pub fn interrupt(&self) {
+        self.wanted.fetch_add(1, SeqCst);
+    }
+    fn solve(&self, s: &Settings, go: impl Fn() -> bool) -> Option<Report> {
         let mut w = lock(&self.work);
-        let r = w.update(s);
+        let r = w.update(s, go)?;
         *lock(&self.ground) = get!(w.graph.get(w.n.ground), Ground).as_ref().map(|g| g.tin.clone());
-        r
+        Some(r)
+    }
+    /// Hesaplanan düğümler ve her birinin kaç kez hesaplandığı.
+    pub fn runs(&self) -> Vec<(&'static str, u32)> {
+        let w = lock(&self.work);
+        w.made.iter().map(|(name, id)| (*name, w.graph.runs(*id))).collect()
     }
     /// Ekrana çizilecek eğriler, üçgenler ve sorunlu yerler (`pegax_model::wire` ile gönderilir). Yüzey yoksa boş çizim.
     pub fn overlay(&self) -> Arc<Drawing> {

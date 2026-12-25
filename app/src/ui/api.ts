@@ -211,7 +211,9 @@ export interface TerrainReport {
   roadChanged: boolean;
 }
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
-export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport>("terrain_update", { settings });
+/** null: hesap yarıda bırakıldı (`terrainInterrupt` ya da çizim değişti). */
+export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport | null>("terrain_update", { settings });
+export const terrainInterrupt = () => invoke<void>("terrain_interrupt");
 export const terrainOverlay = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("terrain_overlay"));
 /** Üç boyutlu görünüm: `visible` katmanlar araziye serilir, `utility` verilirse borular eklenir. Yüzey yoksa null. */
 export const solidScene = async (visible: readonly boolean[] | null, utility: UtilitySettings | null) => decodeScene(await invoke<ArrayBuffer>("scene", { visible, utility }));
@@ -648,6 +650,7 @@ export type Shape =
   | { kind: "path"; /** x, y, kot, kabarıklık */ points: [number, number, number, number][]; closed?: boolean }
   | { kind: "circle"; c: P2; r: number; z?: number }
   | { kind: "arc"; a: P2; b: P2; c: P2; z?: number }
+  | { kind: "fill"; points: P2[] }
   | { kind: "point"; p: [number, number, number]; name?: string; code?: string }
   | { kind: "text"; p: [number, number, number]; height: number; rot?: number; text: string; align?: [number, number] };
 type Seen = { visible: readonly boolean[] };
@@ -665,13 +668,23 @@ export type Change =
   | { cmd: "split" | "insertVertex"; id: number; x: number; y: number }
   | { cmd: "fillet"; a: number; pa: P2; b: number; pb: P2; r: number }
   | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null }
-  | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string }
-  | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string }
+  | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string; /** bağlı etiketin bağını koparır */ unlink?: boolean }
+  | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string; /** nesne değişince yenilenir */ linked?: boolean }
+  | { cmd: "array"; ids: number[]; rows: number; columns: number; d: P2 }
+  | { cmd: "bend"; id: number; index: number; arc: boolean }
+  | { cmd: "paste"; at: P2 }
+  | { cmd: "renameLayer" | "mergeLayer"; name: string; to: string }
+  | { cmd: "goto"; revision: number }
+  | { cmd: "merge"; from: number; done: StepDone }
   | { cmd: "arrange"; ids: number[]; front: boolean; of?: number | null }
   | { cmd: "arrangeAll"; what: "hatches" | "texts"; front: boolean }
   | { cmd: "veil"; ids: number[]; only: boolean }
   | { cmd: "unveil" }
   | { cmd: "layer"; name: string; color?: number; lineweight?: number; linetype?: string; locked?: boolean };
+/** Geçmişteki adımın özeti (`pegax_edit::Done`). */
+export interface StepDone { cmd: string; count: number; value: number | null; name: string | null }
+/** `at`: uygulanmış adım sayısı; `first`: ilk adımdan önceki halin numarası */
+export interface History { steps: (StepDone & { id: number })[]; at: number; first: number }
 /** `pegax_edit::request::State` */
 export interface EditState {
   revision: number;
@@ -684,8 +697,12 @@ export interface EditState {
   layers: { name: string; color: number; visible: boolean; count: number; locked: boolean; lineweight: number; linetype: string }[];
   added: number[];
   skipped: number;
+  /** kaynağını yitirip düz yazı olan etiketler */
+  broken: number;
+  /** nesnesine bağlı etiketler */
+  linked: number;
 }
-export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING };
+export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING, linked: 0 };
 export type Snap = { kind: "end" | "mid" | "center" | "node" | "quadrant" | "intersection" | "perpendicular" | "nearest"; x: number; y: number; z: number };
 export interface Info {
   count: number;
@@ -694,7 +711,7 @@ export interface Info {
   color: number | null;
   length: number | null;
   area: number | null;
-  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null } | null;
+  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 /** `pegax_project::layers` */
@@ -708,7 +725,17 @@ export const layerJob = <T>(job: { do: "names" } | { do: "summary"; layer: strin
 export const layerLinetypes = () => edit<string[]>({ cmd: "linetypes" });
 export const layersOf = (ids: number[]) => edit<number[]>({ cmd: "layersOf", ids });
 export const change = (c: Change) => edit<EditState>(c);
-export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[]) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible });
+/** `only`: tek seferlik yakalama. */
+export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[], only: Snap["kind"] | null = null) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible, only });
+export const editHistory = () => edit<History>({ cmd: "history" });
+/** Seçimle aynı tür ve katmandakiler. */
+export const editSimilar = (ids: number[], visible: readonly boolean[]) => edit<number[]>({ cmd: "similar", ids, visible });
+export const editNarrow = (ids: number[], kind: string) => edit<number[]>({ cmd: "narrow", ids, kind });
+export const editQuery = (q: { kind: string | null; layer: string | null; color: number | null }, visible: readonly boolean[]) => edit<number[]>({ cmd: "query", ...q, visible });
+/** Panoya kopyalar; sayısını verir. */
+export const editClip = (ids: number[]) => edit<number>({ cmd: "clip", ids });
+/** Panodakilerin çizgileri, yapıştırılacak noktaya göre. */
+export const editClipOutline = () => edit<P2[][]>({ cmd: "clipOutline" });
 export const editPick = (x: number, y: number, max: number, visible: readonly boolean[]) => edit<number | null>({ cmd: "pick", x, y, max, visible });
 /** `turn`: pencerenin yatay kenarının doğrultusu, radyan. */
 export const editWindow = (a: P2, b: P2, crossing: boolean, turn: number, visible: readonly boolean[]) => edit<number[]>({ cmd: "window", a, b, crossing, turn, visible });

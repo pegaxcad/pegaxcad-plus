@@ -35,6 +35,15 @@ cd app/src-tauri && cargo build --release --features tauri/custom-protocol && ..
 ```
 Sonuçlar ve ölçülen değerler: [docs/adim-1.md](docs/adim-1.md).
 
+### Şartname Adım 2 (komutlar ve geri alma)
+```bash
+cd app && npm run build && npm run test:adim2
+```
+```bash
+cargo test -p pegax-project --test gerial
+```
+Sonuçlar: [docs/adim-2.md](docs/adim-2.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

@@ -87,7 +87,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     ([engine, file, ayarlar]) => {
       localStorage.setItem("cizici", engine);
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
-      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, pxmm: 96 / 25.4, ...ayarlar });
+      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, pxmm: 96 / 25.4, ...ayarlar });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
@@ -166,6 +166,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "terrain_overlay" || cmd === "terrain_sections" || cmd === "terrain_road")
             return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
           if (cmd === "terrain_cross") return buffer("cross", args);
+          if (cmd === "terrain_interrupt") return void (window.birakilan = (window.birakilan ?? 0) + 1);
           if (cmd === "terrain_update") {
             (window.ayarlar ??= []).push(args.settings);
             await new Promise((r) => setTimeout(r, window.gecikme ?? 0));

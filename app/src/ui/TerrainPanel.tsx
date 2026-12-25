@@ -4,7 +4,7 @@ import type { Drawing } from "../drawing/wire";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
   errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, savedMessage, terrainAt, terrainChoices, terrainCross, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
-  terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Source, type TerrainReport, type TerrainSettings,
+  terrainInterrupt, terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Source, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
@@ -50,6 +50,8 @@ interface Props {
   onOverlay(d: Drawing): void;
   /** hesap bitti: üç boyutlu görünüm yenilensin */
   onUpdate(): void;
+  /** ekrandaki sonuçlar eski ayarın ya da eski çizimin: hesap uzadı */
+  onOutdated(on: boolean): void;
   /** tam ekran yol ekranı açık */
   roadView: boolean;
   onRoadView(open: boolean): void;
@@ -154,6 +156,8 @@ const editTool = (t: Tool | null): t is EditTool => TOOLS.some(([k]) => k === t)
 const drawing = (t: Tool | null) => t === "section" || t === "road";
 /** Eleman, imlece en çok bu kadar piksel uzakta aranır. */
 const REACH = 10;
+/** Bundan uzun süren hesapta ekrandaki sonuçlar soluklaşır, ms. */
+const LATE = 100;
 const HIGHLIGHT = "#ffffff";
 const BOUNDARY = "#f5a524";
 const LINE = "#ff7ad9";
@@ -204,7 +208,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onUpdate, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -515,9 +519,11 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const compute = useCallback(async (s: TerrainSettings) => {
     const c = work.current;
     c.wanted = s;
-    if (c.running) return;
+    // süren hesap eski ayarındır: yarıda bırakılır
+    if (c.running) return void terrainInterrupt().catch(() => {});
     c.running = true;
     setWorking(true);
+    const late = setTimeout(() => c.live && onOutdated(true), LATE);
     try {
       let stale = false;
       let cut = false;
@@ -526,6 +532,10 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         const next: TerrainSettings = c.wanted;
         c.wanted = null;
         const r = await terrainUpdate(next);
+        if (!r) {
+          c.wanted ??= next;
+          continue;
+        }
         stale ||= r.overlayChanged;
         cut ||= r.sectionsChanged;
         moved ||= r.roadChanged;
@@ -564,7 +574,11 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       if (c.live) setError(errorText(e));
     } finally {
       c.running = false;
-      if (c.live) setWorking(false);
+      clearTimeout(late);
+      if (c.live) {
+        setWorking(false);
+        onOutdated(false);
+      }
     }
   }, []);
 

@@ -74,6 +74,8 @@ jobs:
         working-directory: app
       - run: npm run test:adim1
         working-directory: app
+      - run: npm run test:adim2
+        working-directory: app
       - run: npm run test:milyon
         working-directory: app
       - run: npm test

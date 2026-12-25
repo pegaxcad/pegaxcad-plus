@@ -29,7 +29,7 @@ export function colorName(argb: number): string {
 
 const middle = (r: P2[]): P2 => [r.reduce((s, p) => s + p[0], 0) / r.length, r.reduce((s, p) => s + p[1], 0) / r.length];
 
-export function LayersView({ file, visible, onVisible, current, onCurrent, selected, run, revision, onClose, onMessage }: {
+export function LayersView({ file, visible, onVisible, current, onCurrent, selected, run, revision, onClose, onMessage, onMenu }: {
   file: string;
   visible: readonly boolean[];
   onVisible(v: boolean[]): void;
@@ -42,6 +42,8 @@ export function LayersView({ file, visible, onVisible, current, onCurrent, selec
   revision: number;
   onClose(): void;
   onMessage(m: Message | null): void;
+  /** katman satırının sağ tık menüsü */
+  onMenu(x: number, y: number, name: string): void;
 }) {
   const [rows, setRows] = useState<EditState["layers"]>([]);
   const [linetypes, setLinetypes] = useState<string[]>([]);
@@ -154,7 +156,7 @@ export function LayersView({ file, visible, onVisible, current, onCurrent, selec
                   {shown.map((l) => {
                     const on = visible[l.i] ?? l.visible;
                     return (
-                      <tr key={l.name} className={on ? undefined : "off"} aria-selected={l.name === name} onClick={() => l.name !== name && pick(l.name)}>
+                      <tr key={l.name} className={on ? undefined : "off"} aria-selected={l.name === name} onClick={() => l.name !== name && pick(l.name)} onContextMenu={(e) => (e.preventDefault(), pick(l.name), onMenu(e.clientX, e.clientY, l.name))}>
                         <td><button className="ic" aria-label={`${t(on ? "layersHide" : "layersReveal")}: ${l.name}`} aria-pressed={on} onClick={() => onVisible(rows.map((r, i) => (i === l.i ? !on : (visible[i] ?? r.visible))))}>{on ? "●" : "○"}</button></td>
                         <td><button className={l.locked ? "ic locked" : "ic"} disabled={busy} aria-label={`${t(l.locked ? "layersUnlock" : "layersDoLock")}: ${l.name}`} aria-pressed={l.locked} onClick={() => set(l.name, { locked: !l.locked })}>{l.locked ? "■" : "○"}</button></td>
                         <td><Swatch color={l.color} name={l.name} onChange={(color) => set(l.name, { color })} /></td>

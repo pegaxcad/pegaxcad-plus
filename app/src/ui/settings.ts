@@ -30,8 +30,10 @@ export interface Settings {
   /** koordinatın durum çubuğundaki ondalık basamağı */
   digits: number;
   angle: "grad" | "degree";
+  /** kısa sağ tık menü açmaz, Enter yerine geçer */
+  quickRight: boolean;
 }
-const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad" };
+const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false };
 const KEY = "ayarlar";
 
 const read = (): Settings => {

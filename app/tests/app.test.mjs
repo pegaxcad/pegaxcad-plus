@@ -900,7 +900,7 @@ try {
       await page.waitForTimeout(60);
     };
     // köşegen: uca yakın tıklanınca tam köşe yakalanır
-    // araç seçili kalır
+    await tool("Polyline");
     await click(0, 0, 4);
     await click(40, 30, -4);
     await page.mouse.move(...at(20, 0).map((v, i) => v + 3 * i));

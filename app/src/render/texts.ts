@@ -2,7 +2,7 @@ import { layout, type Layout, type Measurer } from "../drawing/textLayout";
 import type { View } from "../drawing/view";
 import { TEXT_ATTRIBUTES, TEXT_GEOMETRY, type Drawing } from "../drawing/wire";
 import { theme } from "../ui/theme";
-import type { Layered, Paint, Pane } from "./plan";
+import { OUTDATED, type Layered, type Paint, type Pane } from "./plan";
 import { area, resize } from "./renderer";
 
 /** Bundan küçük yazılar okunmaz; çizilmez (CSS pikseli). */
@@ -141,7 +141,7 @@ export class TextPainter {
       const shear = Math.tan((g[q + 5] * Math.PI) / 180);
       const serif = (a[i * TEXT_ATTRIBUTES + 4] & 2) !== 0;
       ctx.font = font(serif);
-      ctx.globalAlpha = !tint && p.locked[layer] ? p.fade : 1;
+      ctx.globalAlpha = p.outdated ? OUTDATED : !tint && p.locked[layer] ? p.fade : 1;
       for (const line of l.lines) {
         const e = (line.em * k) / FONT_PX;
         const [sx, px, py] = [e * l.scaleX, x + (line.x * c - line.y * s) * k, y - (line.x * s + line.y * c) * k];

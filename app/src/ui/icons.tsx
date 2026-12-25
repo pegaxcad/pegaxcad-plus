@@ -63,6 +63,7 @@ const PATHS = {
   settings: "M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8M12 2v4M12 18v4M2 12h4M18 12h4M5 5l3 3M16 16l3 3M19 5l-3 3M8 16l-3 3",
   compass: "M20 12a8 8 0 1 1-16 0a8 8 0 1 1 16 0M12 7l2 8-2-1.500L10 15z",
   search: "M18 11a7 7 0 1 1-14 0a7 7 0 1 1 14 0M20 20l-4-4",
+  clock: "M21 12a9 9 0 1 1-18 0a9 9 0 1 1 18 0M12 7v5l3 2",
   close: "M6 6l12 12M6 18L18 6",
 } as const;
 export type IconName = keyof typeof PATHS;

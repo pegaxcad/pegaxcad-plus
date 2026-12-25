@@ -9,7 +9,7 @@ import type { Layer } from "../drawing/wire";
 /** Öbek başına gösterilen satır. */
 const MOST = { commands: 8, layers: 5, objects: 6, settings: 5 };
 type Group = keyof typeof MOST;
-interface Row { group: Group; title: string; detail?: string; color?: number; keys?: string; on?: boolean; run(): void }
+interface Row { group: Group; id?: string; title: string; detail?: string; color?: number; keys?: string; on?: boolean; run(): void }
 
 interface Props {
   open: boolean;
@@ -28,17 +28,6 @@ export function Palette({ open, onOpen, commands, settings, layers, onLayer, onO
   const [active, setActive] = useState(0);
   const [objects, setObjects] = useState<{ query: string; list: FoundObject[] }>({ query: "", list: [] });
   const input = useRef<HTMLInputElement>(null);
-  const latest = useRef(onOpen);
-  latest.current = onOpen;
-  useEffect(() => {
-    const key = (e: KeyboardEvent) => {
-      if (!e.ctrlKey || e.key.toLowerCase() !== "k") return;
-      e.preventDefault();
-      latest.current(true);
-    };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, []);
   useEffect(() => {
     if (!open) return;
     const from = document.activeElement as HTMLElement | null;
@@ -64,10 +53,10 @@ export function Palette({ open, onOpen, commands, settings, layers, onLayer, onO
 
   const rows = useMemo<Row[]>(() => {
     if (!open) return [];
-    const of = (group: Group, list: Command[]) => search(list, query).filter((c) => !c.disabled).slice(0, MOST[group]).map((c): Row => ({ group, title: c.title, detail: c.hint, keys: c.keys, on: c.on, run: c.run }));
+    const of = (group: Group, list: Command[]) => search(list, query).filter((c) => !c.disabled).slice(0, MOST[group]).map((c): Row => ({ group, id: c.id, title: c.title, detail: c.hint, keys: c.keys?.split(" ")[0], on: c.on, run: c.run }));
     const q = query.trim();
     if (!q) return of("commands", commands);
-    const named = search(layers.map((l) => ({ title: l.name, run: () => onLayer(l.name) })), q).slice(0, MOST.layers);
+    const named = search(layers.map((l) => ({ id: l.name, title: l.name, other: l.name, run: () => onLayer(l.name) })), q).slice(0, MOST.layers);
     return [
       ...of("commands", commands),
       ...named.map((c): Row => {
@@ -107,7 +96,7 @@ export function Palette({ open, onOpen, commands, settings, layers, onLayer, onO
           {rows.map((r, i) => (
             <div key={i} role="presentation">
               {r.group !== rows[i - 1]?.group && <h2 className="sec">{t(`search_${r.group}` as MessageKey)}</h2>}
-              <button id={`arama-${i}`} role="option" aria-selected={i === at} tabIndex={-1} ref={(el) => void (i === at && el?.scrollIntoView({ block: "nearest" }))} onPointerMove={() => i !== at && setActive(i)} onClick={() => run(r)}>
+              <button id={`arama-${i}`} role="option" data-command={r.id} aria-selected={i === at} tabIndex={-1} ref={(el) => void (i === at && el?.scrollIntoView({ block: "nearest" }))} onPointerMove={() => i !== at && setActive(i)} onClick={() => run(r)}>
                 <span className="tick">{r.on ? "✓" : r.color !== undefined ? <i style={{ background: css(r.color) }} /> : null}</span>
                 <span className="name">{r.title}</span>
                 {r.detail && <small>{r.detail}</small>}

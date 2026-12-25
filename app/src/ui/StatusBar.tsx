@@ -1,5 +1,6 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { parseNumber, t, type MessageKey } from "../i18n";
+import type { Command } from "./commands";
 import type { Fence, Modes, PickMode } from "./EditPanel";
 import { useDismiss } from "./Header";
 import type { SettingName } from "./SettingsView";
@@ -29,6 +30,8 @@ interface Props {
   onModes(change: Partial<Modes>): void;
   scaleBox: Ref<HTMLInputElement>;
   onScale(n: number): void;
+  /** kipin komutu */
+  command(k: keyof Modes): Command;
   layer: string;
   onLayer(): void;
   onSetting(k: SettingName): void;
@@ -39,11 +42,11 @@ interface Props {
 }
 
 /** Durum çubuğu, soldan sağa: kipler, imleç, seçim ve çit kipi, geçerli katman, ölçek, sistem, birimler. */
-export function StatusBar({ renderer, modes, onModes, scaleBox, onScale, layer, onLayer, onSetting, place, children }: Props) {
+export function StatusBar({ renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, onSetting, place, children }: Props) {
   const s = useSettings();
   const mode = (k: "snap" | "ortho" | "polar" | "grid") => {
-    const name = `mode${k[0].toUpperCase()}${k.slice(1)}`;
-    return <button key={k} aria-pressed={modes[k]} title={t(`${name}Title` as MessageKey)} onClick={() => onModes({ [k]: !modes[k] })}>{t(name as MessageKey)}</button>;
+    const c = command(k);
+    return <button key={k} data-command={c.id} aria-pressed={modes[k]} title={t(`${c.id}Title` as MessageKey)} onClick={c.run}>{c.title}</button>;
   };
   const unit = (k: SettingName, text: string) => <button title={t(`set_${k}` as MessageKey)} onClick={() => onSetting(k)}>{text}</button>;
   return (

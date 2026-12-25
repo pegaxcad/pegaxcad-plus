@@ -19,6 +19,8 @@ export interface Paint {
   /** soluk çizilecek (kilitli) katmanlar ve opaklıkları */
   locked: readonly boolean[];
   fade: number;
+  /** hesap sonucu güncel değil */
+  outdated?: boolean;
   /** bir milimetredeki CSS pikseli */
   pxmm: number;
   ground: Rgb;
@@ -142,6 +144,9 @@ function scene(s: Ready, index: number, v: View, look: Look, strokes: Strokes, o
   for (const r of points.runs) if (on(r.layer)) out.push({ kind: "point", scene: index, color: look.color(r.layer, d.layers[r.layer].color), px: 0, first: r.first, count: r.count, level: r.level });
 }
 
+/** Güncel olmayan hesap sonucunun opaklığı. */
+export const OUTDATED = 0.35;
+
 /** Pencerenin çizim çağrıları, alttan üste. */
 export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint, select: Rgb, strokes: Strokes): (Draw | ImageDraw)[] {
   const pane = p.panes[index];
@@ -167,7 +172,7 @@ export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint,
   }
   const over: Draw[] = [];
   const free = { ...look, visible: null };
-  add(SCENE.overlay, { ...free, show: { ...pane.show, fills: true, weights: false }, color: (_, c) => rgb(c) }, over);
+  add(SCENE.overlay, { ...free, show: { ...pane.show, fills: true, weights: false }, color: (_, c) => (p.outdated ? mix(p.ground, rgb(c), OUTDATED) : rgb(c)) }, over);
   add(SCENE.picked, { ...look, color: () => select, more: 1 }, over);
   return out.concat(over);
 }

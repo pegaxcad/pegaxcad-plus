@@ -4,6 +4,8 @@
 //! hiçbir nesnenin sırası değişmez. Ekran da böyle güncellenir: açılışta yüklenen tamponda silinenlerin parçaları gizlenir,
 //! yalnız eklenenler yeniden üretilir ([`Editor::additions`]).
 
+mod history;
+mod link;
 mod ops;
 pub mod prims;
 mod request;
@@ -11,6 +13,9 @@ mod shown;
 mod track;
 mod transform;
 
+pub use history::{Done, Entry};
+use link::Bind;
+pub use link::{Link, Shows};
 pub use ops::to_track;
 pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, Shape};
 pub use track::Track;
@@ -23,7 +28,7 @@ use prims::{dist, Box4, El, Prim, P2, P3};
 use serde::{Deserialize, Serialize};
 pub use shown::Hidden;
 use shown::Shown;
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 /// Neden yapılamadı; arayüz çevirir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -42,6 +47,10 @@ pub enum Fault {
     Invalid,
     /// nesne kilitli katmanda
     Locked,
+    /// yazısı başka nesneden türetilir; elle değişmesi için bağ koparılmalı
+    Derived,
+    /// bu adda katman var
+    Taken,
 }
 
 /// Bir komutun değiştirdikleri.
@@ -49,10 +58,11 @@ pub enum Fault {
 struct Step {
     id: u64,
     removed: Vec<u32>,
-    added: std::ops::Range<u32>,
+    added: Vec<u32>,
     layers: Vec<(usize, Layer, Layer)>,
     /// katman başına nesne sayısının değişimi
     counts: Vec<i32>,
+    done: Done,
 }
 
 /// Katmanın değişen özellikleri; boş alan olduğu gibi kalır.
@@ -97,10 +107,16 @@ pub struct Changes {
     /// katmanların değişen kalınlığı, çizgi tipi ve kilidi
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub styles: Vec<(String, LayerStyle)>,
+    /// adı değişen katmanlar: dosyadaki, şimdiki
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub renamed: Vec<(String, String)>,
+    /// bağlı etiketler: `added` içindeki sırası; bağın kaynağı, dosyadaki nesnelerden sonra `added` sırasıyla sayılır
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<(u32, Link)>,
 }
 impl Changes {
     pub fn is_empty(&self) -> bool {
-        self.removed.is_empty() && self.added.is_empty() && self.layers.is_empty() && self.styles.is_empty()
+        self.removed.is_empty() && self.added.is_empty() && self.layers.is_empty() && self.styles.is_empty() && self.renamed.is_empty()
     }
 }
 
@@ -125,12 +141,16 @@ pub struct Editor {
     restored: bool,
     /// geçici olarak gösterilmeyenler (yalıt, gizle): çizilmez, seçilmez, yakalanmaz; dosyaya ve projeye yazılmaz
     veil: HashSet<u32>,
+    /// bağlı etiketler; silinenlerinki de durur (geri alınabilir)
+    links: HashMap<u32, Link>,
+    /// son işlemde bağı kopan etiket
+    broken: usize,
 }
 
 /// Bu kadar nesne değişince ekran tamponu baştan kurulur.
 const REBUILD: usize = 60_000;
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum SnapKind {
     End,
@@ -182,6 +202,8 @@ impl Editor {
             counts: drawing.layers.iter().map(|l| l.count as i32).collect(),
             restored: false,
             veil: HashSet::new(),
+            links: HashMap::new(),
+            broken: 0,
             doc,
         };
         (e, drawing)
@@ -235,6 +257,10 @@ impl Editor {
     }
     /// [`commit`](Self::commit); çizimde olmayan katmanlar `layers`'taki renkle (ARGB) açılır, ötekiler beyaz.
     pub fn commit_on(&mut self, removed: Vec<u32>, added: &[Entity], layers: &[(&str, u32)]) -> Result<Vec<u32>, Fault> {
+        self.commit_bound(removed, added, layers, Bind::Break)
+    }
+    /// Kaynağı değişen etiketler aynı adımda yeniden üretilir. Dönen kimlikler `added`'ınkilerdir.
+    fn commit_bound(&mut self, mut removed: Vec<u32>, added: &[Entity], layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
         if removed.is_empty() && added.is_empty() {
             return Err(Fault::Nothing);
         }
@@ -247,10 +273,24 @@ impl Editor {
                 return Err(Fault::Invalid);
             }
         }
+        let mut follow = self.follow(&removed, added, first, bind).ok_or(Fault::Derived)?;
         for (name, color) in layers {
             self.doc.add_layer(name, *color);
         }
-        for e in added {
+        let mut list: Vec<Entity> = added.to_vec();
+        for (k, l, e) in follow.given {
+            list[k] = e;
+            self.links.insert(first + k as u32, l);
+        }
+        for (e, l) in follow.added {
+            if let Some(l) = l {
+                self.links.insert(first + list.len() as u32, l);
+            }
+            list.push(e);
+        }
+        removed.append(&mut follow.removed);
+        self.broken = follow.broken;
+        for e in &list {
             let id = self.doc.push(e);
             if let Some(l) = &e.layer {
                 self.doc.add_layer(l, 0xFFFF_FFFF);
@@ -258,26 +298,27 @@ impl Editor {
             self.mark(id, false);
         }
         removed.iter().for_each(|i| self.mark(*i, true));
-        let added = first..self.doc.entities.len() as u32;
+        let mine = first + added.len() as u32;
+        let added: Vec<u32> = (first..self.doc.entities.len() as u32).collect();
         let mut counts = vec![0; self.doc.layers.len()];
         let mut tally = |ids: &mut dyn Iterator<Item = u32>, sign: i32| {
             let d = shown::deleted(&self.doc, ids.map(|i| i as usize));
             counts.iter_mut().zip(&d.layers).for_each(|(n, l)| *n += sign * l.count as i32);
         };
         tally(&mut removed.iter().copied(), -1);
-        tally(&mut added.clone(), 1);
+        tally(&mut added.iter().copied(), 1);
         self.count(&counts, 1);
-        self.push_step(removed, added.clone(), vec![]);
+        self.push_step(removed, added, vec![]);
         self.steps[self.at - 1].counts = counts;
-        Ok(added.collect())
+        Ok((first..mine).collect())
     }
     fn count(&mut self, delta: &[i32], sign: i32) {
         self.counts.resize(self.doc.layers.len(), 0);
         self.counts.iter_mut().zip(delta).for_each(|(n, d)| *n += sign * d);
     }
-    fn push_step(&mut self, removed: Vec<u32>, added: std::ops::Range<u32>, layers: Vec<(usize, Layer, Layer)>) {
+    fn push_step(&mut self, removed: Vec<u32>, added: Vec<u32>, layers: Vec<(usize, Layer, Layer)>) {
         self.steps.truncate(self.at);
-        self.steps.push(Step { id: self.next, removed, added, layers, counts: vec![] });
+        self.steps.push(Step { id: self.next, removed, added, layers, counts: vec![], done: Done::default() });
         self.next += 1;
         self.at += 1;
     }
@@ -298,11 +339,17 @@ impl Editor {
     fn replay(&mut self, i: usize, back: bool) {
         let s = self.steps[i].clone();
         self.count(&s.counts, if back { -1 } else { 1 });
-        s.added.for_each(|id| self.mark(id, back));
+        s.added.iter().for_each(|id| self.mark(*id, back));
         s.removed.iter().for_each(|id| self.mark(*id, !back));
-        for (k, old, new) in s.layers {
+        // birleştirilmiş adımda aynı katman birkaç kez değişmiş olabilir
+        let layers: Vec<_> = if back { s.layers.into_iter().rev().collect() } else { s.layers };
+        for (k, old, new) in layers {
             self.stale |= looks(&old) != looks(&new);
-            self.doc.layers[k] = if back { old } else { new };
+            let (from, to) = if back { (new, old) } else { (old, new) };
+            if from.name != to.name {
+                self.doc.rename_layer(&from.name, &to.name);
+            }
+            self.doc.layers[k] = to;
         }
     }
 
@@ -363,7 +410,7 @@ impl Editor {
         if fresh {
             // geri alınınca katman boş kalır; adım, kaydedilmemiş değişikliği gösterir
             self.doc.layers[k] = new;
-            self.push_step(vec![], 0..0, vec![]);
+            self.push_step(vec![], vec![], vec![]);
             return Ok(());
         }
         if new == old {
@@ -371,7 +418,25 @@ impl Editor {
         }
         self.doc.layers[k] = new.clone();
         self.stale |= looks(&old) != looks(&new);
-        self.push_step(vec![], 0..0, vec![(k, old, new)]);
+        self.push_step(vec![], vec![], vec![(k, old, new)]);
+        Ok(())
+    }
+    /// Katmanın adını değiştirir; nesneleri ve ayarları kalır.
+    pub fn rename_layer(&mut self, old: &str, new: &str) -> Result<(), Fault> {
+        let new = new.trim();
+        if new.is_empty() || new.chars().any(|c| c.is_control() || "<>/\\\":;?*|=`".contains(c)) {
+            return Err(Fault::Invalid);
+        }
+        let k = self.doc.layers.iter().position(|l| l.name == old && old != "0").ok_or(Fault::Invalid)?;
+        let before = self.doc.layers[k].clone();
+        if new == old {
+            return Ok(());
+        }
+        if !self.doc.rename_layer(old, new) {
+            return Err(Fault::Taken);
+        }
+        let after = self.doc.layers[k].clone();
+        self.push_step(vec![], vec![], vec![(k, before, after)]);
         Ok(())
     }
 
@@ -421,7 +486,13 @@ impl Editor {
             return Err(if ids.is_empty() { Fault::Nothing } else { Fault::Unsupported });
         }
         let skipped = locked + ids.len() - done.len();
-        Ok((self.commit(if copy { vec![] } else { done }, &out)?, skipped))
+        let pairs = pairs(&done);
+        let made = if copy {
+            self.commit_bound(vec![], &out, &[], Bind::Copy(&pairs))?
+        } else {
+            self.commit_bound(done, &out, &[], Bind::Follow { heirs: &pairs, turn: Some(t) })?
+        };
+        Ok((made, skipped))
     }
 
     /// Her nesneyi `f` ile değiştirir; `None` dönen olduğu gibi kalır.
@@ -437,7 +508,12 @@ impl Editor {
         if old.is_empty() {
             return Err(if ids.is_empty() { Fault::Nothing } else { Fault::Unsupported });
         }
-        self.commit(old, &new)
+        self.replace(old, &new)
+    }
+    /// Sırayla yerine geçen nesneler: bağlı etiketler yenisini izler. `new` daha uzun olabilir.
+    fn replace(&mut self, old: Vec<u32>, new: &[Entity]) -> Result<Vec<u32>, Fault> {
+        let heirs = pairs(&old[..old.len().min(new.len())]);
+        self.commit_bound(old, new, &[], Bind::Follow { heirs: &heirs, turn: None })
     }
 
     // ------------------------------------------------------------ seçme
@@ -555,13 +631,18 @@ impl Editor {
 
     /// Yakalama noktası. `from`: çizilen hattın önceki noktası (dik için). `skip`: taşınan nesneler.
     pub fn snap(&mut self, p: P2, max: f64, from: Option<P2>, visible: &[bool]) -> Option<Snap> {
+        self.snap_to(p, max, from, visible, None)
+    }
+    /// [`snap`](Self::snap); `only` verilirse yalnız o tür, nesnenin herhangi bir yerine gelince de:
+    /// dairenin üstünde merkezi, doğrunun üstünde ortası yakalanır.
+    pub fn snap_to(&mut self, p: P2, max: f64, from: Option<P2>, visible: &[bool], only: Option<SnapKind>) -> Option<Snap> {
         const PRIMS: usize = 400;
         let ids = self.near(&[p[0] - max, p[1] - max, p[0] + max, p[1] + max], visible);
         let mut near: Vec<El> = vec![];
         let mut found: Vec<(f64, u8, Snap)> = vec![];
-        let mut add = |kind, q: P3, rank| {
+        let mut add = |kind, q: P3, rank, over: bool| {
             let d = dist(p, [q[0], q[1]]);
-            if d <= max {
+            if (d <= max || (over && only.is_some())) && only.is_none_or(|o| o == kind) {
                 found.push((d, rank, Snap { kind, x: q[0], y: q[1], z: q[2] }));
             }
         };
@@ -570,18 +651,17 @@ impl Editor {
                 let (el, ends, z) = match q {
                     Prim::Curve { el, ends, z } => (el, ends, z),
                     Prim::Node { p, .. } => {
-                        add(SnapKind::Node, p, 0);
+                        add(SnapKind::Node, p, 0, false);
                         continue;
                     }
                     Prim::Area(_) => continue,
                 };
-                if let El::Arc(a) = el {
-                    // merkez, yayın üstüne gelince de yakalanır
-                    add(SnapKind::Center, [a.c[0], a.c[1], z[0]], 1);
-                }
                 let t = el.nearest(p);
-                let on = el.at(t);
-                if dist(p, on) > max {
+                let over = dist(p, el.at(t)) <= max;
+                if let El::Arc(a) = el {
+                    add(SnapKind::Center, [a.c[0], a.c[1], z[0]], 1, over);
+                }
+                if !over {
                     continue;
                 }
                 let at = |t: f64| {
@@ -590,17 +670,17 @@ impl Editor {
                 };
                 for (end, t) in ends.into_iter().zip([0.0, 1.0]) {
                     if end {
-                        add(SnapKind::End, at(t), 0);
+                        add(SnapKind::End, at(t), 0, true);
                     }
                 }
                 if ends == [true; 2] {
-                    add(SnapKind::Mid, at(0.5), 1);
+                    add(SnapKind::Mid, at(0.5), 1, true);
                 }
                 if let El::Arc(a) = el {
                     for q in 0..4 {
                         let t = a.param(q as f64 * std::f64::consts::FRAC_PI_2);
                         if t <= 1.0 {
-                            add(SnapKind::Quadrant, at(t), 1);
+                            add(SnapKind::Quadrant, at(t), 1, true);
                         }
                     }
                 }
@@ -614,15 +694,15 @@ impl Editor {
                         El::Arc(a) => a.param_of(o),
                     };
                     if (0.0..=1.0).contains(&t) {
-                        add(SnapKind::Perpendicular, at(t), 1);
+                        add(SnapKind::Perpendicular, at(t), 1, true);
                     }
                 }
-                add(SnapKind::Nearest, at(t), 3);
+                add(SnapKind::Nearest, at(t), 3, true);
                 if near.len() < PRIMS {
                     for o in &near {
                         for (s, t) in el.meets(o) {
                             if (-1e-9..=1.0 + 1e-9).contains(&s) && (-1e-9..=1.0 + 1e-9).contains(&t) {
-                                add(SnapKind::Intersection, at(s), 0);
+                                add(SnapKind::Intersection, at(s), 0, false);
                             }
                         }
                     }
@@ -769,9 +849,17 @@ impl Editor {
             };
             (s != LayerStyle::default()).then(|| (l.name.clone(), s))
         };
+        let added: Vec<u32> = (self.base..t.len() as u32).filter(|i| !deleted(i)).collect();
+        // kaydedilince eklenenler baştan numaralanır
+        let place = |i: u32| if i < self.base { Some(i) } else { added.binary_search(&i).ok().map(|k| self.base + k as u32) };
+        let links =
+            self.links().into_iter().filter_map(|(id, l)| Some((place(id)? - self.base, Link { source: place(l.source)?, ..l.clone() })));
+        let renamed = self.base_layers.iter().zip(&self.doc.layers).filter(|(b, l)| b.name != l.name);
         Changes {
+            links: links.collect(),
+            renamed: renamed.map(|(b, l)| (b.name.clone(), l.name.clone())).collect(),
             removed: if self.steps.is_empty() { vec![] } else { (0..self.base).filter(deleted).collect() },
-            added: (self.base..t.len() as u32).filter(|i| !deleted(i)).map(|i| Entity::of(&self.doc, &t.get(i as usize))).collect(),
+            added: added.iter().map(|i| Entity::of(&self.doc, &t.get(*i as usize))).collect(),
             layers: self.doc.layers.iter().enumerate().filter(|(i, l)| !same(*i, l)).map(|(_, l)| (l.name.clone(), l.color)).collect(),
             styles: self.doc.layers.iter().enumerate().filter_map(|(i, l)| style(i, l)).collect(),
         }
@@ -779,6 +867,14 @@ impl Editor {
     /// Kaydedilmiş farkı uygular; geri alınamaz. `same`: çizim, fark kaydedildiğindekiyle aynı dosya. Değilse nesne sıraları
     /// kaymış olabilir: silinenler uygulanmaz. Atlanan silme sayısını verir.
     pub fn restore(&mut self, c: &Changes, same: bool) -> usize {
+        // iki katmanın adı yer değiştirmiş olabilir: önce hepsi boştaki adlara
+        let part = |i: usize| format!("$ad{i}");
+        let found: Vec<bool> = c.renamed.iter().enumerate().map(|(i, (old, _))| self.doc.rename_layer(old, &part(i))).collect();
+        for (i, (old, new)) in c.renamed.iter().enumerate().filter(|r| found[r.0]) {
+            if !self.doc.rename_layer(&part(i), new) {
+                self.doc.rename_layer(&part(i), old);
+            }
+        }
         for (name, color) in &c.layers {
             // geçersiz ad yalnız elle bozulmuş dosyada olur
             let _ = self.set_layer(name, &LayerStyle { color: Some(*color), ..Default::default() });
@@ -788,13 +884,21 @@ impl Editor {
             if same { c.removed.iter().copied().filter(|i| *i < self.base && self.alive(*i)).collect() } else { vec![] };
         // çizimin kendi kilidi de silmeyi durdurmaz: fark, kilit açıkken yapılmış olabilir
         let locks: Vec<bool> = self.doc.layers.iter_mut().map(|l| std::mem::take(&mut l.locked)).collect();
+        let first = self.doc.entities.len() as u32;
         let _ = self.commit(removed, &c.added);
+        // başka dosyada, dosyanın kendi nesnesine bağ tutmaz: etiket düz yazı kalır
+        for (label, l) in &c.links {
+            let source = if l.source >= first || same { l.source } else { continue };
+            if first + label < self.doc.entities.len() as u32 && self.alive(source) {
+                self.links.insert(first + label, l.clone());
+            }
+        }
         self.doc.layers.iter_mut().zip(locks).for_each(|(l, k)| l.locked = k);
         for (name, style) in &c.styles {
             let _ = self.set_layer(name, style);
         }
         let id = self.revision();
-        self.steps = vec![Step { id, removed: vec![], added: 0..0, layers: vec![], counts: vec![] }];
+        self.steps = vec![Step { id, removed: vec![], added: vec![], layers: vec![], counts: vec![], done: Done::default() }];
         self.at = 1;
         if c.is_empty() {
             (self.steps, self.at) = (vec![], 0);
@@ -806,6 +910,10 @@ impl Editor {
             c.removed.len()
         }
     }
+}
+
+fn pairs(ids: &[u32]) -> Vec<(u32, usize)> {
+    ids.iter().enumerate().map(|(k, i)| (*i, k)).collect()
 }
 
 /// Ekranı etkileyen özellikler.

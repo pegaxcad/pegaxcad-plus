@@ -68,6 +68,7 @@ impl Work {
     }
     /// Çizimin şimdiki haline göre arazi: düzenleme olduysa yüzey kaynakları yenilenir, ona bağlı zincir yeniden hesaplanır.
     pub fn current_terrain(&self) -> &Terrain {
+        // süren hesap eski çizimindir
         let e = self.editor();
         let mut based = lock(&self.based);
         if *based != e.revision() {

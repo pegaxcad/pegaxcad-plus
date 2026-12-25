@@ -40,6 +40,7 @@ fn cizimler_birbirine_karismaz() {
     assert_eq!(count(&t), 2);
 
     // iki sekmenin kopyası ayrı dosyadır; pencere yaşarken öteki sekmeden kurtarılacak iş gibi görünmez
+    // art arda yazılan kopyalar aynı milisaniyeye düşebilir
     for tab in [1, 2] {
         let origin = t.get(tab).unwrap().origin();
         t.recovery(tab).lock().unwrap().write(&origin, None, state()).unwrap();

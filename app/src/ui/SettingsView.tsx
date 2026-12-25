@@ -7,7 +7,7 @@ import { setLanguage, setSettings, useSettings, type Settings } from "./settings
 /** Ayarlar ve öbekleri; Ctrl+K bunları adıyla bulur. */
 export const SETTING_GROUPS = {
   look: ["theme", "language", "cursor", "badge", "fade"],
-  view: ["zoomStep", "animate", "pxmm", "trueNorth", "follow"],
+  view: ["zoomStep", "animate", "pxmm", "trueNorth", "follow", "quickRight"],
   map: ["map", "satellite", "mapPlot"],
   units: ["unit", "digits", "angle"],
 } as const;
@@ -72,6 +72,7 @@ export function SettingsView({ at, north, onClose }: { at: SettingName | null; n
     pxmm: <Ruler />,
     trueNorth: <span className="range">{check("trueNorth")}<output>{north === null ? "–" : t("northDifference", formatNumber((north * 200) / Math.PI, 4), formatNumber((north * 180) / Math.PI, 4))}</output></span>,
     follow: check("follow"),
+    quickRight: check("quickRight"),
     map: select(s.map, [["", t("mapNone")], ["street", t("mapStreet")], ["satellite", t("mapSatellite")]], (map) => setSettings({ map })),
     satellite: <input value={s.satellite} spellCheck={false} placeholder="https://…/{z}/{x}/{y}" onChange={(e) => setSettings({ satellite: e.target.value.trim() })} />,
     mapPlot: check("mapPlot"),

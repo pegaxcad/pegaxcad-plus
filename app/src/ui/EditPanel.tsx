@@ -2,14 +2,14 @@ import { useCallback, useEffect, useImperativeHandle, useRef, useState, type Rea
 import { createPortal } from "react-dom";
 import { formatCount, formatExact, formatNumber, locale, parseNumber, t, type MessageKey } from "../i18n";
 import {
-  editAll, editGlow, editInfo, editOutline, editPick, editSnap, editWindow, errorText, terrainHeights, type Change, type EditState, type Info, type P2, type Shape, type Snap,
+  editAll, editClip, editClipOutline, editGlow, editInfo, editOutline, editPick, editSnap, editWindow, errorText, terrainHeights, type Change, type EditState, type Info, type P2, type Shape, type Snap,
 } from "./api";
 import { gridStep } from "../render/decor";
 import type { CanvasHandle, Sketch, Want } from "./Canvas";
 import { settings } from "./settings";
 import { theme } from "./theme";
-import type { Line } from "./CommandLine";
-import { arc3, area, azimuth, circle, distance, flatten, nextName, ortho, parseAngle, parseInput, polar, tangentBulge, toGrid, type Vertex } from "./draft";
+import { promptText, type Again, type Line, type Prompt } from "./CommandLine";
+import { arc3, area, azimuth, circle, ngon, distance, flatten, nextName, ortho, parseAngle, parseInput, polar, tangentBulge, toGrid, type Vertex } from "./draft";
 
 type Point = { x: number; y: number };
 export interface EditHandle {
@@ -27,13 +27,48 @@ export interface EditHandle {
   option(letter: string): boolean;
   addLayer(name: string, color: number): void;
   selected(): number[];
+  /** seçimin türü başına nesne sayısı */
+  kinds(): Record<string, number>;
+  /** Süren komutun son girdisini geri alır. */
+  back(): void;
+  /** Komutu bırakır; çizginin biten parçaları kalır. */
+  cancel(): void;
+  /** Araç çalışıyor ya da tutamak taşınıyor. */
+  busy(): boolean;
+  /** Araç şimdi nokta bekliyor: tek seferlik yakalama anlamlıdır. */
+  wantsPoint(): boolean;
+  /** Sıradaki noktada yalnız bu tür yakalanır. */
+  once(kind: Snap["kind"]): void;
+  /** İmlecin altındaki tutamak; yoksa −1. */
+  grip(): number;
+  atGrip(k: number, what: GripAct): void;
+  /** Seçime uygulanan istek; `keep` seçim kalır. */
+  change(c: ToSelection, keep?: boolean): void;
+  hatch(): void;
+  list(): void;
+  clip(cut: boolean): void;
+  /** Bekleyen işler bitince. */
+  settle(): Promise<unknown>;
+  /** Makronun bir adımını yineler. */
+  play(s: MacroStep): Promise<void>;
   /** Nesneleri seçer. */
   select(ids: number[]): void;
   quick(what: Quick): void;
 }
+export type GripAct = "move" | "add" | "delete" | "arc" | "line";
+type ToSelection = { cmd: "array"; rows: number; columns: number; d: P2 };
+/** Yazı, yükseklik gibi araç alanları. */
+type Form = { z: string; name: string; code: string; text: string; height: string; angle: string; distance: string; radius: string; digits: string; sides: string };
+/** Makroya yazılan girdi: noktalar yakalanmış halleriyle, seçimler yerleriyle. */
+export type MacroStep =
+  | { kind: "point"; p: P2; z: number | null; form: Form }
+  | { kind: "text" | "option"; text: string }
+  | { kind: "object" | "pick"; p: P2; max: number; shift: boolean; form: Form }
+  | { kind: "window"; a: P2; b: P2; crossing: boolean; shift: boolean; turn: number }
+  | { kind: "finish" | "cancel" };
 export type Action = "undo" | "redo" | "delete" | "explode" | "join" | "all";
 /** Durum çubuğundaki kipler. */
-export interface Modes { snap: boolean; ortho: boolean; polar: boolean; grid: boolean; /** seçilenin seçime etkisi */ pick: PickMode; /** seçim penceresi kimi alır; `auto`: çizildiği yöne göre */ fence: Fence }
+export interface Modes { snap: boolean; ortho: boolean; polar: boolean; /** imleç ızgara noktalarına oturur */ grid: boolean; /** ızgara görünür */ mesh: boolean; /** istem imlecin yanında da yazar */ tip: boolean; /** seçilenin seçime etkisi */ pick: PickMode; /** seçim penceresi kimi alır; `auto`: çizildiği yöne göre */ fence: Fence }
 export type PickMode = "new" | "add" | "remove" | "toggle";
 export type Fence = "auto" | "inside" | "crossing";
 /** Seçimin işleri: bağlam çubuğunda ve şeridin seçime bağlı sekmesinde. */
@@ -47,13 +82,22 @@ interface Props {
   layers: { name: string; color: number }[];
   visible: readonly boolean[];
   modes: Modes;
-  onModes(change: Partial<Modes>): void;
   /** geçerli katman */
   layer: string;
   onLayer(name: string): void;
   onTool(tool: Tool): void;
   /** komut geçmişine satır ekler */
-  onLog(text: string, kind?: Line["kind"]): void;
+  onLog(text: string, kind?: Line["kind"], again?: Again): void;
+  /** süren komutun istediği değişti */
+  onPrompt(p: Prompt | null): void;
+  /** girdi anlaşılmadı */
+  onFault(): void;
+  /** boş Enter: son komut yinelensin */
+  onRepeat(): void;
+  /** kullanıcının girdisi (makro kaydı) */
+  onStep(s: MacroStep): void;
+  /** çizimin numarası (`EditState.revision`) */
+  revision: number;
   /** seçim çubuğunun ve imleçteki ölçünün yeri */
   bar: HTMLElement | null;
   measure: RefObject<HTMLOutputElement | null>;
@@ -75,18 +119,21 @@ interface Props {
 }
 
 export type Tool =
-  | "select" | "segment" | "line" | "polygon" | "rect" | "circle" | "arc" | "point" | "text"
-  | "move" | "copy" | "rotate" | "scale" | "mirror" | "offset" | "trim" | "extend" | "fillet" | "split" | "addVertex" | "above"
-  | "measure" | "area" | "azimuth";
+  | "select" | "segment" | "line" | "polygon" | "regular" | "rect" | "circle" | "arc" | "point" | "text"
+  | "move" | "copy" | "rotate" | "scale" | "mirror" | "offset" | "trim" | "extend" | "fillet" | "split" | "addVertex" | "above" | "match" | "paste"
+  | "measure" | "area" | "azimuth" | "identify";
 /** köşe köşe çizilenler */
 const PATHS: readonly Tool[] = ["segment", "line", "polygon", "measure", "area", "azimuth"];
 /** çizime nesne eklemeyenler */
-const MEASURES: readonly Tool[] = ["measure", "area", "azimuth"];
-const DRAWS: readonly Tool[] = ["segment", "line", "polygon", "rect", "circle", "arc", "point", "text"];
+const MEASURES: readonly Tool[] = ["measure", "area", "azimuth", "identify"];
+/** seçeneklerin iki dildeki harfleri */
+const LETTERS = { arc: "ay", close: "ck", undo: "gu", copy: "kc" } as const;
+type OptionId = keyof typeof LETTERS;
+const DRAWS: readonly Tool[] = ["segment", "line", "polygon", "regular", "rect", "circle", "arc", "point", "text"];
 /** önce nesne seçimi isteyenler */
 const ON_SELECTION: readonly Tool[] = ["move", "copy", "rotate", "scale", "mirror"];
 /** tıklanan nesnede çalışanlar */
-const ON_OBJECT: readonly Tool[] = ["offset", "trim", "extend", "fillet", "split", "addVertex", "above"];
+const ON_OBJECT: readonly Tool[] = ["offset", "trim", "extend", "fillet", "split", "addVertex", "above", "match"];
 const key = (t: string) => `edit${t[0].toUpperCase()}${t.slice(1)}` as MessageKey;
 
 /** Yakalama ve seçme uzaklığı, CSS pikseli. */
@@ -96,6 +143,8 @@ const [DRAFT, SNAP] = ["#ff7ad9", "#ffe14d"];
 const formatAngle = (grad: number) => (settings().angle === "grad" ? `${formatNumber(grad, 4)} g` : `${formatNumber(grad * 0.9, 4)}°`);
 /** Köşe tablosunda gösterilen en çok satır. */
 const ROWS = 200;
+/** Listele komutunun yazdığı en çok köşe. */
+const LISTED = 10;
 /** Boyu yazılan en çok kenar; yazının sığdığı en kısa kenar, piksel. */
 const EDGES = 200;
 const EDGE_GAP = 70;
@@ -123,6 +172,8 @@ const QUICK: Record<Exclude<Selected, "">, readonly Quick[]> = {
   other: ["move", "copy", "rotate", "delete"],
 };
 export const quickTitle = (k: Quick) => t(({ area: "quickArea", volume: "quickVolume", lengths: "editLabelLengths" } as Partial<Record<Quick, MessageKey>>)[k] ?? key(k));
+/** Bağlam işinin kayıttaki komutu. */
+export const quickId = (k: Quick) => (({ area: "quickArea", volume: "quickVolume", lengths: "editLabelLengths", split: "quickSplit" }) as Partial<Record<Quick, string>>)[k] ?? key(k);
 /** Alanın içinde bir yer: ortadan geçen yatay doğrunun en uzun iç parçasının ortası. */
 function insideOf(p: P2[]): P2 {
   const ys = p.map((q) => q[1]);
@@ -137,7 +188,7 @@ function insideOf(p: P2[]): P2 {
   return best;
 }
 
-export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, onBoundary, onSplitArea, onSelected, onStakeout, run }: Props) {
+export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, onBoundary, onSplitArea, onSelected, onStakeout, onPrompt, onFault, onRepeat, onStep, revision, run }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -146,7 +197,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
   const [heights, setHeights] = useState<{ own: boolean; z: (number | null)[] }>({ own: true, z: [] });
   const [useZ, setUseZ] = useState(false);
   const [keep, setKeep] = useState(true);
-  const [form, setForm] = useState({ z: "0", name: "1", code: "", text: "", height: "2", angle: "0", distance: "5", radius: "5", digits: "2" });
+  const [form, setForm] = useState<Form>({ z: "0", name: "1", code: "", text: "", height: "2", angle: "0", distance: "5", radius: "5", digits: "2", sides: "6" });
   /** seçilen nesnenin düzenlenen alanları; null: dokunulmadı */
   const [props, setProps] = useState<{ text?: string; height?: string; z?: string }>({});
   const work = useRef({
@@ -173,12 +224,26 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     box: null as { a: P2; b: P2; turn: number } | null,
     seeking: false,
     chain: Promise.resolve() as Promise<unknown>,
+    /** tek seferlik yakalama türü */
+    once: null as Snap["kind"] | null,
+    /** döndürme ve ölçeklemede aslı kalır */
+    copies: false,
+    /** son yarıçap, açı, katsayı: boş Enter'ın değeri */
+    past: { circle: 0, regular: 0, rotate: 0, scale: 0 } as Record<string, number>,
+    /** çizimin son numarası; süren kopyalamanın başındaki numara ve yapılan kopya sayısı */
+    revision, from: 0, made: 0,
+    /** yapıştırılacakların çizgileri */
+    clip: [] as P2[][],
+    prompt: "",
   });
   const c = work.current;
   Object.assign(c, { open, tool, ids, visible, modes, useZ, keep, form, layer });
+  if (revision > c.revision) c.revision = revision;
   const setNote = (text: string) => {
     showNote(text);
-    if (text) onLog(text, "error");
+    if (!text) return;
+    onLog(text, "error");
+    onFault();
   };
 
   const last = (): P2 | null => {
@@ -212,8 +277,50 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     return [...c.ids.filter((i) => !now.has(i)), ...(how === "toggle" ? found.filter((i) => !had.has(i)) : [])];
   };
   const wants = (): Want => (!c.open || (c.tool === "select" && c.grip < 0) ? "any" : selecting() || picks() ? "object" : "point");
-  /** İmlecin yanındaki yazı: süren işin adı ve yakalanan nokta. */
-  const badge = () => [c.open && c.tool !== "select" ? t(key(c.tool)) : "", c.open && c.snap ? t(`snap_${c.snap.kind}`) : ""].filter(Boolean).join(" · ");
+  /** Süren komutun şimdi istediği, seçenekleri ve boş Enter'ın değeri. */
+  const ask = (): Prompt | null => {
+    if (!c.open || (c.tool === "select" && c.grip < 0)) return null;
+    const n = c.points.length;
+    const [has, letters]: [MessageKey, OptionId[]] = (() => {
+      if (c.grip >= 0) return ["askPlace", []];
+      if (selecting()) return ["askSelect", []];
+      switch (c.tool) {
+        case "segment": return [n ? "askNext" : "askStart", n > 2 ? ["close", "undo"] : n > 1 ? ["undo"] : []];
+        case "line":
+        case "polygon": return [n ? "askNext" : "askStart", n > 2 ? ["arc", "close", "undo"] : n ? ["arc", "undo"] : []];
+        case "measure":
+        case "area": return [n ? "askNext" : "askStart", n ? ["undo"] : []];
+        case "azimuth": return [n ? "askEnd" : "askStart", []];
+        case "rect": return [n ? "askOpposite" : "askCorner", []];
+        case "circle": return [n ? "askRadius" : "askCenter", []];
+        case "regular": return [n ? "askRadius" : "askSides", []];
+        case "arc": return [n > 1 ? "askEnd" : n ? "askOnArc" : "askStart", []];
+        case "move":
+        case "copy": return [n ? "askTo" : "askBase", n && c.made ? ["undo"] : []];
+        case "mirror": return [n ? "askAxis2" : "askAxis1", ["copy"]];
+        case "rotate": return [n > 1 ? "askAngle2" : n ? "askAngle" : "askCenter", ["copy"]];
+        case "scale": return [n > 1 ? "askScale2" : n ? "askScale" : "askBase", ["copy"]];
+        case "offset": return [c.first ? "askSide" : "askOffset", []];
+        case "fillet": return [c.first ? "askSecond" : "askFillet", []];
+        case "match": return [c.first ? "askMatch" : "askSource", []];
+        case "trim":
+        case "extend":
+        case "split":
+        case "addVertex":
+        case "above": return ["askObject", []];
+        default: return ["askPlace", []];
+      }
+    })();
+    const copying = c.tool === "mirror" ? c.keep : c.copies;
+    const options = letters.map((id) => ({ id, letter: LETTERS[id][locale === "tr" && id === "arc" ? 1 : locale === "tr" && id === "close" ? 1 : locale === "en" && (id === "undo" || id === "copy") ? 1 : 0].toUpperCase(), label: id === "arc" && c.curved ? t("optionLine") : id === "copy" && copying ? t("optionMove") : t(`option_${id}`) }));
+    const d = fallback();
+    const value = c.tool === "offset" && !c.first ? c.form.distance : c.tool === "fillet" && !c.first ? c.form.radius : c.tool === "regular" && !n ? c.form.sides : d === null ? "" : formatExact(d);
+    return { text: t(has), options, value };
+  };
+  /** Boş Enter'ın değeri: son kullanılan yarıçap, açı ya da katsayı. */
+  const fallback = () => (c.points.length === 1 && c.past[c.tool]) || null;
+  /** İmlecin yanındaki yazı: süren işin adı, istemi ve yakalanan nokta. */
+  const badge = () => [c.open && c.tool !== "select" ? t(key(c.tool)) : "", c.modes.tip && c.open && c.tool !== "select" ? promptText(ask()!) : "", c.open && c.once && !c.snap ? t(`snap_${c.once}`) : "", c.open && c.snap ? t(`snap_${c.snap.kind}`) : ""].filter(Boolean).join(" · ");
   /** Seçili nesnenin imlece yakın tutamağı; yoksa −1. */
   const gripAt = (p: P2 | null) => {
     if (!p || c.tool !== "select" || !c.single) return -1;
@@ -224,6 +331,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
 
   /** Seçimin aracın şimdiki yerindeki hali. */
   const moved = (p: P2): P2[][] | null => {
+    if (c.tool === "paste") return c.clip.map((l) => l.map(([x, y]): P2 => [x + p[0], y + p[1]]));
     const [a, b] = c.points;
     if (!a || !c.outline.length) return null;
     let f: ((q: P2) => P2) | null = null;
@@ -279,19 +387,27 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       if (c.tool === "select" && c.single) c.single.vertices.slice(0, 500).forEach((v, i) => s.marks.push({ at: [v[0], v[1]], color: i === c.grip ? DRAFT : SELECTED, square: true, hot: i === c.hot }));
       if (c.tool === "select" && c.single && c.single.vertices.length > 1) labels(s);
       const v = c.points;
+      // yarı saydam: imlece bağlı, henüz kesin olmayan kısım
+      const LOOSE = `${DRAFT}80`;
+      if (PATHS.includes(c.tool) && c.grip < 0) line(flatten(v), DRAFT);
       if (p) {
         const q: Vertex = [p[0], p[1], 0, 0];
-        for (const l of moved(p) ?? []) line(l, DRAFT, { width: 1 });
+        for (const l of moved(p) ?? []) line(l, LOOSE, { width: 1 });
         if (c.grip >= 0) {
           const from = last();
-          if (from) line([from, p], DRAFT, { dashed: true });
+          if (from) line([from, p], LOOSE, { dashed: true });
         } else if (PATHS.includes(c.tool)) {
           const bent = v.map((x, i): Vertex => (i === v.length - 1 && c.curved ? [x[0], x[1], x[2], tangentBulge(v, p)] : x));
-          if (v.length) line(flatten([...bent, q]), DRAFT, (c.tool === "measure" || c.tool === "area" || c.tool === "polygon") && v.length > 1 ? { fill: `${DRAFT}22`, closed: c.tool !== "measure" } : {});
-        } else if (c.tool === "rect" && v[0]) line([[v[0][0], v[0][1]], [p[0], v[0][1]], p, [v[0][0], p[1]]], DRAFT, { closed: true });
-        else if (c.tool === "circle" && v[0]) line(circle([v[0][0], v[0][1]], distance(v[0], p)), DRAFT);
-        else if (c.tool === "arc" && v.length) line(v.length > 1 ? arc3([v[0][0], v[0][1]], [v[1][0], v[1][1]], p) : [[v[0][0], v[0][1]], p], DRAFT);
-        else if (v.length) line([[v.at(-1)![0], v.at(-1)![1]], p], DRAFT, { dashed: true });
+          if (v.length) line(flatten([bent.at(-1)!, q]), LOOSE);
+          if (v.length > 1 && (c.tool === "area" || c.tool === "polygon")) {
+            line([p, [v[0][0], v[0][1]]], LOOSE);
+            line(flatten([...bent, q]), "transparent", { fill: `${DRAFT}22`, closed: true });
+          }
+        } else if (c.tool === "rect" && v[0]) line([[v[0][0], v[0][1]], [p[0], v[0][1]], p, [v[0][0], p[1]]], LOOSE, { closed: true });
+        else if (c.tool === "circle" && v[0]) line(circle([v[0][0], v[0][1]], distance(v[0], p)), LOOSE);
+        else if (c.tool === "regular" && v[0]) line(ngon([v[0][0], v[0][1]], p, sides()), LOOSE, { closed: true });
+        else if (c.tool === "arc" && v.length) line(v.length > 1 ? arc3([v[0][0], v[0][1]], [v[1][0], v[1][1]], p) : [[v[0][0], v[0][1]], p], LOOSE);
+        else if (v.length) line([[v.at(-1)![0], v.at(-1)![1]], p], LOOSE, { dashed: true });
         const from = last();
         if (from && c.tool !== "text") measure = `${formatNumber(distance(from, p), 3)} m · ${formatAngle(azimuth(from, p))}`;
         if ((c.tool === "measure" || c.tool === "area") && v.length > 1) {
@@ -316,6 +432,12 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     if (measured.current) measured.current.value = measure;
     canvas.current?.want(wants());
     canvas.current?.badge(badge());
+    const prompt = ask();
+    const asked = JSON.stringify(prompt);
+    if (asked !== c.prompt) {
+      c.prompt = asked;
+      onPrompt(prompt);
+    }
     canvas.current?.sketch(s, 1);
   }, []);
   useEffect(paint);
@@ -326,10 +448,19 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       canvas.current?.sketch({ shapes: [], marks: [] }, 1);
       canvas.current?.picked(null);
       canvas.current?.hover(null);
+      onPrompt(null);
       if (measured.current) measured.current.value = "";
     };
   }, []);
 
+  /** Yakalanan nokta: önce çizilen taslağın kendi köşeleri, sonra çizim. */
+  const snapAt = async (at: P2, max: number): Promise<Snap | null> => {
+    if (!c.modes.snap && !c.once) return null;
+    // son köşe yakalanmaz: aynı yere ikinci nokta konmaz
+    const own = (!c.once || c.once === "end") && PATHS.includes(c.tool) ? c.points.slice(0, -1).find((v) => distance(v, at) <= max) : undefined;
+    if (own) return { kind: "end", x: own[0], y: own[1], z: own[2] };
+    return editSnap(at[0], at[1], max, last(), c.visible, c.once).catch(() => null);
+  };
   /** İmlecin altında ne var: araç nokta istiyorsa yakalama, nesne istiyorsa nesne. Aynı anda tek istek. */
   const seek = useCallback(async () => {
     if (c.seeking) return;
@@ -340,8 +471,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
         const max = REACH * canvas.current!.pixel();
         const object = c.open && at && (selecting() || picks());
         const id = object ? await editPick(at[0], at[1], max, c.visible).catch(() => null) : null;
-        const points = c.open && at && c.modes.snap && !object;
-        const snap = points ? await editSnap(at[0], at[1], max, last(), c.visible).catch(() => null) : null;
+        const snap = c.open && at && !object ? await snapAt(at, max) : null;
         if (id !== c.hoverId) {
           c.hoverId = id;
           const glow = id === null || c.ids.includes(id) ? null : await editGlow([id]).catch(() => null);
@@ -362,16 +492,25 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
   /** Araç durumunu sıfırlar; seçim kalır. */
   const reset = () => {
     canvas.current?.hover(null);
-    Object.assign(c, { points: [], first: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null });
+    Object.assign(c, { points: [], first: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false });
+  };
+  /** Süren kopyalamanın bütün kopyaları tek adım olur. */
+  const seal = () => {
+    const [from, count] = [c.from, c.made];
+    c.made = 0;
+    if (count > 1) void act({ cmd: "merge", from, done: { cmd: "copy", count: count * c.ids.length, value: null, name: null } }, "keep");
   };
   const choose = (next: Tool) => {
+    seal();
     (document.activeElement as HTMLElement | null)?.blur();
     c.tool = next;
     reset();
     setTool(next);
     onTool(next);
     showNote("");
-    if (next !== "select") onLog(`${t(key(next)).toLocaleUpperCase(locale)} › ${t(ON_SELECTION.includes(next) && !c.ready ? "editSelectFirst" : (`${key(next)}Hint` as MessageKey))}`);
+    if (next !== "select") onLog(`${t(key(next)).toLocaleUpperCase(locale)} › ${t(ON_SELECTION.includes(next) && !c.ready ? "editSelectFirst" : (`${key(next)}Hint` as MessageKey))}`, undefined, { command: key(next) });
+    // süren çizim yarım kalmasın diye komut bitince istem hemen kalkar
+    paint();
   };
   /** Seçili alanın sonucu. */
   const report = (info: Info) => {
@@ -410,7 +549,9 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     c.chain = job.catch(() => {});
     try {
       const s = await job;
-      if (s.skipped) setNote(t("editSkipped", formatCount(s.skipped)));
+      c.revision = s.revision;
+      if (s.broken) setNote(t("linksBroken", formatCount(s.broken)));
+      else if (s.skipped) setNote(t("editSkipped", formatCount(s.skipped)));
       else showNote("");
       if (after !== "keep") await select(after === "select" ? s.added : []);
       return s;
@@ -426,11 +567,13 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
   const place = (p: P2, height: number | null) => {
     canvas.current?.reveal(p);
     c.snap = null;
-    void step(p, height);
+    onStep({ kind: "point", p, z: height, form: c.form });
+    return step(p, height);
   };
   /** Araca bir nokta verir. */
   const step = async (p: P2, height: number | null) => {
     const v = c.points;
+    c.once = null;
     const h = height ?? (c.useZ && c.snap ? c.snap.z : z());
     const q: Vertex = [p[0], p[1], h, 0];
     if (c.grip >= 0) {
@@ -450,13 +593,26 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
         }
         break;
       }
-      case "segment": {
-        const b = v[0];
-        if (b && b[0] === q[0] && b[1] === q[1]) return;
-        c.points = [q];
-        if (b) await add({ kind: "path", points: [b, q] });
+      case "identify": {
+        const known = height ?? c.snap?.z ?? (await terrainHeights([p]).catch(() => [null]))[0];
+        onLog(t("identifyResult", formatNumber(p[0], settings().digits), formatNumber(p[1], settings().digits), known === null ? "–" : formatNumber(known, 3)), "result");
         break;
       }
+      case "paste": {
+        if (await act({ cmd: "paste", at: p }, "select")) choose("select");
+        return;
+      }
+      case "regular": {
+        if (!v.length) v.push(q);
+        else {
+          const [o, k] = [at(0), v[0][2]];
+          c.past.regular = distance(o, p);
+          c.points = [];
+          await add({ kind: "path", closed: true, points: ngon(o, p, sides()).map(([x, y]) => [x, y, k, 0]) });
+        }
+        break;
+      }
+      case "segment":
       case "line":
       case "polygon":
       case "area":
@@ -465,7 +621,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
         if (b && b[0] === q[0] && b[1] === q[1]) return;
         if (b && c.curved) b[3] = tangentBulge(v, p);
         // ilk noktaya dönülürse kapanır
-        if ((c.tool === "line" || c.tool === "polygon") && v.length > 2 && v[0][0] === q[0] && v[0][1] === q[1]) return close();
+        if ((c.tool === "segment" || c.tool === "line" || c.tool === "polygon") && v.length > 2 && v[0][0] === q[0] && v[0][1] === q[1]) return close();
         v.push(q);
         break;
       }
@@ -484,6 +640,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
         else {
           const o = at(0);
           const k = v[0][2];
+          c.past.circle = distance(o, p);
           c.points = [];
           await add({ kind: "circle", c: o, r: distance(o, p), z: k });
         }
@@ -515,10 +672,12 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
         if (!v.length) v.push(q);
         else {
           const d: P2 = [p[0] - v[0][0], p[1] - v[0][1]];
-          if (c.tool === "copy") await act({ cmd: "move", ids: c.ids, d, copy: true }, "keep");
-          else {
+          if (c.tool === "copy") {
+            if (!c.made) c.from = c.revision;
+            if (await act({ cmd: "move", ids: c.ids, d, copy: true }, "keep")) c.made++;
+          } else {
             c.points = [];
-            await act({ cmd: "move", ids: c.ids, d, copy: false }, "select");
+            if (await act({ cmd: "move", ids: c.ids, d, copy: false }, "select")) return choose("select");
           }
         }
         break;
@@ -528,7 +687,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
         else {
           const a = at(0);
           c.points = [];
-          await act({ cmd: "mirror", ids: c.ids, a, b: p, copy: c.keep }, "select");
+          if (await act({ cmd: "mirror", ids: c.ids, a, b: p, copy: c.keep }, "select")) return choose("select");
         }
         break;
       }
@@ -554,29 +713,54 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     paint();
   };
   /** Döndürme açısı ya da ölçek yazıldı veya gösterildi. */
-  const apply = (at: P2, v: number) => {
+  const apply = async (at: P2, v: number) => {
     c.points = [];
-    return act(c.tool === "rotate" ? { cmd: "rotate", ids: c.ids, c: at, deg: v, copy: false } : { cmd: "scale", ids: c.ids, c: at, k: v, copy: false }, "select");
+    c.past[c.tool] = v;
+    const copy = c.copies;
+    if (await act(c.tool === "rotate" ? { cmd: "rotate", ids: c.ids, c: at, deg: v, copy } : { cmd: "scale", ids: c.ids, c: at, k: v, copy }, "select")) choose("select");
+  };
+  const sides = () => Math.min(360, Math.max(3, Math.round(parseNumber(c.form.sides) || 6)));
+  /** Çizilen parçalar tek adımda eklenir. */
+  const keepPath = () => {
+    const points = c.points;
+    c.points = [];
+    if (points.length < 2) return;
+    void (c.tool === "segment" ? act({ cmd: "add", shapes: points.slice(1).map((q, i): Shape => ({ kind: "path", points: [points[i], q] })), layer: c.layer }, "keep") : add({ kind: "path", points }));
   };
   const close = () => {
     const points = c.points;
-    if (points.length < 3 || (c.tool !== "line" && c.tool !== "polygon")) return;
+    if (points.length < 3 || !["segment", "line", "polygon"].includes(c.tool)) return;
+    if (c.tool === "segment") {
+      points.push([...points[0]]);
+      keepPath();
+      return choose("select");
+    }
     if (c.curved) points[points.length - 1][3] = tangentBulge(points, [points[0][0], points[0][1]]);
     c.points = [];
     void add({ kind: "path", points, closed: true });
+    choose("select");
   };
-  /** Sağ tık, Enter: süren çizimi bitirir, yoksa seçime döner. */
+  /** Enter, boşluk, sağ tık › Bitir: komutu bitirir; komut yoksa sonuncuyu yineler. */
   const finish = () => {
     if (!c.open) return;
     const points = c.points;
-    if (selecting() && c.tool !== "select" && c.ids.length) {
+    if (c.tool === "select") {
+      if (c.grip < 0) return onRepeat();
+      onStep({ kind: "finish" });
+      reset();
+      return paint();
+    }
+    onStep({ kind: "finish" });
+    if (selecting() && c.ids.length) {
       c.ready = true;
       return paint();
     }
-    if (c.tool === "polygon" && points.length > 2) {
-      close();
-      return paint();
+    const d = fallback();
+    if (d !== null) {
+      const o: P2 = [points[0][0], points[0][1]];
+      return c.tool === "circle" || c.tool === "regular" ? step([o[0] + d, o[1]], null) : apply(o, d);
     }
+    if (c.tool === "polygon" && points.length > 2) return close();
     if ((c.tool === "area" || c.tool === "measure") && points.length > 1) {
       const all = flatten(points, c.tool === "area");
       let total = 0;
@@ -585,20 +769,39 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       else if (points.length === 2) onLog(t("measureResult", formatNumber(total, 3), formatAngle(azimuth([points[0][0], points[0][1]], [points[1][0], points[1][1]]))), "result");
       else onLog(t("measureTotal", formatNumber(total, 3), formatCount(points.length - 1)), "result");
     }
-    if (c.tool === "line" && points.length) {
-      c.points = [];
-      if (points.length > 1) void add({ kind: "path", points });
-      return paint();
-    }
-    if (points.length || c.first || c.grip >= 0) {
+    if (c.tool === "line" || c.tool === "segment") keepPath();
+    choose("select");
+  };
+  /** Esc: çizginin biten parçaları kalır; komut yoksa seçim kalkar. */
+  const cancel = () => {
+    if (c.tool === "select") {
+      if (c.grip < 0) return void select([]);
       reset();
       return paint();
     }
+    onStep({ kind: "cancel" });
+    if (c.tool === "line" || c.tool === "segment") keepPath();
     choose("select");
   };
+  /** Son girdiyi geri alır; geri alınacak girdi yoksa yanlış. */
+  const back = () => {
+    const v = c.points;
+    if (c.first) c.first = null;
+    else if (c.tool === "copy" && c.made) {
+      c.made--;
+      void act({ cmd: "undo" }, "keep");
+    } else if (c.grip >= 0) c.grip = -1;
+    else if (v.length) {
+      v.pop();
+      if (v.length) v[v.length - 1][3] = 0;
+      else c.curved = false;
+    } else return false;
+    paint();
+    return true;
+  };
 
-  const object = async (p: P2) => {
-    const max = REACH * canvas.current!.pixel();
+  const object = async (p: P2, max = REACH * canvas.current!.pixel()) => {
+    onStep({ kind: "object", p, max, shift: false, form: c.form });
     const id = await editPick(p[0], p[1], max, c.visible).catch(() => null);
     if (id === null) return setNote(t("editNothing"));
     setNote("");
@@ -620,6 +823,14 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       case "offset":
         c.first = { id, at: p, shape: await editOutline([id]) };
         return paint();
+      case "match": {
+        if (!c.first) {
+          c.first = { id, at: p, shape: await editOutline([id]) };
+          return paint();
+        }
+        const from = await editInfo([c.first.id]);
+        return void (await act({ cmd: "props", ids: [id], layer: from.layer ?? undefined, color: from.color ?? undefined }, "keep"));
+      }
       case "fillet": {
         const r = parseNumber(c.form.radius) ?? 0;
         if (Number.isNaN(r)) return setNote(t("edit_invalid"));
@@ -633,8 +844,8 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       }
     }
   };
-  const pick = async (p: P2, shift: boolean) => {
-    const max = REACH * canvas.current!.pixel();
+  const pick = async (p: P2, shift: boolean, max = REACH * canvas.current!.pixel()) => {
+    onStep({ kind: "pick", p, max, shift, form: c.form });
     if (c.tool === "select" && c.single && !shift) {
       const k = gripAt(p);
       if (k >= 0) {
@@ -657,8 +868,11 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     c.at = at;
     if (selecting()) return pick(at, shift);
     if (picks()) return object(at);
-    c.snap = c.modes.snap ? await editSnap(p.x, p.y, REACH * canvas.current!.pixel(), last(), c.visible).catch(() => null) : null;
+    c.snap = await snapAt(at, REACH * canvas.current!.pixel());
+    // istenen tür burada yoksa nokta alınmaz
+    if (c.once && !c.snap) return setNote(t("snapOnceNone", t(`snap_${c.once}`)));
     const q = c.snap ? ([c.snap.x, c.snap.y] as P2) : guided(at);
+    onStep({ kind: "point", p: q, z: c.useZ && c.snap ? c.snap.z : null, form: c.form });
     return step(q, null);
   };
   /** Seçimin işi; araç gerekiyorsa seçim ona verilir. */
@@ -683,22 +897,36 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
   };
   const clicks = useRef(Promise.resolve() as Promise<unknown>);
 
-  const enter = (s: string) => {
+  const enter = (s: string): unknown => {
     const from = last();
     if (!s) return finish();
-    const p = parseInput(s, from, c.points.length > 0 && (c.tool === "circle" || c.tool === "scale"));
+    const asks = c.tool === "offset" || c.tool === "fillet" || (c.tool === "regular" && !c.points.length);
+    const p = parseInput(s, from, asks || (c.points.length > 0 && (c.tool === "circle" || c.tool === "scale" || c.tool === "regular")));
     const angle = c.tool === "rotate" ? parseAngle(s) : NaN;
     showNote("");
-    if (c.points.length && !Number.isNaN(angle)) void apply(last()!, angle);
-    else if (p && "point" in p) place([p.point[0], p.point[1]], p.point[2]);
-    else if (p && from && c.points.length) {
+    if (asks && p && "number" in p && p.number >= 0) {
+      onStep({ kind: "text", text: s });
+      c.form = { ...c.form, [c.tool === "offset" ? "distance" : c.tool === "fillet" ? "radius" : "sides"]: formatExact(p.number) };
+      setForm(c.form);
+      return paint();
+    }
+    if (c.points.length && !Number.isNaN(angle)) {
+      onStep({ kind: "text", text: s });
+      return apply(last()!, angle);
+    }
+    if (picks() || selecting()) return setNote(t("editBadInput"));
+    if (p && "point" in p) return place([p.point[0], p.point[1]], p.point[2]);
+    if (p && from && (c.points.length || c.grip >= 0)) {
       const a = aim();
-      if (c.tool === "scale") void apply([c.points[0][0], c.points[0][1]], p.number);
-      else if (c.tool === "circle") place([from[0] + p.number, from[1]], null);
+      if (c.tool === "scale") {
+        onStep({ kind: "text", text: s });
+        return apply([c.points[0][0], c.points[0][1]], p.number);
+      }
+      if (c.tool === "circle" || c.tool === "regular") return place([from[0] + p.number, from[1]], null);
       // imlecin gösterdiği yönde uzunluk
-      else if (a && distance(from, a)) place([from[0] + ((a[0] - from[0]) * p.number) / distance(from, a), from[1] + ((a[1] - from[1]) * p.number) / distance(from, a)], null);
-      else return setNote(t("editBadInput"));
-    } else setNote(t("editBadInput"));
+      if (a && distance(from, a)) return place([from[0] + ((a[0] - from[0]) * p.number) / distance(from, a), from[1] + ((a[1] - from[1]) * p.number) / distance(from, a)], null);
+    }
+    setNote(t("editBadInput"));
   };
   const remove = () => {
     if (c.grip >= 0) {
@@ -707,17 +935,23 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       void act({ cmd: "vertex", id: c.ids[0], index, to: null }, "select");
     } else if (c.ids.length) void act({ cmd: "delete", ids: c.ids });
   };
-  /** Çizgi çizilirken C (K): kapat, A (Y): yay. */
+  /** İstemdeki seçenekler, iki dildeki harfleriyle. */
   const option = (letter: string) => {
-    if ((c.tool !== "line" && c.tool !== "polygon") || !c.points.length) return false;
-    if (/^[ck]$/i.test(letter)) close();
-    else if (/^[ay]$/i.test(letter)) {
-      c.curved = !c.curved;
-      paint();
-    } else return false;
+    const l = letter.toLowerCase();
+    const o = l.length === 1 && ask()?.options.find((o) => LETTERS[o.id as OptionId].includes(l));
+    if (!o) return false;
+    onStep({ kind: "option", text: letter });
+    if (o.id === "close") close();
+    else if (o.id === "undo") back();
+    else if (o.id === "arc") c.curved = !c.curved;
+    else if (c.tool === "mirror") setKeep((c.keep = !c.keep));
+    else c.copies = !c.copies;
+    paint();
     return true;
   };
   const undo = (cmd: "undo" | "redo") => {
+    // komut sürerken önce son girdi geri alınır
+    if (cmd === "undo" && back()) return;
     reset();
     void act({ cmd });
   };
@@ -737,24 +971,96 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
       paint();
       if (!done) return;
       // soldan sağa: içindekiler; sağdan sola: değenler de
+      const crossing = crossingOf((b.x - a.x) * Math.cos(turn) + (b.y - a.y) * Math.sin(turn));
       clicks.current = clicks.current.then(async () => {
-        const found = await editWindow([a.x, a.y], [b.x, b.y], crossingOf((b.x - a.x) * Math.cos(turn) + (b.y - a.y) * Math.sin(turn)), turn, c.visible);
-        await select(combined(found, shift));
+        onStep({ kind: "window", a: [a.x, a.y], b: [b.x, b.y], crossing, shift, turn });
+        await select(combined(await editWindow([a.x, a.y], [b.x, b.y], crossing, turn, c.visible), shift));
       });
     },
     finish: () => void (clicks.current = clicks.current.then(finish)),
     choose(next) {
       if (next === "area" && info?.area != null && ids.length) return report(info);
       choose(next);
+      // önce seçilen çizgi ötelenir
+      if (next === "offset" && c.ids.length === 1 && c.outline.length === 1) c.first = { id: c.ids[0], at: c.outline[0][0], shape: c.outline };
+      if (next === "paste") void editClipOutline().then((l) => {
+        c.clip = l;
+        if (!l.length) (choose("select"), setNote(t("clipEmpty")));
+        paint();
+      }, () => {});
+      paint();
     },
     act(what) {
-      if (what === "undo" || what === "redo") undo(what);
+      if (what === "undo" || what === "redo") clicks.current = clicks.current.then(() => undo(what));
       else if (what === "delete") remove();
       else if (what === "all") void editAll(c.visible).then(select, () => {});
       else void act({ cmd: what, ids: c.ids }, "select");
     },
-    enter,
+    enter: (s) => void (clicks.current = clicks.current.then(() => enter(s)).catch((e) => setNote(errorText(e)))),
     option,
+    back: () => void (clicks.current = clicks.current.then(back)),
+    cancel: () => void (clicks.current = clicks.current.then(cancel)),
+    busy: () => c.open && (c.tool !== "select" || c.grip >= 0),
+    wantsPoint: () => c.open && wants() === "point",
+    once(kind) {
+      c.once = kind;
+      paint();
+      void seek();
+    },
+    grip: () => (c.open ? gripAt(c.at) : -1),
+    atGrip(k, what) {
+      const [id, v] = [c.ids[0], c.single?.vertices ?? []];
+      if (!v[k]) return;
+      if (what === "move") {
+        c.grip = k;
+        return paint();
+      }
+      const next = v[k + 1] ?? (c.single?.closed ? v[0] : v[k - 1]);
+      if (what === "delete") void act({ cmd: "vertex", id, index: k, to: null }, "select");
+      else if (what === "add") void (next && act({ cmd: "insertVertex", id, x: (v[k][0] + next[0]) / 2, y: (v[k][1] + next[1]) / 2 }, "select"));
+      else void act({ cmd: "bend", id, index: v[k + 1] || c.single?.closed ? k : k - 1, arc: what === "arc" }, "select");
+    },
+    change: (r, keep) => void act({ ...r, ids: c.ids }, keep ? "keep" : "clear"),
+    kinds: () => c.info?.kinds ?? {},
+    hatch() {
+      if (!c.ids.length) return setNote(t("editSelectFirst"));
+      void Promise.all(c.ids.map(async (id) => ((await editInfo([id])).single?.closed ? (await editOutline([id]))[0] : null))).then((rings) => {
+        const shapes = rings.flatMap((points): Shape[] => (points && points.length > 2 ? [{ kind: "fill", points }] : []));
+        if (shapes.length) void act({ cmd: "add", shapes, layer: c.layer }, "keep");
+        else setNote(t("hatchOpen"));
+      }, (e) => setNote(errorText(e)));
+    },
+    list() {
+      const i = c.info;
+      if (!i?.count) return setNote(t("editSelectFirst"));
+      onLog([i.single ? titleOf(i.single, i.layer) : Object.entries(i.kinds).map(([k, n]) => `${t(`kind_${k}` as MessageKey)}: ${formatCount(n)}`).join(", "), `${t("editLayerOf")}: ${i.layer ?? t("editMixed")}`].join(" · "), "result");
+      report(i);
+      const d = settings().digits;
+      i.single?.vertices.slice(0, LISTED).forEach((v, k) => onLog(`${k + 1}: ${v.map((x) => formatNumber(x, d)).join("  ")}`, "result"));
+      if (i.single && i.single.vertices.length > LISTED) onLog(t("listMore", formatCount(i.single.vertices.length - LISTED)), "result");
+    },
+    clip(cut) {
+      const ids = c.ids;
+      if (!ids.length) return setNote(t("editSelectFirst"));
+      void editClip(ids).then((n) => {
+        onLog(t("clipCopied", formatCount(n)));
+        if (cut) return act({ cmd: "delete", ids });
+      }).catch((e) => setNote(errorText(e)));
+    },
+    settle: () => clicks.current.then(() => c.chain),
+    async play(s) {
+      if ("form" in s) setForm((c.form = s.form));
+      c.snap = null;
+      if (s.kind === "point") await step(s.p, s.z);
+      else if (s.kind === "text") await enter(s.text);
+      else if (s.kind === "option") option(s.text);
+      else if (s.kind === "object") await object(s.p, s.max);
+      else if (s.kind === "pick") await pick(s.p, s.shift, s.max);
+      else if (s.kind === "window") await select(combined(await editWindow(s.a, s.b, s.crossing, s.turn, c.visible), s.shift));
+      else if (s.kind === "finish") await finish();
+      else cancel();
+      await c.chain;
+    },
     selected: () => c.ids,
     select: (ids) => void select(ids),
     quick: doQuick,
@@ -775,41 +1081,25 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
     return () => void (live = false);
   }, [info, surface]);
 
-  const actions = useRef({ finish, undo, choose, remove, option, select, onModes });
-  actions.current = { finish, undo, choose, remove, option, select, onModes };
+  const then = (f: () => unknown) => void (clicks.current = clicks.current.then(f).catch((e) => setNote(errorText(e))));
+  const actions = useRef({ finish, back, cancel, option });
+  actions.current = { finish, back, cancel, option };
   useEffect(() => {
     if (!open) return;
     const down = (e: KeyboardEvent) => {
       const a = actions.current;
       const field = e.target instanceof HTMLElement && (/^(TEXTAREA|SELECT)$/.test(e.target.tagName) || (e.target instanceof HTMLInputElement && e.target.type !== "checkbox"));
-      if (/^F(3|8|9|10)$/.test(e.key)) {
-        e.preventDefault();
-        const m = c.modes;
-        a.onModes(e.key === "F3" ? { snap: !m.snap } : e.key === "F8" ? { ortho: !m.ortho } : e.key === "F9" ? { grid: !m.grid } : { polar: !m.polar });
-      } else if (e.key === "Escape") {
+      // öteki kısayollar `App.tsx`'tedir: tuş → komut
+      if (e.defaultPrevented) return;
+      if (e.key === "Escape") {
         if (field) (e.target as HTMLElement).blur();
-        if (c.points.length || c.first || c.grip >= 0) {
-          reset();
-          paint();
-        } else if (c.tool !== "select") a.choose("select");
-        else void a.select([]);
-      } else if (field) return;
-      else if (e.ctrlKey && e.key.toLowerCase() === "z") {
+        then(() => actions.current.cancel());
+      } else if (field || e.ctrlKey || e.altKey || e.metaKey) return;
+      else if ((e.key === "Enter" || e.key === " ") && !(e.target instanceof HTMLButtonElement)) {
         e.preventDefault();
-        a.undo(e.shiftKey ? "redo" : "undo");
-      } else if (e.ctrlKey && e.key.toLowerCase() === "y") {
-        e.preventDefault();
-        a.undo("redo");
-      } else if (e.ctrlKey && e.key.toLowerCase() === "a") {
-        e.preventDefault();
-        void editAll(c.visible).then(a.select, () => {});
-      } else if (e.ctrlKey || e.altKey || e.metaKey) return;
-      else if (e.key === "Enter" && !(e.target instanceof HTMLButtonElement)) a.finish();
-      else if (e.key === "Delete") a.remove();
-      else if (e.key === "Backspace" && c.points.length) {
-        c.points.pop();
-        paint();
-      } else if (e.key.length === 1 && a.option(e.key)) e.preventDefault();
+        then(() => actions.current.finish());
+      } else if (e.key === "Backspace") then(() => c.points.length > 0 && actions.current.back());
+      else if (e.key.length === 1 && a.option(e.key)) e.preventDefault();
       // yazılan karakter komut satırına düşer
       else if (/^[\p{L}\d@+\-.]$/u.test(e.key)) input.current?.focus();
     };
@@ -840,7 +1130,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
   const label = (areas: boolean) => {
     const [height, digits] = [parseNumber(form.height), parseNumber(form.digits)];
     if (!height || !(height > 0) || digits === null || !(digits >= 0 && digits <= 6)) return setNote(t("edit_invalid"));
-    void act({ cmd: "label", ids: c.ids, area: areas, height, digits: Math.round(digits), layer }, "keep");
+    void act({ cmd: "label", ids: c.ids, area: areas, height, digits: Math.round(digits), layer, linked: true }, "keep");
   };
 
   const closed = !!s?.closed;
@@ -851,7 +1141,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
   const selectionBar = (
     <div className="quick" role="toolbar" aria-label={t("editSelection")}>
       <strong>{title}{closed && ` · ${t("kindClosedShort")}`}</strong>
-      {QUICK[kindOf(info) || "other"].map((k) => <button key={k} onClick={() => doQuick(k)}>{quickTitle(k)}</button>)}
+      {QUICK[kindOf(info) || "other"].map((k) => <button key={k} data-command={quickId(k)} onClick={() => doQuick(k)}>{quickTitle(k)}</button>)}
     </div>
   );
   const drawing = DRAWS.includes(tool);
@@ -874,6 +1164,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
           )}
           {tool === "text" && field("text", t("editText"), () => true)}
           {tool === "offset" && field("distance", t("editDistance"), positive)}
+          {tool === "regular" && field("sides", t("editSides"), (s) => (parseNumber(s) ?? 0) >= 3)}
           {tool === "fillet" && field("radius", t("editRadius"), (s) => (parseNumber(s) ?? 0) >= 0)}
           {tool === "mirror" && check(t("editKeep"), keep, setKeep)}
           {(drawing || MEASURES.includes(tool)) && check(t("editSnapZ"), useZ, setUseZ, t("editSnapZTitle"))}
@@ -930,8 +1221,9 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
             <summary>{t("propEdit")}</summary>
             <form onSubmit={(e) => (e.preventDefault(), apply1())}>
               {s?.text != null && (
-                <label className="field">{t("editText")}<input value={props.text ?? s.text} onChange={(e) => setProps({ ...props, text: e.target.value })} /></label>
+                <label className="field">{t("editText")}<input disabled={s.linked} title={s.linked ? t("linkedHint") : undefined} value={props.text ?? s.text} onChange={(e) => setProps({ ...props, text: e.target.value })} /></label>
               )}
+              {s?.linked && <div className="tools"><button type="button" onClick={() => setProp({ text: s.text ?? "", unlink: true })}>{t("unlink")}</button></div>}
               <div className="pair">
                 {s?.height != null && (
                   <label className="field">{t("editHeight")}<input value={props.height ?? formatExact(s.height)} onChange={(e) => setProps({ ...props, height: e.target.value })} /></label>
@@ -950,14 +1242,14 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, onModes, 
                   {field("digits", t("editDigits"))}
                 </div>
                 <div className="tools">
-                  <button onClick={() => label(false)}>{t("editLabelLengths")}</button>
-                  <button disabled={info.area === null} onClick={() => label(true)}>{t("editLabelArea")}</button>
+                  <button data-command="editLabelLengths" onClick={() => label(false)}>{t("editLabelLengths")}</button>
+                  <button data-command="quickArea" disabled={info.area === null} onClick={() => label(true)}>{t("editLabelArea")}</button>
                 </div>
               </>
             )}
             <div className="tools">
-              <button onClick={() => void act({ cmd: "explode", ids }, "select")}>{t("editExplode")}</button>
-              <button disabled={ids.length < 2} onClick={() => void act({ cmd: "join", ids }, "select")}>{t("editJoin")}</button>
+              <button data-command="editExplode" onClick={() => void act({ cmd: "explode", ids }, "select")}>{t("editExplode")}</button>
+              <button data-command="editJoin" disabled={ids.length < 2} onClick={() => void act({ cmd: "join", ids }, "select")}>{t("editJoin")}</button>
             </div>
           </details>
         </>

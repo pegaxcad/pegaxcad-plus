@@ -27,6 +27,10 @@ export interface CanvasHandle {
   zoomBox(b: Box, fill?: number): void;
   /** İki köşesi tıklanacak pencereyle yakınlaştırma; ikinci kez çağrılınca bırakılır. */
   zoomWindow(): void;
+  /** Sol sürükleme çizimi kaydırır; Esc, sağ tık ya da yeniden çağırmak bitirir. */
+  pan(): void;
+  still(): boolean;
+  zooming(): boolean;
   /** Ekranı 1/`n` ölçeğine getirir; ortası yerinde kalır. */
   zoomScale(n: number): void;
   /** Önceki (−1) ya da sonraki (1) görünüm. */
@@ -61,6 +65,8 @@ const HISTORY = 20;
 const GLIDE = 120;
 /** Bu kadar süre ara verilmeden süren kaydırma ve yakınlaştırma, geçmişte tek görünümdür; ms. */
 const SAME_MOVE = 500;
+/** Bundan kısa sağ tık, ayarı açıksa Enter'dır; ms. */
+const QUICK_RIGHT = 200;
 /** İmleç kolu ve ortasındaki seçim kutusu, piksel. */
 const [ARM, PICK_BOX] = [40, 6];
 export const PANES = 4;
@@ -104,8 +110,10 @@ interface Props {
   onClick(p: { x: number; y: number }, shift: boolean): void;
   /** Sürüklenen seçim penceresi; `turn`: görünümün dönüklüğü. */
   onWindow(a: { x: number; y: number }, b: { x: number; y: number }, done: boolean, shift: boolean, turn: number): void;
-  /** Sağ tık. */
-  onFinish(): void;
+  /** Sağ tık bırakıldı; `quick`: kısa basış. Yer, pencere pikseli. */
+  onMenu(p: { x: number; y: number }, shift: boolean, quick: boolean): void;
+  /** hesap sonucu güncel değil: soluk çizilir */
+  outdated: boolean;
 }
 
 /** Pencerelerin yeri: iki yan yana, üçte solda büyük, dörtte ikişerli. */
@@ -129,6 +137,8 @@ export function Canvas(props: Props) {
   const decor = useRef<HTMLCanvasElement>(null);
   const cursor = useRef<SVGSVGElement>(null);
   const badge = useRef<HTMLSpanElement>(null);
+  /** sağ tuşa basıldığı an */
+  const right = useRef(-Infinity);
   const press = useRef<{ x: number; y: number; moved: boolean; pane: number } | null>(null);
   const [failed, setFailed] = useState(false);
   const chosen = useSettings();
@@ -152,6 +162,8 @@ export function Canvas(props: Props) {
     detail: Array.from({ length: PANES }, () => ({ box: null as Box | null, ready: false, asked: 0 })),
     /** pencereyle yakınlaştırmanın köşeleri, piksel */
     zoom: null as { a: readonly [number, number] | null; b: readonly [number, number]; pane: number } | null,
+    /** sol sürükleme çizimi kaydırır (Kaydır komutu) */
+    pan: false,
     want: "any" as Want,
     sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch],
   });
@@ -165,7 +177,7 @@ export function Canvas(props: Props) {
   const paint = (): Paint => {
     const { panes, locked } = c.props;
     return {
-      ...c.size, locked, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
+      ...c.size, locked, outdated: c.props.outdated, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
       panes: panes.slice(0, PANES).map((p, i) => ({ view: c.views[i], visible: p.visible, show: p.show, images: [], detail: c.detail[i].ready && !!c.detail[i].box && inside(c.views[i], c.detail[i].box!) && needsDetail(c.props.drawing, c.views[i]) })),
     };
   };
@@ -210,7 +222,7 @@ export function Canvas(props: Props) {
       p.panes.forEach((q, i) => (q.images = [...ground(i, q.view), ...(c.texts?.under(p, i) ?? [])]));
       c.renderer?.draw(p);
       if (drawn) drawDecor(decor.current!, p, { letter: t("northLetter"), turn: c.props.northTurn });
-      c.texts?.draw(p);
+      c.texts?.draw({ ...p, outdated: false });
       c.overlayTexts?.draw({ ...p, locked: [], panes: p.panes.map((q) => ({ ...q, visible: [] })) });
       c.props.onView(c.views[act()]);
       if (!running) p.panes.forEach((_, i) => void fetchDetail(i));
@@ -301,9 +313,19 @@ export function Canvas(props: Props) {
     zoomBox: (b, fill) => jump(act(), fit(target(act()), b, fill)),
     zoomWindow() {
       c.zoom = c.zoom ? null : { a: null, b: [0, 0], pane: act() };
+      c.pan = false;
       point();
       resketch();
     },
+    pan() {
+      c.pan = !c.pan;
+      c.zoom = null;
+      point();
+      resketch();
+    },
+    /** Süren görünüm işini bırakır; yoksa yanlış. */
+    still: () => idle(),
+    zooming: () => !!c.zoom,
     zoomScale: (n) => jump(act(), { ...target(act()), scale: scaleOf(n, pxmm()) }),
     step(by) {
       const i = act();
@@ -367,7 +389,7 @@ export function Canvas(props: Props) {
     const percent = settings().cursor;
     const arm = percent ? (Math.max(c.size.width, c.size.height) * percent) / 100 : ARM;
     const from = want === "any" ? PICK_BOX / 2 : 0;
-    svg.dataset.want = want;
+    svg.dataset.want = c.pan ? "pan" : want;
     svg.querySelector("path")!.setAttribute("d", want === "object" ? "" : `M${-arm} 0H${-from}M${from} 0H${arm}M0 ${-arm}V${-from}M0 ${from}V${arm}`);
     (svg.querySelector("rect") as SVGRectElement).style.display = want === "point" ? "none" : "";
   };
@@ -516,8 +538,16 @@ export function Canvas(props: Props) {
     };
   }, [map?.url, props.convert]);
 
-  useEffect(redraw, [panes, active, locked, grid, northTurn, chosen]);
+  useEffect(redraw, [panes, active, locked, grid, northTurn, chosen, props.outdated]);
 
+  const idle = () => {
+    if (!c.zoom && !c.pan) return false;
+    c.zoom = null;
+    c.pan = false;
+    point();
+    resketch();
+    return true;
+  };
   /** Olayın tuvaldeki yeri ve penceresi. */
   const spot = (e: { clientX: number; clientY: number }) => {
     const r = host.current!.getBoundingClientRect();
@@ -540,10 +570,8 @@ export function Canvas(props: Props) {
       go(i, zoomTo(target(i), x, y, target(i).scale * factor), { glide: notch, at: [x, y] });
     };
     const key = (e: KeyboardEvent) => {
-      if (e.key !== "Escape" || !c.zoom) return;
-      c.zoom = null;
-      point();
-      resketch();
+      // süren çizim komutu Escape'i görmez
+      if (e.key === "Escape" && idle()) e.preventDefault();
     };
     el.addEventListener("wheel", wheel, { passive: false });
     addEventListener("keydown", key);
@@ -580,6 +608,7 @@ export function Canvas(props: Props) {
         press.current = e.button === 0 ? { x: e.clientX, y: e.clientY, moved: false, pane: i } : null;
         if (i !== c.props.active && !c.zoom) c.props.onActive(i);
         c.over = i;
+        if (e.button === 2) right.current = e.timeStamp;
         if (e.button === 1) {
           if (e.timeStamp - lastMiddle.current < 400) zoomAll();
           lastMiddle.current = e.timeStamp;
@@ -604,10 +633,10 @@ export function Canvas(props: Props) {
           resketch();
         }
         // tıklamanın el titremesi çizimi kaydırmaz
-        if (p?.moved && c.props.selecting && !c.zoom) {
+        if (p?.moved && c.props.selecting && !c.zoom && !c.pan) {
           const r = e.currentTarget.getBoundingClientRect();
           c.props.onWindow(toWorld(v, p.x - r.left, p.y - r.top), toWorld(v, x, y), false, e.shiftKey, v.turn);
-        } else if (dragging && (!p || (p.moved && !c.zoom))) {
+        } else if (dragging && e.buttons !== 2 && (!p || (p.moved && !c.zoom))) {
           // kaydıran basış çift tıklamaya sayılmaz
           if (e.movementX || e.movementY) lastMiddle.current = -Infinity;
           go(pane, pan(target(pane), e.movementX, e.movementY), { glide: false });
@@ -617,9 +646,15 @@ export function Canvas(props: Props) {
       onPointerUp={(e) => {
         const p = press.current;
         press.current = null;
+        if (e.button === 2 && right.current > -Infinity) {
+          const quick = e.timeStamp - right.current < QUICK_RIGHT;
+          right.current = -Infinity;
+          return void (idle() || c.props.onMenu({ x: e.clientX, y: e.clientY }, e.shiftKey, quick));
+        }
         if (!p || e.button !== 0 || !c.props.drawing) return;
         const { x, y } = spot(e);
         if (c.zoom) return corner(x, y);
+        if (c.pan) return;
         const v = c.views[p.pane];
         const at = toWorld(v, x, y);
         const r = e.currentTarget.getBoundingClientRect();
@@ -628,13 +663,8 @@ export function Canvas(props: Props) {
       }}
       onPointerCancel={() => void (press.current = null)}
       onContextMenu={(e) => {
+        // menü, tuş bırakılınca açılır (`onPointerUp`)
         e.preventDefault();
-        if (c.zoom) {
-          c.zoom = null;
-          point();
-          return resketch();
-        }
-        c.props.onFinish();
       }}
       onPointerLeave={() => {
         cursor.current!.style.visibility = "hidden";

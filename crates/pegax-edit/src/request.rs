@@ -1,15 +1,20 @@
 //! Arayüzün istekleri: JSON'dan gelir, JSON döner. Masaüstü kabuğu ve arayüz testi aynı yoldan geçer.
 
+use crate::link::{Bind, Link, Shows};
 use crate::prims::{self, dist, El, Prim, P2, P3};
 use crate::shown::Hidden;
 use crate::track::{polyline3, Track};
-use crate::{finite, ops, Editor, Fault, LayerStyle};
+use crate::{finite, ops, Done, Editor, Fault, LayerStyle, SnapKind};
 use pegax_geom::math::{atan2, hypot, to_degrees};
 use pegax_geom::Affine;
 use pegax_model::{Entity, Kind};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Mutex;
+
+/// Kopyalanan nesneler ve sol alt köşeleri. Sekmeler arasında ortaktır.
+static CLIP: Mutex<(Vec<Entity>, P2)> = Mutex::new((vec![], [0.0; 2]));
 
 /// Çizilecek nesne.
 #[derive(Clone, Debug, Deserialize)]
@@ -84,6 +89,9 @@ pub enum Request {
         max: f64,
         from: Option<P2>,
         visible: Vec<bool>,
+        /// tek seferlik yakalama: yalnız bu tür
+        #[serde(default)]
+        only: Option<SnapKind>,
     },
     /// seçimin çizgileri: vurgu ve taşıma önizlemesi
     Outline {
@@ -180,6 +188,9 @@ pub enum Request {
         height: Option<f64>,
         z: Option<f64>,
         text: Option<String>,
+        /// bağlı etiketin bağını koparıp değiştirir
+        #[serde(default)]
+        unlink: bool,
     },
     /// kenar uzunluklarını ya da alanı yazar
     Label {
@@ -188,6 +199,68 @@ pub enum Request {
         height: f64,
         digits: usize,
         layer: Option<String>,
+        /// yazı, nesne değiştikçe yenilenir
+        #[serde(default)]
+        linked: bool,
+    },
+    /// satır × sütun; `d`: sütunun ve satırın adımı
+    Array {
+        ids: Vec<u32>,
+        rows: usize,
+        columns: usize,
+        d: P2,
+    },
+    /// köşeden sonraki kenarı yay (çeyrek daire) ya da düz çizgi yapar
+    Bend {
+        id: u32,
+        index: usize,
+        arc: bool,
+    },
+    /// seçimle aynı türde ve katmanda olanlar
+    Similar {
+        ids: Vec<u32>,
+        visible: Vec<bool>,
+    },
+    /// verilenlerden bu türde olanlar
+    Narrow {
+        ids: Vec<u32>,
+        kind: String,
+    },
+    /// türü, katmanı ve rengi verilene uyanlar; verilmeyen aranmaz
+    Query {
+        kind: Option<String>,
+        layer: Option<String>,
+        color: Option<i32>,
+        visible: Vec<bool>,
+    },
+    /// panoya kopyalar
+    Clip {
+        ids: Vec<u32>,
+    },
+    /// panodakilerin çizgileri, yapıştırılacak noktaya göre
+    ClipOutline,
+    /// panodakileri sol alt köşeleri `at`'a gelecek biçimde ekler
+    Paste {
+        at: P2,
+    },
+    RenameLayer {
+        name: String,
+        to: String,
+    },
+    /// katmanın nesnelerini ötekine taşır; katman boş kalır
+    MergeLayer {
+        name: String,
+        to: String,
+    },
+    History,
+    /// geçmişteki bir hale döner
+    Goto {
+        revision: u64,
+    },
+    /// `from`'dan sonraki adımları tek adım yapar
+    Merge {
+        from: u64,
+        done: Done,
     },
     /// katman ekler ya da verilen özelliklerini değiştirir
     Layer {
@@ -271,6 +344,10 @@ struct State<'a> {
     added: Vec<u32>,
     /// değiştirilemeyip atlanan nesne sayısı
     skipped: usize,
+    /// bağı kopan etiket sayısı
+    broken: usize,
+    /// yaşayan bağlı etiket sayısı
+    linked: usize,
 }
 
 /// Vurgulanacak nesnelerin en çok çizilecek noktası.
@@ -280,12 +357,15 @@ impl Editor {
     pub fn call(&mut self, r: Request) -> Result<Value, Fault> {
         use Request::*;
         let mut skipped = 0;
+        let done = described(&r);
+        let before = self.next;
+        self.broken = 0;
         let added = match r {
             State => vec![],
             Pick { x, y, max, visible } => return Ok(json!(self.pick([x, y], max, &visible))),
             Window { a, b, turn, crossing, visible } => return Ok(json!(self.window_turned(a, b, turn, crossing, &visible))),
             All { visible } => return Ok(json!(self.window([f64::NEG_INFINITY; 2], [f64::INFINITY; 2], false, &visible))),
-            Snap { x, y, max, from, visible } => return Ok(json!(self.snap([x, y], max, from, &visible))),
+            Snap { x, y, max, from, visible, only } => return Ok(json!(self.snap_to([x, y], max, from, &visible, only))),
             Outline { ids } => return Ok(json!(self.outline(&ids))),
             Info { ids } => return Ok(self.info(&ids)),
             Points => return Ok(json!(self.points())),
@@ -318,7 +398,7 @@ impl Editor {
             Delete { ids } => {
                 let mut ids = self.group(&ids);
                 skipped = self.unlocked(&mut ids)?;
-                self.commit(ids, &[])?
+                self.commit_bound(ids, &[], &[], Bind::Remove)?
             }
             Move { ids, d, copy } => self.turned(&ids, &Affine::translate(d[0], d[1]), copy, &mut skipped)?,
             Rotate { ids, c, deg, copy } => self.turned(&ids, &about(c, Affine::rotate(deg)), copy, &mut skipped)?,
@@ -353,12 +433,12 @@ impl Editor {
                 self.ensure_boxes();
                 let b = self.boxes[id as usize];
                 let others = self.others(id, &b, &visible);
-                self.commit(vec![id], &ops::trim(&e, [x, y], &others)?)?
+                self.replace(vec![id], &ops::trim(&e, [x, y], &others)?)?
             }
             Extend { id, x, y, visible } => {
                 let e = self.entity(id)?;
                 let others = self.others(id, &[f64::NEG_INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::INFINITY], &visible);
-                self.commit(vec![id], &[ops::extend(&e, [x, y], &others)?])?
+                self.replace(vec![id], &[ops::extend(&e, [x, y], &others)?])?
             }
             Fillet { a, pa, b, pb, r } => {
                 finite(&[r])?;
@@ -367,10 +447,10 @@ impl Editor {
                 }
                 let x = self.entity(a)?;
                 if a == b {
-                    self.commit(vec![a], &[ops::fillet_all(&x, r)?])?
+                    self.replace(vec![a], &[ops::fillet_all(&x, r)?])?
                 } else {
                     let y = self.entity(b)?;
-                    self.commit(vec![a, b], &ops::fillet(&x, pa, &y, pb, r)?)?
+                    self.replace(vec![a, b], &ops::fillet(&x, pa, &y, pb, r)?)?
                 }
             }
             Explode { ids } => {
@@ -407,7 +487,7 @@ impl Editor {
             }
             Split { id, x, y } => {
                 let e = self.entity(id)?;
-                self.commit(vec![id], &ops::split(&e, [x, y])?)?
+                self.replace(vec![id], &ops::split(&e, [x, y])?)?
             }
             Vertex { id, index, to } => {
                 if let Some(p) = to {
@@ -416,13 +496,15 @@ impl Editor {
                 self.edit(&[id], |e| vertex(e, index, to))?
             }
             InsertVertex { id, x, y } => self.edit(&[id], |e| insert_vertex(e, [x, y]))?,
-            Props { mut ids, layer, color, height, z, text } => {
+            Props { mut ids, layer, color, height, z, text, unlink } => {
                 skipped = self.unlocked(&mut ids)?;
                 finite(&[height.unwrap_or(1.0), z.unwrap_or(0.0)])?;
                 if height.is_some_and(|h| h <= 0.0) {
                     return Err(Fault::Invalid);
                 }
-                self.edit(&ids, |e| {
+                // eski nesnenin bağı geri konur: geri alınca yazı yeniden bağlıdır
+                let cut: Vec<_> = ids.iter().filter(|_| unlink).filter_map(|i| Some((*i, self.links.remove(i)?))).collect();
+                let done = self.edit(&ids, |e| {
                     let before = e.clone();
                     let is_text = matches!(e.kind, Kind::Text | Kind::Attrib | Kind::MText);
                     if let Some(l) = &layer {
@@ -440,19 +522,29 @@ impl Editor {
                     if let Some(z) = z {
                         set_z(e, z);
                     }
-                    *e != before
-                })?
+                    *e != before || unlink
+                });
+                self.links.extend(cut);
+                done?
             }
-            Label { ids, area, height, digits, layer } => {
+            Label { ids, area, height, digits, layer, linked } => {
                 if height.is_nan() || height <= 0.0 {
                     return Err(Fault::Invalid);
                 }
-                let mut out = vec![];
+                let (mut out, mut links) = (vec![], vec![]);
                 for id in &ids {
                     let mut e = self.entity(*id)?;
                     if crate::flatten(&mut e) {
                         if let Some(t) = Track::of(&e) {
+                            let n = out.len();
                             labels(&t, area, height, digits.min(6), &mut out);
+                            let shows = |k| if area { Shows::Area } else { Shows::Length(k) };
+                            links.extend((0..out.len() - n).map(|k| Link {
+                                source: *id,
+                                shows: shows(k),
+                                digits: digits.min(6),
+                                at: None,
+                            }));
                         }
                     }
                 }
@@ -460,7 +552,132 @@ impl Editor {
                 if out.is_empty() {
                     return Err(Fault::Unsupported);
                 }
-                self.commit(vec![], &out)?
+                let made = self.commit(vec![], &out)?;
+                if linked {
+                    self.links.extend(made.iter().copied().zip(links));
+                }
+                made
+            }
+            Array { ids, rows, columns, d } => {
+                finite(&d)?;
+                let ids = self.group(&ids);
+                if ids.is_empty() {
+                    return Err(Fault::Nothing);
+                }
+                if rows * columns < 2 || rows.saturating_mul(columns).saturating_mul(ids.len()) > ARRAY {
+                    return Err(Fault::Invalid);
+                }
+                let from = self.revision();
+                let mut made = vec![];
+                for k in 1..rows * columns {
+                    let t = Affine::translate(d[0] * (k % columns) as f64, d[1] * (k / columns) as f64);
+                    let r = self.transform(&ids, &t, true);
+                    if r.is_err() && k > 1 {
+                        self.go_to(from);
+                    }
+                    let (a, n) = r?;
+                    skipped = n;
+                    made.extend(a);
+                }
+                self.merge(from, Done::default());
+                made
+            }
+            Bend { id, index, arc } => self.edit(&[id], |e| bend(e, index, arc))?,
+            Similar { ids, visible } => {
+                let t = &self.doc.entities;
+                let of = |i: u32| (t.get(i as usize).kind(), t.get(i as usize).layer());
+                let like: std::collections::HashSet<_> = ids.iter().filter(|i| self.alive(**i)).map(|i| of(*i)).collect();
+                return Ok(json!(self.on_layers(&visible).into_iter().filter(|i| like.contains(&of(*i))).collect::<Vec<_>>()));
+            }
+            Narrow { ids, kind } => {
+                let on = |i: &u32| self.alive(*i) && format!("{:?}", self.doc.entities.get(*i as usize).kind()) == kind;
+                return Ok(json!(ids.into_iter().filter(on).collect::<Vec<_>>()));
+            }
+            Query { kind, layer, color, visible } => {
+                let on = |i: &u32| {
+                    let e = self.doc.entities.get(*i as usize);
+                    kind.as_ref().is_none_or(|k| format!("{:?}", e.kind()) == *k)
+                        && layer.as_ref().is_none_or(|l| self.doc.name(e.layer()).unwrap_or("0").to_uppercase() == l.to_uppercase())
+                        && color.is_none_or(|c| e.color() == c)
+                };
+                return Ok(json!(self.on_layers(&visible).into_iter().filter(on).collect::<Vec<_>>()));
+            }
+            Clip { ids } => {
+                self.ensure_boxes();
+                let ids = self.group(&ids);
+                if ids.is_empty() {
+                    return Err(Fault::Nothing);
+                }
+                let corner = ids
+                    .iter()
+                    .map(|i| self.boxes[*i as usize])
+                    .filter(|b| b[0] <= b[2])
+                    .fold([f64::INFINITY; 2], |c, b| [c[0].min(b[0]), c[1].min(b[1])]);
+                let list = ids.iter().map(|i| self.entity(*i)).collect::<Result<Vec<_>, _>>()?;
+                let n = list.len();
+                *CLIP.lock().unwrap_or_else(|e| e.into_inner()) = (list, if corner[0].is_finite() { corner } else { [0.0; 2] });
+                return Ok(json!(n));
+            }
+            ClipOutline => {
+                let (list, at) = CLIP.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let mut d = pegax_model::Document::default();
+                list.iter().for_each(|e| {
+                    d.push(e);
+                });
+                let ids: Vec<u32> = (0..list.len() as u32).collect();
+                let mut lines = Editor::new(d).0.outline(&ids);
+                lines.iter_mut().flatten().for_each(|p| *p = [p[0] - at[0], p[1] - at[1]]);
+                return Ok(json!(lines));
+            }
+            Paste { at } => {
+                finite(&at)?;
+                let (mut list, from) = CLIP.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                let n = list.len();
+                let t = Affine::translate(at[0] - from[0], at[1] - from[1]);
+                // başka çizimin bloğu burada yoktur
+                let known = |e: &Entity| {
+                    e.kind != Kind::Insert || e.s.first().and_then(|s| s.as_deref()).is_some_and(|s| self.doc.block(s).is_some())
+                };
+                list.retain(|e| known(e) && e.tag.is_none());
+                list.retain_mut(|e| crate::transform(e, &t));
+                skipped = n - list.len();
+                self.commit(vec![], &list)?
+            }
+            RenameLayer { name, to } => {
+                self.rename_layer(&name, &to)?;
+                vec![]
+            }
+            MergeLayer { name, to } => {
+                let there = |n: &str| self.doc.layers.iter().any(|l| l.name == n);
+                if name == to || !there(&name) || !there(&to) {
+                    return Err(Fault::Invalid);
+                }
+                let on = |i: &u32| {
+                    self.alive(*i)
+                        && self
+                            .doc
+                            .name(self.doc.entities.get(*i as usize).layer())
+                            .is_some_and(|n| n.to_uppercase() == name.to_uppercase())
+                };
+                let ids: Vec<u32> = (0..self.doc.entities.len() as u32).filter(on).collect();
+                self.edit(&ids, |e| {
+                    e.layer = Some(to.clone());
+                    true
+                })?
+            }
+            History => {
+                let (steps, at) = self.history();
+                return Ok(json!({"steps": steps, "at": at, "first": if self.restored { self.steps[0].id } else { 0 }}));
+            }
+            Goto { revision } => {
+                if !self.go_to(revision) {
+                    return Err(Fault::Nothing);
+                }
+                vec![]
+            }
+            Merge { from, done } => {
+                self.merge(from, done);
+                vec![]
             }
             Layer { name, style } => {
                 self.set_layer(&name, &style)?;
@@ -497,6 +714,12 @@ impl Editor {
                 vec![]
             }
         };
+        if let Some(mut d) = done.filter(|_| self.next != before) {
+            if matches!(&d.cmd[..], "add" | "label" | "array" | "paste") {
+                d.count = added.len();
+            }
+            self.describe(d);
+        }
         Ok(self.state(added, skipped))
     }
 
@@ -523,6 +746,8 @@ impl Editor {
                 .collect(),
             added,
             skipped,
+            broken: self.broken,
+            linked: self.links().len(),
         })
     }
 
@@ -660,6 +885,7 @@ impl Editor {
             single["title_at"] = json!(name.as_ref().map(|n| n.1));
             single["title_id"] = json!(name.as_ref().map(|n| n.2));
             single["title"] = json!(name.map(|n| n.0));
+            single["linked"] = json!(ids.iter().any(|i| self.links.contains_key(i)));
         }
         json!({
             "count": list.len(),
@@ -671,6 +897,38 @@ impl Editor {
             "single": single,
         })
     }
+}
+
+/// Dizide en çok nesne.
+const ARRAY: usize = 200_000;
+
+/// İsteğin geçmişteki adı ve özeti; çizimi değiştirmeyen isteklerin yoktur.
+fn described(r: &Request) -> Option<Done> {
+    use Request::*;
+    let (cmd, count, value) = match r {
+        Add { shapes, .. } => ("add", shapes.len(), None),
+        Delete { ids } => ("delete", ids.len(), None),
+        Move { ids, d, copy } => (if *copy { "copy" } else { "move" }, ids.len(), Some(hypot(d[0], d[1]))),
+        Rotate { ids, deg, .. } => ("rotate", ids.len(), Some(*deg)),
+        Scale { ids, k, .. } => ("scale", ids.len(), Some(*k)),
+        Mirror { ids, .. } => ("mirror", ids.len(), None),
+        Offset { distance, .. } => ("offset", 1, Some(distance.abs())),
+        Trim { .. } => ("trim", 1, None),
+        Extend { .. } => ("extend", 1, None),
+        Fillet { r, .. } => ("fillet", 1, Some(*r)),
+        Explode { ids } => ("explode", ids.len(), None),
+        Join { ids } => ("join", ids.len(), None),
+        Split { .. } => ("split", 1, None),
+        Vertex { .. } | InsertVertex { .. } | Bend { .. } => ("vertex", 1, None),
+        Props { ids, .. } => ("props", ids.len(), None),
+        Label { .. } => ("label", 1, None),
+        Array { .. } => ("array", 1, None),
+        Paste { .. } => ("paste", 1, None),
+        Arrange { .. } | ArrangeAll { .. } => ("arrange", 1, None),
+        Layer { .. } | RenameLayer { .. } | MergeLayer { .. } => ("layer", 1, None),
+        _ => return None,
+    };
+    Some(Done { cmd: cmd.into(), count, value, name: None })
 }
 
 fn about(c: P2, t: Affine) -> Affine {
@@ -908,6 +1166,24 @@ pub fn move_vertices(e: &mut Entity, from: P2, to: P2, tol: f64) -> bool {
     hits.into_iter().fold(false, |done, (k, p)| vertex(e, k, Some([to[0], to[1], p[2]])) || done)
 }
 
+/// Köşeden sonraki kenarın kabarıklığı: çeyrek daire ya da düz.
+fn bend(e: &mut Entity, k: usize, arc: bool) -> bool {
+    if e.kind == Kind::Line && arc && k == 0 && e.f[2] == e.f[5] {
+        let f = &e.f;
+        *e = e.like(Kind::LwPolyline, vec![f[2], f[0], f[1], pegax_geom::math::tan(std::f64::consts::PI / 8.0), f[3], f[4], 0.0], vec![0]);
+        return true;
+    }
+    if !crate::flatten(e) || e.kind != Kind::LwPolyline {
+        return false;
+    }
+    let n = (e.f.len() - 1) / 3;
+    if k >= if e.i[0] & 1 != 0 { n } else { n - 1 } {
+        return false;
+    }
+    let was = std::mem::replace(&mut e.f[1 + 3 * k + 2], if arc { pegax_geom::math::tan(std::f64::consts::PI / 8.0) } else { 0.0 });
+    was != e.f[1 + 3 * k + 2]
+}
+
 fn insert_vertex(e: &mut Entity, p: P2) -> bool {
     if !crate::flatten(e) || !matches!(e.kind, Kind::LwPolyline | Kind::Polyline | Kind::Line) {
         return false;
@@ -971,7 +1247,7 @@ fn single(e: &Entity) -> Value {
 }
 
 /// Kenarın ortasına, okunur yönde, dışında kalacak biçimde uzunluğu; alanda ağırlık merkezine alanı.
-fn labels(t: &Track, area: bool, height: f64, digits: usize, out: &mut Vec<Entity>) {
+pub(crate) fn labels(t: &Track, area: bool, height: f64, digits: usize, out: &mut Vec<Entity>) {
     if area {
         if !t.closed {
             return;

@@ -10,14 +10,14 @@ use std::collections::BinaryHeap;
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(u32);
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum GraphError {
     /// Hesaplanan düğüme dışarıdan değer atanamaz.
     NotAnInput,
     /// Girdi düğümünün bağımlılığı olmaz.
     NotComputed,
-    /// Bağlantı döngü oluştururdu.
-    Cycle,
+    /// Bağlantı döngü oluştururdu; döngünün zinciri, ilk ve son düğümü aynı ([`Graph::path`] adlarıyla yazar).
+    Cycle(Vec<NodeId>),
 }
 
 impl std::fmt::Display for GraphError {
@@ -25,7 +25,7 @@ impl std::fmt::Display for GraphError {
         f.write_str(match self {
             GraphError::NotAnInput => "düğüm girdi değil",
             GraphError::NotComputed => "düğüm hesaplanan türde değil",
-            GraphError::Cycle => "bağımlılık döngüsü",
+            GraphError::Cycle(_) => "bağımlılık döngüsü",
         })
     }
 }
@@ -34,6 +34,9 @@ impl std::error::Error for GraphError {}
 type Compute<V> = Box<dyn Fn(&[&V]) -> V + Send>;
 
 struct Node<V> {
+    name: &'static str,
+    /// kaç kez hesaplandığı
+    runs: u32,
     value: V,
     compute: Option<Compute<V>>,
     deps: Vec<NodeId>,
@@ -61,7 +64,7 @@ impl<V: PartialEq> Graph<V> {
     }
 
     pub fn input(&mut self, value: V) -> NodeId {
-        self.push(Node { value, compute: None, deps: vec![], users: vec![], level: 0, dirty: false })
+        self.push(Node { name: "", runs: 0, value, compute: None, deps: vec![], users: vec![], level: 0, dirty: false })
     }
 
     /// Hesaplanan düğüm; değeri hemen hesaplanır. `f`, bağımlılıkların değerlerini `deps` sırasıyla alır.
@@ -69,7 +72,16 @@ impl<V: PartialEq> Graph<V> {
         self.update();
         let value = f(&deps.iter().map(|d| self.get(*d)).collect::<Vec<_>>());
         let level = self.level_for(deps);
-        let id = self.push(Node { value, compute: Some(Box::new(f)), deps: deps.to_vec(), users: vec![], level, dirty: false });
+        let id = self.push(Node {
+            name: "",
+            runs: 1,
+            value,
+            compute: Some(Box::new(f)),
+            deps: deps.to_vec(),
+            users: vec![],
+            level,
+            dirty: false,
+        });
         for d in deps {
             self.at_mut(*d).users.push(id);
         }
@@ -102,16 +114,24 @@ impl<V: PartialEq> Graph<V> {
             return Err(GraphError::NotComputed);
         }
         // id'den aşağı inilerek yeni bağımlılıklardan birine ulaşılıyorsa döngü olur
-        let mut seen = vec![false; self.nodes.len()];
+        let mut from: Vec<Option<NodeId>> = vec![None; self.nodes.len()];
+        from[id.0 as usize] = Some(id);
         let mut stack = vec![id];
         while let Some(n) = stack.pop() {
-            if std::mem::replace(&mut seen[n.0 as usize], true) {
-                continue;
+            for u in &self.nodes[n.0 as usize].users {
+                if from[u.0 as usize].is_none() {
+                    from[u.0 as usize] = Some(n);
+                    stack.push(*u);
+                }
             }
-            stack.extend(&self.nodes[n.0 as usize].users);
         }
-        if deps.iter().any(|d| seen[d.0 as usize]) {
-            return Err(GraphError::Cycle);
+        if let Some(d) = deps.iter().find(|d| from[d.0 as usize].is_some()) {
+            let mut chain = vec![id, *d];
+            while let Some(n) = from[chain[chain.len() - 1].0 as usize].filter(|_| chain[chain.len() - 1] != id) {
+                chain.push(n);
+            }
+            chain.reverse();
+            return Err(GraphError::Cycle(chain));
         }
         for d in std::mem::take(&mut self.at_mut(id).deps) {
             self.at_mut(d).users.retain(|u| *u != id);
@@ -127,16 +147,28 @@ impl<V: PartialEq> Graph<V> {
 
     /// Etkilenen zinciri hesaplar; değeri gerçekten değişen düğümleri (girdiler dahil) döndürür — ekran yalnız bunları yeniler.
     pub fn update(&mut self) -> Vec<NodeId> {
+        self.update_while(|| true).expect("durdurulmayan hesap")
+    }
+    /// [`update`](Self::update); `go` yanlış dönünce sıradaki düğümden önce durur. O zaman `None`: kalan düğümler ve o ana dek
+    /// değişenler sıradaki hesaba kalır, hiçbir sonuç yitmez.
+    pub fn update_while(&mut self, go: impl Fn() -> bool) -> Option<Vec<NodeId>> {
         let mut changed = std::mem::take(&mut self.changed_inputs);
         changed.sort();
         changed.dedup();
         let mut heap: BinaryHeap<_> = self.dirty.drain(..).map(|d| Reverse((self.nodes[d.0 as usize].level, d))).collect();
-        while let Some(Reverse((_, id))) = heap.pop() {
+        while let Some(Reverse((level, id))) = heap.pop() {
+            if !go() {
+                heap.push(Reverse((level, id)));
+                self.dirty.extend(heap.into_iter().map(|h| h.0 .1));
+                self.changed_inputs = changed;
+                return None;
+            }
             let n = &self.nodes[id.0 as usize];
             let args: Vec<&V> = n.deps.iter().map(|d| self.get(*d)).collect();
             let v = n.compute.as_ref().expect("yalnız hesaplanan düğümler işaretlenir")(&args);
             let n = self.at_mut(id);
             n.dirty = false;
+            n.runs += 1;
             if n.value == v {
                 continue; // sonuç aynı: zincir burada kesilir
             }
@@ -145,7 +177,24 @@ impl<V: PartialEq> Graph<V> {
             self.mark_users(id);
             heap.extend(self.dirty.drain(..).map(|d| Reverse((self.nodes[d.0 as usize].level, d))));
         }
-        changed
+        changed.sort();
+        changed.dedup();
+        Some(changed)
+    }
+
+    /// Düğümün zincir iletisinde ve sayaçta görünen adı.
+    pub fn name(&mut self, id: NodeId, name: &'static str) {
+        self.at_mut(id).name = name;
+    }
+    /// "a → b → a"; adsız düğüm sırasıyla yazılır.
+    pub fn path(&self, chain: &[NodeId]) -> String {
+        let of =
+            |d: &NodeId| Some(self.nodes[d.0 as usize].name).filter(|n| !n.is_empty()).map_or_else(|| format!("#{}", d.0), str::to_owned);
+        chain.iter().map(of).collect::<Vec<_>>().join(" → ")
+    }
+    /// Düğümün kaç kez hesaplandığı.
+    pub fn runs(&self, id: NodeId) -> u32 {
+        self.nodes[id.0 as usize].runs
     }
 
     fn push(&mut self, n: Node<V>) -> NodeId {
@@ -242,8 +291,14 @@ mod tests {
         let (a, b) = (g.input(1), g.input(100));
         let x = g.computed(&[a], |v| v[0] + 1);
         let y = g.computed(&[x], |v| v[0] + 1);
-        assert_eq!(g.rewire(x, &[y]), Err(GraphError::Cycle));
-        assert_eq!(g.rewire(x, &[x]), Err(GraphError::Cycle));
+        let z = g.computed(&[y, b], |v| v[0] + v[1]);
+        g.name(x, "x");
+        g.name(y, "y");
+        // zincir, değişecek düğümden başlayıp ona döner
+        let Err(GraphError::Cycle(chain)) = g.rewire(x, &[b, z]) else { panic!() };
+        assert_eq!((chain.clone(), g.path(&chain)), (vec![x, y, z, x], "x → y → #4 → x".into()));
+        assert_eq!(g.rewire(x, &[x]), Err(GraphError::Cycle(vec![x, x])));
+        assert_eq!(g.update(), vec![], "reddedilen bağlantı hiçbir şeyi değiştirmez");
         assert_eq!(g.rewire(a, &[b]), Err(GraphError::NotComputed));
         assert_eq!(g.set(x, 1), Err(GraphError::NotAnInput));
         g.rewire(x, &[b]).unwrap();
@@ -251,5 +306,23 @@ mod tests {
         assert_eq!(*g.get(y), 102);
         g.set(a, 50).unwrap();
         assert_eq!(g.update(), vec![a]);
+    }
+
+    /// Yarıda kesilen hesap kaldığı yerden sürer; değişenlerin hiçbiri bildirimden düşmez.
+    #[test]
+    fn stopped_update_resumes() {
+        let c = Arc::new(AtomicU32::new(0));
+        let mut g = Graph::new();
+        let a = g.input(1);
+        let x = g.computed(&[a], counted(&c, |v| v[0] + 1));
+        let y = g.computed(&[x], counted(&c, |v| v[0] + 1));
+        let z = g.computed(&[y], counted(&c, |v| v[0] + 1));
+        c.store(0, Relaxed);
+        g.set(a, 10).unwrap();
+        assert_eq!(g.update_while(|| c.load(Relaxed) < 1), None);
+        assert_eq!((c.load(Relaxed), *g.get(x), *g.get(z)), (1, 11, 4));
+        assert_eq!(g.update_while(|| false), None);
+        assert_eq!(g.update(), vec![a, x, y, z]);
+        assert_eq!((c.load(Relaxed), *g.get(z), g.runs(x), g.runs(z)), (3, 13, 2, 2));
     }
 }
