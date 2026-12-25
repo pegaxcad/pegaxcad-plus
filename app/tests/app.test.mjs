@@ -811,7 +811,8 @@ try {
 
   // farklı kaydet: önerilen ad asıl dosyadan ayrı; sonuç, kayıp nesne ve hata iletileri
   const saveAs = async (path) => {
-    await page.evaluate((p) => (window.kayitYolu = p), path);
+    // biçime sığmayan katman adları kayıttan önce sorulur
+    await page.evaluate((p) => ((window.kayitYolu = p), (window.cevap = "Kaydet")), path);
     await choose("Çizimi farklı kaydet…");
   };
   await saveAs(null); // vazgeçildi: hata iletisi olduğu gibi kalır
@@ -1131,7 +1132,8 @@ try {
     await shot("kurtarildi");
     // kurtarılan çalışma sürer, aynı kopya güncellenir
     await page.getByRole("button", { name: "Tümünü aç" }).click();
-    await until((c) => c.length === 1 && Object.values(c[0].layers).every((v) => v), "süren çalışma");
+    // dosyadaki donuk katman topluca açılınca çözülmez
+    await until((c) => c.length === 1 && Object.entries(c[0].layers).every(([n, v]) => v || n === "Layer_Freeze"), "süren çalışma");
     // aynı dosya yeniden açılınca, az önce bırakılan kendi çalışması önerilmez
     await answer({ cevap: "Kaydetmeden devam et", sonraki: "C:\\x\\genel.pegax" });
     const asked = await page.evaluate(() => window.soruldu);
@@ -1156,7 +1158,7 @@ try {
     await doubleClick();
     await page.getByRole("status").getByText(/^Çalışma henüz projeye kaydedilmedi/).waitFor();
     assert.ok(await mark.isVisible());
-    assert.equal(await page.locator("aside li input:not(:checked)").count(), 0);
+    assert.equal(await page.locator("aside li input:not(:checked)").count(), await page.locator("aside li .frozen").count());
     // sorulup bırakılınca, pencere kapanmadan kopya silinir
     await answer({ cevap: "Kaydetmeden devam et" });
     await page.evaluate(() => window.dinleyen({ event: "tauri://close-requested", id: 1 }));

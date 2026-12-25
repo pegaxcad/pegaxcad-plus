@@ -330,12 +330,12 @@ async function commandTests() {
       await run("Kısayollar…");
       await page.getByLabel("Komut ya da tuş ara").fill("Makro: Beş adım");
       await page.getByLabel("Tuş: Makro: Beş adım", { exact: true }).click();
-      await page.keyboard.press("F4");
+      await page.keyboard.press("Shift+F7");
       await frames(page, 3);
       await clean();
       same(await shape(), before, "geri alınan çizim");
       const { revision } = await edit({ cmd: "state" });
-      await page.keyboard.press("F4");
+      await page.keyboard.press("Shift+F7");
       for (let k = 0; k < 60 && (await edit({ cmd: "history" })).steps.at(-1)?.cmd !== "macro"; k++) await page.waitForTimeout(50);
       const played = await shape();
       const h = await edit({ cmd: "history" });
@@ -344,7 +344,7 @@ async function commandTests() {
       await page.keyboard.press("Control+z");
       await page.waitForTimeout(200);
       same(await shape(), before, "tek geri alma");
-      return { value: `F4'e bağlandı; türler, katmanlar ve bütün köşeler elle yapılanla bit bit aynı; geçmişte tek adım (${h.steps.at(-1).name}), tek Ctrl+Z hepsini geri aldı`, note: `başlangıç numarası ${revision}` };
+      return { value: `Shift+F7'ye bağlandı; türler, katmanlar ve bütün köşeler elle yapılanla bit bit aynı; geçmişte tek adım (${h.steps.at(-1).name}), tek Ctrl+Z hepsini geri aldı`, note: `başlangıç numarası ${revision}` };
     });
 
     const bad = [];
@@ -555,7 +555,7 @@ async function commandTests() {
       const t = await m.locator("button .name").allInnerTexts();
       await page.keyboard.press("Escape");
       await page.locator(".page").getByRole("button", { name: "Çizime dön" }).first().click();
-      same(t, ["Geçerli yap", "Yalıt", "Yeniden adlandır", "Birleştir"], "katman");
+      same(t, ["Geçerli yap", "Yalıt", "Yeniden adlandır", "Birleştir", "Ötekileri soldur", "Yalıtmayı bitir"], "katman");
       return { value: `beş menü tabloyla birebir; seçimde üstte ${b.names.slice(0, 6).join(", ")}`, note: "seçim menüsünün altında ayrıca “Öteki komutlar” öbeği var; tutamaçta “yaya çevir” denendi" };
     });
 

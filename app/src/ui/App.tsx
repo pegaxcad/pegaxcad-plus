@@ -1440,8 +1440,8 @@ export function App() {
         {drawing && tool === "layers" && <LayersView key={`l${opened}`} all={layers} file={fileName(path || project)} seen={visible} onVisible={setVisible} modules={modules} onModule={(k, v) => changeModule(k)(v)} odd={odd} start={layerView.current}
           onState={(what, name) => (what === "save" ? saveSetup(name) : void applySetup(name).catch((x) => setMessage({ kind: "error", title: t("layerStates"), text: errorText(x) })))} onStandard={conform} onSelect={(ids) => (setTool("edit"), found(ids))}
           current={layer} onCurrent={setLayer} selected={editPanel.current?.selected() ?? []} run={runEdit} revision={edit.revision} onClose={close} onMessage={setMessage} onMenu={(x, y, name) => setMenu({ x, y, title: name, items: [
-            ...layerCommands(name).map((c, i) => ({ ...c, title: t((["layerCurrentShort", "layerRenameShort", "editJoin"] as const)[i]) })), null,
-            { ...as("layerIsolate", "menuIsolate"), run: () => void isolate(false, name) }, { ...as("layerIsolateFade", "menuFade"), run: () => void isolate(true, name) }, as("layerIsolateEnd", "menuIsolateEnd"),
+            ...layerCommands(name).map((c, i) => ({ ...c, title: t((["layerCurrentShort", "layerRenameShort", "editJoin"] as const)[i]) })).toSpliced(1, 0, { ...as("layerIsolate", "menuIsolate"), run: () => void isolate(false, name) }), null,
+            { ...as("layerIsolateFade", "menuFade"), run: () => void isolate(true, name) }, as("layerIsolateEnd", "menuIsolateEnd"),
           ] })} />}
         {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={() => openSurvey("points")}
           onDrawn={async (at) => {

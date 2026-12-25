@@ -98,6 +98,10 @@ export function HiddenDialog({ names, onDone }: { names: readonly string[]; onDo
   );
 }
 
+/** Hazır paketlerin adı ve açıklaması çevrilir; projede dosyadaki adıyla durur. */
+const READY: Record<string, MessageKey> = { "KGM (yol)": "stdKgm", "TKGM (kadastro)": "stdTkgm", "İller Bankası (altyapı)": "stdIller" };
+const READY_NOTE = "Düzenlenebilir başlangıç; kurumun resmî katman listesi değildir.";
+const packName = (s: Standard) => (READY[s.name] ? t(READY[s.name]) : s.name);
 interface Package { group: "ready" | TemplateGroup; standard: Standard }
 type Act = (f: () => Promise<Message | null>) => void;
 /** Standardın seçimi, denetimin sonucu ve paketler. */
@@ -128,10 +132,10 @@ export function StandardBox({ standard, report, busy, act, onChange, onFix, onSh
       <h3>{t("standard")}</h3>
       <select aria-label={t("stdPackage")} value={standard ? (at < 0 ? "own" : String(at)) : ""} onChange={(e) => e.target.value !== "own" && onChange(e.target.value === "" ? undefined : list[Number(e.target.value)].standard)}>
         <option value="">{t("stdNone")}</option>
-        {standard && at < 0 && <option value="own">{t("stdOwn", standard.name)}</option>}
-        {(["ready", "company", "client"] as const).map((g) => list.some((p) => p.group === g) && <optgroup key={g} label={t(`stdGroup_${g}`)}>{list.map((p, i) => p.group === g && <option key={i} value={i}>{p.standard.name}</option>)}</optgroup>)}
+        {standard && at < 0 && <option value="own">{t("stdOwn", packName(standard))}</option>}
+        {(["ready", "company", "client"] as const).map((g) => list.some((p) => p.group === g) && <optgroup key={g} label={t(`stdGroup_${g}`)}>{list.map((p, i) => p.group === g && <option key={i} value={i}>{packName(p.standard)}</option>)}</optgroup>)}
       </select>
-      {standard?.description && <p className="muted">{standard.description}</p>}
+      {standard?.description && <p className="muted">{standard.description === READY_NOTE ? t("stdReadyNote") : standard.description}</p>}
       {report && (
         <div role="status" data-odd={bad}>
           <p className={bad ? "bad" : "good"}>{bad ? t("stdOdd", formatCount(report.layers.length), formatCount(report.own + report.kind)) : t("stdFine")}</p>

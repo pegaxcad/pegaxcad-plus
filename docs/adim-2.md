@@ -12,7 +12,7 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 | T2.06 | Hesaplı giriş | geçti | `12.5*2+0.3` → 25.300000000 m |
 | T2.07 | Tekrar | geçti | Enter ve Boşluk yineler; yarıçap 7.5 varsayılan gelir |
 | T2.08 | Geçmiş | geçti | F2 ile 35 → 226 piksel; satıra tıklanınca komut yeniden başlar |
-| T2.09 | Makro | geçti | beş adım F4'e bağlandı; sonuç elle yapılanla bit bit aynı, geçmişte tek adım |
+| T2.09 | Makro | geçti | beş adım Shift+F7'ye bağlandı; sonuç elle yapılanla bit bit aynı, geçmişte tek adım |
 | T2.10 | Kısayollar | **kaldı** | 47 kısayol doğru; 6'sının komutu henüz yok (aşağıda) |
 | T2.11 | Kısayol çakışması | geçti | uyarı çıkar, onaysız atanmaz |
 | T2.12 | Esc | geçti | 3 parça kalır, yarım parça gider |
