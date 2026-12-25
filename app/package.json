@@ -22,6 +22,7 @@
     "test:adim5": "node tests/adim5.mjs",
     "test:adim6": "node tests/adim6.mjs",
     "test:adim7": "node tests/adim7.mjs",
+    "test:adim8": "node tests/adim8.mjs",
     "test:milyon": "node tests/adim1-milyon.mjs"
   },
   "dependencies": {

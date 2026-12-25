@@ -1,6 +1,6 @@
 import { useState, type ReactNode, type Ref } from "react";
 import { formatCount, parseNumber, t, type MessageKey } from "../i18n";
-import { SNAP_KINDS, type Angles, type FenceMode, type SnapKind } from "./api";
+import { SNAP_KINDS, type Angles, type BatchState, type FenceMode, type SnapKind } from "./api";
 import type { Command } from "./commands";
 import { PICKS, type Fence, type Modes } from "./EditPanel";
 import { FENCE_MODES } from "./fence";
@@ -60,6 +60,12 @@ interface Props {
   odd: number | null;
   onOdd(): void;
   onSetting(k: SettingName): void;
+  /** arka plandaki çıktı */
+  batch: BatchState | null;
+  onStop(): void;
+  /** diskte değişen referans sayısı */
+  changedRefs: number;
+  onRefs(): void;
   /** imleç koordinatı */
   place: ReactNode;
   /** koordinat sistemi */
@@ -67,7 +73,7 @@ interface Props {
 }
 
 /** Durum çubuğu, soldan sağa: kipler, imleç, seçim ve çit kipi, geçerli katman, ölçek, sistem, birimler. */
-export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, odd, onOdd, onSetting, place, children }: Props) {
+export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, odd, onOdd, onSetting, batch, onStop, changedRefs, onRefs, place, children }: Props) {
   const s = useSettings();
   const mode = (k: "snap" | "ortho" | "polar" | "grid" | "track") => {
     const c = command(k);
@@ -84,6 +90,8 @@ export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, sc
         {fence ? <Choice label={t("fenceMode")} value={fence} list={FENCE_MODES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={onFence} />
           : <Choice label={t("fenceMode")} value={modes.fence} list={FENCES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={(fence) => onModes({ fence })} />}
         <button className="current" title={t("ribbonLayer")} onClick={onLayer}>{layer}</button>
+        {batch?.running && <span className="batch" role="status"><progress max={batch.total} value={batch.done} aria-label={t("batchTitle")} /> {t("batchDone", formatCount(batch.done), formatCount(batch.total))} <button data-command="printStop" onClick={onStop}>{t("batchStop")}</button></span>}
+        {changedRefs > 0 && <button className="refschanged" title={t("refChangedTitle")} onClick={onRefs}>{t("refChanged", formatCount(changedRefs))}</button>}
         {!!odd && <button className="oddcount" title={t("standardShow")} onClick={onOdd}>{t("stdCount", formatCount(odd))}</button>}
         <form title={t("scaleTitle")} onSubmit={(e) => {
           e.preventDefault();

@@ -6,10 +6,10 @@ const SHORT: Record<string, string> = {
   editSegment: "l", editLine: "pl", editCircle: "c", editArc: "a", editRect: "rec", editRegular: "pol", editHatch: "h", editPoint: "po", editText: "t dt", editMtext: "mt", editDim: "dim", editLeader: "mld", editInsert: "i", editDefine: "b", editPolygon: "pg",
   editDelete: "e", editMove: "m", editCopy: "co cp", editOffset: "o", editTrim: "tr", editExtend: "ex", editMirror: "mi", editRotate: "ro", editScale: "sc", editArray: "ar", editFillet: "f", editExplode: "x", editJoin: "j", editBreak: "br", editSpline: "spl", editEllipse: "el", editCloud: "revcloud", editXline: "xl", editRay: "ray", editStretch: "s", editAlign: "al", editChamfer: "cha", editPline: "pe",
   editMeasure: "di", editArea: "aa", editList: "li", editIdentify: "id", editMatch: "ma",
-  layers: "la", pan: "p", zoomWindow: "z", zoomAll: "ze", editUndo: "u", selectQuery: "fi", groupMake: "g",
+  layers: "la", pan: "p", zoomWindow: "z", zoomAll: "ze", editUndo: "u", selectQuery: "fi", refs: "xr", refAttach: "xa", print: "plot", printAll: "publish", sheetNew: "layout", groupMake: "g",
 };
 const KEYS: Record<string, string> = {
-  new: "Ctrl+N", open: "Ctrl+O", projectSave: "Ctrl+S", projectSaveAs: "Ctrl+Alt+S", save: "Ctrl+Shift+S", tabNext: "Ctrl+Tab", tabPrevious: "Ctrl+Shift+Tab", tabClose: "Ctrl+W",
+  new: "Ctrl+N", open: "Ctrl+O", projectSave: "Ctrl+S", projectSaveAs: "Ctrl+Alt+S", save: "Ctrl+Shift+S", print: "Ctrl+P", tabNext: "Ctrl+Tab", tabPrevious: "Ctrl+Shift+Tab", tabClose: "Ctrl+W",
   editUndo: "Ctrl+Z", editRedo: "Ctrl+Y", selectBack: "Ctrl+Shift+Z", clipCopy: "Ctrl+C", clipCut: "Ctrl+X", editPaste: "Ctrl+V", selectAll: "Ctrl+A", editDelete: "Del", search: "Ctrl+K",
   commandHistory: "F2", modeSnap: "F3", layerIsolateEnd: "F4", layerIsolate: "Shift+F4", veilEnd: "F6", modeMesh: "F7", modeOrtho: "F8", modeGrid: "F9", modePolar: "F10", modeTrack: "F11", modeTip: "F12",
   "panel:side": "Ctrl+1", zoomAll: "Home", zoomPrevious: "Alt+←", zoomNext: "Alt+→",

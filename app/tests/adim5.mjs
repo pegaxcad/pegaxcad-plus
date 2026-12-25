@@ -120,7 +120,7 @@ async function layers() {
       need(Math.min(...ink2) < 60 && Math.max(...ink2) > 100, `yalnız biri kapanmalı: ${ink2}`);
       await box.check(); await o.run("Tek pencere"); await page.waitForTimeout(100);
       // pafta
-      await page.locator('.sheets button[aria-label="Yeni pafta"], .sheets button', { hasText: "+" }).last().click();
+      await o.run("Pafta");
       const plot = page.getByRole("complementary", { name: "Pafta" }).first(); await plot.waitFor();
       await plot.getByLabel("Paftanın kendi katmanları").first().check();
       await plot.getByRole("group", { name: "Paftanın kendi katmanları" }).getByLabel("HAT", { exact: true }).uncheck();

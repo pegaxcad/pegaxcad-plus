@@ -38,9 +38,14 @@ jobs:
       - run: ./diff-test.sh
 
   arayuz:
-    name: Arayüz testi
+    name: Arayüz testi (${{ matrix.bolum }})
     runs-on: ubuntu-24.04
     timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # süre sınırına sığsın diye koşut parçalar; her test tam bir parçadadır
+      matrix: { bolum: [ekranlar, cizim, veri] }
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
       - run: rustup toolchain install stable --profile minimal && rustup default stable
@@ -55,57 +60,78 @@ jobs:
       # indirme ara sıra takılıyor: süre sınırı ve yeniden deneme
       - run: for k in 1 2 3; do timeout -k 10 150 npx playwright install --with-deps chromium && exit 0; done; exit 1
         working-directory: app
-      - run: mkdir -p /tmp/ekran && echo EKRAN=/tmp/ekran >> "$GITHUB_ENV"
+      - id: hazir
+        run: mkdir -p /tmp/ekran && echo EKRAN=/tmp/ekran >> "$GITHUB_ENV"
       - run: npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:3b
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:saha
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:yol
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:altyapi
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:sablon
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:sekme
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:sayfa
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:adim1
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: npm run test:adim2
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
-      - run: npm run test:adim3
+      - run: DOSYA=sample_AC1032.dwg KATMAN=0 npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
-        env: { MILYON: 1 }
+      - run: DOSYA=BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ KATMAN=N_DETAY npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: DOSYA=sentetik.xml KATMAN=Proje npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: CIZICI=otomatik AYRINTI=1 npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: MILYON=1 npm run test:adim3
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
+        working-directory: app
       - run: npm run test:adim4
-        working-directory: app
-      - run: npm run test:adim5
-        working-directory: app
-      - run: npm run test:adim6
-        working-directory: app
-      - run: npm run test:adim7
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
         working-directory: app
       - run: npm run test:milyon
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
         working-directory: app
-      - run: npm test
+      - run: npm run test:adim5
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
         working-directory: app
-        env: { DOSYA: sample_AC1032.dwg, KATMAN: "0" }
-      - run: npm test
+      - run: npm run test:adim6
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
         working-directory: app
-        env: { DOSYA: BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ, KATMAN: N_DETAY }
-      - run: npm test
+      - run: npm run test:adim7
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
         working-directory: app
-        env: { DOSYA: sentetik.xml, KATMAN: Proje }
-      - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
-      - run: npm test
+      - run: npm run test:adim8
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
         working-directory: app
-        env: { CIZICI: otomatik, AYRINTI: 1 }
       # düşen testin ekran görüntüsü
       - uses: actions/upload-artifact@v4
         if: failure()
-        with: { name: arayuz-ekranlari, path: /tmp/ekran, if-no-files-found: ignore }
+        with: { name: "arayuz-ekranlari-${{ matrix.bolum }}", path: /tmp/ekran, if-no-files-found: ignore }
 
   windows:
     name: Windows kurulum paketi (.msi)

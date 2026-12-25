@@ -27,7 +27,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[] };
 /** `live`: canlı küme, çizim değiştikçe yenilenir */
 export interface SavedQuery { name: string; text: string; live: boolean; /** nokta grubu: üyelerin çizimdeki rengi */ color?: string }
 export interface SavedFence { name: string; fence: FenceShape; mode: FenceMode }
@@ -678,7 +678,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file"];
+const CODES = ["exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file", "ref_none", "ref_picture", "ref_system", "ref_pairs", "plot_busy", "plot_pixels", "plot_small"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {
@@ -789,6 +789,7 @@ export type NoteJob =
   | { op: "leader"; points: P2[]; text: string; block: string | null; style: string; height: number | null; layer: string }
   | { op: "leg"; id: number; to: P2; remove?: number }
   | { op: "symbol"; sign: Sign; points: P2[]; angle?: number; height: number; style: string; layer: string }
+  | { op: "paper"; ids: number[]; mm?: number; on: boolean } | { op: "scale"; to: number }
   | { op: "table"; p: P2; cells: string[][]; height: number; data?: TableData; uses?: number[]; layer: string }
   | { op: "line"; p: P2; height: number; rot: number; text: string; align: P2; style: string | null; layer: string }
   | { op: "para"; p: P2; text: string; height: number; width: number; rot?: number; attach: number; spacing?: number; columns?: P2 | null; style: string | null; layer: string; id?: number }
@@ -819,7 +820,7 @@ export interface DimStyle {
 export type LabelTarget = "area" | "edges" | "point" | "line";
 export interface LabelStyle { name: string; target: LabelTarget; form: string; digits: number; height: number; /** boşsa kaynağınki */ layer: string; textStyle: string | null; d: P2 }
 /** `pegax_edit::Tables`; `auto`: yeni nesne kendiliğinden etiketlenir */
-export interface Tables { texts: TextStyle[]; dims: DimStyle[]; labels: LabelStyle[]; auto: { style: string; layer: string }[] }
+export interface Tables { texts: TextStyle[]; dims: DimStyle[]; labels: LabelStyle[]; auto: { style: string; layer: string }[]; /** çizimin ölçeği, 1:N; yoksa 1000 */ scale?: number }
 export const NO_TABLES: Tables = { texts: [], dims: [], labels: [], auto: [] };
 /** `pegax_edit::Note` */
 export interface Note {
@@ -1031,6 +1032,8 @@ export const editSeriesOf = (id: number) => edit<{ spec: ArraySpec; ids: number[
 export const editAudit = (ids: number[], visible: readonly boolean[], tol: number) => edit<{ zero: number[]; twins: [number, number][]; overlaps: number[][]; vertices: [number, number][] }>({ cmd: "audit", ids, visible, tol });
 export const editInfo = (ids: number[]) => edit<Info>({ cmd: "info", ids });
 /** Nesnelerin ekran geometrisi: seçim ve vurgu. */
+/** Referans çizimler tek çizimde; katman adları `numara|ad`. */
+export const referencesView = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("references"));
 export const editGlow = async (ids: number[]): Promise<Drawing> => decode(await invoke<ArrayBuffer>("glow", { ids }));
 /** Kutudaki nesnelerin kutuya göre kesin geometrisi; çok nesne varsa null. */
 export const editDetail = async (area: [number, number, number, number]): Promise<Drawing | null> => {
@@ -1050,3 +1053,49 @@ export const editAround = (x: number, y: number) => edit<number | null>({ cmd: "
 export const editPoints = () => edit<[string, number][]>({ cmd: "points" });
 /** Eklenenler ya da (`redraw`) bütün çizim. */
 export const editView = async (redraw: boolean): Promise<Drawing> => decode(await invoke<ArrayBuffer>("edit_view", { redraw }));
+
+/** `pegax_project::refs::Attached` */
+export interface Attached {
+  id: number; path: string; /** proje klasörüne göre; kaydederken yazılır */ relative?: string; absolute: boolean;
+  /** başka projeye referans verilince onunla gitmez */ overlay: boolean;
+  visible: boolean; /** yoksa dosyada yazan */ crs?: number; /** PDF sayfası, 0'dan */ page: number;
+  /** dosyanın koordinatından çizime: x = [0]a + [1]b + [2], y = [3]a + [4]b + [5] */ place?: number[];
+  clip?: P2[]; inverse: boolean; hidden?: string[]; alpha: number;
+}
+export type RefState = "loaded" | "missing" | "failed" | "changed";
+export interface RefRow {
+  id: number; state: RefState; error: string; from: number | null; lost: number; file: string | null; /** beklenen doğruluk, m */ accuracy: number | null; method: "projection" | "helmert7" | "shift3" | null;
+  layers?: { name: string; color: number; count: number }[]; count?: number; box?: [number, number, number, number] | null; size?: P2; pages?: number; /** sol üst, sağ üst, sol alt */ corners?: [P2, P2, P2] | null;
+}
+export interface RefFit { place: number[]; crs: number; residuals: P2[]; /** fazla nokta yoksa yok */ s0: number | null; scale: P2; turn: number; suspect: number | null }
+type RefsJob =
+  | { do: "set"; list: readonly Attached[]; crs: number; shifts: readonly number[]; base: string | null; reload: readonly number[] }
+  | { do: "check" } | { do: "picture"; id: number } | { do: "bind"; id: number } | { do: "fit"; id: number; pairs: readonly (readonly [P2, P2])[]; affine: boolean };
+export const refsJob = <T>(job: RefsJob) => task<T>("refs", { job });
+const REFERENCES = ["dwg", "dxf", "ncz", PROJECT, "tif", "tiff", "png", "jpg", "jpeg", "pdf"];
+export const pickReference = (title: string) => open({ title, multiple: false, filters: [{ name: t("refFiles"), extensions: REFERENCES }] });
+
+export type Tone = "color" | "black" | "gray";
+/** Çizgi tablosunun satırı; ilk uyan geçerlidir. */
+export interface Pen { color: string; layer: string; /** mm */ width?: number; ink: string }
+/** `pegax_plot::layout` */
+export interface SheetSetup { name: string; paper: Paper; landscape: boolean; tone: Tone; lineWidth: number; pens: Pen[]; frame: boolean }
+export interface SheetPort {
+  name: string; /** kâğıttaki köşeleri, mm, sol alttan */ frame: P2[]; view: { kind: "plan" } | { kind: "profile"; from: number; to: number };
+  center: P2; scale: number; /** derece */ rot: number; locked: boolean; hidden: string[]; grid: boolean; border: boolean; pointLabels: boolean; terrain: boolean;
+}
+export interface SheetText { p: P2; text: string; /** mm */ h: number; rot: number }
+export interface Sheet { name: string; number?: string; setup: SheetSetup; ports: SheetPort[]; texts?: SheetText[]; tile?: { bounds: number[]; neighbors: string[] }; contents: boolean }
+export interface SheetSet { list: readonly Sheet[]; settings: PlotSettings; words: Record<string, string>; crs: number; shifts: readonly number[] }
+export const SHEET_FORMATS = ["pdf", "png", "tiff", "svg"] as const;
+export type SheetFormat = (typeof SHEET_FORMATS)[number];
+export interface BatchState { running: boolean; total: number; done: number; now: string; files: string[]; errors: { name: string; code: string; detail: string }[]; cancelled: boolean }
+type SheetsJob =
+  | { do: "show"; set: SheetSet; index: number; dpi: number }
+  | { do: "write"; set: SheetSet; which: readonly number[]; format: SheetFormat; path: string; dpi: number; apart: boolean }
+  | { do: "status" } | { do: "cancel" }
+  | { do: "tiles"; area: readonly number[]; scale: number; setup: SheetSetup; crs: number; shifts: readonly number[] }
+  | { do: "along"; scale: number; setup: SheetSetup; name: string; words: Record<string, string> }
+  | { do: "take"; path: string };
+export const sheetsJob = <T>(job: SheetsJob) => task<T>("sheets", { job });
+export const pickProject = (title: string) => open({ title, multiple: false, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });

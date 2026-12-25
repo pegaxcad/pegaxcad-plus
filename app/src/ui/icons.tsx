@@ -68,6 +68,8 @@ const PATHS = {
   junction: "M12 3v18M3 12h18M9 9a3 3 0 1 0 6 6",
   survey: "M12 9L6 21M12 9l6 12M12 9v12M9 4h6v5H9z",
   parcel: "M4 7l9-3 7 6-3 10H6zM13 4l-2 16",
+  print: "M7 9V4h10v5M7 17H4v-7h16v7h-3M7 14h10v6H7z",
+  link: "M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1",
   sheet: "M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7",
   template: "M3 17l5-8h8l5 8M3 20h18M8 9V6h8v3",
   import: "M12 3v12M7 10l5 5 5-5M4 20h16",

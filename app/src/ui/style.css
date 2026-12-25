@@ -1031,3 +1031,53 @@ footer .oddcount { color: var(--accent); }
 .systempick .picker { top: calc(100% + 6px); bottom: auto; left: 0; right: auto; }
 .systempick > span:first-child { min-width: 52px; }
 .page .shiftset select { min-width: 0; max-width: 100%; }
+/* referans yöneticisi */
+.reflist, .sheetlist { margin: 0 0 8px; padding: 0; list-style: none; max-height: 220px; overflow-y: auto; }
+.reflist li { display: flex; align-items: center; gap: 6px; padding: 2px 4px; border-left: 2px solid transparent; }
+.reflist li[aria-current], .sheetlist li[aria-current] { background: var(--picked); border-left-color: var(--accent); }
+.reflist .eye { display: grid; padding: 3px; border-color: transparent; background: none; }
+.reflist .eye[aria-pressed="false"] { color: var(--faint); }
+.reflist .name { flex: 1; min-width: 0; overflow: hidden; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.reflist small { flex: none; color: var(--muted); }
+.reflist li[data-state="changed"] small { color: var(--accent); }
+.reflist :is(li[data-state="missing"], li[data-state="failed"]) small { color: var(--bad); }
+.refsystem { position: relative; display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 6px 0; }
+.refsystem .crs { margin-left: 0; }
+.refsystem .picker { top: calc(100% + 6px); bottom: auto; right: 0; left: auto; }
+.refs .cell { width: 88px; font-family: var(--mono); }
+.refschanged { color: var(--accent); }
+.batch { display: inline-flex; align-items: center; gap: 6px; }
+.batch progress { width: 80px; accent-color: var(--accent); }
+/* pafta: kâğıt, çizimin yerindedir */
+.paperview { position: absolute; inset: 0; z-index: 3; overflow: hidden; background: var(--canvas); outline: 0; touch-action: none; }
+.paperview[data-mode="port"], .paperview[data-mode="ring"] { cursor: crosshair; }
+.paperview[data-mode="text"] { cursor: text; }
+.paperview[data-mode="inside"] { cursor: grab; }
+.paperview .notice { top: 10px; color: var(--accent); }
+.paper { position: absolute; background: var(--sheet-white); box-shadow: 0 2px 18px rgb(0 0 0 / 45%); }
+.paper img { display: block; width: 100%; height: 100%; user-select: none; }
+.paper svg { position: absolute; inset: 0; width: 100%; height: 100%; }
+.paper :is(polygon, polyline) { fill: none; stroke: transparent; }
+.paper [data-picked] { stroke: var(--sheet-select); stroke-width: 1.5px; }
+.paper [data-picked="inside"] { stroke-width: 3px; }
+.paper rect { fill: var(--sheet-white); stroke: var(--sheet-select); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.sheetpanel fieldset { margin: 0; padding: 0; border: 0; }
+.sheetlist li { border-left: 2px solid transparent; }
+.sheetlist button { width: 100%; overflow: hidden; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
+.sheetlist b { display: inline-block; min-width: 26px; font-family: var(--mono); font-weight: 500; color: var(--muted); }
+.pens { margin: 6px 0; }
+.pens summary { color: var(--muted); cursor: pointer; }
+.pens .cell { width: 64px; }
+.dialog:has(.printdialog) { width: min(1040px, 94vw); }
+.printdialog { display: grid; align-items: stretch; grid-template-columns: minmax(0, 1fr) 300px; min-height: 0; overflow: hidden; }
+.printdialog .preview { display: grid; grid-template-rows: minmax(0, 1fr) auto; place-items: center; gap: 8px; min-height: 420px; padding: 12px; overflow: hidden; background: var(--canvas); color: var(--canvas-text); }
+.printdialog .preview img { max-width: 100%; max-height: 62vh; background: var(--sheet-white); }
+.printdialog .exportdialog { align-content: start; max-height: 74vh; }
+.printpages { display: none; }
+@media print {
+  body:has(.printpages) > :not(.printpages) { display: none !important; }
+  body:has(.printpages) { margin: 0; overflow: visible; background: none; }
+  .printpages { display: block; }
+  .printpages img { display: block; break-after: page; }
+  .printpages img:last-child { break-after: auto; }
+}

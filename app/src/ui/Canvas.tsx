@@ -7,6 +7,7 @@ import { Strokes, trace } from "../render/curves";
 import { brighten, needsDetail, NOTHING, rgb, SCENE, type Hidden, type Layered, type Paint, type Show } from "../render/plan";
 import { area, createRenderer, resize, type Renderer } from "../render/renderer";
 import { TextPainter } from "../render/texts";
+import { drawUnderlays, type References } from "../render/underlay";
 import { MapPainter, type Convert, type TileSource } from "../render/tiles";
 import { drawGlyph, type GlyphKind } from "./glyphs";
 import { settings, useSettings, pxmm } from "./settings";
@@ -120,6 +121,7 @@ interface Props {
   /** grid kuzeyinin coğrafi kuzeyden farkı, radyan */
   northTurn: number;
   map: TileSource | null;
+  references: References;
   convert: Convert;
   /** çok yakın bakışta kutunun kesin çizimi */
   detail(b: Box): Promise<Drawing | null>;
@@ -153,7 +155,7 @@ function split(n: number, width: number, height: number) {
 interface Glide { from: View; to: View; /** yerinde kalan piksel */ at: readonly [number, number] | null; start: number }
 
 export function Canvas(props: Props) {
-  const { drawing, start, opened, additions, hidden, overlay, panes, active, locked, grid, northTurn, map, ref, onRenderer } = props;
+  const { drawing, start, opened, additions, hidden, overlay, panes, active, locked, grid, northTurn, map, references, ref, onRenderer } = props;
   const host = useRef<HTMLDivElement>(null);
   const textCanvas = useRef<HTMLCanvasElement>(null);
   const overlayTexts = useRef<HTMLCanvasElement>(null);
@@ -204,14 +206,15 @@ export function Canvas(props: Props) {
   const paint = (): Paint => {
     const { panes, locked } = c.props;
     return {
-      ...c.size, locked, outdated: c.props.outdated, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
+      ...c.size, locked, references: c.props.references.visible, outdated: c.props.outdated, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
       panes: panes.slice(0, PANES).map((p, i) => ({ view: c.views[i], visible: p.visible, show: p.show, faded: p.faded, images: [], detail: c.detail[i].ready && !!c.detail[i].box && inside(c.views[i], c.detail[i].box!) && needsDetail(c.props.drawing, c.views[i]) })),
     };
   };
   /** Izgara ve harita: çizgilerin altındaki resim. */
   const ground = (i: number, v: View): Layered[] => {
     const { grid } = c.props;
-    if (!c.tiles && !grid) return [];
+    const { pictures } = c.props.references;
+    if (!c.tiles && !grid && !pictures.length) return [];
     const canvas = (c.grounds[i] ??= document.createElement("canvas"));
     const [, , w, h] = area(v);
     [canvas.width, canvas.height] = [w, h];
@@ -219,6 +222,7 @@ export function Canvas(props: Props) {
     ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
     const own = { ...v, left: 0, top: 0 };
     c.tiles?.draw(ctx, own, i);
+    drawUnderlays(ctx, own, pictures);
     if (grid) drawGrid(ctx, own);
     return [{ level: -Infinity, canvas }];
   };
@@ -250,7 +254,7 @@ export function Canvas(props: Props) {
       c.renderer?.draw(p);
       if (drawn) drawDecor(decor.current!, p, { letter: t("northLetter"), turn: c.props.northTurn });
       c.texts?.draw({ ...p, outdated: false });
-      c.overlayTexts?.draw({ ...p, locked: [], panes: p.panes.map((q) => ({ ...q, visible: [] })) });
+      c.overlayTexts?.draw({ ...p, locked: [], references: [], panes: p.panes.map((q) => ({ ...q, visible: [] })) });
       c.props.onView(c.views[act()]);
       if (!running) p.panes.forEach((_, i) => void fetchDetail(i));
     }
@@ -319,7 +323,7 @@ export function Canvas(props: Props) {
     return split(count(), c.size.width, c.size.height);
   };
   const box = (): Box | null => {
-    const boxes = [c.props.drawing?.view, c.props.additions?.view].filter((b) => !!b);
+    const boxes = [c.props.drawing?.view, c.props.additions?.view, c.props.references.box].filter((b) => !!b);
     if (!boxes.length) return null;
     const b = boxes.reduce((a, b) => ({ x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) }));
     // tek nokta: çevresiyle
@@ -457,6 +461,7 @@ export function Canvas(props: Props) {
       if (c.props.hidden !== NOTHING) r?.hide(c.props.hidden);
       r?.load(SCENE.overlay, c.props.overlay);
       r?.load(SCENE.picked, c.picked);
+      r?.load(SCENE.references, c.props.references.drawing);
       dropDetail();
       redraw();
     };
@@ -565,6 +570,12 @@ export function Canvas(props: Props) {
   }, [overlay]);
 
   useEffect(() => {
+    c.renderer?.load(SCENE.references, references.drawing);
+    c.texts?.load(references.drawing, 3);
+    redraw();
+  }, [references.drawing]);
+
+  useEffect(() => {
     if (!map) return;
     c.tiles = new MapPainter(map, (...a) => c.props.convert(...a), redraw);
     redraw();
@@ -575,7 +586,7 @@ export function Canvas(props: Props) {
     };
   }, [map?.url, props.convert]);
 
-  useEffect(redraw, [panes, active, locked, grid, northTurn, chosen, props.outdated]);
+  useEffect(redraw, [references, panes, active, locked, grid, northTurn, chosen, props.outdated]);
 
   const idle = () => {
     if (!c.zoom && !c.pan) return false;

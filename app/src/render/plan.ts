@@ -11,6 +11,9 @@ export interface Layered { level: number; canvas: HTMLCanvasElement }
 
 export interface Pane { view: View; visible: readonly boolean[]; show: Show; /** yalıtmada soluklaşan katmanlar */ faded?: readonly boolean[]; images: Layered[]; /** bu pencerenin yakın bakış parçası yüklü ve geçerli */ detail: boolean }
 
+/** Referansların çizgisi zemine bu kadar karışır: çizimin kendisi öne çıkar. */
+export const BESIDE = 0.65;
+
 export interface Paint {
   /** tuval, CSS pikseli */
   width: number;
@@ -19,6 +22,8 @@ export interface Paint {
   /** soluk çizilecek (kilitli) katmanlar ve opaklıkları */
   locked: readonly boolean[];
   fade: number;
+  /** referansların görünen katmanları */
+  references: readonly boolean[];
   /** hesap sonucu güncel değil */
   outdated?: boolean;
   /** bir milimetredeki CSS pikseli */
@@ -27,7 +32,7 @@ export interface Paint {
 }
 
 /** Ekran kartındaki çizimler. `DETAIL + pencere`: o pencerenin yakın bakış parçası. */
-export const SCENE = { drawing: 0, additions: 1, overlay: 2, picked: 3, detail: 4 } as const;
+export const SCENE = { drawing: 0, additions: 1, overlay: 2, picked: 3, references: 4, detail: 5 } as const;
 export const SCENES = SCENE.detail + 4;
 /** Her karede yeniden yazılan parçalar (kesin yaylar). */
 export const STROKES = -1;
@@ -173,6 +178,13 @@ export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint,
   if (sorted) {
     out.push(...pane.images.map((i) => ({ kind: "image" as const, ...i })));
     out.sort((a, b) => a.level - b.level);
+  }
+  // referanslar altlığın üstünde, çizimin altındadır
+  const beside: Draw[] = [];
+  add(SCENE.references, { ...look, visible: p.references, color: (_, c) => mix(p.ground, rgb(c), BESIDE) }, beside);
+  if (beside.length) {
+    beside.sort((a, b) => a.level - b.level);
+    out.splice(pane.images.filter((i) => i.level === -Infinity).length, 0, ...beside);
   }
   const over: Draw[] = [];
   const free = { ...look, visible: null };

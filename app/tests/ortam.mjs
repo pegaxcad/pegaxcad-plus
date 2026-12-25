@@ -66,7 +66,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     return cmd === "projectSave" ? args.path : r;
   });
   // modüllerin yazdığı dosyalar da geçici klasöre gider
-  const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : "sablonlar") }), ...(job.job && { job: place(job.job) }) };
+  const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : "sablonlar") }), ...(Array.isArray(job.list) && job.do === "set" && { list: job.list.map((r) => ({ ...r, path: projectFile(r.path) })), base: job.base && projectFile(job.base) }), ...(job.job && { job: place(job.job) }) };
   await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job && typeof q.job === "object" && { job: place(q.job) }) } }));
   /** Diskteki kurtarma kopyaları. */
   const copies = () => {
@@ -148,6 +148,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "crs_points") return window.arazi({ cmd: "crsPoints", ...args });
           if (cmd === "crs_convergence") return window.arazi({ cmd: "crsConvergence", ...args });
           if (cmd === "detail") return buffer("detail", { area: args.area });
+          if (cmd === "references") return buffer("references", {});
           if (cmd === "glow") return buffer("glow", { ids: args.ids });
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
           if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });

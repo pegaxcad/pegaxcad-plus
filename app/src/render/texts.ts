@@ -2,7 +2,7 @@ import { layout, type Layout, type Line, type Measurer } from "../drawing/textLa
 import type { View } from "../drawing/view";
 import { TEXT_ATTRIBUTES, TEXT_GEOMETRY, type Drawing } from "../drawing/wire";
 import { theme } from "../ui/theme";
-import { ASIDE, OUTDATED, type Layered, type Paint, type Pane } from "./plan";
+import { ASIDE, BESIDE, OUTDATED, type Layered, type Paint, type Pane } from "./plan";
 import { area, resize } from "./renderer";
 
 /** Bundan küçük yazılar okunmaz; çizilmez (CSS pikseli). */
@@ -25,8 +25,8 @@ const level = (d: Drawing, i: number) => d.texts.attributes[i * TEXT_ATTRIBUTES 
 export class TextPainter {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly measurer: Measurer;
-  /** çizim, düzenlemede eklenenler, seçim (seçim renginde) */
-  private readonly parts: Part[] = [part(null), part(null), part(null)];
+  /** çizim, düzenlemede eklenenler, seçim (seçim renginde), referanslar */
+  private readonly parts: Part[] = [part(null), part(null), part(null), part(null)];
   /** üstünde başka düzeyden nesne olan yazıların düzeyleri: bunlar çizgilerin arasına resim olarak girer */
   private below: number[] = [];
   private readonly sheets = new Map<string, HTMLCanvasElement>();
@@ -43,9 +43,9 @@ export class TextPainter {
     };
   }
 
-  load(d: Drawing | null, k: 0 | 1 | 2 = 0) {
+  load(d: Drawing | null, k: 0 | 1 | 2 | 3 = 0) {
     this.parts[k] = part(d);
-    if (k === 2) return;
+    if (k > 1) return;
     let top = -Infinity;
     const levels = new Set<number>();
     for (const { drawing: d } of this.parts.slice(0, 2)) {
@@ -57,6 +57,10 @@ export class TextPainter {
       for (let i = 0; i < d.texts.count; i++) levels.add(level(d, i));
     }
     this.below = [...levels].filter((l) => l < top);
+  }
+  /** Seçim ve referanslar çizimin düzeylerine girmez. */
+  private apart(d: Drawing) {
+    return d === this.parts[2].drawing || d === this.parts[3].drawing;
   }
   /** Çizimin gizlenecek yazıları. */
   hide(texts: readonly number[]) {
@@ -73,7 +77,7 @@ export class TextPainter {
       const { view } = p.panes[index];
       const [, , w, h] = area(view);
       [canvas.width, canvas.height] = [w, h];
-      this.pane(canvas.getContext("2d")!, p, index, { ...view, left: 0, top: 0 }, (d, i) => d !== this.parts[2].drawing && level(d, i) === l);
+      this.pane(canvas.getContext("2d")!, p, index, { ...view, left: 0, top: 0 }, (d, i) => !this.apart(d) && level(d, i) === l);
       return { level: l, canvas };
     });
   }
@@ -89,14 +93,16 @@ export class TextPainter {
       ctx.beginPath();
       ctx.rect(...area(q.view));
       ctx.clip();
-      this.pane(ctx, p, i, q.view, this.below.length ? (d, i) => d === this.parts[2].drawing || !this.below.includes(level(d, i)) : null);
+      this.pane(ctx, p, i, q.view, this.below.length ? (d, i) => this.apart(d) || !this.below.includes(level(d, i)) : null);
       ctx.restore();
     });
   }
 
   private pane(ctx: CanvasRenderingContext2D, p: Paint, index: number, v: View, want: ((d: Drawing, i: number) => boolean) | null) {
     let budget = MAX_PER_FRAME / p.panes.length;
-    for (const q of this.parts) if (q.drawing) budget = this.paint(ctx, q.drawing, q, v, p.panes[index], p, want, budget);
+    // referans en altta kalsın diye önce çizilir
+    const [own, added, picked, beside] = this.parts;
+    for (const q of [beside, own, added, picked]) if (q.drawing) budget = this.paint(ctx, q.drawing, q, v, p.panes[index], p, want, budget);
   }
 
   /** Nokta numaraları ve kotlar: nokta bulunan katmanlardaki yazılardan ondalıklı sayı olanlar kottur. */
@@ -113,7 +119,9 @@ export class TextPainter {
 
   private paint(ctx: CanvasRenderingContext2D, d: Drawing, q0: Part, v: View, pane: Pane, p: Paint, want: ((d: Drawing, i: number) => boolean) | null, budget: number) {
     const { cache, hidden } = q0;
-    const { visible, show } = pane;
+    const { show } = pane;
+    const aside = q0 === this.parts[3];
+    const visible = aside ? p.references : pane.visible;
     const tint = q0 === this.parts[2] ? theme("select") : "";
     const [g, a] = [d.texts.geometry, d.texts.attributes];
     const tags = show.numbers && show.heights ? null : this.tags(q0);
@@ -149,7 +157,7 @@ export class TextPainter {
       const shear = Math.tan((g[q + 5] * Math.PI) / 180);
       ctx.font = face;
       const [run, runs] = [a[i * TEXT_ATTRIBUTES + 9], a[i * TEXT_ATTRIBUTES + 10]];
-      ctx.globalAlpha = p.outdated ? OUTDATED : !tint && pane.faded?.[layer] ? ASIDE : !tint && p.locked[layer] ? p.fade : 1;
+      ctx.globalAlpha = p.outdated ? OUTDATED : aside ? BESIDE : !tint && pane.faded?.[layer] ? ASIDE : !tint && p.locked[layer] ? p.fade : 1;
       for (const line of l.lines) {
         const e = (line.em * k) / FONT_PX;
         const [sx, px, py] = [e * l.scaleX, x + (line.x * c - line.y * s) * k, y - (line.x * s + line.y * c) * k];

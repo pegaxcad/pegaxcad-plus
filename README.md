@@ -92,6 +92,15 @@ cargo test -p pegax-project -p pegax-survey -p pegax-crs -p pegax-exchange
 ```
 Sonuçlar: [docs/adim-7.md](docs/adim-7.md).
 
+### Şartname Adım 8 (referanslar, pafta ve çıktı)
+```bash
+cd app && npm run build && npm run test:adim8
+```
+```bash
+cargo test -p pegax-project --test referans --test pafta && cargo test -p pegax-plot
+```
+Sonuçlar: [docs/adim-8.md](docs/adim-8.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler
@@ -102,3 +111,4 @@ DWG okuyucu ve yazıcı ACadSharp'tan (MIT) uyarlanmıştır: [third_party/ACadS
 `testdata/sample_AC10*.dwg` dosyaları ACadSharp'ın örnek çizimleridir (aynı lisans).
 Matematik işlevleri fdlibm'den uyarlanmıştır (Copyright © 1993 Sun Microsystems, Inc.).
 PDF'lere gömülen yazı tipi Liberation Sans'tır (SIL OFL 1.1): [third_party/LiberationSans-OFL.txt](third_party/LiberationSans-OFL.txt).
+PDF altlığı ve sayfa görüntüsü hayro iledir (MIT; gömülü yazı tipleri ve CMap BSD): [third_party/hayro-LICENSE.txt](third_party/hayro-LICENSE.txt).
