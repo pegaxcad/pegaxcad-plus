@@ -4,11 +4,12 @@ use pegax_model::drawing::{Points, Runs, TextItem};
 use pegax_model::tessellate::Options;
 use pegax_model::{tessellate_some, Document, Drawing};
 use serde::Serialize;
+use std::collections::HashSet;
 
 const OPTIONS: Options = Options { line_types: true, by_index: true, deleted: false };
 
-pub fn draw(doc: &Document) -> Drawing {
-    pegax_model::tessellate(doc, OPTIONS)
+pub fn draw(doc: &Document, veil: &HashSet<u32>) -> Drawing {
+    tessellate_some(doc, OPTIONS, (0..doc.entities.len()).filter(|i| !veil.contains(&(*i as u32))), None)
 }
 pub fn some(doc: &Document, ids: impl Iterator<Item = usize>, origin: [f64; 2]) -> Drawing {
     // boş çizimde başlangıç, ilk nesnenin yeridir
@@ -56,7 +57,7 @@ fn singles(sources: impl Iterator<Item = i32>) -> Index {
 pub struct Shown {
     pub origin: [f64; 2],
     len: u32,
-    /// tampon üretilirken silinmiş olanlar, sıralı
+    /// tampon üretilirken silinmiş ya da gizlenmiş olanlar, sıralı
     dead: Vec<u32>,
     segments: Index,
     triangles: Index,
@@ -65,7 +66,7 @@ pub struct Shown {
 }
 
 impl Shown {
-    pub fn new(doc: &Document, d: &Drawing) -> Shown {
+    pub fn new(doc: &Document, d: &Drawing, veil: &HashSet<u32>) -> Shown {
         let (mut segments, mut triangles, mut at) = (vec![], vec![], 0);
         d.buckets.iter().for_each(|b| runs(&b.source, b.first, &mut segments));
         for f in &d.fills {
@@ -76,7 +77,7 @@ impl Shown {
         Shown {
             origin: d.origin,
             len: doc.entities.len() as u32,
-            dead: doc.entities.iter().enumerate().filter(|(_, e)| e.is_deleted()).map(|(i, _)| i as u32).collect(),
+            dead: (0..doc.entities.len() as u32).filter(|i| doc.entities.get(*i as usize).is_deleted() || veil.contains(i)).collect(),
             segments: Index::new(segments),
             triangles: Index::new(triangles),
             texts: singles(texts.iter().map(|t| t.source)),

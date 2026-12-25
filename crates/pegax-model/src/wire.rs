@@ -7,6 +7,7 @@
 //! ```
 
 use crate::drawing::{Drawing, TextItem};
+use pegax_geom::math::hypot;
 
 pub const MAGIC: &[u8; 4] = b"PXG1";
 
@@ -15,9 +16,9 @@ pub const MAGIC: &[u8; 4] = b"PXG1";
 pub enum Section {
     /// f64: başlangıç x,y; sınır x0,y0,x1,y1; görünüm x0,y0,x1,y1 (dünya)
     Meta,
-    /// i32×4: renk ARGB, görünür, nesne sayısı, ad (yazı no)
+    /// i32×4: renk ARGB, bayrak (1 görünür, 2 kilitli), nesne sayısı, ad (yazı no)
     Layers,
-    /// i32×7: katman, renk, kalınlık, ilk parça, parça sayısı, ilk öbek, öbek sayısı
+    /// i32×8: katman, renk, kalınlık, ilk parça, parça sayısı, ilk öbek, öbek sayısı, düzey
     Buckets,
     /// f32×4: x1,y1,x2,y2 (yerel)
     Segments,
@@ -25,7 +26,7 @@ pub enum Section {
     Chunks,
     /// f32×4: öbek kutuları
     ChunkBoxes,
-    /// i32×4: katman, renk, ilk üçgen, üçgen sayısı
+    /// i32×5: katman, renk, ilk üçgen, üçgen sayısı, düzey
     Fills,
     /// f32×6 (yerel)
     Triangles,
@@ -33,12 +34,18 @@ pub enum Section {
     Points,
     /// i32
     PointLayers,
+    /// i32: noktaların çizim sırası düzeyi; hepsi 0 ise boş
+    PointLevels,
     /// f32×9: x, y (yerel), yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği
     TextGeometry,
-    /// i32×8: katman, renk, yatay, düşey, bayrak (1 MTEXT, 2 serif), yazı no, ilk paragraf, paragraf sayısı (0: biçimsiz)
+    /// i32×9: katman, renk, yatay, düşey, bayrak (1 MTEXT, 2 serif), yazı no, ilk paragraf, paragraf sayısı (0: biçimsiz), düzey
     TextAttributes,
     /// f64×5: ilk satır girintisi, sol girinti, hiza (−1 bağlantıya göre), yükseklik çarpanı, renk ARGB (0 yazının rengi)
     Paragraphs,
+    /// f64×9: merkez x,y (yerel), u x,y, v x,y, t0, t1, en büyük yarıçap; büyükten küçüğe
+    Curves,
+    /// i32×4: eğri, kova, ilk parça, sayı; eğriye göre sıralı
+    CurveRuns,
     /// u32: n+1 bayt konumu
     StringOffsets,
     /// UTF-8
@@ -90,9 +97,39 @@ fn paragraphs(t: &TextItem) -> Vec<[f64; 5]> {
         .collect()
 }
 
+/// Ekranda kirişleri kalan eğriler, büyükten küçüğe, ve parçaları.
+fn curves(d: &Drawing) -> (Vec<[f64; 9]>, Vec<i32>) {
+    // (eğri, kova, ilk parça, sayı)
+    let mut runs: Vec<[i32; 4]> = vec![];
+    for (k, b) in d.buckets.iter().enumerate() {
+        for (i, s) in b.curve.start.iter().enumerate().filter(|(i, _)| b.curve.value[*i] >= 0) {
+            let end = b.curve.start.get(i + 1).copied().unwrap_or(b.curve.len);
+            runs.push([b.curve.value[i], k as i32, (b.first + s) as i32, (end - s) as i32]);
+        }
+    }
+    let size = |i: i32| {
+        let c = &d.curves[i as usize];
+        hypot(c.u[0], c.u[1]).max(hypot(c.v[0], c.v[1]))
+    };
+    let mut used: Vec<i32> = runs.iter().map(|r| r[0]).collect();
+    used.sort_unstable();
+    used.dedup();
+    let mut used: Vec<(f64, i32)> = used.into_iter().map(|i| (size(i), i)).collect();
+    used.sort_by(|a, b| b.0.total_cmp(&a.0).then(a.1.cmp(&b.1)));
+    let mut place = vec![0; d.curves.len()];
+    used.iter().enumerate().for_each(|(k, (_, i))| place[*i as usize] = k as i32);
+    runs.iter_mut().for_each(|r| r[0] = place[r[0] as usize]);
+    runs.sort_unstable();
+    let of = |(r, i): &(f64, i32)| {
+        let c = &d.curves[*i as usize];
+        [c.c[0] - d.origin[0], c.c[1] - d.origin[1], c.u[0], c.u[1], c.v[0], c.v[1], c.t0, c.t1, *r]
+    };
+    (used.iter().map(of).collect(), runs.into_flattened())
+}
+
 pub fn encode(d: &Drawing) -> Vec<u8> {
     let mut st = Strings::default();
-    let layers: Vec<i32> = d.layers.iter().flat_map(|l| [l.color, l.visible as i32, l.count as i32, st.add(&l.name)]).collect();
+    let layers: Vec<i32> = d.layers.iter().flat_map(|l| [l.color, l.visible as i32 | (l.locked as i32) << 1, l.count as i32, st.add(&l.name)]).collect();
     let mut paras: Vec<[f64; 5]> = vec![];
     let text_attrs: Vec<i32> = d
         .texts
@@ -101,7 +138,7 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
             let first = paras.len();
             paras.extend(paragraphs(t));
             let flags = t.mtext as i32 | (t.serif as i32) << 1;
-            [t.layer as i32, t.color, t.h_align, t.v_align, flags, st.add(&t.text), first as i32, (paras.len() - first) as i32]
+            [t.layer as i32, t.color, t.h_align, t.v_align, flags, st.add(&t.text), first as i32, (paras.len() - first) as i32, t.level]
         })
         .collect();
     st.at.push(st.bytes.len() as u32);
@@ -117,7 +154,7 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
     let i = |v: Vec<i32>| v.into_iter().map(i32::to_le_bytes);
     let (mut seg, mut chunk) = (0i32, 0i32);
     let buckets = d.buckets.iter().flat_map(|b| {
-        let r = [b.layer as i32, b.color, b.lineweight, seg, b.segs.len() as i32, chunk, b.chunks.len() as i32];
+        let r = [b.layer as i32, b.color, b.lineweight, seg, b.segs.len() as i32, chunk, b.chunks.len() as i32, b.level];
         seg += b.segs.len() as i32;
         chunk += b.chunks.len() as i32;
         r
@@ -125,7 +162,7 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
     let buckets = i(buckets.collect());
     let mut tri = 0i32;
     let fills = d.fills.iter().flat_map(|f| {
-        let r = [f.layer as i32, f.color, tri, f.tris.len() as i32];
+        let r = [f.layer as i32, f.color, tri, f.tris.len() as i32, f.level];
         tri += f.tris.len() as i32;
         r
     });
@@ -145,6 +182,8 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
     w.section(Section::Triangles, d.fills.iter().flat_map(|f| f.tris.iter().flatten()).map(|v| v.to_le_bytes()));
     w.section(Section::Points, d.points.xy.iter().flat_map(|p| local(p[0], p[1])).map(f32::to_le_bytes));
     w.section(Section::PointLayers, d.points.layer.iter().map(|v| v.to_le_bytes()));
+    let levels = if d.points.level.is_empty() { 0 } else { d.points.xy.len() };
+    w.section(Section::PointLevels, (0..levels).map(|i| d.points.level.get(i).copied().unwrap_or(0).to_le_bytes()));
     w.section(
         Section::TextGeometry,
         d.texts
@@ -160,6 +199,9 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
     );
     w.section(Section::TextAttributes, i(text_attrs));
     w.section(Section::Paragraphs, paras.iter().flatten().map(|v| v.to_le_bytes()));
+    let (curves, runs) = curves(d);
+    w.section(Section::Curves, curves.iter().flatten().map(|v| v.to_le_bytes()));
+    w.section(Section::CurveRuns, i(runs));
     w.section(Section::StringOffsets, st.at.iter().map(|v| v.to_le_bytes()));
     w.section(Section::StringBytes, st.bytes.iter().map(|b| [*b]));
     w.out
@@ -169,6 +211,39 @@ pub fn encode(d: &Drawing) -> Vec<u8> {
 mod tests {
     use super::*;
     use crate::document::{Common, Document, Kind, NameId};
+
+    /// Çemberin kirişleri eğriye bağlıdır ve eğri tam çemberin kendisidir; kabarıklıklı parçanın yayı uçlarından geçer.
+    #[test]
+    fn curves_carry_the_exact_arc() {
+        let mut doc = Document::default();
+        let e = |kind, f: Vec<f64>, i| crate::Entity::new(kind, f, i);
+        doc.push(&e(Kind::Circle, vec![500.0, 400.0, 0.0, 1000.0], vec![]));
+        // düz, yay (kabarıklık −0,5), düz
+        doc.push(&e(Kind::LwPolyline, vec![0.0, 0.0, 0.0, 0.0, 10.0, 0.0, -0.5, 20.0, 0.0, 0.0, 30.0, 5.0, 0.0], vec![0]));
+        let d = crate::tessellate(&doc, Default::default());
+        assert_eq!(d.curves.len(), 2);
+        let (c, runs) = curves(&d);
+        assert_eq!((c[0][8], c[1][8] < 20.0), (1000.0, true));
+        let count = |k| runs.chunks(4).filter(|r| r[0] == k).map(|r| r[3]).sum::<i32>();
+        let steps = (4.0 * 0.5f64.atan() / (2.0 * std::f64::consts::PI) * 72.0).ceil() as i32;
+        assert_eq!((count(0), count(1)), (72, steps));
+        let q = &d.curves[1];
+        let at = |t: f64| [0, 1].map(|k| q.c[k] + q.u[k] * t.cos() + q.v[k] * t.sin());
+        // saat yönünde yay: (10,0) → (20,0), ortası üstte; ok yüksekliği = kabarıklık × kiriş / 2
+        for (t, p) in [(q.t0, [10.0, 0.0]), ((q.t0 + q.t1) / 2.0, [15.0, 2.5]), (q.t1, [20.0, 0.0])] {
+            assert!((at(t)[0] - p[0]).hypot(at(t)[1] - p[1]) < 1e-12, "{:?}", at(t));
+        }
+        // her kirişin iki ucu eğrinin üstündedir
+        for r in runs.chunks(4) {
+            let b = &d.buckets[r[1] as usize];
+            let k = &c[r[0] as usize];
+            for s in &b.segs[(r[2] as u32 - b.first) as usize..][..r[3] as usize] {
+                for p in [[s[0], s[1]], [s[2], s[3]]] {
+                    assert!(((p[0] as f64 - k[0]).hypot(p[1] as f64 - k[1]) - k[8]).abs() < 0.05);
+                }
+            }
+        }
+    }
 
     #[test]
     fn encoded_sections_are_aligned_and_readable() {

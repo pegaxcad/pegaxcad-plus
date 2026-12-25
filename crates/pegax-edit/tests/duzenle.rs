@@ -466,3 +466,62 @@ fn names_of_areas_and_point_counts() {
     assert_eq!(call(&mut e, json!({"cmd": "info", "ids": [square]})).unwrap()["single"]["title_at"], json!([19.0, 14.0]));
     assert_eq!(call(&mut e, json!({"cmd": "points"})).unwrap(), json!([["B", 2], ["A", 1]]));
 }
+
+/// Öne, arkaya, bir nesnenin üstüne: düzey değişir, tek adımda geri alınır; kaydedilecek belge o sıradadır.
+#[test]
+fn draw_order() {
+    let mut e = new();
+    let v: Vec<u32> = (0..3).map(|i| line(&mut e, [i as f64, 0.0], [i as f64, 1.0])).collect();
+    let xs = |e: &Editor| -> Vec<f64> { e.ordered().unwrap().entities.iter().map(|x| x.f()[0]).collect() };
+    assert!(e.ordered().is_none());
+    let a = ok(&mut e, json!({"cmd": "arrange", "ids": [v[0]], "front": true}))[0];
+    assert_eq!(xs(&e), [1.0, 2.0, 0.0]);
+    ok(&mut e, json!({"cmd": "arrange", "ids": [v[2]], "front": false}));
+    assert_eq!(xs(&e), [2.0, 1.0, 0.0]);
+    // 1, 0'ın üstüne
+    ok(&mut e, json!({"cmd": "arrange", "ids": [v[1]], "front": true, "of": a}));
+    assert_eq!(xs(&e), [2.0, 0.0, 1.0]);
+    assert!(e.undo());
+    assert_eq!(xs(&e), [2.0, 1.0, 0.0]);
+    // düzey projeye yazılır
+    let c: pegax_edit::Changes = serde_json::from_str(&serde_json::to_string(&e.changes()).unwrap()).unwrap();
+    let mut f = new();
+    f.restore(&c, true);
+    assert_eq!(xs(&f), [2.0, 1.0, 0.0]);
+    // ekran verisinde her düzey ayrı kovadadır
+    let mut levels: Vec<i32> = pegax_model::tessellate(e.doc(), Default::default()).buckets.iter().map(|b| b.level).collect();
+    levels.sort_unstable();
+    assert_eq!(levels, [-1, 0, 1]);
+}
+
+/// Yalıtılan nesneden başkası seçilmez; belge ve sürüm değişmez, geri alınca ekran baştaki halindedir.
+#[test]
+fn veil_is_temporary() {
+    let mut e = new();
+    let v: Vec<u32> = (0..3).map(|i| line(&mut e, [i as f64, 0.0], [i as f64, 1.0])).collect();
+    let (d, r) = (e.redraw(), e.revision());
+    let all = |e: &mut Editor| call(e, json!({"cmd": "all", "visible": []})).unwrap();
+    let screen = |e: &Editor| pieces(&[(&d, Some(e.hidden())), (&e.additions(), None)]).0[0];
+    call(&mut e, json!({"cmd": "veil", "ids": [v[1]], "only": true})).unwrap();
+    assert_eq!((all(&mut e), screen(&e)), (json!([v[1]]), 1));
+    assert_eq!((e.revision(), alive(&e).len(), e.is_veiled()), (r, 3, true));
+    call(&mut e, json!({"cmd": "unveil"})).unwrap();
+    assert_eq!((all(&mut e), screen(&e), e.is_veiled()), (json!(v), 3, false));
+    call(&mut e, json!({"cmd": "veil", "ids": [v[1]], "only": false})).unwrap();
+    assert_eq!((all(&mut e), screen(&e)), (json!([v[0], v[2]]), 2));
+}
+
+/// 45° dönük birim pencere: kutusu (−√½…√½, 0…√2) ama köşesindeki nokta pencerenin dışındadır.
+#[test]
+fn turned_window() {
+    let mut e = new();
+    let inner = line(&mut e, [0.0, 0.2], [0.0, 1.2]);
+    let corner = line(&mut e, [0.6, 0.0], [0.7, 0.1]);
+    let cross = line(&mut e, [0.0, 0.7], [5.0, 0.7]);
+    let arc = add(&mut e, json!({"kind": "circle", "c": [0, 0.7], "r": 0.4}));
+    let w = |crossing| json!({"cmd": "window", "a": [0, 0], "b": [0, 2f64.sqrt()], "turn": PI / 4.0, "crossing": crossing, "visible": []});
+    assert_eq!(call(&mut e, w(false)).unwrap(), json!([inner, arc]));
+    assert_eq!(call(&mut e, w(true)).unwrap(), json!([inner, cross, arc]));
+    let b = call(&mut e, json!({"cmd": "extent", "ids": [corner, inner]})).unwrap();
+    assert_eq!(b, json!([0.0, 0.0, 0.7, 1.2]));
+}

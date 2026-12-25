@@ -69,6 +69,9 @@ pub enum Request {
     Window {
         a: P2,
         b: P2,
+        /// görünümün dönüklüğü, radyan
+        #[serde(default)]
+        turn: f64,
         crossing: bool,
         visible: Vec<bool>,
     },
@@ -197,8 +200,37 @@ pub enum Request {
         ids: Vec<u32>,
     },
     Linetypes,
+    /// çizim sırası: öne ya da arkaya; `of` verilirse yalnız onun üstüne ya da altına
+    Arrange {
+        ids: Vec<u32>,
+        front: bool,
+        of: Option<u32>,
+    },
+    /// bütün taramaları ya da yazıları öne ya da arkaya
+    ArrangeAll {
+        what: Group,
+        front: bool,
+    },
+    /// geçici olarak yalnız bunları gösterir ya da bunları gizler
+    Veil {
+        ids: Vec<u32>,
+        only: bool,
+    },
+    Unveil,
+    /// seçimin kutusu: x0, y0, x1, y1
+    Extent {
+        ids: Vec<u32>,
+    },
     Undo,
     Redo,
+}
+
+/// Birlikte sıralanan nesneler.
+#[derive(Clone, Copy, Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Group {
+    Hatches,
+    Texts,
 }
 
 #[derive(Serialize)]
@@ -221,6 +253,8 @@ struct State<'a> {
     can_redo: bool,
     /// ekran tamponu baştan alınmalı
     stale: bool,
+    /// geçici olarak gizlenen nesne var
+    veiled: bool,
     hidden: Hidden,
     layers: Vec<LayerRow<'a>>,
     /// komutun eklediği nesneler
@@ -239,7 +273,7 @@ impl Editor {
         let added = match r {
             State => vec![],
             Pick { x, y, max, visible } => return Ok(json!(self.pick([x, y], max, &visible))),
-            Window { a, b, crossing, visible } => return Ok(json!(self.window(a, b, crossing, &visible))),
+            Window { a, b, turn, crossing, visible } => return Ok(json!(self.window_turned(a, b, turn, crossing, &visible))),
             All { visible } => return Ok(json!(self.window([f64::NEG_INFINITY; 2], [f64::INFINITY; 2], false, &visible))),
             Snap { x, y, max, from, visible } => return Ok(json!(self.snap([x, y], max, from, &visible))),
             Outline { ids } => return Ok(json!(self.outline(&ids))),
@@ -250,6 +284,16 @@ impl Editor {
                 let list: BTreeSet<usize> =
                     ids.iter().filter(|i| self.alive(**i)).map(|i| of(self.doc.entities.get(*i as usize).layer())).collect();
                 return Ok(json!(list));
+            }
+            Extent { ids } => {
+                self.ensure_boxes();
+                let b = ids.iter().filter(|i| self.alive(**i)).fold(prims::EMPTY, |mut b, i| {
+                    let q = self.boxes[*i as usize];
+                    prims::put(&mut b, [q[0], q[1]]);
+                    prims::put(&mut b, [q[2], q[3]]);
+                    b
+                });
+                return Ok(if b[0] <= b[2] { json!(b) } else { Value::Null });
             }
             Linetypes => return Ok(json!(self.linetypes())),
             Add { shapes, layer, color } => {
@@ -407,6 +451,28 @@ impl Editor {
                 self.set_layer(&name, &style)?;
                 vec![]
             }
+            Arrange { mut ids, front, of } => {
+                skipped = self.unlocked(&mut ids)?;
+                self.arrange(&ids, front, of)?
+            }
+            ArrangeAll { what, front } => {
+                let of = |e: &pegax_model::EntRef| match what {
+                    Group::Hatches => matches!(e.kind(), Kind::Hatch | Kind::Solid | Kind::Trace),
+                    Group::Texts => matches!(e.kind(), Kind::Text | Kind::MText),
+                };
+                let t = &self.doc.entities;
+                let mut ids: Vec<u32> = (0..t.len()).filter(|i| of(&t.get(*i)) && self.alive(*i as u32)).map(|i| i as u32).collect();
+                skipped = self.unlocked(&mut ids)?;
+                self.arrange(&ids, front, None)?
+            }
+            Veil { ids, only } => {
+                self.veil(&ids, only);
+                vec![]
+            }
+            Unveil => {
+                self.unveil();
+                vec![]
+            }
             Undo => {
                 self.undo();
                 vec![]
@@ -427,6 +493,7 @@ impl Editor {
             can_undo: self.at > self.restored as usize,
             can_redo: self.at < self.steps.len(),
             stale: self.stale,
+            veiled: self.is_veiled(),
             hidden: self.hidden(),
             layers: rows
                 .map(|(l, count)| LayerRow {

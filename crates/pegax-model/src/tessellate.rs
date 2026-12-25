@@ -7,7 +7,7 @@ use crate::mtext;
 use crate::text::trim;
 use pegax_geom::arc::{arc_points, bulge_arc};
 use pegax_geom::clip::{clip_segment, inside_all};
-use pegax_geom::math::{atan2, cos, hypot, sin, to_degrees};
+use pegax_geom::math::{atan, atan2, cos, hypot, sin, to_degrees};
 use pegax_geom::triangulate::ear_clip;
 use pegax_geom::Affine;
 use std::collections::{HashMap, HashSet};
@@ -119,9 +119,9 @@ struct Tess<'a> {
     bounds: Bounds,
     origin: Option<[f64; 2]>,
     buckets: Vec<RawBucket>,
-    bucket_index: HashMap<(u32, u8, i32), usize>,
+    bucket_index: HashMap<(u32, u8, i32, i32), usize>,
     fills: Vec<Fill>,
-    fill_index: HashMap<(u32, i32, bool, bool), usize>,
+    fill_index: HashMap<(u32, i32, bool, bool, i32), usize>,
     texts: Vec<TextItem>,
     /// Çizgi tipi yazıları: sonda çizim boyutuna göre süzülür.
     lt_texts: Vec<TextItem>,
@@ -137,6 +137,11 @@ struct Tess<'a> {
     clips: Vec<Vec<f64>>,
     group: i32,
     source: i32,
+    /// en dıştaki nesnenin çizim sırası; blok içeriği yerleşiminkini alır
+    level: i32,
+    curves: Vec<Curve>,
+    /// çizilecek yolun parçalarının eğrisi: (ilk parça, eğri) sıralı; `path` bitince boşalır
+    of_curve: Vec<(usize, i32)>,
     dash_segs: u64,
 }
 
@@ -145,7 +150,7 @@ impl<'a> Tess<'a> {
         let layers: Vec<DrawLayer> = doc
             .layers
             .iter()
-            .map(|l| DrawLayer { name: l.name.clone(), color: l.color, visible: l.visible, lineweight: l.lineweight, count: 0 })
+            .map(|l| DrawLayer { name: l.name.clone(), color: l.color, visible: l.visible, lineweight: l.lineweight, count: 0, locked: l.locked })
             .collect();
         let layer_index = layers.iter().enumerate().map(|(i, l)| (l.name.to_uppercase(), i as u32)).collect();
         let lt_refs = doc
@@ -185,6 +190,9 @@ impl<'a> Tess<'a> {
             clips: vec![],
             group: -1,
             source: -1,
+            level: 0,
+            curves: vec![],
+            of_curve: vec![],
             dash_segs: 0,
         }
     }
@@ -198,7 +206,7 @@ impl<'a> Tess<'a> {
         let name = self.doc.name(id).unwrap_or("0");
         let layers = &mut self.layers;
         let l = *self.layer_index.entry(name.to_uppercase()).or_insert_with(|| {
-            layers.push(DrawLayer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, count: 0 });
+            layers.push(DrawLayer { name: name.to_owned(), color: WHITE, visible: true, lineweight: -3, count: 0, locked: false });
             layers.len() as u32 - 1
         });
         self.layer_lt.resize(self.layers.len(), None);
@@ -246,6 +254,7 @@ impl<'a> Tess<'a> {
             let e = table.get(i);
             if depth == 0 {
                 self.source = if self.opt.by_index { i as i32 } else { e.source() as i32 };
+                self.level = e.order();
             }
             if e.is_paper() {
                 continue;
@@ -278,6 +287,7 @@ impl<'a> Tess<'a> {
             Kind::Polyline => self.old_polyline(f, ints, n[2] < 0.0, tf, st, pat),
             Kind::Hatch => self.hatch(e, flip, &tfo, st),
             Kind::Circle => {
+                self.arc([f[0], f[1]], [f[3], 0.0], [0.0, f[3]], 0.0, 2.0 * PI, flip, &tfo);
                 self.path(&arc_points(f[0], f[1], f[3], 0.0, 360.0), true, flip, &tfo, st, Real::None, pat);
                 self.center(f[0], f[1], flip, &tfo, st);
                 self.counted(st);
@@ -288,6 +298,7 @@ impl<'a> Tess<'a> {
                     end += 360.0;
                 }
                 let p = arc_points(f[0], f[1], f[3], s, end);
+                self.arc([f[0], f[1]], [f[3], 0.0], [0.0, f[3]], s.to_radians(), end.to_radians(), flip, &tfo);
                 self.path(&p, false, flip, &tfo, st, Real::Ends(p.len() / 2), pat);
                 self.center(f[0], f[1], flip, &tfo, st);
                 self.counted(st);
@@ -333,6 +344,10 @@ impl<'a> Tess<'a> {
                 self.points.xy.push([x, y]);
                 self.points.layer.push(st.layer);
                 self.points.source.push(self.source);
+                if self.level != 0 {
+                    self.points.level.resize(self.points.xy.len() - 1, 0);
+                    self.points.level.push(self.level);
+                }
                 self.points.name.push(e.str(0).map(str::to_owned));
                 self.points.code.push(e.str(1).map(str::to_owned));
                 self.points.z.push(if f[2].is_finite() && f[2] != 0.0 { f[2] as f32 } else { f32::NAN });
@@ -395,6 +410,16 @@ impl<'a> Tess<'a> {
         }
     }
 
+    /// Sonraki [`path`](Self::path)'in eğrisi; `u`, `v`: 0° ve 90° yarıçapları.
+    #[allow(clippy::too_many_arguments)]
+    fn arc(&mut self, c: [f64; 2], u: [f64; 2], v: [f64; 2], t0: f64, t1: f64, flip: bool, tf: &Affine) {
+        let fx = if flip { -1.0 } else { 1.0 };
+        let turned = |p: [f64; 2]| [tf.a * p[0] * fx + tf.c * p[1], tf.b * p[0] * fx + tf.d * p[1]];
+        let c = [tf.x(c[0] * fx, c[1]), tf.y(c[0] * fx, c[1])];
+        self.of_curve.push((0, self.curves.len() as i32));
+        self.curves.push(Curve { c, u: turned(u), v: turned(v), t0, t1 });
+    }
+
     // ------------------------------------------------------------ çoklu çizgiler
 
     fn bulge_path(
@@ -418,9 +443,17 @@ impl<'a> Tess<'a> {
         for s in 0..if closed { n } else { n - 1 } {
             let j = (s + 1) % n;
             let (p, q) = (v[s], v[j]);
+            let first = out.len() / 2 - 1;
             if p[2].abs() > 1e-9 {
+                let (c, u, v, sweep) = bulge_circle(p, q);
+                self.arc(c, u, v, 0.0, sweep, flip, tf);
+                if let Some(l) = self.of_curve.last_mut() {
+                    l.0 = first;
+                }
                 bulge_arc(p[0], p[1], q[0], q[1], p[2], &mut out);
                 real.resize(out.len() / 2, false);
+            } else if !self.of_curve.is_empty() {
+                self.of_curve.push((first, -1));
             }
             if j != 0 {
                 out.extend(&q[..2]);
@@ -539,6 +572,7 @@ impl<'a> Tess<'a> {
             p.push(cy + my * cos(t) + ratio * mx * sin(t));
         }
         let real = if full { Real::None } else { Real::Ends(count as usize) };
+        self.arc([cx, cy], [mx, my], [-ratio * my, ratio * mx], t0, t1, false, tf);
         self.path(&p, full, false, tf, st, real, pat);
         self.center(cx, cy, false, tf, st);
         self.counted(st);
@@ -618,6 +652,7 @@ impl<'a> Tess<'a> {
             self.refs[self.group as usize].bbox.grow(wx, wy);
         }
         let mut t = plain_text(wx, wy, h * tf.scale().abs(), rot + tf.rot_deg(), text, st, self.source);
+        t.level = self.level;
         set(&mut t);
         self.texts.push(t);
         self.grow(wx, wy);
@@ -695,8 +730,8 @@ impl<'a> Tess<'a> {
             return;
         }
         let fills = &mut self.fills;
-        let fi = *self.fill_index.entry((st.layer, st.color, solid, keep)).or_insert_with(|| {
-            fills.push(Fill { layer: st.layer, color: st.color, solid, keep, tris: vec![], source: Runs::default() });
+        let fi = *self.fill_index.entry((st.layer, st.color, solid, keep, self.level)).or_insert_with(|| {
+            fills.push(Fill { layer: st.layer, color: st.color, solid, keep, tris: vec![], source: Runs::default(), level: self.level });
             fills.len() - 1
         });
         for t in t.chunks_exact(3) {
@@ -717,14 +752,15 @@ impl<'a> Tess<'a> {
     #[allow(clippy::too_many_arguments)]
     fn path(&mut self, p: &[f64], closed: bool, flip: bool, tf: &Affine, st: &Style, real: Real, pat: Option<Pattern>) {
         let n = p.len() / 2;
+        let curves = std::mem::take(&mut self.of_curve);
         if n < 2 {
             return;
         }
         let w = transform(p, flip, tf);
         self.origin.get_or_insert([w[0].floor(), w[1].floor()]);
         let buckets = &mut self.buckets;
-        let b = *self.bucket_index.entry((st.layer, st.lw as u8, st.color)).or_insert_with(|| {
-            buckets.push(RawBucket::new(st.layer, st.color, st.lw));
+        let b = *self.bucket_index.entry((st.layer, st.lw as u8, st.color, self.level)).or_insert_with(|| {
+            buckets.push(RawBucket::new(st.layer, st.color, st.lw, self.level));
             buckets.len() - 1
         });
         if let Some(pt) = pat.filter(|_| self.opt.line_types && self.dash_segs < DASH_LIMIT) {
@@ -740,7 +776,8 @@ impl<'a> Tess<'a> {
             let fl = real.at(i) as u8 | (real.at(j) as u8) << 1;
             let (ax, ay, bx, by) = (w[2 * i], w[2 * i + 1], w[2 * j], w[2 * j + 1]);
             if self.clips.is_empty() {
-                self.put(b, ax, ay, bx, by, fl);
+                let k = curves.partition_point(|c| c.0 <= i);
+                self.put_on(b, ax, ay, bx, by, fl, if k > 0 { curves[k - 1].1 } else { -1 });
                 continue;
             }
             // XCLIP: yalnızca sınır içindeki kısımlar; kesim noktası gerçek köşe sayılmaz
@@ -754,9 +791,15 @@ impl<'a> Tess<'a> {
 
     #[inline]
     fn put(&mut self, b: usize, x1: f64, y1: f64, x2: f64, y2: f64, fl: u8) {
+        self.put_on(b, x1, y1, x2, y2, fl, -1);
+    }
+    /// `curve`: parçanın kirişi olduğu eğri.
+    #[inline]
+    #[allow(clippy::too_many_arguments)]
+    fn put_on(&mut self, b: usize, x1: f64, y1: f64, x2: f64, y2: f64, fl: u8, curve: i32) {
         let [ox, oy] = self.origin.unwrap_or_default();
         let s = [(x1 - ox) as f32, (y1 - oy) as f32, (x2 - ox) as f32, (y2 - oy) as f32];
-        self.buckets[b].add(s, fl, self.group, self.source);
+        self.buckets[b].add(s, fl, self.group, self.source, curve);
         self.grow(x1, y1);
         self.grow(x2, y2);
         if self.group >= 0 {
@@ -838,6 +881,7 @@ impl<'a> Tess<'a> {
                             let deg = to_degrees(if flip { ang + PI } else { ang });
                             let mut t = plain_text(rx, ry, h, deg, trim(tx).to_owned(), st, self.source);
                             t.h_align = if flip { 2 } else { 0 };
+                            t.level = self.level;
                             self.lt_texts.push(t);
                         }
                     }
@@ -892,6 +936,7 @@ impl<'a> Tess<'a> {
             centers: self.centers,
             center_layers: self.center_layers,
             block_refs: self.refs,
+            curves: self.curves,
             tin: self.tin.build(),
             entity_count: self.count,
         }
@@ -906,6 +951,16 @@ fn transform(p: &[f64], flip: bool, tf: &Affine) -> Vec<f64> {
         w.push(tf.y(x, q[1]));
     }
     w
+}
+
+/// Kabarıklıklı parçanın çemberi: merkez, başlangıç yarıçapı, ona dik yarıçap (yayın yönünde), açıklık (artı).
+fn bulge_circle(p: [f64; 3], q: [f64; 3]) -> ([f64; 2], [f64; 2], [f64; 2], f64) {
+    let b = p[2];
+    let k = (1.0 - b * b) / (4.0 * b);
+    let c = [(p[0] + q[0]) / 2.0 - (q[1] - p[1]) * k, (p[1] + q[1]) / 2.0 + (q[0] - p[0]) * k];
+    let u = [p[0] - c[0], p[1] - c[1]];
+    let s = b.signum();
+    (c, u, [-u[1] * s, u[0] * s], 4.0 * atan(b.abs()))
 }
 
 fn plain_text(x: f64, y: f64, height: f64, rot_deg: f64, text: String, st: &Style, source: i32) -> TextItem {
@@ -932,6 +987,7 @@ fn plain_text(x: f64, y: f64, height: f64, rot_deg: f64, text: String, st: &Styl
         para_color: None,
         serif: false,
         source,
+        level: 0,
     }
 }
 

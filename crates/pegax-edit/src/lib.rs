@@ -16,13 +16,14 @@ pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, 
 pub use track::Track;
 pub use transform::{flatten, transform};
 
+use pegax_geom::math::{cos, sin};
 use pegax_geom::Affine;
 use pegax_model::{Document, Drawing, Entity, Kind, Layer, LineType, LineTypeElement, LineTypeRecord, NameId};
 use prims::{dist, Box4, El, Prim, P2, P3};
 use serde::{Deserialize, Serialize};
 pub use shown::Hidden;
 use shown::Shown;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
 /// Neden yapılamadı; arayüz çevirir.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
@@ -122,6 +123,8 @@ pub struct Editor {
     counts: Vec<i32>,
     /// projeden gelen fark uygulandı: ilk adım geri alınamaz
     restored: bool,
+    /// geçici olarak gösterilmeyenler (yalıt, gizle): çizilmez, seçilmez, yakalanmaz; dosyaya ve projeye yazılmaz
+    veil: HashSet<u32>,
 }
 
 /// Bu kadar nesne değişince ekran tamponu baştan kurulur.
@@ -160,7 +163,7 @@ impl Editor {
     /// Çizimi devralır; ekran verisini de üretir ([`Drawing::tin`] çağıranındır).
     pub fn new(mut doc: Document) -> (Editor, Drawing) {
         doc.ensure_layer0();
-        let drawing = shown::draw(&doc);
+        let drawing = shown::draw(&doc, &HashSet::new());
         // tabloda olmayan katmanlar da belgeye girer: çizim ve belge katmanları aynı sırada olsun
         for l in &drawing.layers[doc.layers.len().min(drawing.layers.len())..] {
             doc.add_layer(&l.name, l.color as u32);
@@ -172,12 +175,13 @@ impl Editor {
             steps: vec![],
             at: 0,
             next: 1,
-            shown: Shown::new(&doc, &drawing),
+            shown: Shown::new(&doc, &drawing, &HashSet::new()),
             differ: BTreeSet::new(),
             stale: false,
             boxes: vec![],
             counts: drawing.layers.iter().map(|l| l.count as i32).collect(),
             restored: false,
+            veil: HashSet::new(),
             doc,
         };
         (e, drawing)
@@ -197,7 +201,12 @@ impl Editor {
     }
     fn mark(&mut self, id: u32, deleted: bool) {
         self.doc.entities.set_deleted(id, deleted);
-        if self.shown.has(id) == deleted {
+        self.compare(id);
+    }
+    /// Nesnenin ekranda olması gereken hali ile tampondaki halini karşılaştırır.
+    fn compare(&mut self, id: u32) {
+        let wanted = !self.doc.entities.get(id as usize).is_deleted() && !self.veil.contains(&id);
+        if self.shown.has(id) != wanted {
             self.differ.insert(id);
         } else {
             self.differ.remove(&id);
@@ -472,7 +481,7 @@ impl Editor {
         let ids = self.boxes.iter().enumerate().filter(|(_, q)| hit(q)).map(|(i, _)| i);
         let on = |i: &usize| {
             let e = t.get(*i);
-            !e.is_hidden() && !e.is_paper() && visible.get(layer(e.layer())).copied().unwrap_or(true)
+            !e.is_hidden() && !e.is_paper() && !self.veil.contains(&(*i as u32)) && visible.get(layer(e.layer())).copied().unwrap_or(true)
         };
         ids.filter(on).map(|i| i as u32).collect()
     }
@@ -482,7 +491,7 @@ impl Editor {
         let layer = self.layer_index();
         let on = |i: &usize| {
             let e = self.doc.entities.get(*i);
-            !e.is_hidden() && !e.is_paper() && visible.get(layer(e.layer())).copied().unwrap_or(true)
+            !e.is_hidden() && !e.is_paper() && !self.veil.contains(&(*i as u32)) && visible.get(layer(e.layer())).copied().unwrap_or(true)
         };
         (0..self.doc.entities.len()).filter(on).map(|i| i as u32).collect()
     }
@@ -506,6 +515,30 @@ impl Editor {
             }
         }
         best.map(|b| b.1)
+    }
+
+    /// Kenarları `turn` (radyan, saat yönünün tersine) dönük pencere: görünüm döndürülmüşken ekrandaki dikdörtgen.
+    pub fn window_turned(&mut self, a: P2, b: P2, turn: f64, crossing: bool, visible: &[bool]) -> Vec<u32> {
+        if turn == 0.0 {
+            return self.window(a, b, crossing, visible);
+        }
+        let (c, s) = (cos(turn), sin(turn));
+        // pencerenin kendi eksenlerinde, `a` başlangıç
+        let t = Affine { a: c, b: -s, c: s, d: c, e: 0.0, f: 0.0 }.then(&Affine::translate(-a[0], -a[1]));
+        let q = [t.x(b[0], b[1]), t.y(b[0], b[1])];
+        let w = [q[0].min(0.0), q[1].min(0.0), q[0].max(0.0), q[1].max(0.0)];
+        let mut out = prims::EMPTY;
+        for (x, y) in [(w[0], w[1]), (w[2], w[1]), (w[2], w[3]), (w[0], w[3])] {
+            prims::put(&mut out, [a[0] + x * c - y * s, a[1] + x * s + y * c]);
+        }
+        let mut ids = self.near(&out, visible);
+        ids.retain(|id| {
+            let list: Vec<Prim> = prims::of(&self.doc, *id as usize).iter().map(|p| p.moved(&t)).collect();
+            let q = prims::bounds(&list);
+            let inside = q[0] >= w[0] && q[1] >= w[1] && q[2] <= w[2] && q[3] <= w[3];
+            inside || crossing && ops::touches(&list, &w)
+        });
+        ids
     }
 
     /// Pencere içindeki nesneler; `crossing` ise değenler de.
@@ -618,13 +651,84 @@ impl Editor {
         let ids = self.differ.iter().filter(|i| !self.shown.has(**i)).map(|i| *i as usize);
         shown::some(&self.doc, ids, self.shown.origin)
     }
+
+    // ------------------------------------------------------------ geçici görünürlük
+
+    /// Yalnız `ids`'i gösterir (`only`) ya da onları gizler; öncekine eklenir. Geri alma adımı değildir.
+    pub fn veil(&mut self, ids: &[u32], only: bool) {
+        let ids: HashSet<u32> = self.group(ids).into_iter().collect();
+        let all = 0..self.doc.entities.len() as u32;
+        self.veil.extend(all.filter(|i| ids.contains(i) != only));
+        self.compare_all();
+    }
+    /// Geçici olarak gizlenenleri geri getirir.
+    pub fn unveil(&mut self) {
+        self.veil.clear();
+        self.compare_all();
+    }
+    pub fn is_veiled(&self) -> bool {
+        !self.veil.is_empty()
+    }
+    fn compare_all(&mut self) {
+        (0..self.doc.entities.len() as u32).for_each(|i| self.compare(i));
+    }
+
+    // ------------------------------------------------------------ çizim sırası
+
+    /// Nesnelerin düzeyini değiştirir. `front`: hepsinin üstüne ya da altına; `of` verilirse yalnız onun üstüne ya da altına.
+    pub fn arrange(&mut self, ids: &[u32], front: bool, of: Option<u32>) -> Result<Vec<u32>, Fault> {
+        let ids: BTreeSet<u32> = self.group(ids).into_iter().collect();
+        let level = match of {
+            Some(o) if !self.alive(o) || ids.contains(&o) => return Err(Fault::Nothing),
+            Some(o) => self.doc.entities.get(o as usize).order() + if front { 1 } else { -1 },
+            None => {
+                let others = (0..self.doc.entities.len() as u32).filter(|i| self.alive(*i) && !ids.contains(i));
+                let levels = others.map(|i| self.doc.entities.get(i as usize).order());
+                if front {
+                    levels.max().map_or(0, |l| l + 1)
+                } else {
+                    levels.min().map_or(0, |l| l - 1)
+                }
+            }
+        };
+        let ids: Vec<u32> = ids.into_iter().filter(|i| self.doc.entities.get(*i as usize).order() != level).collect();
+        self.edit(&ids, |e| {
+            e.order = level;
+            true
+        })
+    }
+    /// Çizim sırası değiştirilmişse, nesneleri o sırada duran belge: öteki programlar sonraki kaydı üstte çizer.
+    pub fn ordered(&self) -> Option<Document> {
+        let t = &self.doc.entities;
+        if t.is_flat() {
+            return None;
+        }
+        // öznitelik, bloğunun hemen ardında kalır
+        let mut level = 0;
+        let mut list: Vec<(i32, usize)> = vec![];
+        for (i, e) in t.iter().enumerate() {
+            if e.tag().is_none() {
+                level = e.order();
+            }
+            if !e.is_deleted() {
+                list.push((level, i));
+            }
+        }
+        list.sort_by_key(|v| v.0);
+        let mut out = self.doc.clone();
+        out.entities = Default::default();
+        for (_, i) in list {
+            out.push(&Entity::of(&self.doc, &t.get(i)));
+        }
+        Some(out)
+    }
     pub fn is_stale(&self) -> bool {
         self.stale
     }
     /// Ekran tamponunu baştan üretir.
     pub fn redraw(&mut self) -> Drawing {
-        let d = shown::draw(&self.doc);
-        self.shown = Shown::new(&self.doc, &d);
+        let d = shown::draw(&self.doc, &self.veil);
+        self.shown = Shown::new(&self.doc, &d, &self.veil);
         self.differ.clear();
         self.stale = false;
         d

@@ -92,6 +92,9 @@ pub struct Entity {
     pub hatch: Option<Hatch>,
     #[serde(default, skip_serializing_if = "Option::is_none", with = "nan::option")]
     pub outline: Option<Vec<f64>>,
+    /// [`EntRef::order`]
+    #[serde(default, skip_serializing_if = "is_default")]
+    pub order: i32,
 }
 
 /// Yazı stili adının `ints` içindeki yeri.
@@ -128,6 +131,7 @@ impl Entity {
             clip: None,
             hatch: None,
             outline: None,
+            order: 0,
         }
     }
     /// Aynı görünümde, başka geometride nesne.
@@ -175,6 +179,7 @@ impl Entity {
             clip: e.clip().map(<[f64]>::to_vec),
             hatch: e.hatch().cloned(),
             outline: e.own_outline().map(<[f64]>::to_vec),
+            order: e.order(),
         }
     }
 }
@@ -220,6 +225,9 @@ impl Document {
         if let Some(o) = &x.outline {
             t.set_outline(id, o.clone());
         }
+        if x.order != 0 {
+            t.set_order(id, x.order);
+        }
         id
     }
 }
@@ -241,6 +249,7 @@ mod tests {
         x.ocs_z = 4.0;
         x.outline = Some(vec![1.0, f64::NAN]);
         x.true_color = Some(0x0012_3456);
+        x.order = -2;
         x.hatch = Some(Hatch { loops: vec![vec![0.1, 0.2]], solid: true, ..Default::default() });
         let mut doc = Document::default();
         doc.push(&Entity::new(Kind::Line, vec![0.0; 6], vec![]));

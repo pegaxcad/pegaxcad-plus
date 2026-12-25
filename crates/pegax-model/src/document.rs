@@ -271,6 +271,7 @@ pub struct EntityTable {
     width: HashMap<u32, f64>,
     tag: HashMap<u32, NameId>,
     elevation: HashMap<u32, f64>,
+    order: HashMap<u32, i32>,
 }
 
 impl Default for EntityTable {
@@ -299,6 +300,7 @@ impl Default for EntityTable {
             width: HashMap::new(),
             tag: HashMap::new(),
             elevation: HashMap::new(),
+            order: HashMap::new(),
         }
     }
 }
@@ -397,6 +399,14 @@ impl EntityTable {
     pub fn set_elevation(&mut self, id: u32, z: f64) {
         self.elevation.insert(id, z);
     }
+    /// Çizim sırası düzeyi: büyük olan üstte çizilir; verilmeyen 0'dır.
+    pub fn set_order(&mut self, id: u32, level: i32) {
+        self.order.insert(id, level);
+    }
+    /// Bütün nesneler 0 düzeyinde mi?
+    pub fn is_flat(&self) -> bool {
+        self.order.is_empty()
+    }
 }
 
 /// Tablodaki bir nesneye bakış.
@@ -483,6 +493,10 @@ impl<'a> EntRef<'a> {
     /// Bkz. [`EntityTable::set_elevation`].
     pub fn elevation(&self) -> Option<f64> {
         self.t.elevation.get(&(self.i as u32)).copied()
+    }
+    /// Bkz. [`EntityTable::set_order`].
+    pub fn order(&self) -> i32 {
+        self.t.order.get(&(self.i as u32)).copied().unwrap_or(0)
     }
     /// Sayılar; düzen için bkz. [`Kind`].
     pub fn f(&self) -> &'a [f64] {

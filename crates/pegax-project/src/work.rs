@@ -125,7 +125,7 @@ impl Work {
         if !e.changes().is_empty() && same() {
             return Err(SaveError::InPlace);
         }
-        Ok(pegax_io::save(path, e.doc())?)
+        Ok(pegax_io::save(path, e.ordered().as_ref().unwrap_or(e.doc()))?)
     }
 }
 

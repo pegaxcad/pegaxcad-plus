@@ -10,6 +10,17 @@ pub struct DrawLayer {
     pub lineweight: i32,
     /// çizilen nesne sayısı (blok içleri dahil)
     pub count: u32,
+    pub locked: bool,
+}
+
+/// Yay, çember ya da elips parçası (dünya): `c + u·cos t + v·sin t`, `t0 ≤ t ≤ t1`. Yakın bakışta kirişler yerine çizilir.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Curve {
+    pub c: [f64; 2],
+    pub u: [f64; 2],
+    pub v: [f64; 2],
+    pub t0: f64,
+    pub t1: f64,
 }
 
 /// Parça → değer eşlemesi, ardışık aynı değerler tek kayıt. i. koşu `start[i]..start[i+1]` parçalarını kapsar.
@@ -70,6 +81,10 @@ pub struct Bucket {
     /// blok yerleşimi ([`Drawing::block_refs`]) ve kaynak nesne ([`crate::EntRef::source`])
     pub group: Runs,
     pub source: Runs,
+    /// parçanın ait olduğu eğri ([`Drawing::curves`])
+    pub curve: Runs,
+    /// çizim sırası düzeyi ([`crate::EntityTable::set_order`])
+    pub level: i32,
     pub chunks: Vec<Chunk>,
 }
 
@@ -83,6 +98,7 @@ pub struct Fill {
     pub keep: bool,
     pub tris: Vec<[f32; 6]>,
     pub source: Runs,
+    pub level: i32,
 }
 
 /// Yazı (dünya koordinatı). Yatay: 0 sol, 1 orta, 2 sağ, 3 hizalı, 5 sığdır. Düşey: 0 taban, 1 alt, 2 orta, 3 üst.
@@ -113,6 +129,7 @@ pub struct TextItem {
     pub para_color: Option<Vec<i32>>,
     pub serif: bool,
     pub source: i32,
+    pub level: i32,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -124,6 +141,8 @@ pub struct Points {
     pub name: Vec<Option<String>>,
     pub code: Vec<Option<String>>,
     pub source: Vec<i32>,
+    /// boşsa hepsi 0
+    pub level: Vec<i32>,
 }
 
 /// Model alanındaki blok yerleşimi: tek nesne olarak seçilir. Kutu çizilen (kırpılmış) parçaların sınırıdır.
@@ -184,6 +203,7 @@ pub struct Drawing {
     pub centers: Vec<[f64; 2]>,
     pub center_layers: Vec<u32>,
     pub block_refs: Vec<BlockRef>,
+    pub curves: Vec<Curve>,
     pub tin: Option<TinModel>,
     pub entity_count: u32,
 }
@@ -193,11 +213,11 @@ impl Drawing {
     pub fn from_lines(origin: [f64; 2], layers: Vec<DrawLayer>, lines: Vec<(u32, Vec<[f32; 4]>)>) -> Drawing {
         let mut bounds = Bounds::default();
         let raw = lines.into_iter().map(|(layer, segs)| {
-            let mut b = RawBucket::new(layer, layers[layer as usize].color, 0);
+            let mut b = RawBucket::new(layer, layers[layer as usize].color, 0, 0);
             for s in segs {
                 bounds.grow(s[0] as f64 + origin[0], s[1] as f64 + origin[1]);
                 bounds.grow(s[2] as f64 + origin[0], s[3] as f64 + origin[1]);
-                b.add(s, 3, -1, -1);
+                b.add(s, 3, -1, -1, -1);
             }
             b
         });
@@ -273,12 +293,14 @@ pub(crate) struct RawBucket {
     flags: Vec<u8>,
     group: Runs,
     source: Runs,
+    curve: Runs,
+    level: i32,
     /// orta noktaların kutusu (hücre ızgarası için)
     mid: [f32; 4],
 }
 
 impl RawBucket {
-    pub(crate) fn new(layer: u32, color: i32, lineweight: i32) -> Self {
+    pub(crate) fn new(layer: u32, color: i32, lineweight: i32, level: i32) -> Self {
         RawBucket {
             layer,
             color,
@@ -287,13 +309,16 @@ impl RawBucket {
             flags: vec![],
             group: Runs::default(),
             source: Runs::default(),
+            curve: Runs::default(),
+            level,
             mid: [f32::MAX, f32::MAX, -f32::MAX, -f32::MAX],
         }
     }
     #[inline]
-    pub(crate) fn add(&mut self, s: [f32; 4], flag: u8, group: i32, source: i32) {
+    pub(crate) fn add(&mut self, s: [f32; 4], flag: u8, group: i32, source: i32, curve: i32) {
         self.group.push(group);
         self.source.push(source);
+        self.curve.push(curve);
         self.segs.push(s);
         self.flags.push(flag);
         let (mx, my) = ((s[0] + s[2]) * 0.5, (s[1] + s[3]) * 0.5);
@@ -361,14 +386,14 @@ pub(crate) fn finish_buckets(raw: Vec<RawBucket>, bounds: &Bounds, origin: [f64;
             })
             .collect();
         // tek hücre bile çok doluysa (yoğun tarama) sınırda yeni kova açılır
-        let new = || RawBucket::new(b.layer, b.color, b.lineweight);
+        let new = || RawBucket::new(b.layer, b.color, b.lineweight, b.level);
         let mut parts: Vec<Vec<RawBucket>> = (0..=np).map(|_| vec![new()]).collect();
-        for (((s, f), g), e) in b.segs.iter().zip(&b.flags).zip(b.group.iter()).zip(b.source.iter()) {
+        for ((((s, f), g), e), c) in b.segs.iter().zip(&b.flags).zip(b.group.iter()).zip(b.source.iter()).zip(b.curve.iter()) {
             let pl = &mut parts[part_of[cell_of(s, x0, y0, w, h, G)]];
             if pl.last().unwrap().segs.len() >= part_max {
                 pl.push(new());
             }
-            pl.last_mut().unwrap().add(*s, *f, g, e);
+            pl.last_mut().unwrap().add(*s, *f, g, e, c);
         }
         drop(b.segs);
         for p in parts.into_iter().flatten() {
@@ -440,6 +465,8 @@ fn finish_one(b: RawBucket, first: &mut u32, out: &mut Vec<Bucket>) {
         first: *first,
         group: reorder(&b.group),
         source: reorder(&b.source),
+        curve: reorder(&b.curve),
+        level: b.level,
         segs: order.iter().map(|j| b.segs[*j as usize]).collect(),
         flags: order.iter().map(|j| b.flags[*j as usize]).collect(),
         chunks: (0..g * g)
@@ -456,10 +483,10 @@ mod tests {
 
     #[test]
     fn cells_keep_every_segment_and_boxes_cover_them() {
-        let mut b = RawBucket::new(0, -1, 0);
+        let mut b = RawBucket::new(0, -1, 0, 0);
         for i in 0..5000 {
             let (x, y) = ((i * 37 % 1000) as f32, (i * 91 % 700) as f32);
-            b.add([x, y, x + 1.0, y + 2.0], 3, i / 100, i);
+            b.add([x, y, x + 1.0, y + 2.0], 3, i / 100, i, -1);
         }
         let mut bounds = Bounds::default();
         bounds.grow(0.0, 0.0);

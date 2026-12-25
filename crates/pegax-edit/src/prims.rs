@@ -186,6 +186,25 @@ pub enum Prim {
     Area(Vec<P2>),
 }
 
+impl Prim {
+    /// Açıları koruyan dönüşümden sonraki hali.
+    pub fn moved(&self, t: &Affine) -> Prim {
+        let q = |p: P2| [t.x(p[0], p[1]), t.y(p[0], p[1])];
+        match self {
+            Prim::Curve { el: El::Seg(a, b), ends, z } => Prim::Curve { el: El::Seg(q(*a), q(*b)), ends: *ends, z: *z },
+            Prim::Curve { el: El::Arc(a), ends, z } => {
+                let a = Arc { c: q(a.c), start: a.start + to_radians(t.rot_deg()), ..*a };
+                Prim::Curve { el: El::Arc(a), ends: *ends, z: *z }
+            }
+            Prim::Node { p, insert } => {
+                let [x, y] = q([p[0], p[1]]);
+                Prim::Node { p: [x, y, p[2]], insert: *insert }
+            }
+            Prim::Area(a) => Prim::Area(a.iter().map(|p| q(*p)).collect()),
+        }
+    }
+}
+
 /// Bu kadar parçadan sonrası alınmaz: iç içe büyük bloklar.
 const LIMIT: usize = 200_000;
 

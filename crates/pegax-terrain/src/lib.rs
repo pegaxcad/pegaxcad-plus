@@ -825,7 +825,7 @@ const MAJOR: u32 = 3;
 const SPIKE: u32 = 4;
 
 fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>, triangles: bool) -> Drawing {
-    let layer = |(name, color): (&str, u32)| DrawLayer { name: name.into(), color: color as i32, visible: true, lineweight: 0, count: 0 };
+    let layer = |(name, color): (&str, u32)| DrawLayer { name: name.into(), color: color as i32, visible: true, lineweight: 0, count: 0, locked: false };
     let layers: Vec<DrawLayer> = LAYERS.into_iter().map(layer).collect();
     let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
     let vertex = |v: usize| local([t.m.world(v)[0], t.m.world(v)[1]]);
@@ -850,7 +850,7 @@ fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>,
         };
         let tris: Vec<[f32; 6]> = bad.iter().map(tri).collect();
         let source = Runs::single(-1, tris.len() as u32);
-        d.fills = vec![Fill { layer: PROBLEM, color: LAYERS[PROBLEM as usize].1 as i32, solid: true, keep: true, tris, source }];
+        d.fills = vec![Fill { layer: PROBLEM, color: LAYERS[PROBLEM as usize].1 as i32, solid: true, keep: true, tris, source, level: 0 }];
         for v in &q.spikes {
             let [x, y, _] = t.m.world(*v);
             d.points.xy.push([x, y]);
@@ -897,6 +897,7 @@ fn labels(t: &Tin, contours: &[Contour]) -> Vec<TextItem> {
             para_color: None,
             serif: false,
             source: -1,
+            level: 0,
         })
     };
     contours.iter().filter_map(label).collect()
