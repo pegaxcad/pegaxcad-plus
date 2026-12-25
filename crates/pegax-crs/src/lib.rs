@@ -89,11 +89,25 @@ impl Crs {
             Kind::Library(d) => d.inverse(e, n),
         }
     }
+    /// Grid kuzeyinin coğrafi kuzeyden saat yönünde farkı (yakınsama açısı), radyan.
+    pub fn convergence(&self, e: f64, n: f64) -> f64 {
+        const D: f64 = 1e-3;
+        let [lat, lon] = self.inverse(e, n);
+        let (a, b) = (self.forward(lat - D, lon), self.forward(lat + D, lon));
+        // coğrafi kuzeyin griddeki doğrultusu batıya kaymışsa fark artıdır
+        -pegax_geom::math::atan2(b[0] - a[0], b[1] - a[1])
+    }
     /// Bu sistemdeki noktayı `to` sistemine çevirir (WGS84 üzerinden).
     pub fn transform(&self, to: &Crs, e: f64, n: f64) -> [f64; 2] {
         let g = self.inverse(e, n);
         to.forward(g[0], g[1])
     }
+}
+
+/// Noktaları (x,y…) topluca çevirir: enlem, boylam → doğu, kuzey; `inverse` ise tersi. Sistem bilinmiyorsa boş.
+pub fn points(epsg: i32, inverse: bool, p: &[f64]) -> Vec<f64> {
+    let Some(c) = by_epsg(epsg) else { return vec![] };
+    p.chunks_exact(2).flat_map(|p| if inverse { c.inverse(p[0], p[1]) } else { c.forward(p[0], p[1]) }).collect()
 }
 
 /// Konumun UTM sistemi (EPSG).
@@ -175,6 +189,20 @@ mod tests {
             [(0.0, 1.0), (1.0, 0.0), (0.0, -1.0), (-1.0, 0.0)].map(|(e, n)| azimuth_grad(0.0, 0.0, e, n)),
             [0.0, 100.0, 200.0, 300.0]
         );
+    }
+
+    /// Yakınsama açısı kapalı formülle (Bomford): γ = l·sinφ·(1 + l²cos²φ/3·(1 + 3η² + 2η⁴) + …), l dilim ortasına uzaklık.
+    #[test]
+    fn convergence_formula() {
+        let c = by_epsg(5254).unwrap(); // orta meridyen 30°
+        let e2 = 0.006_694_380_022_9;
+        for (lat, lon) in [(37.78f64, 30.0f64), (39.0, 31.4), (41.2, 28.6), (36.1, 31.5)] {
+            let [e, n] = c.forward(lat, lon);
+            let (f, l) = (lat.to_radians(), (lon - 30.0).to_radians());
+            let h = e2 / (1.0 - e2) * f.cos().powi(2);
+            let g = l * f.sin() * (1.0 + (l * f.cos()).powi(2) / 3.0 * (1.0 + 3.0 * h + 2.0 * h * h));
+            assert!((c.convergence(e, n) - g).abs() < 1e-8, "{lat} {lon}: {} {g}", c.convergence(e, n));
+        }
     }
 
     #[test]

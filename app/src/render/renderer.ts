@@ -1,20 +1,15 @@
-import type { View } from "../drawing/view";
 import type { Drawing } from "../drawing/wire";
-import type { Hidden } from "./plan";
+import type { Hidden, Paint } from "./plan";
 import { createWebGl } from "./webgl";
 import { createWebGpu } from "./webgpu";
 
 export interface Renderer {
   readonly kind: "WebGPU" | "WebGL2";
-  /** Tamponları ekran kartına yükler. */
-  load(d: Drawing | null): void;
+  /** Çizimi ekran kartına yükler; `scene`: `SCENE`'deki yeri. */
+  load(scene: number, d: Drawing | null): void;
   /** Yüklenen çizimin gizlenecek parçaları (silinen, değişen nesneler). */
   hide(h: Hidden): void;
-  /** Düzenlemede eklenen nesneler. */
-  additions(d: Drawing | null): void;
-  /** Çizimin üstüne çizilen hesap sonucu (eşyükselti…). */
-  overlay(d: Drawing | null): void;
-  draw(v: View, visible: readonly boolean[]): void;
+  draw(p: Paint): void;
   destroy(): void;
 }
 
@@ -45,12 +40,19 @@ export async function createRenderer(host: HTMLElement, onLost: () => void): Pro
   return null;
 }
 
-/** Tuvalin piksel boyunu görünüme uydurur. */
-export function resize(canvas: HTMLCanvasElement, v: View) {
-  const w = Math.max(1, Math.round(v.width * devicePixelRatio));
-  const h = Math.max(1, Math.round(v.height * devicePixelRatio));
+/** Tuvalin piksel boyunu CSS boyuna uydurur. */
+export function resize(canvas: HTMLCanvasElement, size: { width: number; height: number }) {
+  const w = Math.max(1, Math.round(size.width * devicePixelRatio));
+  const h = Math.max(1, Math.round(size.height * devicePixelRatio));
   if (canvas.width !== w || canvas.height !== h) {
     canvas.width = w;
     canvas.height = h;
   }
+}
+
+/** Pencerenin tuvaldeki yeri, aygıt pikseli: sol, üst, en, boy. */
+export function area(v: { left: number; top: number; width: number; height: number }): [number, number, number, number] {
+  const k = devicePixelRatio;
+  const [x, y] = [Math.round(v.left * k), Math.round(v.top * k)];
+  return [x, y, Math.max(1, Math.round((v.left + v.width) * k) - x), Math.max(1, Math.round((v.top + v.height) * k) - y)];
 }

@@ -27,7 +27,9 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[] };
+/** `pegax_project::SavedView`: adlandırılmış görünüm. `key`: Alt ile basılan rakam ya da boş; `hidden`: kapalı katmanların adları */
+export interface SavedView { name: string; key: string; x: number; y: number; scale: number; turn: number; hidden: string[] }
 /** `pegax_project::recovery::Found` */
 export type Found = { id: string; saved: number; file: string | null; drawing: string; newer: boolean; own: boolean };
 /** `tab`: sekmenin numarası; her sekmenin kendi kopyası vardır. */
@@ -212,7 +214,7 @@ export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport>("terrain_update", { settings });
 export const terrainOverlay = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("terrain_overlay"));
 /** Üç boyutlu görünüm: `visible` katmanlar araziye serilir, `utility` verilirse borular eklenir. Yüzey yoksa null. */
-export const solidScene = async (visible: boolean[] | null, utility: UtilitySettings | null) => decodeScene(await invoke<ArrayBuffer>("scene", { visible, utility }));
+export const solidScene = async (visible: readonly boolean[] | null, utility: UtilitySettings | null) => decodeScene(await invoke<ArrayBuffer>("scene", { visible, utility }));
 /** Kurulmuş zeminin verilen yerlerdeki kotu; dışında null. */
 export const terrainHeights = (points: P2[]) => invoke<(number | null)[]>("terrain_heights", { points });
 export const terrainAt = (x: number, y: number) => invoke<{ z: number; slope: number | null; aspect: number | null } | null>("terrain_at", { x, y });
@@ -305,6 +307,19 @@ export async function terrainRoad(): Promise<Road | null> {
     stripped: stripped.length ? { d: column(stripped, 0), z: column(stripped, 1) } : null,
     cross: design.length ? { d: column(ground, 0), z: column(ground, 1), referenceD: column(design, 0), reference: column(design, 1), breaks: none } : null,
   };
+}
+
+/** Yolun kesintisiz `s` istasyonundaki en kesit (`pegax_terrain::road::encode_cross`); yol yoksa null. */
+export async function terrainCross(s: number): Promise<{ cross: Section; stripped: { d: Float64Array; z: Float64Array } | null } | null> {
+  const v = new Float64Array(await invoke<ArrayBuffer>("terrain_cross", { s }));
+  let at = 0;
+  const [ground, design, stripped] = [0, 1, 2].map(() => {
+    const n = v[at++];
+    const pairs = v.subarray(at, (at += n));
+    return [0, 1].map((k) => pairs.filter((_, i) => i % 2 === k));
+  });
+  if (!design[0].length) return null;
+  return { cross: { d: ground[0], z: ground[1], referenceD: design[0], reference: design[1], breaks: new Float64Array(0) }, stripped: stripped[0].length ? { d: stripped[0], z: stripped[1] } : null };
 }
 
 /** `pegax_project::Task` */
@@ -652,6 +667,10 @@ export type Change =
   | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null }
   | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string }
   | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string }
+  | { cmd: "arrange"; ids: number[]; front: boolean; of?: number | null }
+  | { cmd: "arrangeAll"; what: "hatches" | "texts"; front: boolean }
+  | { cmd: "veil"; ids: number[]; only: boolean }
+  | { cmd: "unveil" }
   | { cmd: "layer"; name: string; color?: number; lineweight?: number; linetype?: string; locked?: boolean };
 /** `pegax_edit::request::State` */
 export interface EditState {
@@ -659,12 +678,14 @@ export interface EditState {
   canUndo: boolean;
   canRedo: boolean;
   stale: boolean;
+  /** geçici olarak gizlenen nesne var */
+  veiled: boolean;
   hidden: Hidden;
   layers: { name: string; color: number; visible: boolean; count: number; locked: boolean; lineweight: number; linetype: string }[];
   added: number[];
   skipped: number;
 }
-export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, additions: null as Drawing | null, hidden: NOTHING };
+export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING };
 export type Snap = { kind: "end" | "mid" | "center" | "node" | "quadrant" | "intersection" | "perpendicular" | "nearest"; x: number; y: number; z: number };
 export interface Info {
   count: number;
@@ -673,7 +694,7 @@ export interface Info {
   color: number | null;
   length: number | null;
   area: number | null;
-  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null } | null;
+  single: { kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 /** `pegax_project::layers` */
@@ -689,10 +710,29 @@ export const layersOf = (ids: number[]) => edit<number[]>({ cmd: "layersOf", ids
 export const change = (c: Change) => edit<EditState>(c);
 export const editSnap = (x: number, y: number, max: number, from: P2 | null, visible: readonly boolean[]) => edit<Snap | null>({ cmd: "snap", x, y, max, from, visible });
 export const editPick = (x: number, y: number, max: number, visible: readonly boolean[]) => edit<number | null>({ cmd: "pick", x, y, max, visible });
-export const editWindow = (a: P2, b: P2, crossing: boolean, visible: readonly boolean[]) => edit<number[]>({ cmd: "window", a, b, crossing, visible });
+/** `turn`: pencerenin yatay kenarının doğrultusu, radyan. */
+export const editWindow = (a: P2, b: P2, crossing: boolean, turn: number, visible: readonly boolean[]) => edit<number[]>({ cmd: "window", a, b, crossing, turn, visible });
+/** Nesnelerin kapsadığı kutu. */
+export const editExtent = (ids: number[]) => edit<[number, number, number, number] | null>({ cmd: "extent", ids });
 export const editAll = (visible: readonly boolean[]) => edit<number[]>({ cmd: "all", visible });
 export const editOutline = (ids: number[]) => edit<P2[][]>({ cmd: "outline", ids });
 export const editInfo = (ids: number[]) => edit<Info>({ cmd: "info", ids });
+/** Nesnelerin ekran geometrisi: seçim ve vurgu. */
+export const editGlow = async (ids: number[]): Promise<Drawing> => decode(await invoke<ArrayBuffer>("glow", { ids }));
+/** Kutudaki nesnelerin kutuya göre kesin geometrisi; çok nesne varsa null. */
+export const editDetail = async (area: [number, number, number, number]): Promise<Drawing | null> => {
+  const b = await invoke<ArrayBuffer>("detail", { area });
+  return b.byteLength ? decode(b) : null;
+};
+/** Enlem/boylam ↔ sistem koordinatı, ikişer ikişer dizili. */
+export const crsPoints = (epsg: number, inverse: boolean, points: number[]) => invoke<number[]>("crs_points", { epsg, inverse, points });
+/** Grid kuzeyinin coğrafi kuzeyden farkı, radyan. */
+export const crsConvergence = (epsg: number, east: number, north: number) => invoke<number | null>("crs_convergence", { epsg, east, north });
+/** Ctrl+K'nın bulduğu nokta ya da yazı. */
+export interface FoundObject { id: number; point: boolean; name: string; layer: string; x: number; y: number }
+export const editFind = (text: string, limit: number) => edit<FoundObject[]>({ cmd: "find", text, limit });
+/** Noktayı içine alan en küçük kapalı çizgi. */
+export const editAround = (x: number, y: number) => edit<number | null>({ cmd: "around", x, y });
 /** Katman adı ve nokta sayısı, çoktan aza. */
 export const editPoints = () => edit<[string, number][]>({ cmd: "points" });
 /** Eklenenler ya da (`redraw`) bütün çizim. */

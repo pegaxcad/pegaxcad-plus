@@ -37,7 +37,7 @@ try {
   const ink = async () => {
     // koordinat kareleri, kuzey oku ve ölçek çizimin parçası değildir
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
-    const png = (await page.locator(".canvas").screenshot({ style: ".decor { visibility: hidden }" })).toString("base64");
+    const png = (await page.locator(".canvas").screenshot({ style: ".decor, .cursor, .canvas .badge { visibility: hidden !important }" })).toString("base64");
     return page.evaluate(async (b64) => {
       const bmp = await createImageBitmap(await (await fetch(`data:image/png;base64,${b64}`)).blob());
       const c = new OffscreenCanvas(bmp.width, bmp.height).getContext("2d");
@@ -128,7 +128,7 @@ try {
   await pick.blur();
   // dar pencerede uzun durum çubuğu çizim alanını taşırmaz
   await page.setViewportSize({ width: 800, height: 800 });
-  const edges = await page.evaluate(() => [".stage", ".properties"].map((q) => (({ left, right }) => ({ left, right }))(document.querySelector(q).getBoundingClientRect())));
+  const edges = await page.evaluate(() => [".stage", ".dockgroup.right:not([hidden])"].map((q) => (({ left, right }) => ({ left, right }))(document.querySelector(q).getBoundingClientRect())));
   assert.ok(edges[1].right === 800 && edges[0].right === edges[1].left && edges[0].left < edges[0].right, JSON.stringify(edges));
   await page.setViewportSize({ width: 1280, height: 800 });
 
@@ -805,6 +805,8 @@ try {
   await page.evaluate(() => (window.sonraki = "bozuk.dxf"));
   await choose("Aç…");
   await page.getByRole("alert").getByText(/^DWG R11\/R12 sürümü okunamıyor/).waitFor();
+  // "okunuyor…" yazısı iletiden bir kare sonra kalkar
+  await page.waitForFunction(() => !document.querySelector("header .file").innerText.includes("okunuyor"));
   assert.equal(await page.locator("header .file").innerText(), basename(file));
 
   // farklı kaydet: önerilen ad asıl dosyadan ayrı; sonuç, kayıp nesne ve hata iletileri

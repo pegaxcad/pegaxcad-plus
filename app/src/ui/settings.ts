@@ -1,0 +1,69 @@
+import { useSyncExternalStore } from "react";
+import { setLocale, type Locale } from "../i18n";
+import type { TileSource } from "../render/tiles";
+
+/** Kullanıcının bu bilgisayardaki seçimleri; projeye yazılmaz. */
+export interface Settings {
+  theme: "dark" | "light";
+  /** imleç kolu, ekranın yüzdesi (5–100); 0: 40 piksel */
+  cursor: number;
+  /** imlecin yanında komut ve yakalama adı */
+  badge: boolean;
+  /** kilitli katmanın opaklığı, % */
+  fade: number;
+  /** tekerlek çentiği */
+  zoomStep: number;
+  /** yakınlaştırma geçişi */
+  animate: boolean;
+  /** ölçülen ekranda bir milimetredeki CSS pikseli; 0: ölçülmedi (96 dpi sayılır) */
+  pxmm: number;
+  /** kuzey oku coğrafi kuzeyi gösterir */
+  trueNorth: boolean;
+  /** kesitte tıklama planı, planda tıklama kesiti kaydırır */
+  follow: boolean;
+  /** arka plan haritası */
+  map: "" | "street" | "satellite";
+  /** uydu karolarının adresi: {z}, {x}, {y} */
+  satellite: string;
+  /** harita paftaya da basılır */
+  mapPlot: boolean;
+  /** koordinatın durum çubuğundaki ondalık basamağı */
+  digits: number;
+  angle: "grad" | "degree";
+}
+const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad" };
+const KEY = "ayarlar";
+
+const read = (): Settings => {
+  try {
+    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>) };
+  } catch {
+    return DEFAULTS;
+  }
+};
+let current = read();
+const listeners = new Set<() => void>();
+const apply = () => void (document.documentElement.dataset.theme = current.theme);
+apply();
+
+export const settings = () => current;
+export function setSettings(change: Partial<Settings>) {
+  current = { ...current, ...change };
+  localStorage.setItem(KEY, JSON.stringify(current));
+  apply();
+  listeners.forEach((f) => f());
+}
+/** Dili değiştirir ve arayüzü yeniden çizdirir. */
+export function setLanguage(l: Locale) {
+  setLocale(l);
+  setSettings({});
+}
+export const useSettings = () => useSyncExternalStore((f) => (listeners.add(f), () => void listeners.delete(f)), settings);
+
+/** 96 dpi: CSS'in milimetresi. */
+export const PXMM = 96 / 25.4;
+export const pxmm = () => current.pxmm || PXMM;
+
+/** Seçilen arka plan haritası. Hazır uydu kaynağı yoktur: ücretsiz dağıtılabilen bir uydu servisi yok, adresi kullanıcı verir. */
+export const mapSource = (s: Settings): TileSource | null =>
+  s.map === "street" ? { url: "https://tile.openstreetmap.org/{z}/{x}/{y}.png", credit: "© OpenStreetMap contributors" } : s.map === "satellite" && s.satellite ? { url: s.satellite, credit: "" } : null;

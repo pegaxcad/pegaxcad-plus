@@ -2,7 +2,8 @@ import { layout, type Layout, type Measurer } from "../drawing/textLayout";
 import type { View } from "../drawing/view";
 import { TEXT_ATTRIBUTES, TEXT_GEOMETRY, type Drawing } from "../drawing/wire";
 import { theme } from "../ui/theme";
-import { resize } from "./renderer";
+import type { Layered, Paint, Pane } from "./plan";
+import { area, resize } from "./renderer";
 
 /** Bundan küçük yazılar okunmaz; çizilmez (CSS pikseli). */
 const MIN_PX = 3;
@@ -11,12 +12,21 @@ const MAX_PER_FRAME = 15_000;
 const FONT_PX = 100;
 const font = (serif: boolean) => `${FONT_PX}px ${serif ? '"Times New Roman", serif' : theme("font")}`;
 
+/** Yazının ekranda ne olduğu: nokta numarası, kot etiketi, öteki. */
+const enum Tag { Plain, Number, Height }
+interface Part { drawing: Drawing | null; cache: Map<number, Layout>; hidden: Set<number>; tags: Uint8Array | null }
+const part = (drawing: Drawing | null): Part => ({ drawing, cache: new Map(), hidden: new Set(), tags: null });
+const level = (d: Drawing, i: number) => d.texts.attributes[i * TEXT_ATTRIBUTES + 8];
+
 /** Yazılar, çizgi tuvalinin üstündeki saydam 2B tuvale çizilir. Yerleşim ilk görünüşte hesaplanıp saklanır. */
 export class TextPainter {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly measurer: Measurer;
-  /** çizim ve düzenlemede eklenenler */
-  private readonly parts: { drawing: Drawing | null; cache: Map<number, Layout>; hidden: Set<number> }[] = [0, 1].map(() => ({ drawing: null, cache: new Map(), hidden: new Set() }));
+  /** çizim, düzenlemede eklenenler, seçim (seçim renginde) */
+  private readonly parts: Part[] = [part(null), part(null), part(null)];
+  /** üstünde başka düzeyden nesne olan yazıların düzeyleri: bunlar çizgilerin arasına resim olarak girer */
+  private below: number[] = [];
+  private readonly sheets = new Map<string, HTMLCanvasElement>();
 
   constructor(private readonly canvas: HTMLCanvasElement) {
     const ctx = (this.ctx = canvas.getContext("2d")!);
@@ -30,56 +40,118 @@ export class TextPainter {
     };
   }
 
-  load(d: Drawing | null, part: 0 | 1 = 0) {
-    this.parts[part] = { drawing: d, cache: new Map(), hidden: new Set() };
+  load(d: Drawing | null, k: 0 | 1 | 2 = 0) {
+    this.parts[k] = part(d);
+    if (k === 2) return;
+    let top = -Infinity;
+    const levels = new Set<number>();
+    for (const { drawing: d } of this.parts.slice(0, 2)) {
+      if (!d) continue;
+      for (const b of d.buckets) top = Math.max(top, b.level);
+      for (const f of d.fills) top = Math.max(top, f.level);
+      if (d.points.length && !d.pointLevels.length) top = Math.max(top, 0);
+      for (const l of d.pointLevels) top = Math.max(top, l);
+      for (let i = 0; i < d.texts.count; i++) levels.add(level(d, i));
+    }
+    this.below = [...levels].filter((l) => l < top);
   }
   /** Çizimin gizlenecek yazıları. */
   hide(texts: readonly number[]) {
     this.parts[0].hidden = new Set(texts);
   }
 
-  draw(v: View, visible: readonly boolean[] | null) {
-    const { ctx, canvas } = this;
-    resize(canvas, v);
-    ctx.setTransform(1, 0, 0, 1, 0, 0);
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-    let budget = MAX_PER_FRAME;
-    for (const p of this.parts) if (p.drawing) budget = this.paint(p.drawing, p.cache, p.hidden, v, visible, budget);
+  /** Pencerede öteki nesnelerin altında kalan yazılar. */
+  under(p: Paint, index: number): Layered[] {
+    if (!p.panes[index].show.texts) return [];
+    return this.below.map((l) => {
+      const key = `${index} ${l}`;
+      let canvas = this.sheets.get(key);
+      if (!canvas) this.sheets.set(key, (canvas = document.createElement("canvas")));
+      const { view } = p.panes[index];
+      const [, , w, h] = area(view);
+      [canvas.width, canvas.height] = [w, h];
+      this.pane(canvas.getContext("2d")!, p, index, { ...view, left: 0, top: 0 }, (d, i) => d !== this.parts[2].drawing && level(d, i) === l);
+      return { level: l, canvas };
+    });
   }
 
-  private paint(d: Drawing, cache: Map<number, Layout>, hidden: Set<number>, v: View, visible: readonly boolean[] | null, budget: number) {
+  draw(p: Paint) {
     const { ctx, canvas } = this;
+    resize(canvas, p);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    p.panes.forEach((q, i) => {
+      if (!q.show.texts) return;
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(...area(q.view));
+      ctx.clip();
+      this.pane(ctx, p, i, q.view, this.below.length ? (d, i) => d === this.parts[2].drawing || !this.below.includes(level(d, i)) : null);
+      ctx.restore();
+    });
+  }
+
+  private pane(ctx: CanvasRenderingContext2D, p: Paint, index: number, v: View, want: ((d: Drawing, i: number) => boolean) | null) {
+    let budget = MAX_PER_FRAME / p.panes.length;
+    for (const q of this.parts) if (q.drawing) budget = this.paint(ctx, q.drawing, q, v, p.panes[index], p, want, budget);
+  }
+
+  /** Nokta numaraları ve kotlar: nokta bulunan katmanlardaki yazılardan ondalıklı sayı olanlar kottur. */
+  private tags(q: Part): Uint8Array {
+    if (q.tags) return q.tags;
+    const layers = new Set(this.parts.flatMap((p) => (p.drawing ? [...new Set(p.drawing.pointLayers)] : [])));
+    const { texts } = q.drawing!;
+    q.tags = new Uint8Array(texts.count);
+    for (let i = 0; i < texts.count; i++) {
+      if (layers.has(texts.attributes[i * TEXT_ATTRIBUTES])) q.tags[i] = /^\s*[+-]?\d+[.,]\d+\s*$/.test(texts.string(texts.attributes[i * TEXT_ATTRIBUTES + 5])) ? Tag.Height : Tag.Number;
+    }
+    return q.tags;
+  }
+
+  private paint(ctx: CanvasRenderingContext2D, d: Drawing, q0: Part, v: View, pane: Pane, p: Paint, want: ((d: Drawing, i: number) => boolean) | null, budget: number) {
+    const { cache, hidden } = q0;
+    const { visible, show } = pane;
+    const tint = q0 === this.parts[2] ? theme("select") : "";
     const [g, a] = [d.texts.geometry, d.texts.attributes];
+    const tags = show.numbers && show.heights ? null : this.tags(q0);
     const k = v.scale * devicePixelRatio;
-    const ox = canvas.width / 2 - (v.x - d.origin.x) * k;
-    const oy = canvas.height / 2 + (v.y - d.origin.y) * k;
+    const [ct, st] = [Math.cos(v.turn) * k, Math.sin(v.turn) * k];
+    const [left, top] = [v.left * devicePixelRatio, v.top * devicePixelRatio];
+    const [width, height] = [v.width * devicePixelRatio, v.height * devicePixelRatio];
+    const [ox, oy] = [left + width / 2, top + height / 2];
+    const [cx, cy] = [v.x - d.origin.x, v.y - d.origin.y];
     for (let i = 0; i < d.texts.count && budget > 0; i++) {
       const q = i * TEXT_GEOMETRY;
       const h = g[q + 2];
-      if (h * v.scale < MIN_PX || (visible && !visible[a[i * TEXT_ATTRIBUTES]]) || hidden.has(i)) continue;
-      const x = ox + g[q] * k;
-      const y = oy - g[q + 1] * k;
+      const layer = a[i * TEXT_ATTRIBUTES];
+      if (h * v.scale < MIN_PX || visible[layer] === false || hidden.has(i) || (want && !want(d, i))) continue;
+      if (tags && ((tags[i] === Tag.Number && !show.numbers) || (tags[i] === Tag.Height && !show.heights))) continue;
+      const [dx, dy] = [g[q] - cx, g[q + 1] - cy];
+      const x = ox + dx * ct + dy * st;
+      const y = oy + dx * st - dy * ct;
       // kaba ayıklama: yazı bağlantı noktasından en çok bu kadar uzanır
       const n = d.texts.string(a[i * TEXT_ATTRIBUTES + 5]).length;
       const reach = Math.max(h * n * 2 * Math.max(1, g[q + 4]), g[q + 6], g[q + 8]) * k;
-      if (x + reach < 0 || y + reach < 0 || x - reach > canvas.width || y - reach > canvas.height) continue;
+      if (x + reach < left || y + reach < top || x - reach > left + width || y - reach > top + height) continue;
       let l = cache.get(i);
       if (!l) cache.set(i, (l = layout(d.texts, i, this.measurer)));
       budget--;
-      const r = (g[q + 3] * Math.PI) / 180;
+      const r = (g[q + 3] * Math.PI) / 180 - v.turn;
       const [c, s] = [Math.cos(r), Math.sin(r)];
       const shear = Math.tan((g[q + 5] * Math.PI) / 180);
       const serif = (a[i * TEXT_ATTRIBUTES + 4] & 2) !== 0;
       ctx.font = font(serif);
+      ctx.globalAlpha = !tint && p.locked[layer] ? p.fade : 1;
       for (const line of l.lines) {
         const e = (line.em * k) / FONT_PX;
         const [sx, px, py] = [e * l.scaleX, x + (line.x * c - line.y * s) * k, y - (line.x * s + line.y * c) * k];
         // sütunlar: yazı x ekseni, yazı y ekseni (aşağı) + eğim
         ctx.setTransform(sx * c, -sx * s, e * (s - shear * c), e * (c + shear * s), px, py);
-        ctx.fillStyle = css(line.color || a[i * TEXT_ATTRIBUTES + 1]);
+        ctx.fillStyle = tint || css(line.color || a[i * TEXT_ATTRIBUTES + 1]);
         ctx.fillText(line.text, 0, 0);
       }
     }
+    ctx.globalAlpha = 1;
     return budget;
   }
 }

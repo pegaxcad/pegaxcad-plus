@@ -511,6 +511,24 @@ fn veil_is_temporary() {
     assert_eq!((all(&mut e), screen(&e)), (json!([v[0], v[2]]), 2));
 }
 
+/// Arama: adı yazılanla başlayan önce; yazının içinde durduğu en küçük kapalı çizgi parseldir.
+#[test]
+fn find_by_name() {
+    let mut e = new();
+    let square = |r: f64| json!({"kind": "path", "closed": true, "points": [[-r, -r, 0, 0], [r, -r, 0, 0], [r, r, 0, 0], [-r, r, 0, 0]]});
+    let block = add(&mut e, square(50.0));
+    let parcel = add(&mut e, square(10.0));
+    let text = add(&mut e, json!({"kind": "text", "p": [1, 1, 0], "height": 1, "rot": 0, "text": "128/47"}));
+    let point = add(&mut e, json!({"kind": "point", "p": [30, 0, 5], "name": "P47", "code": ""}));
+    let exact = add(&mut e, json!({"kind": "point", "p": [31, 0, 5], "name": "47", "code": ""}));
+    let ids = |v: Value| v.as_array().unwrap().iter().map(|r| r["id"].as_u64().unwrap() as u32).collect::<Vec<_>>();
+    let mut find = |q: &str, limit: usize| ids(call(&mut e, json!({"cmd": "find", "text": q, "limit": limit})).unwrap());
+    assert_eq!(find("47", 9), [exact, point, text]);
+    assert_eq!((find("p47", 9), find("128", 9), find("47", 1), find(" ", 9)), (vec![point], vec![text], vec![exact], vec![]));
+    let mut around = |x: f64, y: f64| call(&mut e, json!({"cmd": "around", "x": x, "y": y})).unwrap();
+    assert_eq!((around(1.0, 1.0), around(20.0, 0.0), around(60.0, 0.0)), (json!(parcel), json!(block), Value::Null));
+}
+
 /// 45° dönük birim pencere: kutusu (−√½…√½, 0…√2) ama köşesindeki nokta pencerenin dışındadır.
 #[test]
 fn turned_window() {
@@ -524,4 +542,23 @@ fn turned_window() {
     assert_eq!(call(&mut e, w(true)).unwrap(), json!([inner, cross, arc]));
     let b = call(&mut e, json!({"cmd": "extent", "ids": [corner, inner]})).unwrap();
     assert_eq!(b, json!([0.0, 0.0, 0.7, 1.2]));
+}
+
+/// 10 km uzaktaki 0,1 mm aralıklı iki uzun çizgi yakın bakış parçasında 1e-7 m içinde yerindedir; uzaktaki parça gelmez.
+#[test]
+fn detail_is_exact() {
+    let mut e = new();
+    let (x, y) = (487_250.0, 4_182_000.0);
+    line(&mut e, [x, y], [x + 1.0, y]);
+    let d = 1e-4;
+    line(&mut e, [x - 20_000.0, y + 9_000.0], [x + 20_000.0, y + 9_000.0]);
+    line(&mut e, [x - 20_000.0, y + 9_000.0 + d], [x + 20_000.0, y + 9_000.0 + d]);
+    let q = [x + 8_999.9, y + 8_999.9, x + 9_000.1, y + 9_000.1];
+    let v = e.detail(q, 100).unwrap();
+    let mut s: Vec<[f32; 4]> = v.buckets.iter().flat_map(|b| b.segs.clone()).collect();
+    s.sort_by(|a, b| a[1].total_cmp(&b[1]));
+    assert_eq!((s.len(), v.origin), (2, [x + 9_000.0, y + 9_000.0]));
+    assert!((s[0][1] as f64).abs() < 1e-7 && (s[1][1] as f64 - d).abs() < 1e-7 && (s[1][3] as f64 - d).abs() < 1e-7, "{s:?}");
+    assert!((s[0][0] as f64 + 0.1).abs() < 1e-6 && (s[0][2] as f64 - 0.1).abs() < 1e-6, "{s:?}");
+    assert!(e.detail(q, 1).is_none());
 }

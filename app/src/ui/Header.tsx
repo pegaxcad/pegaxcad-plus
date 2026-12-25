@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { t } from "../i18n";
-import { search, type Command, type Menu } from "./commands";
+import type { Command, Menu } from "./commands";
 import { Icon } from "./icons";
 
 /** Dışına basılınca ya da Escape'te kapanır. */
@@ -28,6 +28,8 @@ const Row = ({ c }: { c: Command }) => (
 /** Üst menü: ok tuşlarıyla gezilir; biri açıkken üstüne gelinen açılır. */
 function MenuBar({ menus }: { menus: Menu[] }) {
   const [open, setOpen] = useState(-1);
+  /** açılmış iç öbek */
+  const [sub, setSub] = useState("");
   const root = useDismiss(open >= 0, () => setOpen(-1));
   const top = (i: number) => root.current!.querySelectorAll<HTMLButtonElement>("[aria-haspopup]")[(i + menus.length) % menus.length];
   const show = (i: number) => {
@@ -59,13 +61,17 @@ function MenuBar({ menus }: { menus: Menu[] }) {
           <button role="menuitem" aria-haspopup="menu" aria-expanded={open === i} onClick={() => setOpen(open === i ? -1 : i)} onPointerEnter={() => open >= 0 && open !== i && show(i)}>{m.title}</button>
           {open === i && (
             <div className="menu" role="menu" aria-label={m.title}>
-              {m.items.map((c, k) =>
-                c ? (
+              {m.items.flatMap((c) => (c && "sub" in c ? [c, ...(sub === c.title ? c.sub : [])] : [c])).map((c, k) =>
+                !c ? <hr key={k} /> : "sub" in c ? (
+                  <button key={k} role="menuitem" className="into" aria-expanded={sub === c.title} onClick={() => setSub(sub === c.title ? "" : c.title)}>
+                    <span className="tick">{sub === c.title ? "▾" : "▸"}</span><span className="name">{c.title}</span>
+                  </button>
+                ) : (
                   <button key={k} role={c.on === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={c.on} disabled={c.disabled} title={c.hint} onClick={() => {
                     setOpen(-1);
                     c.run();
                   }}><Row c={c} /></button>
-                ) : <hr key={k} />,
+                ),
               )}
             </div>
           )}
@@ -75,69 +81,18 @@ function MenuBar({ menus }: { menus: Menu[] }) {
   );
 }
 
-/** Bütün işlerde arama (Ctrl+K). */
-function Search({ all }: { all: Command[] }) {
-  const [query, setQuery] = useState("");
-  const [open, setOpen] = useState(false);
-  const [active, setActive] = useState(0);
-  const input = useRef<HTMLInputElement>(null);
-  const root = useDismiss(open, () => setOpen(false));
-  const found = useMemo(() => (open ? search(all, query).filter((c) => !c.disabled).slice(0, 12) : []), [open, all, query]);
-  const run = (c: Command | undefined) => {
-    if (!c) return;
-    setOpen(false);
-    setQuery("");
-    input.current!.blur();
-    c.run();
-  };
-  useEffect(() => {
-    const key = (e: globalThis.KeyboardEvent) => {
-      if (!e.ctrlKey || e.key.toLowerCase() !== "k") return;
-      e.preventDefault();
-      input.current!.focus();
-      input.current!.select();
-    };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, []);
-  return (
-    <div className="search" ref={root}>
-      <label>
-        <Icon name="search" size={13} width={2} />
-        <input ref={input} role="combobox" aria-expanded={open} aria-controls="arama" aria-label={t("search")} placeholder={t("search")} value={query}
-          onFocus={() => (setOpen(true), setActive(0))}
-          onChange={(e) => (setQuery(e.target.value), setActive(0), setOpen(true))}
-          onKeyDown={(e) => {
-            e.stopPropagation();
-            if (e.key === "Escape") (setOpen(false), input.current!.blur());
-            else if (e.key === "Enter") run(found[active]);
-            else if (e.key === "ArrowDown") setActive(Math.min(active + 1, found.length - 1));
-            else if (e.key === "ArrowUp") setActive(Math.max(active - 1, 0));
-            else return;
-            e.preventDefault();
-          }} />
-        <kbd>Ctrl K</kbd>
-      </label>
-      {open && (
-        <div className="menu" id="arama" role="listbox" aria-label={t("search")}>
-          {found.map((c, i) => (
-            <button key={i} role="option" aria-selected={i === active} tabIndex={-1} onPointerEnter={() => setActive(i)} onClick={() => run(c)}><Row c={c} /></button>
-          ))}
-          {!found.length && <p>{t("searchNone")}</p>}
-        </div>
-      )}
-    </div>
-  );
-}
-
-export function Header({ menus, commands, children }: { menus: Menu[]; commands: Command[]; children: ReactNode }) {
+export function Header({ menus, onSearch, children }: { menus: Menu[]; onSearch(): void; children: ReactNode }) {
   return (
     <header className="top">
       <div className="logo" aria-hidden="true">P</div>
       <strong>PegaXCad+</strong>
       <MenuBar menus={menus} />
       <div className="files">{children}</div>
-      <Search all={commands} />
+      <button className="search" aria-label={t("search")} onClick={onSearch}>
+        <Icon name="search" size={13} width={2} />
+        <span className="name">{t("search")}</span>
+        <kbd>Ctrl K</kbd>
+      </button>
     </header>
   );
 }

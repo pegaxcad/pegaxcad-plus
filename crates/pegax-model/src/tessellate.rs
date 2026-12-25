@@ -21,11 +21,13 @@ pub struct Options {
     pub by_index: bool,
     /// Silinmiş nesneler de çizilsin (yalnız istenenler: [`tessellate_some`]).
     pub deleted: bool,
+    /// Çizgi ve dolgular bu kutuya (dünya) kırpılır: çok yakın bakışta f32'ye sığan kesin parça.
+    pub clip: Option<[f64; 4]>,
 }
 
 impl Default for Options {
     fn default() -> Self {
-        Options { line_types: true, by_index: false, deleted: false }
+        Options { line_types: true, by_index: false, deleted: false, clip: None }
     }
 }
 
@@ -150,7 +152,14 @@ impl<'a> Tess<'a> {
         let layers: Vec<DrawLayer> = doc
             .layers
             .iter()
-            .map(|l| DrawLayer { name: l.name.clone(), color: l.color, visible: l.visible, lineweight: l.lineweight, count: 0, locked: l.locked })
+            .map(|l| DrawLayer {
+                name: l.name.clone(),
+                color: l.color,
+                visible: l.visible,
+                lineweight: l.lineweight,
+                count: 0,
+                locked: l.locked,
+            })
             .collect();
         let layer_index = layers.iter().enumerate().map(|(i, l)| (l.name.to_uppercase(), i as u32)).collect();
         let lt_refs = doc
@@ -734,6 +743,19 @@ impl<'a> Tess<'a> {
             fills.push(Fill { layer: st.layer, color: st.color, solid, keep, tris: vec![], source: Runs::default(), level: self.level });
             fills.len() - 1
         });
+        if let Some(q) = self.opt.clip {
+            let l = |p: [f64; 2]| [(p[0] - ox) as f32, (p[1] - oy) as f32];
+            for t in t.chunks_exact(3) {
+                let p = clip_area(&q, [t[0], t[1], t[2]].map(|i| [w[2 * i as usize], w[2 * i as usize + 1]]).to_vec());
+                for i in 2..p.len() {
+                    let (a, b, c) = (l(p[0]), l(p[i - 1]), l(p[i]));
+                    let f = &mut self.fills[fi];
+                    f.tris.push([a[0], a[1], b[0], b[1], c[0], c[1]]);
+                    f.source.push(self.source);
+                }
+            }
+            return;
+        }
         for t in t.chunks_exact(3) {
             let [a, b, c] = [t[0], t[1], t[2]].map(|i| [w[2 * i as usize], w[2 * i as usize + 1]]);
             if self.clipped_out((a[0] + b[0] + c[0]) / 3.0, (a[1] + b[1] + c[1]) / 3.0) {
@@ -798,6 +820,23 @@ impl<'a> Tess<'a> {
     #[allow(clippy::too_many_arguments)]
     fn put_on(&mut self, b: usize, x1: f64, y1: f64, x2: f64, y2: f64, fl: u8, curve: i32) {
         let [ox, oy] = self.origin.unwrap_or_default();
+        let (mut x1, mut y1, mut x2, mut y2, mut fl) = (x1, y1, x2, y2, fl);
+        if let Some(q) = &self.opt.clip {
+            match clip_line(q, x1, y1, x2, y2) {
+                Some((t0, t1)) => {
+                    let (x, y, dx, dy) = (x1, y1, x2 - x1, y2 - y1);
+                    if t0 > 0.0 {
+                        (x1, y1, fl) = (x + dx * t0, y + dy * t0, fl & 2);
+                    }
+                    if t1 < 1.0 {
+                        (x2, y2, fl) = (x + dx * t1, y + dy * t1, fl & 1);
+                    }
+                }
+                // kirişi dışarıda kalan yayın kendisi içeride olabilir: bağı kalsın
+                None if curve >= 0 => ([x1, y1, x2, y2], fl) = ([ox, oy, ox, oy], 0),
+                None => return,
+            }
+        }
         let s = [(x1 - ox) as f32, (y1 - oy) as f32, (x2 - ox) as f32, (y2 - oy) as f32];
         self.buckets[b].add(s, fl, self.group, self.source, curve);
         self.grow(x1, y1);
@@ -941,6 +980,45 @@ impl<'a> Tess<'a> {
             entity_count: self.count,
         }
     }
+}
+
+/// Doğru parçasının kutunun içinde kalan aralığı (Liang–Barsky).
+fn clip_line(q: &[f64; 4], x1: f64, y1: f64, x2: f64, y2: f64) -> Option<(f64, f64)> {
+    let (mut t0, mut t1) = (0.0f64, 1.0f64);
+    let (dx, dy) = (x2 - x1, y2 - y1);
+    for (d, room) in [(-dx, x1 - q[0]), (dx, q[2] - x1), (-dy, y1 - q[1]), (dy, q[3] - y1)] {
+        if d == 0.0 {
+            if room < 0.0 {
+                return None;
+            }
+        } else if d < 0.0 {
+            t0 = t0.max(room / d);
+        } else {
+            t1 = t1.min(room / d);
+        }
+    }
+    (t0 <= t1).then_some((t0, t1))
+}
+
+/// Dışbükey alanın kutunun içinde kalan parçası (Sutherland–Hodgman).
+fn clip_area(q: &[f64; 4], mut p: Vec<[f64; 2]>) -> Vec<[f64; 2]> {
+    for (axis, limit, sign) in [(0, q[0], 1.0), (0, q[2], -1.0), (1, q[1], 1.0), (1, q[3], -1.0)] {
+        let room = |p: &[f64; 2]| (p[axis] - limit) * sign;
+        let mut out = Vec::with_capacity(p.len() + 1);
+        for i in 0..p.len() {
+            let (a, b) = (p[i], p[(i + 1) % p.len()]);
+            let (ra, rb) = (room(&a), room(&b));
+            if ra >= 0.0 {
+                out.push(a);
+            }
+            if (ra < 0.0) != (rb < 0.0) {
+                let t = ra / (ra - rb);
+                out.push([a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+            }
+        }
+        p = out;
+    }
+    p
 }
 
 fn transform(p: &[f64], flip: bool, tf: &Affine) -> Vec<f64> {

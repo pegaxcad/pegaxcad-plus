@@ -1,0 +1,74 @@
+import { useState, type ReactNode, type Ref } from "react";
+import { parseNumber, t, type MessageKey } from "../i18n";
+import type { Fence, Modes, PickMode } from "./EditPanel";
+import { useDismiss } from "./Header";
+import type { SettingName } from "./SettingsView";
+import { useSettings } from "./settings";
+
+const PICKS: readonly PickMode[] = ["new", "add", "remove", "toggle"];
+const FENCES: readonly Fence[] = ["auto", "inside", "crossing"];
+
+function Choice<T extends string>({ label, value, list, onChange }: { label: string; value: T; list: readonly (readonly [T, string])[]; onChange(v: T): void }) {
+  const [open, setOpen] = useState(false);
+  const root = useDismiss(open, () => setOpen(false));
+  return (
+    <div className="choice" ref={root} onKeyDown={(e) => e.key === "Escape" && open && (e.stopPropagation(), setOpen(false))}>
+      <button aria-haspopup="listbox" aria-expanded={open} aria-label={`${label}: ${list.find(([k]) => k === value)?.[1]}`} title={label} onClick={() => setOpen(!open)}>{list.find(([k]) => k === value)?.[1]}</button>
+      {open && (
+        <div className="menu" role="listbox" aria-label={label}>
+          {list.map(([k, name]) => <button key={k} role="option" aria-selected={k === value} onClick={() => (onChange(k), setOpen(false))}>{name}</button>)}
+        </div>
+      )}
+    </div>
+  );
+}
+
+interface Props {
+  renderer: string;
+  modes: Modes;
+  onModes(change: Partial<Modes>): void;
+  scaleBox: Ref<HTMLInputElement>;
+  onScale(n: number): void;
+  layer: string;
+  onLayer(): void;
+  onSetting(k: SettingName): void;
+  /** imleç koordinatı */
+  place: ReactNode;
+  /** koordinat sistemi */
+  children: ReactNode;
+}
+
+/** Durum çubuğu, soldan sağa: kipler, imleç, seçim ve çit kipi, geçerli katman, ölçek, sistem, birimler. */
+export function StatusBar({ renderer, modes, onModes, scaleBox, onScale, layer, onLayer, onSetting, place, children }: Props) {
+  const s = useSettings();
+  const mode = (k: "snap" | "ortho" | "polar" | "grid") => {
+    const name = `mode${k[0].toUpperCase()}${k.slice(1)}`;
+    return <button key={k} aria-pressed={modes[k]} title={t(`${name}Title` as MessageKey)} onClick={() => onModes({ [k]: !modes[k] })}>{t(name as MessageKey)}</button>;
+  };
+  const unit = (k: SettingName, text: string) => <button title={t(`set_${k}` as MessageKey)} onClick={() => onSetting(k)}>{text}</button>;
+  return (
+    <footer data-renderer={renderer}>
+      {(["snap", "ortho", "polar", "grid"] as const).map(mode)}
+      {place}
+      <span className="extras">
+        <Choice label={t("pickMode")} value={modes.pick} list={PICKS.map((k) => [k, t(`pick_${k}`)] as const)} onChange={(pick) => onModes({ pick })} />
+        <Choice label={t("fenceMode")} value={modes.fence} list={FENCES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={(fence) => onModes({ fence })} />
+        <button className="current" title={t("ribbonLayer")} onClick={onLayer}>{layer}</button>
+        <form title={t("scaleTitle")} onSubmit={(e) => {
+          e.preventDefault();
+          const box = e.currentTarget.elements.namedItem("scale") as HTMLInputElement;
+          const n = parseNumber(box.value.replace(/^\s*1\s*[/:]/, "").replace(/\s/g, ""));
+          box.blur();
+          if (n && n > 0) onScale(n);
+        }}>
+          1/<input ref={scaleBox} name="scale" aria-label={t("scaleBox")} autoComplete="off" onFocus={(e) => e.target.select()} onKeyDown={(e) => {
+            e.stopPropagation();
+            if (e.key === "Escape") e.currentTarget.blur();
+          }} />
+        </form>
+      </span>
+      {children}
+      <span className="units">{unit("unit", "m")}·{unit("angle", s.angle === "grad" ? "grad" : "°")}·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
+    </footer>
+  );
+}

@@ -6,7 +6,7 @@ use pegax_model::{tessellate_some, Document, Drawing};
 use serde::Serialize;
 use std::collections::HashSet;
 
-const OPTIONS: Options = Options { line_types: true, by_index: true, deleted: false };
+const OPTIONS: Options = Options { line_types: true, by_index: true, deleted: false, clip: None };
 
 pub fn draw(doc: &Document, veil: &HashSet<u32>) -> Drawing {
     tessellate_some(doc, OPTIONS, (0..doc.entities.len()).filter(|i| !veil.contains(&(*i as u32))), None)
@@ -14,6 +14,10 @@ pub fn draw(doc: &Document, veil: &HashSet<u32>) -> Drawing {
 pub fn some(doc: &Document, ids: impl Iterator<Item = usize>, origin: [f64; 2]) -> Drawing {
     // boş çizimde başlangıç, ilk nesnenin yeridir
     tessellate_some(doc, OPTIONS, ids, (origin != [0.0; 2]).then_some(origin))
+}
+/// Kutuya kırpılmış, başlangıcı kutunun ortasında çizim.
+pub fn part(doc: &Document, ids: impl Iterator<Item = usize>, q: [f64; 4]) -> Drawing {
+    tessellate_some(doc, Options { clip: Some(q), ..OPTIONS }, ids, Some([(q[0] + q[2]) / 2.0, (q[1] + q[3]) / 2.0]))
 }
 /// Silinmiş olsalar da istenen nesnelerin çizimi (sayıları için).
 pub fn deleted(doc: &Document, ids: impl Iterator<Item = usize>) -> Drawing {

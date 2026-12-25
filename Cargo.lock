@@ -2301,6 +2301,7 @@ name = "pegax-terrain"
 version = "0.1.0"
 dependencies = [
  "pegax-calc",
+ "pegax-crs",
  "pegax-geom",
  "pegax-graph",
  "pegax-io",

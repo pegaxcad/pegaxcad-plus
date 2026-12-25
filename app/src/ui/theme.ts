@@ -1,11 +1,18 @@
 /** `tema.css`'teki değerlerin tuvale çizen koddaki karşılığı. */
-const style = () => getComputedStyle(document.documentElement);
+function value(name: string): string {
+  // çizim alanı açık temada da koyudur
+  const probe = document.body.appendChild(document.createElement("i"));
+  probe.className = "dark";
+  const v = getComputedStyle(probe).getPropertyValue(`--${name}`).trim();
+  probe.remove();
+  return v;
+}
 const read = new Map<string, string>();
 
 /** Tema değişkeni: `color("select")` → `--select`. */
 export function theme(name: string): string {
   let v = read.get(name);
-  if (v === undefined) read.set(name, (v = style().getPropertyValue(`--${name}`).trim()));
+  if (v === undefined) read.set(name, (v = value(name)));
   return v;
 }
 /** `#rrggbb` tema rengi, 0–1 arası bileşenleriyle. */

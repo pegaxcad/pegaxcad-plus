@@ -29,7 +29,7 @@ export const menu = (page) => async (item) => {
   await page.getByRole("menu", { name: title }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
 };
 
-export async function start({ file, engine = "webgl2", port, viewport, scale = 1 }) {
+export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {} }) {
 
   const bin = join(mkdtempSync(join(tmpdir(), "pegax-")), "a.bin");
   execFileSync(join(root, "target/release/examples/ekran"), [join(root, "testdata", file), bin]);
@@ -84,8 +84,10 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     return readFileSync(path).toString("base64");
   });
   await page.addInitScript(
-    ([engine, file]) => {
+    ([engine, file, ayarlar]) => {
       localStorage.setItem("cizici", engine);
+      // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
+      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, pxmm: 96 / 25.4, ...ayarlar });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
@@ -99,6 +101,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
         metadata: { currentWindow: { label: "main" } },
         transformCallback: (f) => ((window.dinleyen = f), 1),
         invoke: async (cmd, args) => {
+          const buffer = async (cmd, more) => Uint8Array.from(atob(await window.araziTampon(cmd, more)), (c) => c.charCodeAt(0)).buffer;
           if (cmd === "plugin:event|listen") return args.event === "tauri://close-requested" ? 1 : 0;
           if (cmd === "plugin:event|unlisten") return;
           if (cmd === "plugin:window|destroy") return void (window.kapandi = true);
@@ -141,6 +144,10 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
             window.son = args;
             return args.epsg === 2320 ? null : { lat: 39.5, lon: 30.25, inside: args.epsg === 5254, undulation: 37.456, model: "TG-20" };
           }
+          if (cmd === "crs_points") return window.arazi({ cmd: "crsPoints", ...args });
+          if (cmd === "crs_convergence") return window.arazi({ cmd: "crsConvergence", ...args });
+          if (cmd === "detail") return buffer("detail", { area: args.area });
+          if (cmd === "glow") return buffer("glow", { ids: args.ids });
           if (cmd === "terrain_choices") return window.arazi({ cmd: "choices" });
           if (cmd === "terrain_at") return window.arazi({ cmd: "at", ...args });
           if (cmd === "terrain_heights") return window.arazi({ cmd: "heights", ...args });
@@ -158,12 +165,12 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "terrain_save") return (window.kaydedilen = args.path), (window.yolKaydi = args.road), { written: 3000, dropped: 0, outlined: 0 };
           if (cmd === "terrain_overlay" || cmd === "terrain_sections" || cmd === "terrain_road")
             return Uint8Array.from(atob(await window.araziTampon(cmd.slice(8))), (c) => c.charCodeAt(0)).buffer;
+          if (cmd === "terrain_cross") return buffer("cross", args);
           if (cmd === "terrain_update") {
             (window.ayarlar ??= []).push(args.settings);
             await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
             return window.arazi({ cmd: "update", settings: args.settings });
           }
-          const buffer = async (cmd, more) => Uint8Array.from(atob(await window.araziTampon(cmd, more)), (c) => c.charCodeAt(0)).buffer;
           if (cmd === "scene") return buffer("scene", args);
           if (cmd === "edit") {
             const r = await window.arazi({ cmd: "edit", request: args.request });
@@ -190,7 +197,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
         },
       };
     },
-    [engine, file],
+    [engine, file, settings],
   );
   if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
   await page.goto(`http://localhost:${port}`);

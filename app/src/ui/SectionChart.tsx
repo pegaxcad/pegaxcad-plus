@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref } from "react";
 import { formatNumber, formatSheet, t } from "../i18n";
 import type { Section } from "./api";
 import type { Stations } from "./stations";
@@ -37,7 +37,12 @@ function valueAt(d: Float64Array, v: Float64Array, x: number): number {
   return v[lo] + ((v[hi] - v[lo]) * (x - d[lo])) / (d[hi] - d[lo]);
 }
 
+export interface ChartHandle {
+  /** Planda gezen imlecin hat üzerindeki yeri; aynı karede görünsün diye React'ten geçmez. */
+  mark(d: number | null): void;
+}
 interface Props {
+  ref?: Ref<ChartHandle>;
   title: string;
   section: Section;
   /** çizgilerin adları; verilmezse zemin ve karşılaştırma */
@@ -60,7 +65,7 @@ interface Props {
   onHover(d: number | null): void;
 }
 
-export function SectionChart({ title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, onHover }: Props) {
+export function SectionChart({ ref, title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, onHover }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [width, setWidth] = useState(600);
   const [hover, setHover] = useState<number | null>(null);
@@ -120,6 +125,20 @@ export function SectionChart({ title, section, labels, third, unit, extra, stati
     return { seen, range, x, y, kx, kz, d0, d1, z1, ground: line(d, z), design: line(rd, reference), third: third ? line(third.d, third.z) : "", xs, step, ys: ticks(z0, z1, 4) };
   }, [section, third, width, points, drag, stations]);
 
+  const link = useRef<SVGLineElement>(null);
+  const linked = useRef<number | null>(null);
+  const mark = (d: number | null) => {
+    linked.current = d;
+    const line = link.current;
+    if (!line) return;
+    const on = d !== null && d >= frame.d0 && d <= frame.d1;
+    line.style.display = on ? "" : "none";
+    if (!on) return;
+    line.dataset.at = String(d);
+    for (const k of ["x1", "x2"]) line.setAttribute(k, String(frame.x(d)));
+  };
+  useImperativeHandle(ref, () => ({ mark }));
+  useEffect(() => mark(linked.current), [frame]);
   const at = (e: React.PointerEvent) => {
     const px = e.clientX - svg.current!.getBoundingClientRect().left;
     return Math.min(frame.d1, Math.max(frame.d0, frame.d0 + (px - LEFT) / frame.kx));
@@ -187,6 +206,7 @@ export function SectionChart({ title, section, labels, third, unit, extra, stati
         <path d={frame.design} stroke="var(--design)" />
         <path d={frame.ground} stroke="var(--ground)" />
         {frame.third && <path className="third" d={frame.third} stroke="var(--third)" />}
+        <line ref={link} className="hair link" style={{ display: "none" }} y1={TOP} y2={HEIGHT - BOTTOM} />
         {hover !== null && <line className="hair" x1={frame.x(hover)} x2={frame.x(hover)} y1={TOP} y2={HEIGHT - BOTTOM} />}
         {points?.map((p, i) => p.d >= frame.d0 - 1e-6 && p.d <= frame.d1 + 1e-6 && (
           <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5}

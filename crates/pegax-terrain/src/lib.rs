@@ -657,6 +657,15 @@ impl Terrain {
         let w = lock(&self.work);
         road::encode(get!(w.graph.get(w.n.works), Works).as_deref(), get!(w.graph.get(w.n.road_cross), Cross).as_deref())
     }
+    /// Yolun `s` istasyonundaki en kesiti ([`road::encode_cross`]); ayarları değiştirmez. Yol yoksa bütün diziler boş.
+    pub fn cross_at(&self, s: f64) -> Vec<u8> {
+        let w = self.works();
+        let c = w.as_ref().filter(|_| s.is_finite()).map(|w| {
+            let d = w.design();
+            pegax_calc::earthwork::cross_section(d, &w.ground, (s - w.works.start).clamp(0.0, d.alignment.length))
+        });
+        road::encode_cross(c.as_ref())
+    }
     /// Kurulmuş yol: tasarım, kübaj ve zemin.
     pub fn works(&self) -> Option<RoadWorks> {
         let w = lock(&self.work);
@@ -825,7 +834,14 @@ const MAJOR: u32 = 3;
 const SPIKE: u32 = 4;
 
 fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>, triangles: bool) -> Drawing {
-    let layer = |(name, color): (&str, u32)| DrawLayer { name: name.into(), color: color as i32, visible: true, lineweight: 0, count: 0, locked: false };
+    let layer = |(name, color): (&str, u32)| DrawLayer {
+        name: name.into(),
+        color: color as i32,
+        visible: true,
+        lineweight: 0,
+        count: 0,
+        locked: false,
+    };
     let layers: Vec<DrawLayer> = LAYERS.into_iter().map(layer).collect();
     let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
     let vertex = |v: usize| local([t.m.world(v)[0], t.m.world(v)[1]]);

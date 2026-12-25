@@ -1,0 +1,119 @@
+import { useState, type ReactNode } from "react";
+import { formatNumber, locale, LOCALES, parseNumber, t, type Locale, type MessageKey } from "../i18n";
+import type { SavedView } from "./api";
+import { Dialog } from "./Dialog";
+import { setLanguage, setSettings, useSettings, type Settings } from "./settings";
+
+/** Ayarlar ve öbekleri; Ctrl+K bunları adıyla bulur. */
+export const SETTING_GROUPS = {
+  look: ["theme", "language", "cursor", "badge", "fade"],
+  view: ["zoomStep", "animate", "pxmm", "trueNorth", "follow"],
+  map: ["map", "satellite", "mapPlot"],
+  units: ["unit", "digits", "angle"],
+} as const;
+export type SettingName = (typeof SETTING_GROUPS)[keyof typeof SETTING_GROUPS][number];
+export const settingTitle = (k: SettingName) => t(`set_${k}` as MessageKey);
+
+/** Ekranda ölçülen çizginin boyu, CSS pikseli. */
+const RULER = 400;
+
+/** Ekranın gerçek ölçüsü: çizgi cetvelle ölçülür. */
+export function Ruler({ onDone }: { onDone?(): void }) {
+  const { pxmm } = useSettings();
+  const [text, setText] = useState(pxmm ? formatNumber(RULER / pxmm, 1) : "");
+  const v = parseNumber(text);
+  const ok = !!v && v > 20 && v < 1000;
+  return (
+    <form className="ruler" onSubmit={(e) => {
+      e.preventDefault();
+      if (!ok) return;
+      setSettings({ pxmm: RULER / v });
+      onDone?.();
+    }}>
+      <i style={{ width: RULER }} />
+      <label>{t("rulerLength")}<input value={text} aria-invalid={!!text && !ok} inputMode="decimal" onChange={(e) => setText(e.target.value)} />mm</label>
+      <button className="primary" disabled={!ok}>{t("editApply")}</button>
+    </form>
+  );
+}
+/** İlk açılışta sorulur; geçilirse 96 dpi sayılır. */
+export function Calibration({ onClose }: { onClose(): void }) {
+  const skip = () => {
+    setSettings({ pxmm: 96 / 25.4 });
+    onClose();
+  };
+  return (
+    <Dialog title={t("rulerTitle")} onClose={skip}>
+      <p className="hint">{t("rulerText")}</p>
+      <Ruler onDone={onClose} />
+      <div className="acts"><button onClick={skip}>{t("rulerSkip")}</button></div>
+    </Dialog>
+  );
+}
+
+/** Ayar penceresi. `at`: vurgulanan ayar; `north`: grid kuzeyinin coğrafi kuzeyden farkı, radyan. */
+export function SettingsView({ at, north, onClose }: { at: SettingName | null; north: number | null; onClose(): void }) {
+  const s = useSettings();
+  const check = (k: { [K in keyof Settings]: Settings[K] extends boolean ? K : never }[keyof Settings]) => <input type="checkbox" checked={s[k]} onChange={(e) => setSettings({ [k]: e.target.checked })} />;
+  const select = <T extends string>(value: T, list: readonly (readonly [T, string])[], set: (v: T) => void) => (
+    <select value={value} onChange={(e) => set(e.target.value as T)}>{list.map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select>
+  );
+  const range = (k: "cursor" | "fade", min: number, max: number, text: string) => (
+    <span className="range"><input type="range" min={min} max={max} step={5} value={s[k]} onChange={(e) => setSettings({ [k]: Number(e.target.value) })} /><output>{text}</output></span>
+  );
+  const fields: Record<SettingName, ReactNode> = {
+    theme: select(s.theme, [["dark", t("themeDark")], ["light", t("themeLight")]], (theme) => setSettings({ theme })),
+    language: select(locale, Object.entries(LOCALES) as [Locale, string][], setLanguage),
+    cursor: range("cursor", 0, 100, s.cursor ? `%${s.cursor}` : "40 px"),
+    badge: check("badge"),
+    fade: range("fade", 10, 100, `%${s.fade}`),
+    zoomStep: select(String(s.zoomStep), ["1.1", "1.25", "1.5", "2"].map((v) => [v, `×${v}`] as const), (v) => setSettings({ zoomStep: Number(v) })),
+    animate: check("animate"),
+    pxmm: <Ruler />,
+    trueNorth: <span className="range">{check("trueNorth")}<output>{north === null ? "–" : t("northDifference", formatNumber((north * 200) / Math.PI, 4), formatNumber((north * 180) / Math.PI, 4))}</output></span>,
+    follow: check("follow"),
+    map: select(s.map, [["", t("mapNone")], ["street", t("mapStreet")], ["satellite", t("mapSatellite")]], (map) => setSettings({ map })),
+    satellite: <input value={s.satellite} spellCheck={false} placeholder="https://…/{z}/{x}/{y}" onChange={(e) => setSettings({ satellite: e.target.value.trim() })} />,
+    mapPlot: check("mapPlot"),
+    unit: <output>{t("unitMetre")}</output>,
+    digits: select(String(s.digits), ["0", "1", "2", "3", "4"].map((v) => [v, formatNumber(10 ** -Number(v), Number(v))] as const), (v) => setSettings({ digits: Number(v) })),
+    angle: select(s.angle, [["grad", t("angleGrad")], ["degree", t("angleDegree")]], (angle) => setSettings({ angle })),
+  };
+  return (
+    <Dialog title={t("settings")} onClose={onClose} wide>
+      <div className="settings">
+        {(Object.keys(SETTING_GROUPS) as (keyof typeof SETTING_GROUPS)[]).map((g) => (
+          <section key={g}>
+            <h2 className="sec">{t(`setGroup_${g}`)}</h2>
+            {SETTING_GROUPS[g].map((k) => (
+              // cetvelin kendi formu ve alanı vardır
+              <div key={k} role="group" aria-label={settingTitle(k)} className={k === at ? "set here" : "set"} ref={(el) => void (k === at && el && !el.dataset.seen && ((el.dataset.seen = "1"), el.scrollIntoView({ block: "center" }), el.querySelector<HTMLElement>("select, input")?.focus()))}>
+                <span>{settingTitle(k)}<small>{t(`set_${k}Hint` as MessageKey)}</small></span>
+                {fields[k]}
+              </div>
+            ))}
+          </section>
+        ))}
+      </div>
+    </Dialog>
+  );
+}
+
+/** Kayıtlı görünümler: uygula, adını değiştir, sil. */
+export function ViewsDialog({ views, onChange, onApply, onClose }: { views: readonly SavedView[]; onChange(v: SavedView[]): void; onApply(v: SavedView): void; onClose(): void }) {
+  return (
+    <Dialog title={t("views")} onClose={onClose}>
+      {!views.length && <p className="hint">{t("viewsNone")}</p>}
+      <ul className="views">
+        {views.map((v, i) => (
+          <li key={i}>
+            <input aria-label={t("dialogName")} value={v.name} onChange={(e) => onChange(views.with(i, { ...v, name: e.target.value }))} />
+            <kbd>{v.key && `Alt+${v.key}`}</kbd>
+            <button onClick={() => (onApply(v), onClose())}>{t("viewApply")}</button>
+            <button onClick={() => onChange(views.filter((_, k) => k !== i))}>{t("editDelete")}</button>
+          </li>
+        ))}
+      </ul>
+    </Dialog>
+  );
+}

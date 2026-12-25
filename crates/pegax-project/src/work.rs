@@ -54,6 +54,14 @@ impl Work {
         let mut e = self.editor();
         wire::encode(&if redraw { e.redraw() } else { e.additions() })
     }
+    /// Çok yakın bakışta kutunun kesin çizimi ([`Editor::detail`]); çok nesne varsa boş.
+    pub fn detail(&self, q: [f64; 4]) -> Vec<u8> {
+        self.editor().detail(q, 20_000).map_or(vec![], |d| wire::encode(&d))
+    }
+    /// Vurgulanacak nesneler ([`Editor::glow`]).
+    pub fn glow(&self, ids: &[u32]) -> Vec<u8> {
+        wire::encode(&self.editor().glow(ids))
+    }
     /// Son kurulduğu haliyle arazi.
     pub fn terrain(&self) -> &Terrain {
         &self.terrain

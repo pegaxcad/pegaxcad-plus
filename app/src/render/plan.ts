@@ -1,50 +1,183 @@
-import type { View } from "../drawing/view";
-import type { Drawing } from "../drawing/wire";
+import { reach, type View } from "../drawing/view";
+import { CURVE, type Drawing } from "../drawing/wire";
+import { curveStarts, EXACT, Strokes, trace } from "./curves";
 
-/** Ekran kartına verilecek tek çizim çağrısı. Birim: çizgi parçası, üçgen ya da nokta. */
-export interface Draw { kind: "fill" | "line" | "point"; color: number; first: number; count: number }
+/** Pencerede neyin gösterileceği. */
+export interface Show { weights: boolean; fills: boolean; texts: boolean; numbers: boolean; heights: boolean }
+export const SHOW: Show = { weights: false, fills: true, texts: true, numbers: true, heights: true };
 
-/** Noktalar katman sırasına dizilir: açık katmanlar ardışık aralık olur. */
-/** `order`: çizimdeki noktanın dizideki yeri. */
-export interface PointRuns { xy: Float32Array<ArrayBuffer>; order: Uint32Array; runs: { layer: number; first: number; count: number }[] }
+/** Çizgilerin arasına giren resim (arka plan haritası, altta kalan yazılar); pencere boyundadır. `level`: bu düzeyin üstüne çizilir. */
+export interface Layered { level: number; canvas: HTMLCanvasElement }
+
+export interface Pane { view: View; visible: readonly boolean[]; show: Show; images: Layered[]; /** bu pencerenin yakın bakış parçası yüklü ve geçerli */ detail: boolean }
+
+export interface Paint {
+  /** tuval, CSS pikseli */
+  width: number;
+  height: number;
+  panes: Pane[];
+  /** soluk çizilecek (kilitli) katmanlar ve opaklıkları */
+  locked: readonly boolean[];
+  fade: number;
+  /** bir milimetredeki CSS pikseli */
+  pxmm: number;
+  ground: Rgb;
+}
+
+/** Ekran kartındaki çizimler. `DETAIL + pencere`: o pencerenin yakın bakış parçası. */
+export const SCENE = { drawing: 0, additions: 1, overlay: 2, picked: 3, detail: 4 } as const;
+export const SCENES = SCENE.detail + 4;
+/** Her karede yeniden yazılan parçalar (kesin yaylar). */
+export const STROKES = -1;
+
+export type Rgb = readonly [number, number, number];
+export type Kind = "fill" | "line" | "wide" | "point";
+/** Ekran kartına verilecek tek çizim çağrısı. Birim: çizgi parçası, üçgen ya da nokta. `px`: çizgi kalınlığı. */
+export interface Draw { kind: Kind; scene: number; color: Rgb; px: number; first: number; count: number; level: number }
+export interface ImageDraw { kind: "image"; canvas: HTMLCanvasElement; level: number }
+
+/** Noktalar düzey ve katman sırasına dizilir: açık katmanlar ardışık aralık olur. `order`: çizimdeki noktanın dizideki yeri. */
+export interface PointRuns { xy: Float32Array<ArrayBuffer>; order: Uint32Array; runs: { layer: number; level: number; first: number; count: number }[] }
 
 export function sortPoints(d: Drawing): PointRuns {
   const n = d.pointLayers.length;
-  const start = new Uint32Array(d.layers.length + 1);
-  for (const l of d.pointLayers) start[l + 1]++;
+  const levels = [...new Set(d.pointLevels)].sort((a, b) => a - b);
+  const m = d.layers.length;
+  const slot = (i: number) => (levels.length ? levels.indexOf(d.pointLevels[i]) * m : 0) + d.pointLayers[i];
+  const start = new Uint32Array(m * Math.max(1, levels.length) + 1);
+  for (let i = 0; i < n; i++) start[slot(i) + 1]++;
   for (let k = 1; k < start.length; k++) start[k] += start[k - 1];
-  const runs = d.layers.map((_, layer) => ({ layer, first: start[layer], count: start[layer + 1] - start[layer] })).filter((r) => r.count);
+  const runs = Array.from({ length: start.length - 1 }, (_, k) => ({ layer: k % m, level: levels[Math.floor(k / m)] ?? 0, first: start[k], count: start[k + 1] - start[k] })).filter((r) => r.count);
   const xy = new Float32Array(n * 2);
   const at = start.slice();
   const order = new Uint32Array(n);
-  for (let i = 0; i < n; i++) xy.set(d.points.subarray(2 * i, 2 * i + 2), 2 * (order[i] = at[d.pointLayers[i]]++));
+  for (let i = 0; i < n; i++) xy.set(d.points.subarray(2 * i, 2 * i + 2), 2 * (order[i] = at[slot(i)]++));
   return { xy, order, runs };
 }
 
-/** Görünen katman (`visible` null: hepsi) ve öbekler; bitişik öbekler tek çağrıda birleşir (uzaktan bakışta kova başına bir çağrı). */
-export function plan(d: Drawing, pts: PointRuns, visible: readonly boolean[] | null, v: View): Draw[] {
-  const on = (layer: number) => !visible || visible[layer];
-  const out: Draw[] = [];
-  const cx = v.x - d.origin.x;
-  const cy = v.y - d.origin.y;
-  const hw = v.width / 2 / v.scale;
-  const hh = v.height / 2 / v.scale;
+/** Yüklenen çizimin CPU'da duran yüzü. */
+export interface Ready {
+  drawing: Drawing;
+  points: PointRuns;
+  curveAt: Uint32Array;
+  /** gizlenen eğriler */
+  gone: Uint8Array;
+  /** düzeyi 0 olmayan parça var */
+  levelled: boolean;
+}
+export function ready(d: Drawing): Ready {
+  const levelled = d.buckets.some((b) => b.level) || d.fills.some((f) => f.level) || d.pointLevels.length > 0;
+  return { drawing: d, points: sortPoints(d), curveAt: curveStarts(d), gone: new Uint8Array(d.curves.length / CURVE), levelled };
+}
+
+export const rgb = (argb: number): Rgb => [((argb >> 16) & 255) / 255, ((argb >> 8) & 255) / 255, (argb & 255) / 255];
+const mix = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
+/** Üzerine gelinen nesne: kendi renginde, %20 parlak. */
+export const brighten = (c: Rgb): Rgb => [Math.min(1, c[0] * 1.2), Math.min(1, c[1] * 1.2), Math.min(1, c[2] * 1.2)];
+
+/** Çizgi kalınlığı, piksel: 1/100 mm'den; ince çizgi 1 pikseldir. */
+const weightOf = (lineweight: number, pxmm: number) => Math.max(1, (lineweight / 100) * pxmm);
+
+interface Look { visible: readonly boolean[] | null; show: Show; color(layer: number, argb: number): Rgb; /** kalınlığa eklenen */ more: number; pxmm: number }
+
+/** Bir çizimin görünen parçaları; `strokes`'a kesin yaylar eklenir. */
+function scene(s: Ready, index: number, v: View, look: Look, strokes: Strokes, out: Draw[]) {
+  const { drawing: d, points, curveAt, gone } = s;
+  const on = (layer: number) => !look.visible || look.visible[layer] !== false;
+  const [cx, cy] = [v.x - d.origin.x, v.y - d.origin.y];
+  const [hw, hh] = reach(v);
   const [x0, y0, x1, y1] = [cx - hw, cy - hh, cx + hw, cy + hh];
-  for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", color: f.color, first: f.first, count: f.count });
-  for (const b of d.buckets) {
-    if (!on(b.layer)) continue;
-    let run: Draw | null = null;
-    for (let c = b.firstChunk; c < b.firstChunk + b.chunkCount; c++) {
-      const q = d.chunkBoxes;
-      if (q[4 * c] > x1 || q[4 * c + 2] < x0 || q[4 * c + 1] > y1 || q[4 * c + 3] < y0) continue;
-      const first = d.chunks[2 * c];
-      const count = d.chunks[2 * c + 1];
-      if (run && run.first + run.count === first) run.count += count;
-      else out.push((run = { kind: "line", color: b.color, first, count }));
-    }
+  if (look.show.fills) for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", scene: index, color: look.color(f.layer, f.color), px: 0, first: f.first, count: f.count, level: f.level });
+  const line = (b: Drawing["buckets"][number], scene: number, first: number, count: number) => {
+    const px = (look.show.weights ? weightOf(b.lineweight, look.pxmm) : 1) + look.more;
+    out.push({ kind: px > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), px, first, count, level: b.level });
+  };
+
+  // yakından kirişleri görünen yaylar
+  const skip: [number, number][] = [];
+  const exact: { bucket: number; first: number; count: number }[] = [];
+  const q = d.curves;
+  for (let i = 0; i < gone.length && q[i * CURVE + 8] * v.scale > EXACT; i++) {
+    const at = i * CURVE;
+    const [w, h] = [Math.hypot(q[at + 2], q[at + 4]), Math.hypot(q[at + 3], q[at + 5])];
+    if (gone[i] || q[at] - w > x1 || q[at] + w < x0 || q[at + 1] - h > y1 || q[at + 1] + h < y0) continue;
+    const bucket = d.curveRuns[4 * curveAt[i] + 1];
+    if (!on(d.buckets[bucket].layer)) continue;
+    for (let k = curveAt[i]; k < curveAt[i + 1]; k++) skip.push([d.curveRuns[4 * k + 2], d.curveRuns[4 * k + 3]]);
+    const first = strokes.count;
+    trace(q, i, cx, cy, hw, hh, v.scale, strokes);
+    if (strokes.count > first) exact.push({ bucket, first, count: strokes.count - first });
   }
-  for (const r of pts.runs) if (on(r.layer)) out.push({ kind: "point", color: d.layers[r.layer].color, first: r.first, count: r.count });
-  return out;
+  skip.sort((a, b) => a[0] - b[0]);
+  let next = 0;
+
+  d.buckets.forEach((b, k) => {
+    if (!on(b.layer)) return;
+    // bitişik öbekler tek çağrıda birleşir: uzaktan bakışta kova başına bir çağrı
+    let [first, count] = [0, 0];
+    const flush = () => {
+      if (!count) return;
+      const end = first + count;
+      while (next < skip.length && skip[next][0] + skip[next][1] <= first) next++;
+      for (let i = next; i < skip.length && skip[i][0] < end; i++) {
+        if (skip[i][0] > first) line(b, index, first, skip[i][0] - first);
+        first = skip[i][0] + skip[i][1];
+      }
+      if (first < end) line(b, index, first, end - first);
+      count = 0;
+    };
+    const o = d.chunkBoxes;
+    for (let c = b.firstChunk; c < b.firstChunk + b.chunkCount; c++) {
+      if (o[4 * c] > x1 || o[4 * c + 2] < x0 || o[4 * c + 1] > y1 || o[4 * c + 3] < y0) continue;
+      if (count && first + count === d.chunks[2 * c]) count += d.chunks[2 * c + 1];
+      else {
+        flush();
+        [first, count] = [d.chunks[2 * c], d.chunks[2 * c + 1]];
+      }
+    }
+    flush();
+    for (const e of exact) if (e.bucket === k) line(b, STROKES, e.first, e.count);
+  });
+  for (const r of points.runs) if (on(r.layer)) out.push({ kind: "point", scene: index, color: look.color(r.layer, d.layers[r.layer].color), px: 0, first: r.first, count: r.count, level: r.level });
+}
+
+/** Pencerenin çizim çağrıları, alttan üste. */
+export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint, select: Rgb, strokes: Strokes): (Draw | ImageDraw)[] {
+  const pane = p.panes[index];
+  const v = pane.view;
+  const plain = (l: number, c: number) => (p.locked[l] ? mix(p.ground, rgb(c), p.fade) : rgb(c));
+  const look: Look = { visible: pane.visible, show: pane.show, color: plain, more: 0, pxmm: p.pxmm };
+  const out: (Draw | ImageDraw)[] = [];
+  let sorted = pane.images.length > 0;
+  const add = (k: number, look: Look, into = out as Draw[]) => {
+    const s = scenes[k];
+    if (!s) return;
+    sorted ||= s.levelled;
+    scene(s, k, v, look, strokes, into);
+  };
+  if (pane.detail) add(SCENE.detail + index, look);
+  else {
+    add(SCENE.drawing, look);
+    add(SCENE.additions, look);
+  }
+  if (sorted) {
+    out.push(...pane.images.map((i) => ({ kind: "image" as const, ...i })));
+    out.sort((a, b) => a.level - b.level);
+  }
+  const over: Draw[] = [];
+  const free = { ...look, visible: null };
+  add(SCENE.overlay, { ...free, show: { ...pane.show, fills: true, weights: false }, color: (_, c) => rgb(c) }, over);
+  add(SCENE.picked, { ...look, color: () => select, more: 1 }, over);
+  return out.concat(over);
+}
+
+/** Bu ölçekte f32 koordinatın yuvarlanması görünür: pencere için kesin parça gerekir. */
+export function needsDetail(d: Drawing | null, v: View): boolean {
+  if (!d?.view) return false;
+  const [hw, hh] = reach(v);
+  // bakılan yer ve görünümü kesen en uzun çizgi
+  const far = Math.max(Math.abs(v.x - d.origin.x) + hw, Math.abs(v.y - d.origin.y) + hh, d.view.x1 - d.view.x0, d.view.y1 - d.view.y0);
+  return far * v.scale * 2 ** -23 > 0.1;
 }
 
 /** Büyük veriler ekran kartında sayfalara bölünür (tek tampon sınırları için). Sayfa boyu bütün öğe boylarının katı. */
@@ -63,14 +196,24 @@ export function eachPage(first: number, count: number, stride: number, f: (page:
   }
 }
 
-export const STRIDE = { fill: 24, line: 16, point: 8 } as const;
+/** Tampon türleri; kalın çizgi, çizginin tamponunu okur. */
+export type Stored = "fill" | "line" | "point";
+export const stored = (k: Kind): Stored => (k === "wide" ? "line" : k);
+export const STRIDE = { fill: 24, line: 16, wide: 16, point: 8 } as const;
 
 /** Merkez, f32 çiftine bölünür: (konum − yüksek) − düşük. Yakın bakışta titreme olmaz. */
-export function splitCenter(d: Drawing, v: View): [number, number, number, number] {
+export function splitCenter(d: Drawing | null, v: View): [number, number, number, number] {
+  if (!d) return [0, 0, 0, 0];
   const x = v.x - d.origin.x;
   const y = v.y - d.origin.y;
   const [hx, hy] = [Math.fround(x), Math.fround(y)];
   return [hx, hy, x - hx, y - hy];
+}
+/** Dünya uzaklığı → kırpma uzayı: sütunlar x ve y. */
+export function matrix(v: View): [number, number, number, number] {
+  const [c, s] = [Math.cos(v.turn) * v.scale, Math.sin(v.turn) * v.scale];
+  const [w, h] = [2 / v.width, 2 / v.height];
+  return [c * w, -s * h, s * w, c * h];
 }
 
 /** Tampondan gizlenecek aralıklar (`pegax_edit::Hidden`): ilk, sayı; yazı ve noktada sıra. */
@@ -84,8 +227,9 @@ const FAR = 1e15;
  * Ekran kartındaki tamponda gizlenenleri sıfır boylu yapar, artık gizlenmeyenleri geri yazar. `write`: sayfa, sayfa içi ilk öğe,
  * veri (öğeler f32).
  */
-export function patch(d: Drawing, pts: PointRuns, old: Hidden, next: Hidden, write: (kind: Draw["kind"], page: number, first: number, data: Float32Array<ArrayBuffer>) => void) {
-  const put = (kind: Draw["kind"], first: number, data: Float32Array<ArrayBuffer>) => {
+export function patch(s: Ready, old: Hidden, next: Hidden, write: (kind: Stored, page: number, first: number, data: Float32Array<ArrayBuffer>) => void) {
+  const { drawing: d, points: pts } = s;
+  const put = (kind: Stored, first: number, data: Float32Array<ArrayBuffer>) => {
     const n = STRIDE[kind] / 4;
     let done = 0;
     eachPage(first, data.length / n, STRIDE[kind], (page, at, count) => {
@@ -104,9 +248,19 @@ export function patch(d: Drawing, pts: PointRuns, old: Hidden, next: Hidden, wri
   const [was, now] = [new Set(old.points), new Set(next.points)];
   for (const i of was) if (!now.has(i)) put("point", pts.order[i], pts.xy.subarray(2 * pts.order[i], 2 * pts.order[i] + 2));
   for (const i of now) if (!was.has(i)) put("point", pts.order[i], new Float32Array([FAR, FAR]));
+  // gizlenen nesnenin yayı da çizilmez
+  const list = [...next.segments].sort((a, b) => a[0] - b[0]);
+  for (let i = 0; i < s.gone.length; i++) {
+    const first = d.curveRuns[4 * s.curveAt[i] + 2];
+    let [lo, hi] = [0, list.length];
+    while (lo < hi) {
+      const m = (lo + hi) >> 1;
+      if (list[m][0] <= first) lo = m + 1;
+      else hi = m;
+    }
+    s.gone[i] = lo > 0 && first < list[lo - 1][0] + list[lo - 1][1] ? 1 : 0;
+  }
 }
-
-export const rgb = (argb: number): [number, number, number] => [((argb >> 16) & 255) / 255, ((argb >> 8) & 255) / 255, (argb & 255) / 255];
 
 /** Nokta işareti (+) yarı boyu, CSS pikseli. */
 export const POINT_HALF = 4;

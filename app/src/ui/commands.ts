@@ -1,4 +1,5 @@
 import { searchKey } from "../i18n";
+import type { IconName } from "./icons";
 
 /** Menüden, şeritten, aramadan ve komut satırından çalışan iş. */
 export interface Command {
@@ -11,13 +12,18 @@ export interface Command {
   /** açık/kapalı durumu olan iş */
   on?: boolean;
   disabled?: boolean;
+  /** şeritteki çizimi */
+  icon?: IconName;
   run(): void;
 }
+/** Menünün içinde açılan öbek. */
+export interface Submenu { title: string; sub: Command[] }
 export interface Menu {
   title: string;
   /** null: ayırıcı */
-  items: (Command | null)[];
+  items: (Command | Submenu | null)[];
 }
+export const commandsOf = (menus: readonly Menu[]) => menus.flatMap((m) => m.items.flatMap((c) => (!c ? [] : "sub" in c ? c.sub : [c])));
 
 const words = (c: Command) => [c.title, ...(c.names?.split(" ") ?? [])].map((s) => searchKey(s.replace(/…$/, "")));
 
@@ -38,7 +44,8 @@ export function search(all: readonly Command[], query: string): Command[] {
 /** Komut satırına yazılan ad: tam eşleşen, yoksa adı öyle başlayan tek iş. */
 export function named(all: readonly Command[], text: string): Command | null {
   const q = searchKey(text.trim());
-  const exact = all.find((c) => words(c).includes(q));
+  // başlık, başka işin öteki adından önce gelir
+  const exact = all.find((c) => searchKey(c.title.replace("…", "")) === q) ?? all.find((c) => words(c).includes(q));
   if (exact || q.length < 3) return exact ?? null;
   const start = all.filter((c) => words(c).some((w) => w.startsWith(q)));
   return start.length === 1 ? start[0] : null;

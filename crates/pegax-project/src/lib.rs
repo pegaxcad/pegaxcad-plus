@@ -117,6 +117,23 @@ struct Terrain {
     layers: BTreeMap<u32, String>,
 }
 
+/// Adıyla saklanan görünüm.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedView {
+    pub name: String,
+    /// tek basışla açan rakam ya da harf; yoksa boş
+    pub key: String,
+    pub x: f64,
+    pub y: f64,
+    /// ekran pikseli / m
+    pub scale: f64,
+    /// radyan, saat yönünün tersine
+    pub turn: f64,
+    /// kapalı katmanlar
+    pub hidden: Vec<String>,
+}
+
 /// Öteki çalışmaların ayarları; dokunulmamışsa yok.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -145,6 +162,9 @@ pub struct Modules {
     /// platformlu arazi düzenleme
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grading: Option<GradingSettings>,
+    /// kayıtlı görünümler
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub views: Vec<SavedView>,
 }
 
 /// Dosyanın içeriği.

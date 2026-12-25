@@ -270,6 +270,12 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     out
 }
 
+/// Tek en kesit: zemin, tasarım ve sıyrılmış zemin (uzaklık, kot…), her biri önce uzunluğuyla. Okuyan: `api.ts` › `terrainCross`.
+pub fn encode_cross(c: Option<&CrossSection>) -> Vec<u8> {
+    let lines = c.map_or([vec![], vec![], vec![]], |c| [c.ground.concat(), c.design.concat(), c.stripped.concat()]);
+    lines.iter().flat_map(|v| [&[v.len() as f64][..], v].concat()).flat_map(f64::to_le_bytes).collect()
+}
+
 /// Satırdaki sayılar: istasyon, zemin, kırmızı kot, kazı ve dolgu alanı, kazı ve dolgu hacmi, kütle, sıyırma alanı ve hacmi.
 pub const ROW: usize = 10;
 fn row(r: &earthwork::Row, start: f64) -> [f64; ROW] {

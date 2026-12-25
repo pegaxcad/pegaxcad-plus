@@ -3,10 +3,14 @@ import type { Layer } from "../drawing/wire";
 import { t, type MessageKey } from "../i18n";
 import { css } from "../render/texts";
 import type { Tool } from "./EditPanel";
+import type { Command } from "./commands";
 import { useDismiss } from "./Header";
 import { Icon, type IconName } from "./icons";
 
-/** Şeritteki gruplar; `transform` ve `stakeout` ölçü panelini açar, ötekiler çizim aracıdır. */
+/** Giriş sekmesinden sonraki sekmeler; `context` yalnız uygun nesne seçiliyken durur. */
+export interface RibbonTab { id: string; title: string; groups: { title: string; items: Command[]; /** küçük düğmeler, üç satır */ small?: boolean }[]; context?: boolean }
+
+/** Giriş sekmesindeki gruplar; `transform` ve `stakeout` ölçü panelini açar, ötekiler çizim aracıdır. */
 const GROUPS = [
   ["ribbonDraw", ["segment", "line", "polygon", "point", "text"]],
   ["ribbonChange", ["move", "copy", "offset", "extend", "trim"]],
@@ -16,6 +20,9 @@ const GROUPS = [
 export type RibbonItem = (typeof GROUPS)[number][1][number];
 
 interface Props {
+  tabs: RibbonTab[];
+  tab: string;
+  onTab(id: string): void;
   disabled: boolean;
   /** seçili çizim aracı */
   tool: Tool | "";
@@ -27,10 +34,25 @@ interface Props {
   onChangeLayer(name: string, color: number): void;
 }
 
-export function Ribbon({ disabled, tool, layers, layer, onPick, onLayer, onChangeLayer }: Props) {
+export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, onPick, onLayer, onChangeLayer }: Props) {
+  const open = tabs.find((k) => k.id === tab);
   return (
-    <div className="ribbon" role="toolbar" aria-label={t("ribbon")}>
-      {GROUPS.map(([title, items]) => (
+    <div className="ribbon">
+    <div className="groups" role="toolbar" aria-label={t("ribbon")}>
+      {open && open.id !== "home" && open.groups.map((g) => (
+        <div key={g.title} className="group" role="group" aria-label={g.title}>
+          <div className={g.small ? "small" : undefined}>
+            {g.items.map((c) => (
+              <button key={c.title} aria-pressed={c.on} disabled={c.disabled} title={[c.hint, c.keys].filter(Boolean).join(" · ") || c.title} onClick={c.run}>
+                {c.icon && <Icon name={c.icon} size={g.small ? 13 : 18} />}
+                <span>{c.title.replace(/…$/, "")}</span>
+              </button>
+            ))}
+          </div>
+          <div className="label" aria-hidden="true">{g.title}</div>
+        </div>
+      ))}
+      {(!open || open.id === "home") && GROUPS.map(([title, items]) => (
         <div key={title} className="group" role="group" aria-label={t(title)}>
           <div>
             {items.map((k) => {
@@ -46,10 +68,14 @@ export function Ribbon({ disabled, tool, layers, layer, onPick, onLayer, onChang
           <div className="label" aria-hidden="true">{t(title)}</div>
         </div>
       ))}
-      <div className="group last">
+      {(!open || open.id === "home") && <div className="group last">
         <LayerPicker disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} />
         <div className="label" aria-hidden="true">{t("ribbonLayer")}</div>
-      </div>
+      </div>}
+    </div>
+    <div className="ribbontabs" role="tablist" aria-label={t("ribbonTabs")}>
+      {tabs.map((k) => <button key={k.id} role="tab" className={k.context ? "context" : undefined} aria-selected={k.id === (open?.id ?? "home")} onClick={() => onTab(k.id)}>{k.title}</button>)}
+    </div>
     </div>
   );
 }

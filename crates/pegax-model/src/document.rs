@@ -417,6 +417,10 @@ pub struct EntRef<'a> {
 }
 
 impl<'a> EntRef<'a> {
+    /// Nesnenin kimliği: tablodaki yeri.
+    pub fn id(&self) -> u32 {
+        self.i as u32
+    }
     pub fn kind(&self) -> Kind {
         self.t.kind[self.i]
     }

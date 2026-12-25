@@ -2,23 +2,30 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { View } from "../drawing/view";
-import type { Drawing, Layer } from "../drawing/wire";
-import { formatCoord, formatCount, formatDegrees, formatNumber, t, type MessageKey } from "../i18n";
+import type { Box, Drawing, Layer } from "../drawing/wire";
+import { formatCoord, formatCount, formatDegrees, formatNumber, parseNumber, t, type MessageKey } from "../i18n";
 import {
-  change, confirmDiscard, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editPoints, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type Message, type Modules, type TerrainSettings,
+  change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
+  projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editPoints, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type SavedView, type Modules, type TerrainSettings,
 } from "./api";
 import { useAutosave } from "./autosave";
-import { Canvas, type CanvasHandle } from "./Canvas";
+import { Canvas, screenScale, type CanvasHandle, type PaneState } from "./Canvas";
+import { SHOW } from "../render/plan";
 import { CrsPicker } from "./CrsPicker";
+import { NameDialog } from "./Dialog";
+import { DEFAULT_LAYOUT, Dock, DockDrag, DockWindow, normal, Panel, PANEL_IDS, panelTitle, type Layout, type PanelId } from "./docks";
 import { CommandLine, type Line } from "./CommandLine";
-import { named, type Command, type Menu } from "./commands";
-import { EditPanel, type EditHandle, type Modes, type Tool } from "./EditPanel";
+import { commandsOf, named, type Command, type Menu } from "./commands";
+import { EditPanel, quickTitle, type EditHandle, type Modes, type Quick, type Selected, type Tool } from "./EditPanel";
 import { Explorer, NO_TERRAIN } from "./Explorer";
 import { ImportView } from "./ImportView";
 import { LayersView } from "./LayersView";
 import { Header } from "./Header";
-import { Ribbon, type RibbonItem } from "./Ribbon";
+import type { IconName } from "./icons";
+import { Palette } from "./Palette";
+import { Calibration, SETTING_GROUPS, settingTitle, SettingsView, ViewsDialog, type SettingName } from "./SettingsView";
+import { StatusBar } from "./StatusBar";
+import { Ribbon, type RibbonItem, type RibbonTab } from "./Ribbon";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
 import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
 import { TemplateView } from "./TemplateView";
@@ -30,6 +37,7 @@ import { VolumeView } from "./VolumeView";
 import { PLOT_DEFAULTS, PlotPanel, type PlotHandle } from "./PlotPanel";
 import { SurveyPanel, type SurveyTab } from "./SurveyPanel";
 import { Recovery } from "./Recovery";
+import { mapSource, settings, setSettings, useSettings } from "./settings";
 import { SolidView, type SolidHandle } from "./SolidView";
 import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
 
@@ -43,7 +51,8 @@ const defaultCrs = () => Number(localStorage.getItem("koordinatSistemi")) || DEF
 /** Komut geçmişinde tutulan satır. */
 const LOG = 200;
 const saveModes = (m: Modes) => localStorage.setItem("kipler", JSON.stringify(m));
-const START_MODES: Modes = { snap: true, ortho: false, polar: false, grid: false };
+const ONE_PANE: PaneState[] = [{ visible: [], show: SHOW }];
+const START_MODES: Modes = { snap: true, ortho: false, polar: false, grid: false, pick: "new", fence: "auto" };
 const savedModes = (): Modes => {
   try {
     return { ...START_MODES, ...(JSON.parse(localStorage.getItem("kipler") ?? "{}") as Partial<Modes>) };
@@ -51,6 +60,30 @@ const savedModes = (): Modes => {
     return START_MODES;
   }
 };
+
+/** Kaydedilen ekran düzeni: panellerin yeri, şerit sekmesi, açık panel. */
+interface Workspace { name: string; layout: Layout; ribbon: string; terrain: boolean; road: boolean; tool: ToolName }
+const stored = <T,>(key: string, none: T): T => {
+  try {
+    return (JSON.parse(localStorage.getItem(key) ?? "null") as T) ?? none;
+  } catch {
+    return none;
+  }
+};
+const store = (key: string, v: unknown) => localStorage.setItem(key, JSON.stringify(v));
+/** Hazır düzenler; adları çevrilir. */
+const WORKSPACES = [
+  { key: "workMap", ribbon: "home", terrain: false, road: false, tool: "" },
+  { key: "workVolume", ribbon: "calc", terrain: true, road: false, tool: "" },
+  { key: "workRoad", ribbon: "calc", terrain: true, road: true, tool: "" },
+  { key: "workUtility", ribbon: "modules", terrain: false, road: false, tool: "utility" },
+] as const;
+/** Kayıtlı görünümün tuşu: Alt ile. */
+const VIEW_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
+/** Seçilene yakınlaşınca seçimin ekrandaki payı. */
+const SELECTED_FILL = 0.8;
+/** Sağdaki modül panelleri; ötekiler tam ekran ya da çizimin yerindedir. */
+const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "solid"];
 
 /** Aynı dosyanın yolları: Windows'ta harf büyüklüğü ve ayraç ayırmaz. */
 const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
@@ -66,7 +99,8 @@ interface Parked {
   path: string;
   project: string;
   layers: Layer[];
-  visible: boolean[];
+  panes: PaneState[];
+  active: number;
   edit: typeof NO_EDIT;
   tool: ToolName;
   terrain: boolean;
@@ -77,7 +111,7 @@ interface Parked {
   work: string;
   saved: { work: string | null; state: string; edit: number; modules: string };
   epsg: number;
-  view: View;
+  views: View[];
   /** kurtarma kopyasının içeriği */
   copy: string | null;
 }
@@ -86,7 +120,11 @@ export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
   const [layers, setLayers] = useState<Layer[]>([]);
-  const [visible, setVisible] = useState<boolean[]>([]);
+  /** çizim pencereleri ve geçerlisi; projeye ilkinin katman görünürlüğü yazılır */
+  const [panes, setPanes] = useState<PaneState[]>(ONE_PANE);
+  const [active, setActive] = useState(0);
+  const { visible } = panes[active] ?? panes[0];
+  const setVisible = useCallback((v: boolean[]) => setPanes((all) => all.map((p, i) => (i === latest.current.active ? { ...p, visible: v } : p))), []);
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
@@ -97,7 +135,7 @@ export function App() {
   const [order, setOrder] = useState([1]);
   const lastTab = useRef(1);
   /** geçilen sekmede bakılan yer */
-  const [view, setView] = useState<View | null>(null);
+  const [views, setViews] = useState<View[] | null>(null);
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -138,6 +176,29 @@ export function App() {
   const [working, setWorking] = useState("");
   const [message, setMessage] = useState<Message | null>(null);
   const [renderer, setRenderer] = useState("");
+  const chosen = useSettings();
+  /** kilitli katmanlar soluk çizilir */
+  const locked = useMemo(() => layers.map((l) => !!l.locked), [layers]);
+  /** grid kuzeyinin coğrafi kuzeyden farkı, radyan; görünümün ortasında */
+  const [north0, setNorth] = useState<number | null>(null);
+  const northAsked = useRef("");
+  const northTurn = chosen.trueNorth ? (north0 ?? 0) : 0;
+  const map = useMemo(() => mapSource(chosen), [chosen.map, chosen.satellite]);
+  const [layout, showLayout] = useState(() => normal(stored<Layout | null>("duzen", null)));
+  const setLayout = useCallback((l: Layout) => {
+    store("duzen", l);
+    showLayout(l);
+  }, []);
+  const [workspaces, setWorkspaces] = useState(() => stored<Workspace[]>("calismaAlanlari", []));
+  /** şeridin sekmesi; seçime bağlı sekme öndeyse seçim kalkınca buna dönülür */
+  const [ribbonTab, setRibbonTab] = useState("home");
+  const [contextTab, setContextTab] = useState(false);
+  const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
+  const [palette, setPalette] = useState(false);
+  /** açık pencere */
+  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn">("");
+  const [setting, setSetting] = useState<SettingName | null>(null);
+  const main = useRef<HTMLElement>(null);
   /** açılan çizim sayısı: her çizimde arazi paneli baştan kurulur */
   const [opened, setOpened] = useState(0);
   const [overlay, setOverlay] = useState<Drawing | null>(null);
@@ -155,6 +216,20 @@ export function App() {
   const [epsg, setEpsg] = useState(defaultCrs);
   const cursor = useRef({ at: null as { x: number; y: number } | null, epsg, running: false });
   const busy = useRef(false);
+  const epsgNow = useRef(epsg);
+  epsgNow.current = epsg;
+  // sistem değişince harita yeniden oturtulur
+  const convert = useCallback((inverse: boolean, points: number[]) => crsPoints(epsg, inverse, points), [epsg]);
+  const detail = useCallback((b: Box) => editDetail([b.x0, b.y0, b.x1, b.y1]), []);
+  const onView = useCallback((v: View) => {
+    if (scaleBox.current && document.activeElement !== scaleBox.current) scaleBox.current.value = formatNumber(screenScale(v), 0);
+    // açı yavaş değişir: görünümün ortası bir km oynayınca yeniden sorulur
+    const key = [epsgNow.current, Math.round(v.x / 1000), Math.round(v.y / 1000)].join();
+    if (key === northAsked.current) return;
+    northAsked.current = key;
+    crsConvergence(epsgNow.current, v.x, v.y).then((a) => northAsked.current === key && setNorth(a), () => {});
+  }, []);
+  const scaleBox = useRef<HTMLInputElement>(null);
 
   const applyCrs = useCallback((epsg: number) => {
     setEpsg(epsg);
@@ -162,7 +237,7 @@ export function App() {
     void updatePlace();
   }, []);
 
-  const state = JSON.stringify([epsg, visible]);
+  const state = JSON.stringify([epsg, panes[0].visible]);
   // proje açılmadıkça katman ve sistem değişikliği sorulmaz: yalnız çizime bakan kullanıcı uyarı görmesin
   const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || JSON.stringify(modules) !== saved.modules || (!!project && state !== saved.state));
   /** tam ekran hesap ekranı açık */
@@ -170,7 +245,7 @@ export function App() {
   const title = !drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path);
   const lastWork = useRef("");
   if (work !== null) lastWork.current = work;
-  const now = { dirty, path, project, epsg, visible, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space };
+  const now = { dirty, path, project, epsg, panes, active, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space };
   const latest = useRef(now);
   latest.current = now;
   const autosave = useAutosave(
@@ -181,8 +256,8 @@ export function App() {
   );
   /** Kaydedilecek durum; `work` geçerliyken. */
   const workState = () => {
-    const { epsg, visible, terrain, work, modules } = latest.current;
-    return { crs: epsg, visible, terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null, modules };
+    const { epsg, panes, terrain, work, modules } = latest.current;
+    return { crs: epsg, visible: [...panes[0].visible], terrainOpen: terrain, terrain: work ? (JSON.parse(work) as TerrainSettings) : null, modules };
   };
 
   /** Düzenlemeden sonraki hali ekrana getirir. `of`: düzenlenen çizim; bu sırada başka sekmeye geçildiyse gösterilmez, dönünce gelir. */
@@ -192,7 +267,7 @@ export function App() {
     const d = await editView(s.stale);
     if (left()) return;
     setLayers(s.layers);
-    setVisible((v) => s.layers.map((l, i) => v[i] ?? l.visible));
+    setPanes((all) => all.map((p) => ({ ...p, visible: s.layers.map((l, i) => p.visible[i] ?? l.visible) })));
     if (s.stale) setDrawing(d);
     setEdit({ ...s, additions: s.stale ? null : d, hidden: s.stale ? NO_EDIT.hidden : s.hidden });
   };
@@ -212,8 +287,8 @@ export function App() {
   /** Geçerli sekmeyi arkaya alınacak haliyle verir; bekleyen kurtarma kopyası yazılır. */
   const park = async (): Promise<Parked | null> => {
     const copy = await autosave.leave();
-    const { drawing, tab: id, title, dirty, path, project, layers, visible, edit, tool, terrain, drawTool, layer, log, modules, saved, epsg } = latest.current;
-    return drawing && { id, title, dirty, drawing, path, project, layers, visible, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, view: canvas.current!.view(), copy };
+    const { drawing, tab: id, title, dirty, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, saved, epsg } = latest.current;
+    return drawing && { id, title, dirty, drawing, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, views: canvas.current!.views(), copy };
   };
   /** Arkadaki sekmeyi öne getirir; `kept`: yerine arkaya geçen. */
   const show = async (p: Parked, kept: Parked | null) => {
@@ -223,12 +298,13 @@ export function App() {
     setTab(p.id);
     setMessage(null);
     setOverlay(null);
-    setView(p.view);
+    setViews(p.views);
     setOpened((n) => n + 1);
     setDrawing(p.drawing);
     setLayers(p.layers);
     setEdit(p.edit);
-    setVisible(p.visible);
+    setPanes(p.panes);
+    setActive(p.active);
     setTool(p.tool);
     setDrawTool(p.drawTool);
     setLayer(p.layer);
@@ -289,7 +365,8 @@ export function App() {
       setDrawing(null);
       setLayers([]);
       setEdit(NO_EDIT);
-      setVisible([]);
+      setPanes(ONE_PANE);
+      setActive(0);
       setOverlay(null);
       setBrief(NO_TERRAIN);
       setLog([]);
@@ -360,13 +437,14 @@ export function App() {
         if (kept) setParked((all) => [...all, kept!]);
         fresh = 0;
       }
-      setView(null);
+      setViews(null);
       setOverlay(null);
       setOpened((n) => n + 1);
       setDrawing(d);
       setLayers(d.layers);
       setEdit(NO_EDIT);
-      setVisible(visible);
+      setPanes([{ visible, show: SHOW }]);
+      setActive(0);
       if (edited?.revision) await showEdit(edited);
       if (blank) setTool("");
       setDrawTool("select");
@@ -405,7 +483,7 @@ export function App() {
 
   /** `other`: açık proje olsa da yeri sorulur; sonraki kayıtlar yeni dosyaya gider. */
   const saveProject = useCallback(async (other = false) => {
-    const { path, project, epsg, visible, work, drawing, revision, modules } = latest.current;
+    const { path, project, epsg, panes, work, drawing, revision, modules } = latest.current;
     if (busy.current || !drawing) return;
     busy.current = true;
     let name = "";
@@ -418,7 +496,7 @@ export function App() {
       setMessage(null);
       const written = await projectSave(target, workState());
       setProject(written);
-      setSaved({ work, state: JSON.stringify([epsg, visible]), edit: revision, modules: JSON.stringify(modules) });
+      setSaved({ work, state: JSON.stringify([epsg, panes[0].visible]), edit: revision, modules: JSON.stringify(modules) });
       if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
@@ -427,6 +505,9 @@ export function App() {
       setWorking("");
     }
   }, []);
+
+  // ekranın gerçek ölçüsü ilk açılışta sorulur
+  useEffect(() => void (settings().pxmm || setDialog("ruler")), []);
 
   useEffect(() => void startupFile().then((path) => (path ? openFile({ path }) : undefined), () => {}), []);
 
@@ -480,12 +561,15 @@ export function App() {
       } else if (e.ctrlKey && e.key === "Tab") {
         e.preventDefault();
         if (!latest.current.space) stepTab(e.shiftKey ? -1 : 1);
-      } else if (e.key === "Home" && !(e.target instanceof HTMLInputElement)) zoomAll();
+      } else if (hotKey.current?.(e)) e.preventDefault();
+      else if (e.key === "Home" && !(e.target instanceof HTMLInputElement)) zoomAll();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
   }, [openFile, saveFile, saveProject]);
 
+  /** Görünümün kısayolları. */
+  const hotKey = useRef<(e: KeyboardEvent) => boolean>(null);
   const zoomAll = () => (solidView.current ? solidView.current.fit() : canvas.current?.zoomAll());
   /** Üç boyutlu görünümde imlecin altındaki yüzey noktası. */
   const showPoint = useCallback((p: [number, number, number] | null) => {
@@ -497,8 +581,9 @@ export function App() {
   }, []);
 
   const showCursor = useCallback((p: { x: number; y: number } | null) => {
-    east.current!.value = p ? formatCoord(p.x) : "–";
-    north.current!.value = p ? formatCoord(p.y) : "–";
+    const { digits } = settings();
+    east.current!.value = p ? formatNumber(p.x, digits) : "–";
+    north.current!.value = p ? formatNumber(p.y, digits) : "–";
     if (!p) height.current!.value = "–";
     cursor.current.at = p;
     terrainPanel.current?.cursor(p);
@@ -598,6 +683,116 @@ export function App() {
     command(t("taskVolume"), () => setTool("volume"), { names: "volume kazi dolgu" }),
     command(t("taskExport"), () => openSurvey("points"), { names: "koordinat ozet export" }),
   ];
+  const zoomSelected = () => {
+    const ids = editPanel.current?.selected() ?? [];
+    if (!ids.length) return addLog(t("editSelectFirst"), "error");
+    void zoomTo(ids);
+  };
+  /** Nesnelerin kutusu ekranın %80'ini doldurur; tek nokta çevresiyle görünür. */
+  const zoomTo = async (ids: number[]) => {
+    const b = await editExtent(ids);
+    if (!b) return;
+    const pad = Math.max(b[2] - b[0], b[3] - b[1]) ? 0 : 10;
+    canvas.current?.zoomBox({ x0: b[0] - pad, y0: b[1] - pad, x1: b[2] + pad, y1: b[3] + pad }, SELECTED_FILL);
+  };
+  const veil = (only: boolean) => {
+    const ids = editPanel.current?.selected() ?? [];
+    if (!ids.length) return addLog(t("editSelectFirst"), "error");
+    if (!only) editPanel.current?.select([]);
+    void runEdit({ cmd: "veil", ids, only });
+  };
+  const arrange = (front: boolean) => {
+    const ids = editPanel.current?.selected() ?? [];
+    if (!ids.length) return addLog(t("editSelectFirst"), "error");
+    void runEdit({ cmd: "arrange", ids, front }).catch((e) => addLog(errorText(e), "error"));
+  };
+  const arrangeAll = (what: "hatches" | "texts", front: boolean) => void runEdit({ cmd: "arrangeAll", what, front }).catch((e) => addLog(errorText(e), "error"));
+  const saved0 = modules.views ?? [];
+  const saveView = (name: string, key: string) => {
+    const { x, y, scale, turn } = canvas.current!.view();
+    const v: SavedView = { name, key, x, y, scale, turn, hidden: layers.filter((_, i) => visible[i] === false).map((l) => l.name) };
+    // aynı ad ya da tuş yenisinin olur
+    changeModule("views")([...saved0.filter((o) => o.name !== name).map((o) => (key && o.key === key ? { ...o, key: "" } : o)), v]);
+  };
+  const applyView = (v: SavedView) => {
+    canvas.current?.show(v);
+    setVisible(layers.map((l) => !v.hidden.includes(l.name)));
+  };
+  const split = (n: number) => {
+    setPanes((all) => Array.from({ length: n }, (_, i) => all[i] ?? all[Math.min(active, all.length - 1)]));
+    setActive((i) => Math.min(i, n - 1));
+  };
+  const arrangement = (name: string): Workspace => ({ name, layout, ribbon: ribbonTab, terrain, road: terrainPanel.current?.tab() === "road", tool });
+  const applyWorkspace = (w: Workspace) => {
+    setLayout(normal(w.layout));
+    setRibbonTab(w.ribbon);
+    setContextTab(false);
+    if (!drawing) return;
+    setTool(w.tool);
+    setTerrain(w.terrain);
+    terrainPanel.current?.show(w.road ? "road" : "surface");
+  };
+  const openSetting = (k: SettingName | null) => {
+    setSetting(k);
+    setDialog("settings");
+  };
+  const seen = panes[active]?.show ?? SHOW;
+  const always = { disabled: false } as const;
+  const paneCommands = ([1, 2, 3, 4] as const).map((n) => command(t(`panes_${n}`), () => split(n), { on: panes.length === n, icon: (["one", "two", "three", "four"] as const)[n - 1], names: "pencere viewport bol" }));
+  const showCommands = (["weights", "fills", "texts", "numbers", "heights"] as const).map((k) => command(t(`show_${k}`), () => setPanes((all) => all.map((p, i) => (i === active ? { ...p, show: { ...p.show, [k]: !p.show[k] } } : p))), { on: seen[k], names: "pencere gorunum" }));
+  const viewCommands = [
+    command(t("viewSave"), () => setDialog("saveView"), { icon: "view", names: "gorunum view" }),
+    command(t("viewsManage"), () => setDialog("views"), { names: "gorunum view" }),
+    ...saved0.map((v) => command(t("viewNamed", v.name), () => applyView(v), { keys: v.key && `Alt+${v.key}`, names: "gorunum view" })),
+  ];
+  const orderCommands = [
+    command(t("orderFront"), () => arrange(true), { icon: "front", names: "draworder front" }),
+    command(t("orderBack"), () => arrange(false), { icon: "back", names: "draworder back" }),
+    command(t("editAbove"), () => pick("above"), { hint: t("editAboveHint"), names: "draworder above" }),
+    command(t("orderHatches"), () => arrangeAll("hatches", false), { names: "draworder" }),
+    command(t("orderTexts"), () => arrangeAll("texts", true), { names: "draworder" }),
+  ];
+  const mapCommands = (["", "street", "satellite"] as const).map((k) => command(t(k === "street" ? "mapStreet" : k ? "mapSatellite" : "mapNone"), () => (k === "satellite" && !settings().satellite ? openSetting("satellite") : setSettings({ map: k })), { on: chosen.map === k, icon: k === "street" ? "street" : k ? "transform" : "hide", names: "harita map altlik" }));
+  const zoomCommands = [
+    command(t("zoomAll"), zoomAll, { hint: t("zoomAllTitle"), keys: "Home", names: "ze zoom extents", icon: "zoomAll" }),
+    command(t("zoomWindow"), () => canvas.current?.zoomWindow(), { hint: t("zoomWindowTitle"), names: "z zp zoom window", icon: "zoomWindow" }),
+    command(t("zoomSelected"), zoomSelected, { names: "zs zoom object secilen", icon: "zoomSelected" }),
+    command(t("zoomPrevious"), () => canvas.current?.step(-1), { keys: "Alt+←", names: "zoom previous", icon: "previous" }),
+    command(t("zoomNext"), () => canvas.current?.step(1), { keys: "Alt+→", names: "zoom next", icon: "next" }),
+    command(t("zoomScale"), () => scaleBox.current?.focus(), { names: "zoomscale" }),
+    command(t("viewTurn"), () => setDialog("turn"), { names: "plan rotateview", icon: "rotate" }),
+    command(t("viewNorth"), () => canvas.current?.turn(0), { names: "northup", icon: "compass" }),
+  ];
+  const veilCommands = [
+    command(t("veilOnly"), () => veil(true), { names: "isolate yalit", icon: "isolate" }),
+    command(t("veilHide"), () => veil(false), { names: "hide gizle", icon: "hide" }),
+    command(t("veilEnd"), () => void runEdit({ cmd: "unveil" }), { keys: "F6", names: "unisolate goster", icon: "show", disabled: off || !edit.veiled }),
+  ];
+  const panelCommands = [
+    ...(["explorer", "side", "command"] as const).map((p) => command(panelTitle(p), () => setLayout({ ...layout, hidden: layout.hidden.includes(p) ? layout.hidden.filter((q) => q !== p) : [...layout.hidden, p] }), { ...always, on: !layout.hidden.includes(p), names: "panel" })),
+    ...PANEL_IDS.map((p) => command(t("panelWindow", panelTitle(p)), () => setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== p), windows: layout.windows.includes(p) ? layout.windows.filter((q) => q !== p) : [...layout.windows, p] }), { ...always, on: layout.windows.includes(p), names: "panel window ikinci ekran" })),
+    command(t("layoutReset"), () => setLayout(DEFAULT_LAYOUT), { ...always, names: "panel layout duzen" }),
+  ];
+  const workspaceCommands = [
+    ...WORKSPACES.map((w) => command(t(w.key), () => applyWorkspace({ ...w, name: "", layout: DEFAULT_LAYOUT }), { ...always, hint: t("workspace"), names: "calisma alani workspace" })),
+    ...workspaces.map((w) => command(w.name, () => applyWorkspace(w), { ...always, hint: t("workspace"), names: "calisma alani workspace" })),
+    command(t("workspaceSave"), () => setDialog("saveWorkspace"), { ...always, names: "calisma alani workspace duzen" }),
+    ...workspaces.map((w) => command(t("workspaceDelete", w.name), () => {
+      const next = workspaces.filter((o) => o !== w);
+      store("calismaAlanlari", next);
+      setWorkspaces(next);
+    }, { ...always, names: "calisma alani workspace" })),
+  ];
+  hotKey.current = (e) => {
+    if (e.target instanceof HTMLInputElement && e.target.type !== "checkbox") return false;
+    const v = e.altKey && !e.ctrlKey && saved0.find((v) => v.key === e.key);
+    if (latest.current.space || !latest.current.drawing) return false;
+    if (v) applyView(v);
+    else if (e.altKey && (e.key === "ArrowLeft" || e.key === "ArrowRight")) canvas.current?.step(e.key === "ArrowLeft" ? -1 : 1);
+    else if (e.key === "F6") void (edit.veiled && runEdit({ cmd: "unveil" }));
+    else return false;
+    return true;
+  };
   const menus: Menu[] = [
     { title: t("menuFile"), items: [
       command(t("new"), () => void openFile({ blank: true }), { hint: t("newTitle"), keys: "Ctrl+N", names: "new", disabled: !!working }),
@@ -619,7 +814,14 @@ export function App() {
       act("editDelete", "delete", "e erase delete", { keys: "Del" }),
     ] },
     { title: t("menuView"), items: [
-      command(t("zoomAll"), zoomAll, { hint: t("zoomAllTitle"), keys: "Home", names: "z zoom" }),
+      zoomCommands[0],
+      { title: t("groupZoom"), sub: zoomCommands.slice(1) },
+      { title: t("views"), sub: viewCommands },
+      { title: t("groupPanes"), sub: [...paneCommands, ...showCommands] },
+      { title: t("groupVeil"), sub: veilCommands },
+      { title: t("groupOrder"), sub: orderCommands },
+      { title: t("groupMap"), sub: mapCommands },
+      null,
       command(t("layers"), () => go("layers"), { hint: t("layersHint"), on: tool === "layers", names: "la layer katman tabaka" }),
       command(t("solid"), openSolid, { hint: t("solidTitle"), on: tool === "solid", names: "3b 3d solid uc boyut" }),
       null,
@@ -627,6 +829,10 @@ export function App() {
       command(t("modeOrtho"), () => setMode({ ortho: !modes.ortho }), { keys: "F8", on: modes.ortho }),
       command(t("modeGrid"), () => setMode({ grid: !modes.grid }), { keys: "F9", on: modes.grid }),
       command(t("modePolar"), () => setMode({ polar: !modes.polar }), { keys: "F10", on: modes.polar }),
+      null,
+      { title: t("panels"), sub: panelCommands },
+      { title: t("workspaces"), sub: workspaceCommands },
+      command(t("settings"), () => openSetting(null), { ...always, names: "settings options tercih tema dil", icon: "settings" }),
     ] },
     { title: t("menuDraw"), items: [
       draw("segment", "l line cizgi"), draw("line", "pl pline coklu"), draw("polygon", "pg alan kapali"), draw("rect", "rec rectangle"), draw("circle", "c circle"), draw("arc", "a arc"),
@@ -649,7 +855,63 @@ export function App() {
     ] },
   ];
   // sık kullanılan görevler Hesap menüsünden gelir
-  const commands = menus.flatMap((m) => m.items.filter((c) => !!c));
+  const commands = commandsOf(menus);
+  const settingCommands = Object.values(SETTING_GROUPS).flat().map((k) => command(settingTitle(k), () => openSetting(k), { ...always, hint: t(`set_${k}Hint` as MessageKey), names: t(`set_${k}Names` as MessageKey) }));
+  /** şeridin sekmeleri aynı işlerden kurulur */
+  const by = (key: MessageKey, icon: IconName): Command => ({ ...commands.find((c) => c.title === t(key))!, icon });
+  const quick = (k: Quick, icon: IconName) => command(quickTitle(k), () => editPanel.current?.quick(k), { icon });
+  const tabs: RibbonTab[] = [
+    { id: "home", title: t("tabHome"), groups: [] },
+    { id: "draw", title: t("menuDraw"), groups: [
+      { title: t("groupLines"), items: [by("editSegment", "segment"), by("editLine", "line"), by("editPolygon", "polygon"), by("editRect", "rect"), by("editCircle", "circle"), by("editArc", "arc")] },
+      { title: t("groupMarks"), items: [by("editPoint", "point"), by("editText", "text")] },
+    ] },
+    { id: "change", title: t("menuChange"), groups: [
+      { title: t("groupTransform"), items: [by("editMove", "move"), by("editCopy", "copy"), by("editRotate", "rotate"), by("editScale", "scale"), by("editMirror", "mirror")] },
+      { title: t("groupShape"), items: [by("editOffset", "offset"), by("editExtend", "extend"), by("editTrim", "trim"), by("editFillet", "fillet"), by("editSplit", "split"), by("editAddVertex", "addVertex")] },
+      { title: t("groupOrder"), small: true, items: orderCommands },
+      { title: t("menuEdit"), small: true, items: [by("editUndo", "undo"), by("editRedo", "redo"), by("editDelete", "erase"), by("editExplode", "explode"), by("editJoin", "join")] },
+    ] },
+    { id: "map", title: t("tabMap"), groups: [
+      { title: t("groupData"), items: [by("taskImport", "import"), by("taskExport", "export"), by("survey", "survey")] },
+      { title: t("cadastre"), items: [by("cadastre", "parcel")] },
+      { title: t("groupMap"), items: mapCommands },
+    ] },
+    { id: "calc", title: t("menuCalc"), groups: [
+      { title: t("ribbonMeasure"), items: [by("editMeasure", "measure"), by("editArea", "area"), by("editAzimuth", "azimuth")] },
+      { title: t("groupEarth"), items: [by("taskVolume", "volume"), by("pit", "pit"), by("grading", "grading")] },
+      { title: t("groupDesign"), items: [by("roadMenu", "road"), by("utilityView", "pipe")] },
+    ] },
+    { id: "modules", title: t("menuModules"), groups: [
+      { title: t("menuModules"), items: [by("terrain", "terrain"), by("survey", "survey"), by("cadastre", "parcel"), by("utility", "pipe"), by("junction", "junction")] },
+    ] },
+    { id: "view", title: t("menuView"), groups: [
+      { title: t("groupZoom"), small: true, items: zoomCommands },
+      { title: t("groupPanes"), small: true, items: [...paneCommands, ...showCommands] },
+      { title: t("groupVeil"), small: true, items: veilCommands },
+      { title: t("views"), small: true, items: viewCommands.slice(0, 6) },
+      { title: t("workspaces"), small: true, items: [...workspaceCommands.slice(0, 4), workspaceCommands[4 + workspaces.length]] },
+    ] },
+    { id: "sheet", title: t("plot"), groups: [
+      { title: t("plot"), items: [by("plot", "sheet"), by("template", "template")] },
+    ] },
+    ...(selected.kind === "parcel" ? [{ id: "parcel", title: t("wordParcel"), context: true, groups: [
+      { title: t("wordParcel"), items: [quick("offset", "offset"), quick("split", "split"), quick("area", "text"), quick("lengths", "measure"), quick("volume", "volume")] },
+      { title: t("groupTransform"), items: [quick("move", "move"), quick("copy", "copy"), quick("rotate", "rotate"), quick("delete", "erase")] },
+      { title: t("menuModules"), items: [by("cadastre", "parcel"), { ...zoomCommands[2] }, { ...veilCommands[0] }] },
+    ] }] : []),
+  ];
+  const onTab = (id: string) => {
+    setContextTab(id === "parcel");
+    if (id !== "parcel") setRibbonTab(id);
+  };
+  const findObject = async (o: FoundObject) => {
+    const id = o.point ? o.id : ((await editAround(o.x, o.y).catch(() => null)) ?? o.id);
+    if (!editing) setTool("");
+    editPanel.current?.choose("select");
+    editPanel.current?.select([id]);
+    await zoomTo([id]);
+  };
   /** Komut satırına yazılan: süren çizime değer ya da bir işin adı. */
   const runCommand = (text: string) => {
     const e = editPanel.current;
@@ -685,8 +947,12 @@ export function App() {
     const w = work ? (JSON.parse(work) as TerrainSettings) : null;
     return { boundary: w?.boundary ?? [], compared: !!w && w.reference.kind !== "none" };
   }, [work]);
-  const mode = (k: keyof Modes, name: string, title: string) => <button key={k} aria-pressed={modes[k]} title={title} onClick={() => setMode({ [k]: !modes[k] })}>{name}</button>;
 
+  /** şimdi gösterecek bir şeyi olan paneller */
+  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", ...(terrain ? ["terrain"] : []), ...(TOOL_PANELS.includes(tool) ? ["tool"] : []), ...(editing ? ["side"] : [])] as PanelId[]) : [])]);
+  const layoutNow = useRef(layout);
+  layoutNow.current = layout;
+  const docking = { layout, present, onLayout: setLayout };
   const notice = message && (
     <div className={`message ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
       <div><strong>{message.title}</strong><p>{message.text}</p></div>
@@ -697,7 +963,7 @@ export function App() {
 
   return (
     <>
-      <Header menus={menus} commands={commands}>
+      <Header menus={menus} onSearch={() => setPalette(true)}>
         {order.map((id) => {
           const p = parked.find((p) => p.id === id);
           const close = <button className="shut" aria-label={t("tabClose")} title={t("tabClose")} onClick={() => void closeTab(id)} />;
@@ -716,13 +982,14 @@ export function App() {
           );
         })}
       </Header>
-      <Ribbon disabled={off} tool={editing ? drawTool : ""} layers={layers} layer={layer} onPick={pickRibbon} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
-      <main>
-        {drawing && <Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => setTool("layers")}
-          modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} />}
+      <Ribbon tabs={tabs} tab={contextTab && selected.kind === "parcel" ? "parcel" : ribbonTab} onTab={onTab} disabled={off} tool={editing ? drawTool : ""} layers={layers} layer={layer} onPick={pickRibbon} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
+      <main ref={main}>
+        <Dock side="left" {...docking} />
+        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => setTool("layers")}
+          modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command(t(k), () => setTool(k)))} place={{ lat, lon, geoid }} /></Panel>}
         <div className="center">
         <div className="stage" ref={setStage}>
-          <Canvas ref={canvas} drawing={drawing} start={view} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} visible={visible} grid={modes.grid} onCursor={showCursor} onRenderer={setRenderer}
+          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={terrain ? overlay : null} panes={panes} active={active} onActive={setActive} locked={locked} grid={modes.grid} northTurn={northTurn} map={map} convert={convert} detail={detail} onView={onView} onCursor={showCursor} onRenderer={setRenderer}
             onClick={(p, shift) => (editing ? editPanel.current?.click(p, shift) : tool === "plot" ? plotPanel.current?.click(p) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(...a) => editPanel.current?.window(...a)}
             onFinish={() => (editing ? editPanel.current?.finish() : !tool && terrainPanel.current?.finish())} />
           <div ref={setBar} className="quickplace" />
@@ -750,13 +1017,17 @@ export function App() {
             <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
           </div>
         )}
-        <CommandLine log={log} input={commandInput} measure={measure} onSubmit={runCommand} />
+        <Panel id="command"><CommandLine log={log} input={commandInput} measure={measure} onSubmit={runCommand} /></Panel>
+        <Dock side="bottom" {...docking} />
         </div>
+        <Dock side="right" {...docking} />
+        {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
+        <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onMessage={setMessage}
+        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onMessage={setMessage}
           roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
-          onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} />}
-        {drawing && <EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} modes={modes} onModes={setMode} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
+          onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
+        {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} modes={modes} onModes={setMode} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} run={runEdit}
           onBoundary={(p) => {
             terrainPanel.current?.boundary(p);
@@ -765,22 +1036,27 @@ export function App() {
           onSplitArea={(name, at) => {
             setTool("cadastre");
             cadastrePanel.current?.split(name, at);
-          }} />}
-        {drawing && <PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
-          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} />}
+          }}
+          onSelected={(kind, count) => {
+            setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
+            setContextTab(kind === "parcel");
+          }}
+          onStakeout={() => openSurvey("points")} /></Panel>}
+        {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
+          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
         {drawing && tool === "template" && <TemplateView key={`t${opened}`} revision={`${solved}/${edit.revision}`} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} plot={modules.plot} utility={modules.utility}
           onPlot={changeModule("plot")} onClose={() => setTool(fromPlot.current ? "plot" : "")} onMessage={setMessage} />}
-        {drawing && <SurveyPanel key={`s${opened}`} open={tool === "survey"} onClose={close} goto={surveyTab} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}
-          onChange={changeModule("survey")} onDrawn={refresh} onMessage={setMessage} />}
-        {drawing && <CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} settings={modules.cadastre}
-          onChange={changeModule("cadastre")} onDrawn={refresh} onMessage={setMessage} />}
-        {drawing && <UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} onClose={close} canvas={canvas} dock={profileDock} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.utility}
-          onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} onView={() => setTool("sewer")} />}
+        {drawing && <Panel id="tool"><SurveyPanel key={`s${opened}`} open={tool === "survey"} onClose={close} goto={surveyTab} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}
+          onChange={changeModule("survey")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
+        {drawing && <Panel id="tool"><CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} settings={modules.cadastre}
+          onChange={changeModule("cadastre")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
+        {drawing && <Panel id="tool"><UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} onClose={close} canvas={canvas} dock={profileDock} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.utility}
+          onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} onView={() => setTool("sewer")} /></Panel>}
         {drawing && tool === "sewer" && <UtilityView key={`n${opened}`} {...calculation} layers={layers} settings={modules.utility} onChange={changeModule("utility")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} onPanel={() => setTool("utility")} />}
-        {drawing && <JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.junction}
-          onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} />}
-        {drawing && tool === "solid" && <SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
-          onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} />}
+        {drawing && <Panel id="tool"><JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.junction}
+          onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
+        {drawing && tool === "solid" && <Panel id="tool"><SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
+          onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} /></Panel>}
         {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
         {drawing && tool === "pit" && <PitView key={`k${opened}`} {...calculation} settings={modules.pit} onChange={changeModule("pit")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} />}
         {drawing && tool === "grading" && <GradingView key={`g${opened}`} {...calculation} settings={modules.grading} onChange={changeModule("grading")} />}
@@ -792,18 +1068,27 @@ export function App() {
           }} />}
         {space && <div className="spacenotice">{notice}</div>}
       </main>
-      <footer data-renderer={renderer}>
-        {mode("snap", t("modeSnap"), t("modeSnapTitle"))}
-        {mode("ortho", t("modeOrtho"), t("modeOrthoTitle"))}
-        {mode("polar", t("modePolar"), t("modePolarTitle"))}
-        {mode("grid", t("modeGrid"), t("modeGridTitle"))}
-        <span className="coord">
+      <StatusBar renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} onLayer={() => !off && setTool("layers")} onSetting={openSetting}
+        place={<span className="coord">
           {t("east")} <output ref={east}>–</output> · {t("north")} <output ref={north}>–</output> · Z <output ref={height}>–</output>
-        </span>
+        </span>}>
         <CrsPicker list={systems} epsg={epsg} onChange={changeCrs} />
         <span className="outside" ref={outside} title={t("outsideTitle")} hidden>{t("outside")}</span>
-        <span className="units" title={t("unitsTitle")}>{t("units")}</span>
-      </footer>
+      </StatusBar>
+      <Palette open={palette} onOpen={setPalette} commands={commands} settings={settingCommands} layers={drawing ? layers : []} onLayer={setLayer} onObject={(o) => void findObject(o)} />
+      {dialog === "ruler" && <Calibration onClose={() => setDialog("")} />}
+      {dialog === "settings" && <SettingsView at={setting} north={north0} onClose={() => setDialog("")} />}
+      {dialog === "views" && <ViewsDialog views={saved0} onChange={changeModule("views")} onApply={applyView} onClose={() => setDialog("")} />}
+      {dialog === "saveView" && <NameDialog title={t("viewSave")} keyed={VIEW_KEYS} onSave={saveView} onClose={() => setDialog("")} />}
+      {dialog === "saveWorkspace" && <NameDialog title={t("workspaceSave")} onClose={() => setDialog("")} onSave={(name) => {
+        const next = [...workspaces.filter((w) => w.name !== name), arrangement(name)];
+        store("calismaAlanlari", next);
+        setWorkspaces(next);
+      }} />}
+      {dialog === "turn" && <NameDialog title={t("viewTurn")} label={t("viewTurnAngle")} start={formatNumber((canvas.current!.view().turn * 200) / Math.PI, 4)} onClose={() => setDialog("")} onSave={(text) => {
+        const g = parseNumber(text.replace(/\s/g, ""));
+        if (g !== null && Number.isFinite(g)) canvas.current?.turn((g * Math.PI) / 200);
+      }} />}
     </>
   );
 }

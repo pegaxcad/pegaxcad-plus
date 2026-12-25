@@ -221,6 +221,16 @@ pub enum Request {
     Extent {
         ids: Vec<u32>,
     },
+    /// adında (nokta) ya da yazısında `text` geçenler; öyle başlayanlar önce, en çok `limit` tane
+    Find {
+        text: String,
+        limit: usize,
+    },
+    /// noktayı içine alan en küçük kapalı çizginin kimliği (ada, parsel)
+    Around {
+        x: f64,
+        y: f64,
+    },
     Undo,
     Redo,
 }
@@ -296,6 +306,11 @@ impl Editor {
                 return Ok(if b[0] <= b[2] { json!(b) } else { Value::Null });
             }
             Linetypes => return Ok(json!(self.linetypes())),
+            Find { text, limit } => return Ok(self.find(&text, limit)),
+            Around { x, y } => {
+                self.ensure_boxes();
+                return Ok(json!(self.around([x, y])));
+            }
             Add { shapes, layer, color } => {
                 let list = shapes.iter().map(|s| shape(s, layer.as_deref(), color)).collect::<Result<Vec<_>, _>>()?;
                 self.commit(vec![], &list)?
@@ -553,15 +568,8 @@ impl Editor {
 
     /// Kapalı çizginin içindeki yazılardan ortasına en yakın olanı ve yeri: parsel, yapı, alan adı. Nokta bulunan
     /// katmandaki yazı o noktanın adı ya da kotudur, alana ad olmaz.
-    fn name_in(&self, t: &Track) -> Option<(String, P2)> {
-        let v: Vec<P2> = t
-            .els
-            .iter()
-            .flat_map(|e| {
-                let n = if matches!(e, El::Arc(_)) { 16 } else { 1 };
-                (0..n).map(move |k| e.at(k as f64 / n as f64))
-            })
-            .collect();
+    fn name_in(&self, t: &Track) -> Option<(String, P2, u32)> {
+        let v = outline(t);
         let c = centroid(&v);
         let shown = || self.doc().entities.iter().filter(|e| !e.is_hidden() && !e.is_paper());
         let of_points: std::collections::HashSet<_> = shown().filter(|e| e.kind() == Kind::Point).map(|e| e.layer()).collect();
@@ -571,11 +579,12 @@ impl Editor {
             prims::inside(&v, p).then(|| (dist(p, c), e))
         });
         let (_, e) = inside.min_by(|a, b| a.0.total_cmp(&b.0))?;
+        let id = e.id();
         let e = Entity::of(self.doc(), &e);
         let s = e.s.first().cloned().flatten()?;
         let s = if e.kind == Kind::MText { pegax_model::mtext::parse(&s).text } else { s };
         let at = [e.f[0], e.f[1]];
-        Some((s.lines().next()?.trim().to_owned(), at)).filter(|s| !s.0.is_empty())
+        Some((s.lines().next()?.trim().to_owned(), at, id)).filter(|s| !s.0.is_empty())
     }
     /// Katman adı, nokta sayısı; çok noktalıdan aza.
     fn points(&self) -> Vec<(String, usize)> {
@@ -586,6 +595,47 @@ impl Editor {
         let mut n: Vec<_> = n.into_iter().collect();
         n.sort_by_key(|(_, k)| std::cmp::Reverse(*k));
         n
+    }
+    fn find(&self, text: &str, limit: usize) -> Value {
+        let q = text.trim().to_lowercase();
+        let mut found = vec![];
+        for e in self.doc().entities.iter().filter(|e| !q.is_empty() && !e.is_hidden() && !e.is_paper()) {
+            let point = e.kind() == Kind::Point;
+            if !point && !matches!(e.kind(), Kind::Text | Kind::MText) {
+                continue;
+            }
+            let Some(s) = e.str(0) else { continue };
+            // biçimli yazının kodları ancak eşleşebilecekse ayıklanır
+            let s = if e.kind() == Kind::MText { pegax_model::mtext::parse(s).text } else { s.to_owned() };
+            let Some(at) = s.to_lowercase().find(&q) else { continue };
+            if let [x, y, ..] = *e.f() {
+                let rank = (at > 0, s.chars().count(), !point);
+                found.push((rank, e.id(), json!({"id": e.id(), "point": point, "name": s.lines().next().unwrap_or("").trim(), "layer": self.doc().name(e.layer()), "x": x, "y": y})));
+            }
+        }
+        found.sort_by_key(|f| (f.0, f.1));
+        found.into_iter().take(limit).map(|f| f.2).collect()
+    }
+    fn around(&self, p: P2) -> Option<u32> {
+        let mut best: Option<(f64, u32)> = None;
+        for e in self.doc().entities.iter().filter(|e| !e.is_hidden() && !e.is_paper()) {
+            let b = self.boxes[e.id() as usize];
+            let within = b[0] <= p[0] && p[0] <= b[2] && b[1] <= p[1] && p[1] <= b[3];
+            if !within || !matches!(e.kind(), Kind::LwPolyline | Kind::Polyline | Kind::Circle | Kind::Spline) {
+                continue;
+            }
+            let t = ops::to_track(&Entity::of(self.doc(), &e)).filter(|t| t.closed);
+            let Some((t, area)) = t.map(|t| {
+                let a = t.area().abs();
+                (t, a)
+            }) else {
+                continue;
+            };
+            if best.is_none_or(|b| area < b.0) && prims::inside(&outline(&t), p) {
+                best = Some((area, e.id()));
+            }
+        }
+        best.map(|b| b.1)
     }
     fn info(&self, ids: &[u32]) -> Value {
         let list: Vec<Entity> = ids.iter().filter_map(|i| self.entity(*i).ok()).collect();
@@ -608,6 +658,7 @@ impl Editor {
         if let [e] = &list[..] {
             let name = ops::to_track(e).filter(|t| t.closed).and_then(|t| self.name_in(&t));
             single["title_at"] = json!(name.as_ref().map(|n| n.1));
+            single["title_id"] = json!(name.as_ref().map(|n| n.2));
             single["title"] = json!(name.map(|n| n.0));
         }
         json!({
@@ -892,6 +943,12 @@ pub fn set_z(e: &mut Entity, z: f64) {
     if e.z.is_some() {
         e.z = Some(z);
     }
+}
+
+/// Çizginin köşeleri; yaylar 16 kirişle.
+fn outline(t: &Track) -> Vec<P2> {
+    let of = |e: &El| if matches!(e, El::Arc(_)) { 16 } else { 1 };
+    t.els.iter().flat_map(|e| (0..of(e)).map(move |k| e.at(k as f64 / of(e) as f64))).collect()
 }
 
 fn single(e: &Entity) -> Value {

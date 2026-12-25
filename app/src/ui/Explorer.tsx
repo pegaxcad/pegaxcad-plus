@@ -20,7 +20,7 @@ export const NO_TERRAIN: TerrainBrief = { ground: "", reference: "", net: null, 
 interface Props {
   name: string;
   layers: Layer[];
-  visible: boolean[];
+  visible: readonly boolean[];
   onVisible(v: boolean[]): void;
   /** katman başına nokta sayısı */
   points: [string, number][];

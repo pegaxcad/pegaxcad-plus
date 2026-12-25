@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import type { Drawing } from "../drawing/wire";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
-  errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, savedMessage, terrainAt, terrainChoices, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
+  errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, savedMessage, terrainAt, terrainChoices, terrainCross, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
   terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Source, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
@@ -12,7 +12,8 @@ import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
 import { PanelHead } from "./form";
 import { RoadView } from "./RoadView";
-import { SectionChart } from "./SectionChart";
+import { SectionChart, type ChartHandle } from "./SectionChart";
+import { settings as chosen } from "./settings";
 
 type Point = { x: number; y: number };
 export interface TerrainHandle {
@@ -23,6 +24,7 @@ export interface TerrainHandle {
   /** Kazı ve dolgunun sınırı. */
   boundary(p: [number, number][]): void;
   show(tab: "surface" | "road"): void;
+  tab(): "surface" | "road";
 }
 
 interface Props {
@@ -159,17 +161,36 @@ const LINE = "#ff7ad9";
 const [AXIS, EDGE, TOE, BENCH, TANGENT] = ["#ff5c5c", "#e6e9ec", "#5fbf6a", "#4fb8c9", "#7d8894"];
 
 /** Hattın başından `d` uzaklığındaki yer ve doğrultu. */
-function along(path: [number, number][], d: number): { at: [number, number]; u: [number, number] } | null {
+function along(path: [number, number][], d: number, at?: ArrayLike<number>): { at: [number, number]; u: [number, number] } | null {
+  let start = at?.[0] ?? 0;
   for (let i = 1; i < path.length; i++) {
     const [[x, y], [x1, y1]] = [path[i - 1], path[i]];
     const l = Math.hypot(x1 - x, y1 - y);
-    if (d <= l || i === path.length - 1) {
+    const end = at?.[i] ?? start + l;
+    if (d <= end || i === path.length - 1) {
       const u: [number, number] = [(x1 - x) / l, (y1 - y) / l];
-      return { at: [x + u[0] * d, y + u[1] * d], u };
+      const k = ((d - start) / (end - start)) * l;
+      return { at: [x + u[0] * k, y + u[1] * k], u };
     }
-    d -= l;
+    start = end;
   }
   return null;
+}
+/** Çizginin `p`'ye en yakın yeri; `at`: köşelerin istasyonu, yoksa çizgi boyu. */
+export function nearest(path: readonly (readonly [number, number])[], p: { x: number; y: number }, at?: ArrayLike<number>): { s: number; at: [number, number]; far: number } | null {
+  let best: { s: number; at: [number, number]; far: number } | null = null;
+  let length = 0;
+  for (let i = 1; i < path.length; i++) {
+    const [[x, y], [x1, y1]] = [path[i - 1], path[i]];
+    const [dx, dy] = [x1 - x, y1 - y];
+    const l = Math.hypot(dx, dy);
+    const k = l ? Math.min(1, Math.max(0, ((p.x - x) * dx + (p.y - y) * dy) / (l * l))) : 0;
+    const q: [number, number] = [x + k * dx, y + k * dy];
+    const far = Math.hypot(p.x - q[0], p.y - q[1]);
+    if (!best || far < best.far) best = { s: at ? at[i - 1] + k * (at[i] - at[i - 1]) : length + k * l, at: q, far };
+    length += l;
+  }
+  return best;
 }
 /** En kesit ekseninden sağa `d` metre. */
 const aside = ({ at, u }: { at: [number, number]; u: [number, number] }, d: number): [number, number] => [at[0] + u[1] * d, at[1] - u[0] * d];
@@ -202,6 +223,24 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const [vertex, setVertex] = useState<Pick | null>(null);
   const [newZ, setNewZ] = useState("");
   const [sections, setSections] = useState<Sections>([null, null]);
+  /** planda ya da boy kesitte gezen imlecin istasyonundaki en kesit; null: seçili istasyonunki */
+  const [linked, setLinked] = useState<({ s: number } & NonNullable<Awaited<ReturnType<typeof terrainCross>>>) | null>(null);
+  const profile = useRef<ChartHandle>(null);
+  const link = useRef({ wanted: null as number | null, busy: false });
+  /** İmleç yol boyunca `s`'te: en kesit oranınki olur. Aynı anda tek istek. */
+  const follow = async (s: number | null) => {
+    const l = link.current;
+    l.wanted = s;
+    if (l.busy) return;
+    l.busy = true;
+    for (let done: number | null | undefined; done !== l.wanted; ) {
+      done = l.wanted;
+      const c = done === null ? null : await terrainCross(done).catch(() => null);
+      if (!work.current.live) return;
+      setLinked(done !== null && c ? { s: done, ...c } : null);
+    }
+    l.busy = false;
+  };
   const z = useRef<HTMLOutputElement>(null);
   const slope = useRef<HTMLOutputElement>(null);
   const aspect = useRef<HTMLOutputElement>(null);
@@ -256,7 +295,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         s.shapes.push({ points: c.road.axis, color: AXIS });
         const start = c.form.road.base;
         const p = c.tab === "road" && c.road.cross && parseNumber(c.form.road.station);
-        const q = p === null || p === false || !Number.isFinite(p) ? null : along(c.road.axis, Math.max(0, p - start));
+        const q = p === null || p === false || !Number.isFinite(p) ? null : along(c.road.axis, Math.max(start, p), c.road.stations);
         const d = c.road.cross?.referenceD;
         if (q && d?.length) s.shapes.push({ points: [aside(q, d[0]), aside(q, d[d.length - 1])], color: LINE });
       }
@@ -327,7 +366,12 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const click = async (p: Point) => {
     const c = work.current;
     const { tool } = c;
-    if (!c.open || c.passive || !tool) return;
+    if (!c.open || c.passive) return;
+    if (!tool) {
+      const at = chosen().follow && c.tab === "road" && c.road ? nearest(c.road.axis, p, c.road.stations) : null;
+      if (at) setRoadForm({ station: formatPlain(at.s, 2) });
+      return;
+    }
     if (tool === "movePi") {
       const { pis } = c.form.road;
       if (c.moving >= 0) {
@@ -412,6 +456,15 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       c.at = p;
       if (c.open || c.built) void ask();
       if (!c.open) return;
+      // bağlı pencereler: boy kesitteki işaret aynı karede oynar
+      const roadOn = c.tab === "road" && !!c.road && !c.tool;
+      const line = !p ? null : roadOn ? nearest(c.road!.axis, p, c.road!.stations) : c.tab === "surface" && !c.tool ? nearest(c.form.section, p) : null;
+      profile.current?.mark(line?.s ?? null);
+      if (roadOn || !p) {
+        void follow(line?.s ?? null);
+        c.spot = line?.at ?? null;
+        paint();
+      }
       if (drawing(c.tool) || c.moving >= 0) paint();
       else if (editTool(c.tool)) void seek();
     },
@@ -422,6 +475,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       setForm((f) => ({ ...f, boundary }));
     },
     show: setTab,
+    tab: () => work.current.tab,
   }));
 
   const save = async (road: boolean) => {
@@ -611,7 +665,6 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const v = report?.volume;
   const edits = form.edits.filter((e) => sameSource(e.source, parseSource(form.ground))).length;
   const station = parseNumber(form.station);
-  const roadStart = form.road.base;
   const roadStations = useMemo(() => stationsOf(form.road, report?.road ?? null), [form.road.base, form.road.equations, report?.road]);
   const hint = TOOLS.find(([k]) => k === tool)?.[2];
   const setRoadForm = (change: Partial<RoadForm>) => setForm((f) => ({ ...f, road: { ...f.road, ...change } }));
@@ -620,7 +673,13 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     [form.road.pvis, report?.road],
   );
   const needed = useMemo(() => (road && chart === "sight" ? { label: t("roadSightNeeded"), d: road.sight.d, z: road.sightNeeded } : undefined), [road, chart]);
-  const stripped = useMemo(() => (road?.stripped ? { label: t("roadStripped"), ...road.stripped } : undefined), [road]);
+  /** gösterilen en kesitin istasyonu, sıyrılmış zemini */
+  useEffect(() => setLinked(null), [road]);
+  const crossAt = linked?.s ?? report?.road?.cross?.s ?? 0;
+  const stripped = useMemo(() => {
+    const s = linked ? linked.stripped : road?.stripped;
+    return s ? { label: t("roadStripped"), ...s } : undefined;
+  }, [road, linked]);
   const hoverAt = (at: [number, number] | null) => {
     work.current.spot = at;
     paint();
@@ -628,12 +687,12 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
 
   return (
     <>
-    {roadView && choices && (
+    {/* tam ekrandır: panel gizli ya da başka yerdeyken de görünür */}
+    {roadView && choices && createPortal(
       <RoadView path={file} form={form.road} report={report?.road ?? null} road={road} ground={!!s || working || !report} surface={`${form.ground}/${form.edits.length}/${revision}`} working={working} set={setRoadForm}
         onClose={() => onRoadView(false)} onMessage={(m) => m && onMessage(m)} onDrawn={onDrawn} onSheets={onSheets}
         onTerrain={() => (setTab("surface"), onRoadView(false))} onPanel={() => (setTab("road"), onRoadView(false))}
-        onAxis={() => (setTab("road"), onRoadView(false), choose("road"))} />
-    )}
+        onAxis={() => (setTab("road"), onRoadView(false), choose("road"))} />, document.body)}
     <aside className="terrain" hidden={!open} aria-label={t("terrain")} onKeyDown={(e) => e.key === "Home" && e.stopPropagation()}>
       <PanelHead title={t("terrain")} onClose={onClose}>{working && <small role="status"> {t("terrainWorking")}</small>}</PanelHead>
       {!!choices?.length && (
@@ -729,12 +788,16 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       )}
       {dock && s && tab === "road" && road && report.road && createPortal(
         <>
-          <SectionChart key={chart} title={t(CHARTS[chart][0])} section={road[chart]}
+          <SectionChart ref={profile} key={chart} title={t(CHARTS[chart][0])} section={road[chart]}
             labels={{ profile: [t("terrainGround"), t("roadRed")], mass: [t("roadMassLabel")], sight: [t("roadSightAhead"), t("roadSightBack")] }[chart]}
             third={needed} unit={{ profile: undefined, mass: "m³", sight: "m" }[chart]}
             extra={(Object.keys(CHARTS) as Chart[]).filter((k) => k !== chart).map((k) => <button key={k} onClick={() => setChart(k)}>{t(CHARTS[k][1])}</button>)}
             station={parseNumber(form.road.station)}
-            onPick={(d) => setRoadForm({ station: formatPlain(d, 2) })}
+            onPick={(d) => {
+              setRoadForm({ station: formatPlain(d, 2) });
+              const p = chosen().follow && along(road.axis, d, road.stations);
+              if (p) canvas.current?.reveal(p.at, true);
+            }}
             stations={roadStations}
             points={chart === "profile" ? pvis : undefined}
             onPoint={(i, d, z) => {
@@ -745,11 +808,18 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
               const s = inner ? formatPlain(Math.min(near(i + 1) - 1, Math.max(near(i - 1) + 1, d)), 1) : list[i].s;
               setRoadForm({ pvis: movePvi(form.road, report.road, i, { s, z: formatPlain(z, 2) }) });
             }}
-            onHover={(d) => hoverAt(d === null ? null : along(road.axis, d - roadStart)?.at ?? null)} />
+            onHover={(d) => {
+              hoverAt(d === null ? null : along(road.axis, d, road.stations)?.at ?? null);
+              void follow(d);
+            }} />
           {road.cross && (
-            <SectionChart title={t("roadCross", kmAt(roadStations, report.road.cross?.s ?? 0))} section={road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
+            <SectionChart title={t("roadCross", kmAt(roadStations, crossAt))} section={linked?.cross ?? road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
+              onPick={(d) => {
+                const p = chosen().follow && along(road.axis, crossAt, road.stations);
+                if (p) canvas.current?.reveal(aside(p, d), true);
+              }}
               onHover={(d) => {
-                const p = d !== null && report.road?.cross ? along(road.axis, report.road.cross.s - roadStart) : null;
+                const p = d !== null ? along(road.axis, crossAt, road.stations) : null;
                 hoverAt(p && aside(p, d!));
               }} />
           )}
@@ -757,7 +827,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       {dock && s && tab === "surface" && (sections[0] || sections[1]) && createPortal(
         <>
           {sections[0] && (
-            <SectionChart title={t("terrainAlong")} section={sections[0]} station={station !== null && Number.isFinite(station) ? station : null}
+            <SectionChart ref={profile} title={t("terrainAlong")} section={sections[0]} station={station !== null && Number.isFinite(station) ? station : null}
               onPick={(d) => set({ station: formatPlain(d, 2) })} onHover={(d) => hoverAt(d === null ? null : along(form.section, d)?.at ?? null)} />
           )}
           {sections[1] && (

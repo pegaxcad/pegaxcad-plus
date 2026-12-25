@@ -4,6 +4,7 @@
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`, `{"cmd":"scene","visible":[…],"utility":null,"path":"çıktı.bin"}`,
 //! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
+//! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
 //! `{"cmd":"task","task":{…}}` (`pegax_project::Task`),
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
 //! `{"cmd":"projectSave","path":…,"work":{…}}`, `{"cmd":"projectOpen","path":…}`, `{"cmd":"projectRestore","project":{…}}`,
@@ -55,6 +56,25 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 std::fs::write(q["path"].as_str().ok_or("path")?, w.view(q["redraw"] == true))?;
                 json!(true)
             }
+            Some("detail") => {
+                let bytes = w.detail(serde_json::from_value(q["area"].take())?);
+                std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
+                json!(true)
+            }
+            Some("glow") => {
+                let bytes = w.glow(&serde_json::from_value::<Vec<u32>>(q["ids"].take())?);
+                std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
+                json!(true)
+            }
+            Some("crsPoints") => json!(pegax_crs::points(
+                q["epsg"].as_i64().unwrap_or(0) as i32,
+                q["inverse"] == true,
+                &serde_json::from_value::<Vec<f64>>(q["points"].take())?
+            )),
+            Some("crsConvergence") => {
+                let at = |k: &str| q[k].as_f64().unwrap_or(f64::NAN);
+                json!(pegax_crs::by_epsg(q["epsg"].as_i64().unwrap_or(0) as i32).map(|c| c.convergence(at("east"), at("north"))))
+            }
             Some("saveDrawing") => match w.save(q["path"].as_str().ok_or("path")?.as_ref()) {
                 Ok(s) => json!({ "written": s.written, "dropped": s.dropped, "outlined": s.outlined }),
                 Err(e) => json!({ "code": "save_io", "detail": format!("{e:?}") }),
@@ -75,6 +95,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             }
             Some("road") => {
                 std::fs::write(q["path"].as_str().ok_or("path")?, w.terrain().road())?;
+                json!(true)
+            }
+            Some("cross") => {
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.terrain().cross_at(q["s"].as_f64().unwrap_or(f64::NAN)))?;
                 json!(true)
             }
             Some("scene") => {

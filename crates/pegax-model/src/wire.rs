@@ -129,7 +129,8 @@ fn curves(d: &Drawing) -> (Vec<[f64; 9]>, Vec<i32>) {
 
 pub fn encode(d: &Drawing) -> Vec<u8> {
     let mut st = Strings::default();
-    let layers: Vec<i32> = d.layers.iter().flat_map(|l| [l.color, l.visible as i32 | (l.locked as i32) << 1, l.count as i32, st.add(&l.name)]).collect();
+    let layers: Vec<i32> =
+        d.layers.iter().flat_map(|l| [l.color, l.visible as i32 | (l.locked as i32) << 1, l.count as i32, st.add(&l.name)]).collect();
     let mut paras: Vec<[f64; 5]> = vec![];
     let text_attrs: Vec<i32> = d
         .texts

@@ -18,7 +18,7 @@ interface Props {
   stage: HTMLElement | null;
   /** sonuçların numarası: arazi, yol ya da çizim değişince artar */
   revision: string;
-  visible: boolean[];
+  visible: readonly boolean[];
   /** arazi ayarlarının JSON'u (istasyon eşitlikleri için) */
   work: string | null;
   utility: UtilitySettings | undefined;

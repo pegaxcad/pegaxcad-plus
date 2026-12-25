@@ -57,7 +57,9 @@ try {
   await page.getByText("Özellikler · Parsel 128/4").waitFor();
   await page.waitForTimeout(400);
   // zemin eşyükseltilerden, karşılaştırma +922.10 platformu; sınır seçili parsel
-  await page.getByRole("button", { name: "Kübaj sınırı yap" }).click();
+  await page.getByRole("toolbar", { name: "Seçim" }).getByRole("button", { name: "Kübaj sınırı yap" }).click();
+  // tasarımda şerit Giriş sekmesindedir; seçim Parsel sekmesini öne getirir
+  await page.getByRole("tab", { name: "Giriş" }).click();
   const terrain = page.getByRole("complementary", { name: "Arazi" });
   const ground = terrain.getByLabel("Zemin");
   await ground.selectOption({ label: await ground.locator("option", { hasText: "ESYUKSELTI" }).first().textContent() });

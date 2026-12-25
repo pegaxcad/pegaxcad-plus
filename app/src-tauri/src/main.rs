@@ -162,6 +162,20 @@ async fn edit_view(redraw: bool, state: tauri::State<'_, Open>) -> Result<Respon
     blocking(move || Ok(Response::new(work.view(redraw)))).await
 }
 
+/// Çok yakın bakışta kutunun kesin çizimi (`Work::detail`).
+#[tauri::command]
+async fn detail(area: [f64; 4], state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.detail(area)))).await
+}
+
+/// Vurgulanacak nesnelerin çizimi (`Work::glow`).
+#[tauri::command]
+async fn glow(ids: Vec<u32>, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.glow(&ids)))).await
+}
+
 /// Modüllerin işleri (`pegax_project::Task`): pafta, ölçü, kadastro, altyapı.
 #[tauri::command]
 async fn task(task: Task, state: tauri::State<'_, Open>) -> Result<serde_json::Value, CommandError> {
@@ -326,6 +340,13 @@ async fn terrain_road(state: tauri::State<'_, Open>) -> Result<Response, Command
     blocking(move || Ok(Response::new(work.terrain().road()))).await
 }
 
+/// Yolun bir istasyonundaki en kesit (`pegax_terrain::road::encode_cross`): imleç planda gezerken.
+#[tauri::command]
+async fn terrain_cross(s: f64, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
+    let work = state.get()?;
+    blocking(move || Ok(Response::new(work.terrain().cross_at(s)))).await
+}
+
 /// Üç boyutlu görünüm ([`pegax_project::Work::scene`]).
 #[tauri::command]
 async fn scene(
@@ -364,6 +385,18 @@ async fn landxml_routes(path: PathBuf) -> Result<Vec<pegax_landxml::Route>, Comm
 #[tauri::command]
 async fn crs_list() -> Result<Vec<(i32, &'static str, &'static str)>, CommandError> {
     blocking(|| Ok(pegax_crs::systems().iter().map(|c| (c.epsg, &c.name[..], c.def().map_or("", |d| d.country()))).collect())).await
+}
+
+/// Enlem, boylam → doğu, kuzey (ya da tersi), topluca: arka plan haritasının köşeleri.
+#[tauri::command]
+async fn crs_points(epsg: i32, inverse: bool, points: Vec<f64>) -> Result<Vec<f64>, CommandError> {
+    blocking(move || Ok(pegax_crs::points(epsg, inverse, &points))).await
+}
+
+/// Grid kuzeyinin coğrafi kuzeyden farkı, radyan.
+#[tauri::command]
+async fn crs_convergence(epsg: i32, east: f64, north: f64) -> Result<Option<f64>, CommandError> {
+    blocking(move || Ok(pegax_crs::by_epsg(epsg).map(|c| c.convergence(east, north)).filter(|a| a.is_finite()))).await
 }
 
 /// İmlecin yeri: WGS84 enlem / boylam, geoit yüksekliği, sistemin geçerlilik alanında mı.
@@ -424,6 +457,10 @@ fn main() {
             save_drawing,
             edit,
             edit_view,
+            detail,
+            glow,
+            crs_points,
+            crs_convergence,
             task,
             show_output,
             drawing_notes,
@@ -447,6 +484,7 @@ fn main() {
             terrain_pick,
             terrain_sections,
             terrain_road,
+            terrain_cross,
             scene,
             terrain_save
         ])

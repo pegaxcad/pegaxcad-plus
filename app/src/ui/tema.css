@@ -1,6 +1,7 @@
 /* Tasarım değerleri (tasarim/tasarim/README.md ve ekranlar/*.dc.html). Renk, yazı tipi ve ölçü yalnız burada yazılır;
-   öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur. */
-:root {
+   öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur. Çizim alanı, grafikler ve planlar açık temada da koyudur (`.dark`). */
+:root, .dark, .solid, .plan, .section, .middle {
+  color-scheme: dark;
   /* zeminler */
   --ground: #0d1014;
   --canvas: #0a0c10; /* tauri.conf.json › backgroundColor ile aynı */
@@ -32,6 +33,8 @@
   --bad-line: #7a3230;
   /* çizimin üstündeki işaretler */
   --cross: #2a323c;
+  --cross-text: #6b7682;
+  --grid: #14181e;
   --contour: #2d4a63;
   --contour-minor: #1f3142;
   --contour-text: #4a6c8a;
@@ -118,13 +121,14 @@
   --sheets: 26px;
   --command-height: 69px;
   --status: 31px;
-  --explorer: 253px; /* 232 + iç boşluk + çizgi */
-  --properties: 317px; /* 288 + iç boşluk + çizgi */
+  --explorer: 252px; /* 232 + iç boşluk; çizgi öbeğindir */
+  --properties: 316px; /* 288 + iç boşluk; çizgi öbeğindir */
   /* hesap ekranları */
   --spacebar: 46px;
   --inputs: 290px;
   --results: 310px;
   --results-wide: 330px;
+  --palette: 640px;
   --field: 28px;
   --button: 30px;
   --radius: 6px;
@@ -150,4 +154,63 @@
   --layerside: 340px;
   --steps: 220px;
   --step-done: #1f2a1f;
+}
+
+/* açık tema: README.md yalnız koyu değerleri verir; bunlar onların karşılığıdır, anlamlı renkler aynı tonun koyusudur */
+:root[data-theme="light"]:not(.dark) {
+  color-scheme: light;
+  --ground: #ffffff;
+  --panel: #f6f8fa;
+  --bar: #eceff3;
+  --command: #f6f8fa;
+  --hover: #dfe4ea;
+  --picked: #e3e8ee;
+  --line: #ccd3db;
+  --control: #b9c2cc;
+  --rule: #dde2e8;
+  --text: #11161c;
+  --text-button: #1f2831;
+  --text-menu: #2d3742;
+  --muted: #55606c;
+  --faint: #6b7682;
+  --accent: #9a5b00;
+  --select: #0b7fa6;
+  --select-light: #075f7e;
+  --on: #d5edf6;
+  --on-line: #7fbdd3;
+  --good: #1f7a33;
+  --bad: #b3261e;
+  --bad-ground: #fdecea;
+  --bad-line: #e3a19c;
+  --on-tree: #d5edf6;
+  --cut-ground: #fff5df;
+  --cut-line: #e5c27a;
+  --cut-text: #7a4a00;
+  --fill-ground: #e8eeff;
+  --fill-line: #a9bdf0;
+  --fill-text: #1f3f9a;
+  --fine-ground: #e6f5ea;
+  --fine-line: #9fd0ac;
+  --fine-text: #17602a;
+  --alert-ground: #fdeae4;
+  --alert-line: #e8a994;
+  --alert-text: #9a2f10;
+  --care-ground: #fff3dc;
+  --care-line: #dcb871;
+  --source: #e2f3f9;
+  --locked: #9a5b00;
+}
+:root[data-theme="light"] .page {
+  --ground: #ffffff;
+  --panel: #f8fafb;
+  --bar: #eef1f5;
+  --line: #ccd3db;
+  --control: #b9c2cc;
+  --rule: #dde2e8;
+  --text-menu: #2d3742;
+  --muted: #55606c;
+  --faint: #6b7682;
+  --hover: #dfe4ea;
+  --picked: #d5edf6;
+  --step-done: #e6f5ea;
 }

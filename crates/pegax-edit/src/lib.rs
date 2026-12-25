@@ -652,6 +652,18 @@ impl Editor {
         shown::some(&self.doc, ids, self.shown.origin)
     }
 
+    /// Kutunun içindeki çizim, çok yakın bakış için: f32 başlangıcı kutunun ortasındadır ve uzun çizgiler kutuya kırpılır.
+    /// `limit`'ten çok nesne varsa yok.
+    pub fn detail(&mut self, q: Box4, limit: usize) -> Option<Drawing> {
+        let ids = self.near(&q, &[]);
+        (ids.len() <= limit).then(|| shown::part(&self.doc, ids.into_iter().map(|i| i as usize), q))
+    }
+    /// Yalnız bu nesneler: seçim ve üzerine gelme vurgusu.
+    pub fn glow(&self, ids: &[u32]) -> Drawing {
+        let ids = ids.iter().filter(|i| self.alive(**i)).map(|i| *i as usize);
+        shown::some(&self.doc, ids, [0.0; 2])
+    }
+
     // ------------------------------------------------------------ geçici görünürlük
 
     /// Yalnız `ids`'i gösterir (`only`) ya da onları gizler; öncekine eklenir. Geri alma adımı değildir.

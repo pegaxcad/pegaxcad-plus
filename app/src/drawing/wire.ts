@@ -1,18 +1,18 @@
 /** `pegax_model::wire` ikili biçiminin okuyucusu. Bölümler kopyalanmadan TypedArray olarak görülür. */
 
 const enum Section {
-  Meta, Layers, Buckets, Segments, Chunks, ChunkBoxes, Fills, Triangles, Points, PointLayers,
-  TextGeometry, TextAttributes, Paragraphs, StringOffsets, StringBytes, Count,
+  Meta, Layers, Buckets, Segments, Chunks, ChunkBoxes, Fills, Triangles, Points, PointLayers, PointLevels,
+  TextGeometry, TextAttributes, Paragraphs, Curves, CurveRuns, StringOffsets, StringBytes, Count,
 }
 
 export interface Box { x0: number; y0: number; x1: number; y1: number }
 
-export interface Layer { name: string; color: number; visible: boolean; count: number }
+export interface Layer { name: string; color: number; visible: boolean; locked?: boolean; count: number }
 
-/** Aynı katman ve renkteki ardışık çizgi parçaları. */
-export interface Bucket { layer: number; color: number; first: number; count: number; firstChunk: number; chunkCount: number }
+/** Aynı katman, renk ve düzeydeki ardışık çizgi parçaları. `lineweight`: 1/100 mm. */
+export interface Bucket { layer: number; color: number; lineweight: number; level: number; first: number; count: number; firstChunk: number; chunkCount: number }
 
-export interface Fill { layer: number; color: number; first: number; count: number }
+export interface Fill { layer: number; color: number; level: number; first: number; count: number }
 
 export interface Drawing {
   /** Yerel koordinatın dünya başlangıcı. */
@@ -32,18 +32,25 @@ export interface Drawing {
   /** katmana göre sıralı değil; katman `pointLayers`'ta */
   points: Float32Array<ArrayBuffer>;
   pointLayers: Int32Array;
+  /** çizim sırası düzeyi; boşsa hepsi 0 */
+  pointLevels: Int32Array;
+  /** merkez x,y (yerel), u x,y, v x,y, t0, t1, en büyük yarıçap; büyükten küçüğe */
+  curves: Float64Array;
+  /** eğri, kova, ilk parça, sayı; eğriye göre sıralı */
+  curveRuns: Int32Array;
   texts: Texts;
 }
 
 export const TEXT_GEOMETRY = 9;
-export const TEXT_ATTRIBUTES = 8;
+export const TEXT_ATTRIBUTES = 9;
 export const PARAGRAPH = 5;
+export const CURVE = 9;
 
 export interface Texts {
   count: number;
   /** x, y, yükseklik, açı°, genişlik çarpanı, eğim°, sarma, satır aralığı, sığdırma genişliği */
   geometry: Float32Array;
-  /** katman, renk, yatay, düşey, bayrak, yazı no, ilk paragraf, paragraf sayısı */
+  /** katman, renk, yatay, düşey, bayrak, yazı no, ilk paragraf, paragraf sayısı, düzey */
   attributes: Int32Array;
   paragraphs: Float64Array;
   string(i: number): string;
@@ -69,17 +76,20 @@ export function decode(buf: ArrayBuffer): Drawing {
   return {
     origin: { x: m[0], y: m[1] },
     view: m[6] <= m[8] ? { x0: m[6], y0: m[7], x1: m[8], y1: m[9] } : null,
-    layers: rows(i32(Section.Layers), 4, (r) => ({ color: r[0], visible: r[1] !== 0, count: r[2], name: string(r[3]) })),
-    buckets: rows(i32(Section.Buckets), 7, (r) => ({
-      layer: r[0], color: r[1], first: r[3], count: r[4], firstChunk: r[5], chunkCount: r[6],
+    layers: rows(i32(Section.Layers), 4, (r) => ({ color: r[0], visible: (r[1] & 1) !== 0, locked: (r[1] & 2) !== 0, count: r[2], name: string(r[3]) })),
+    buckets: rows(i32(Section.Buckets), 8, (r) => ({
+      layer: r[0], color: r[1], lineweight: r[2], first: r[3], count: r[4], firstChunk: r[5], chunkCount: r[6], level: r[7],
     })),
     segments: f32(Section.Segments),
     chunks: u32(Section.Chunks),
     chunkBoxes: f32(Section.ChunkBoxes),
-    fills: rows(i32(Section.Fills), 4, (r) => ({ layer: r[0], color: r[1], first: r[2], count: r[3] })),
+    fills: rows(i32(Section.Fills), 5, (r) => ({ layer: r[0], color: r[1], first: r[2], count: r[3], level: r[4] })),
     triangles: f32(Section.Triangles),
     points: f32(Section.Points),
     pointLayers: i32(Section.PointLayers),
+    pointLevels: i32(Section.PointLevels),
+    curves: f64(Section.Curves),
+    curveRuns: i32(Section.CurveRuns),
     texts: {
       count: i32(Section.TextAttributes).length / TEXT_ATTRIBUTES,
       geometry: f32(Section.TextGeometry),

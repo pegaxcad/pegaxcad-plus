@@ -86,6 +86,6 @@ export function Table({ head, rows, warn, onPick }: { head: string[]; rows: Reac
 }
 
 /** dosyaya yazılan ayraç: virgüllü ondalıkta noktalı virgül */
-const SEP = locale === "tr" ? ";" : ",";
-export const csv = (rows: (string | number | null)[][]) =>
+const separator = () => (locale === "tr" ? ";" : ",");
+export const csv = (rows: (string | number | null)[][], SEP = separator()) =>
   rows.map((r) => r.map((c) => (c === null ? "" : typeof c === "number" ? String(c) : /[";,\n]/.test(c) && (c.includes(SEP) || /["\n]/.test(c)) ? `"${c.replaceAll('"', '""')}"` : c)).join(SEP)).join("\r\n") + "\r\n";
