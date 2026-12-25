@@ -1,11 +1,15 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import type { Layer } from "../drawing/wire";
-import { t, type MessageKey } from "../i18n";
+import { searchKey, t, type MessageKey } from "../i18n";
 import { css } from "../render/texts";
 import type { Tool } from "./EditPanel";
 import type { Command } from "./commands";
 import { useDismiss } from "./Header";
 import { Icon, type IconName } from "./icons";
+import { nameFilter, useRows } from "./rows";
+
+/** Listenin satırı, piksel; aranabilen listenin boyu. */
+const [ROW, LONG] = [28, 12];
 
 /** Giriş sekmesinden sonraki sekmeler; `context` yalnız uygun nesne seçiliyken durur. */
 export interface RibbonTab { id: string; title: string; groups: { title: string; items: Command[]; /** küçük düğmeler, üç satır */ small?: boolean }[]; context?: boolean }
@@ -31,11 +35,13 @@ interface Props {
   /** giriş sekmesindeki düğmenin komutu */
   home(item: RibbonItem): Command;
   onLayer(name: string): void;
+  /** seçili nesnenin katmanını geçerli yapar */
+  pick: Command;
   /** yeni katman ekler ya da rengini değiştirir */
   onChangeLayer(name: string, color: number): void;
 }
 
-export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, home, onLayer, onChangeLayer }: Props) {
+export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, home, pick, onLayer, onChangeLayer }: Props) {
   const open = tabs.find((k) => k.id === tab);
   return (
     <div className="ribbon">
@@ -70,7 +76,7 @@ export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, home, 
         </div>
       ))}
       {(!open || open.id === "home") && <div className="group last">
-        <LayerPicker disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} />
+        <LayerPicker pick={pick} disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} />
         <div className="label" aria-hidden="true">{t("ribbonLayer")}</div>
       </div>}
     </div>
@@ -81,10 +87,16 @@ export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, home, 
   );
 }
 
-function LayerPicker({ disabled, layers, layer, onLayer, onChangeLayer }: Pick<Props, "disabled" | "layers" | "layer" | "onLayer" | "onChangeLayer">) {
+function LayerPicker({ pick, disabled, layers, layer, onLayer, onChangeLayer }: Pick<Props, "pick" | "disabled" | "layers" | "layer" | "onLayer" | "onChangeLayer">) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
+  const [query, setQuery] = useState("");
   const root = useDismiss(open, () => setOpen(false));
+  const shown = useMemo(() => {
+    const ok = nameFilter(query);
+    return open ? layers.filter((l) => ok(searchKey(l.name))) : [];
+  }, [layers, query, open]);
+  const rows = useRows(shown.length, ROW);
   const color = (n: string) => css(layers.find((l) => l.name === n)?.color ?? 0xffffff);
   return (
     <div className="layerpicker" ref={root} onKeyDown={(e) => {
@@ -97,15 +109,19 @@ function LayerPicker({ disabled, layers, layer, onLayer, onChangeLayer }: Pick<P
         <span className="name">{layer}</span>
         <span className="arrow">▾</span>
       </button>
+      <button className="oflayer" data-command={pick.id} disabled={pick.disabled} title={pick.hint} aria-label={pick.title} onClick={pick.run}><Icon name="brush" size={13} /></button>
       {open && (
         <div className="menu">
-          <div role="listbox" aria-label={t("editLayer")}>
-            {layers.map((l) => (
+          {layers.length > LONG && <input autoFocus placeholder={t("layersSearch")} aria-label={t("layersSearch")} value={query} onChange={(e) => setQuery(e.target.value)} />}
+          <div role="listbox" aria-label={t("editLayer")} ref={rows.ref}>
+            {rows.before > 0 && <div style={{ height: rows.before }} />}
+            {shown.slice(rows.first, rows.last).map((l) => (
               <button key={l.name} role="option" aria-selected={l.name === layer} onClick={() => (onLayer(l.name), setOpen(false))}>
                 <i style={{ background: css(l.color) }} />
                 <span className="name">{l.name}</span>
               </button>
             ))}
+            {rows.after > 0 && <div style={{ height: rows.after }} />}
           </div>
           <form onSubmit={(e) => {
             e.preventDefault();

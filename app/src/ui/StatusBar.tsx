@@ -1,5 +1,5 @@
 import { useState, type ReactNode, type Ref } from "react";
-import { parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, parseNumber, t, type MessageKey } from "../i18n";
 import { SNAP_KINDS, type Angles, type FenceMode, type SnapKind } from "./api";
 import type { Command } from "./commands";
 import { PICKS, type Fence, type Modes } from "./EditPanel";
@@ -56,6 +56,9 @@ interface Props {
   command(k: keyof Modes): Command;
   layer: string;
   onLayer(): void;
+  /** standarda uymayan katman ve nesne sayısı; standart yoksa null */
+  odd: number | null;
+  onOdd(): void;
   onSetting(k: SettingName): void;
   /** imleç koordinatı */
   place: ReactNode;
@@ -64,7 +67,7 @@ interface Props {
 }
 
 /** Durum çubuğu, soldan sağa: kipler, imleç, seçim ve çit kipi, geçerli katman, ölçek, sistem, birimler. */
-export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, onSetting, place, children }: Props) {
+export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, layer, onLayer, odd, onOdd, onSetting, place, children }: Props) {
   const s = useSettings();
   const mode = (k: "snap" | "ortho" | "polar" | "grid" | "track") => {
     const c = command(k);
@@ -81,6 +84,7 @@ export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, sc
         {fence ? <Choice label={t("fenceMode")} value={fence} list={FENCE_MODES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={onFence} />
           : <Choice label={t("fenceMode")} value={modes.fence} list={FENCES.map((k) => [k, t(`fence_${k}`)] as const)} onChange={(fence) => onModes({ fence })} />}
         <button className="current" title={t("ribbonLayer")} onClick={onLayer}>{layer}</button>
+        {!!odd && <button className="oddcount" title={t("standardShow")} onClick={onOdd}>{t("stdCount", formatCount(odd))}</button>}
         <form title={t("scaleTitle")} onSubmit={(e) => {
           e.preventDefault();
           const box = e.currentTarget.elements.namedItem("scale") as HTMLInputElement;

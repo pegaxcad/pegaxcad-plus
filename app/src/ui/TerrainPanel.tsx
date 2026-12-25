@@ -41,6 +41,8 @@ interface Props {
   onArm(): void;
   /** çizimin düzenleme numarası; değişince yüzey kaynakları yenilenir */
   revision: number;
+  /** donuk katmanlar: değişince panel kapalıyken de yeniden hesaplanır */
+  frozen: string;
   /** açık çizim (kaydetme önerisi için) */
   path: string;
   canvas: RefObject<CanvasHandle | null>;
@@ -208,7 +210,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -248,7 +250,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const z = useRef<HTMLOutputElement>(null);
   const slope = useRef<HTMLOutputElement>(null);
   const aspect = useRef<HTMLOutputElement>(null);
-  const work = useRef({ live: true, open, passive, sources: -1, wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
+  const work = useRef({ live: true, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
     /** eklenen, henüz sonucu görülmeyen düzeltme */
     fresh: -1,
     /** yüzey kuruldu: imleç kotu panel kapalıyken de okunur */
@@ -591,22 +593,23 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   // kaynaklar ve ilk hesap, panel ilk açıldığında ya da projede kayıtlı çalışma varsa hemen (km ve yüzey kotu ondan okunur); sonra
   // çizim düzenlendikçe
   useEffect(() => {
-    const first = !choices?.length;
-    if ((!open && (choices || !initial)) || work.current.sources === revision) return;
-    work.current.sources = revision;
+    const { begun, frozen: was } = work.current;
+    if ((!open && (choices ? was === frozen : !initial)) || work.current.sources === revision) return;
+    [work.current.sources, work.current.frozen] = [revision, frozen];
     terrainChoices().then(
       (list) => {
         if (!work.current.live) return;
         // bu sırada yine düzenlendi
         if (work.current.sources !== revision) return;
         setChoices(list);
-        if (!first) return;
+        if (begun) return;
+        work.current.begun = !!initial || !!list.length;
         if (initial && !choices) setForm(formOf(initial));
         else if (list.length) setForm((f) => ({ ...fresh(list), boundary: f.boundary }));
       },
       (e) => work.current.live && setError(errorText(e)),
     );
-  }, [open, revision]);
+  }, [open, revision, frozen]);
 
   const nameOf = (s: string) => {
     const c = s && s !== "level" && choices?.find((c) => JSON.stringify(c.source) === s);
@@ -630,7 +633,8 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     if (choices?.length) onWork(key === written(fresh(choices)) ? "" : key);
   }, [choices, key]);
   useEffect(() => {
-    if (choices?.length && key) void compute(JSON.parse(key));
+    // kaynağı donan yüzey kalkar
+    if (choices && (choices.length || report) && key) void compute(JSON.parse(key));
   }, [choices, key]);
 
   const set = (change: Partial<Form>) => setForm({ ...form, ...change });

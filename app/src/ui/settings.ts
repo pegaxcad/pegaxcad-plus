@@ -31,6 +31,8 @@ export interface Settings {
   /** koordinatın durum çubuğundaki ondalık basamağı */
   digits: number;
   angle: "grad" | "degree";
+  /** hesapta kullanılan katman kapatılınca: sor, hesapta kalsın, hesaptan çıksın (donsun) */
+  hiddenLayer: "ask" | "keep" | "drop";
   /** kısa sağ tık menü açmaz, Enter yerine geçer */
   quickRight: boolean;
   /** seçim kutusunun ve yakalamanın yarı boyu, piksel */
@@ -61,7 +63,7 @@ export interface Settings {
 }
 /** Varsayılan açık türler ve öncelik (şartname Bölüm 5). */
 export const START_SNAPS: SnapKind[] = ["end", "intersection", "node", "insertion", "center", "mid", "quadrant", "perpendicular", "nearest", "extension"];
-const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false, pickBox: 6, snapReach: 10, clickNew: false, gripLimit: 1000, shared: true, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15 };
+const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false, pickBox: 6, snapReach: 10, clickNew: false, gripLimit: 1000, shared: true, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15, hiddenLayer: "ask" };
 const KEY = "ayarlar";
 
 const read = (): Settings => {

@@ -11,7 +11,7 @@ const SHORT: Record<string, string> = {
 const KEYS: Record<string, string> = {
   new: "Ctrl+N", open: "Ctrl+O", projectSave: "Ctrl+S", projectSaveAs: "Ctrl+Alt+S", save: "Ctrl+Shift+S", tabNext: "Ctrl+Tab", tabPrevious: "Ctrl+Shift+Tab", tabClose: "Ctrl+W",
   editUndo: "Ctrl+Z", editRedo: "Ctrl+Y", selectBack: "Ctrl+Shift+Z", clipCopy: "Ctrl+C", clipCut: "Ctrl+X", editPaste: "Ctrl+V", selectAll: "Ctrl+A", editDelete: "Del", search: "Ctrl+K",
-  commandHistory: "F2", modeSnap: "F3", veilEnd: "F6", modeMesh: "F7", modeOrtho: "F8", modeGrid: "F9", modePolar: "F10", modeTrack: "F11", modeTip: "F12",
+  commandHistory: "F2", modeSnap: "F3", layerIsolateEnd: "F4", layerIsolate: "Shift+F4", veilEnd: "F6", modeMesh: "F7", modeOrtho: "F8", modeGrid: "F9", modePolar: "F10", modeTrack: "F11", modeTip: "F12",
   "panel:side": "Ctrl+1", zoomAll: "Home", zoomPrevious: "Alt+←", zoomNext: "Alt+→",
 };
 /** Adı ayrılmış, komutu henüz olmayanlar: şartnamenin hangi adımında geleceği. */

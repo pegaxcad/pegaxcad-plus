@@ -1,8 +1,9 @@
 import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { formatCount, formatNumber, locale, t, type MessageKey } from "../i18n";
-import { errorText, fileName, pickOutput, pickPdfPath, plot, showOutput, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings, type Template, type UtilitySettings } from "./api";
+import { errorText, fileName, pickOutput, pickPdfPath, plot, showOutput, type LayerRow, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings, type Template, type UtilitySettings } from "./api";
 import type { CanvasHandle } from "./Canvas";
 import { Check, Choice, Num, Text, PanelHead } from "./form";
+import { Checks } from "./rows";
 import { ready, useLibrary } from "./TemplateView";
 import { VIEW } from "../drawing/view";
 import { MapPainter, type Convert, type TileSource } from "../render/tiles";
@@ -48,6 +49,7 @@ interface Props {
   /** koordinat sisteminin adı */
   system: string;
   visible: readonly boolean[];
+  layers: readonly LayerRow[];
   settings: PlotSettings | undefined;
   onChange(s: PlotSettings): void;
   /** değişince önizleme yenilenir: düzenleme numarası ve arazi sonucu */
@@ -63,7 +65,7 @@ interface Props {
   onTemplate(): void;
 }
 
-export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, settings: given, onChange, revision, results, onMessage, map, convert, utility, onTemplate }: Props) {
+export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, layers, settings: given, onChange, revision, results, onMessage, map, convert, utility, onTemplate }: Props) {
   const [library] = useLibrary(open);
   const s = given ?? PLOT_DEFAULTS;
   const [view, setView] = useState<PlotJob["view"]>("plan");
@@ -76,7 +78,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
   const set = (c: Partial<PlotSettings>) => onChange({ ...s, ...c });
 
   const words = plotWords(system);
-  const job: PlotJob = { view, settings: { ...s, date: s.date || today() }, words, visible, ...(s.template?.kind === "sewer" && utility && { utility }) };
+  const job: PlotJob = { view, settings: { ...s, date: s.date || today() }, words, visible: s.hidden ? layers.map((l) => !s.hidden!.includes(l.name)) : visible, ...(s.template?.kind === "sewer" && utility && { utility }) };
   const key = JSON.stringify(job);
 
   // önizleme: paftaların yeri ve sayısı
@@ -188,6 +190,8 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
           <Check label={t("plotGrid")} value={s.grid} onChange={(grid) => set({ grid })} />
           <Check label={t("plotPointLabels")} value={s.pointLabels} onChange={(pointLabels) => set({ pointLabels })} />
           <Check label={t("plotTerrain")} title={t("plotTerrainTitle")} value={s.terrain} onChange={(terrain) => set({ terrain })} />
+          <Check label={t("plotOwnLayers")} title={t("plotOwnLayersTitle")} value={!!s.hidden} onChange={(v) => set({ hidden: v ? layers.filter((l, i) => !l.gone && !visible[i]).map((l) => l.name) : null })} />
+          {s.hidden && <Checks label={t("plotOwnLayers")} names={layers.filter((l) => !l.gone && !l.frozen).map((l) => l.name)} on={(n) => !s.hidden!.includes(n)} onChange={(n, on) => set({ hidden: on ? s.hidden!.filter((h) => h !== n) : [...s.hidden!, n] })} />}
           <Check label={t("plotBlack")} value={s.black} onChange={(black) => set({ black })} />
           {s.split !== "one" && <Check label={t("plotKey")} value={s.key} onChange={(key) => set({ key })} />}
         </>

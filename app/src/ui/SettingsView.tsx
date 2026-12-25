@@ -8,7 +8,7 @@ import { setLanguage, setSettings, useSettings, type Settings } from "./settings
 
 /** Ayarlar ve öbekleri; Ctrl+K bunları adıyla bulur. */
 export const SETTING_GROUPS = {
-  look: ["theme", "language", "cursor", "badge", "fade"],
+  look: ["theme", "language", "cursor", "badge", "fade", "hiddenLayer"],
   view: ["zoomStep", "animate", "pxmm", "trueNorth", "follow", "quickRight"],
   map: ["map", "satellite", "mapPlot"],
   select: ["pickBox", "clickNew", "pickList", "pickFill", "pickInside", "gripLimit", "shared"],
@@ -101,6 +101,7 @@ export function SettingsView({ at, north, angles, onAngles, onClose }: { at: Set
     angleWay: select(angles.geodetic ? "geodetic" : "math", [["geodetic", t("angleGeodetic")], ["math", t("angleMath")]], (v) => onAngles({ ...angles, geodetic: v === "geodetic" })),
     pickBox: pixels("pickBox", 2, 25),
     clickNew: check("clickNew"),
+    hiddenLayer: select(s.hiddenLayer, [["ask", t("hiddenAsk")], ["keep", t("hiddenKeep")], ["drop", t("hiddenDrop")]], (hiddenLayer) => setSettings({ hiddenLayer })),
     pickList: check("pickList"),
     pickFill: check("pickFill"),
     pickInside: check("pickInside"),

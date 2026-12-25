@@ -3,11 +3,11 @@ import { flushSync } from "react-dom";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { View } from "../drawing/view";
-import type { Box, Drawing, Layer } from "../drawing/wire";
+import type { Box, Drawing } from "../drawing/wire";
 import { formatCoord, formatCount, formatDegrees, formatNumber, inOther, parseNumber, searchKey, t, type MessageKey } from "../i18n";
 import {
   change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
+  projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
 } from "./api";
 import { useAutosave } from "./autosave";
 import { Canvas, screenScale, type CanvasHandle, type PaneState } from "./Canvas";
@@ -16,7 +16,8 @@ import { CrsPicker } from "./CrsPicker";
 import { NameDialog } from "./Dialog";
 import { DEFAULT_LAYOUT, Dock, DockDrag, DockWindow, normal, Panel, PANEL_IDS, panelTitle, type Layout, type PanelId } from "./docks";
 import { CommandLine, type Again, type Line, type Prompt } from "./CommandLine";
-import { CleanDialog, HistoryDialog, KINDS, MergeDialog, ShortcutsDialog } from "./CommandDialogs";
+import { CleanDialog, HistoryDialog, KINDS, ShortcutsDialog } from "./CommandDialogs";
+import { HiddenDialog, MergeDialog } from "./LayerDialogs";
 import { QueryDialog, SimilarDialog } from "./QueryDialog";
 import { ContextMenu, type MenuAt } from "./ContextMenu";
 import { bindings, chord, LATER, LATER_KEYS, useKeymap } from "./keymap";
@@ -53,6 +54,17 @@ const DEFAULT_CRS = 5254;
 const UNSAVED = { work: "-", state: "-", edit: -1, modules: "-" };
 /** Kullanıcının son seçtiği sistem; projenin sistemi bunu değiştirmez. */
 const defaultCrs = () => Number(localStorage.getItem("koordinatSistemi")) || DEFAULT_CRS;
+
+/** Adı değişen katmanın gruplardaki, durumlardaki ve paftadaki yeri. Eski ad da durur: geri alınca yine geçerlidir. */
+const follow = (m: Modules, to: ReadonlyMap<string, string>): Modules => {
+  const both = (l: readonly string[]) => [...new Set(l.flatMap((n) => [n, to.get(n) ?? n]))];
+  return {
+    ...m,
+    ...(m.layerGroups && { layerGroups: m.layerGroups.map((g) => ({ ...g, layers: both(g.layers) })) }),
+    ...(m.layerStates && { layerStates: m.layerStates.map((s) => ({ ...s, layers: s.layers.flatMap((l) => (to.has(l[0]) ? [l, [to.get(l[0])!, l[1], l[2]] as typeof l] : [l])) })) }),
+    ...(m.plot?.hidden && { plot: { ...m.plot, hidden: both(m.plot.hidden) } }),
+  };
+};
 
 /** Komut geçmişinde tutulan satır. */
 const LOG = 200;
@@ -110,7 +122,7 @@ interface Parked {
   drawing: Drawing;
   path: string;
   project: string;
-  layers: Layer[];
+  layers: LayerRow[];
   panes: PaneState[];
   active: number;
   edit: typeof NO_EDIT;
@@ -131,12 +143,23 @@ interface Parked {
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
-  const [layers, setLayers] = useState<Layer[]>([]);
+  const [layers, setLayers] = useState<LayerRow[]>([]);
   /** çizim pencereleri ve geçerlisi; projeye ilkinin katman görünürlüğü yazılır */
   const [panes, setPanes] = useState<PaneState[]>(ONE_PANE);
   const [active, setActive] = useState(0);
-  const { visible } = panes[active] ?? panes[0];
-  const setVisible = useCallback((v: boolean[]) => setPanes((all) => all.map((p, i) => (i === latest.current.active ? { ...p, visible: v } : p))), []);
+  const pane = panes[active] ?? panes[0];
+  const setPane = useCallback((change: Partial<PaneState>) => setPanes((all) => all.map((p, i) => (i === latest.current.active ? { ...p, ...change } : p))), []);
+  /** geçerli pencerede görünen katmanlar: açık ve donuk değil */
+  const visible = useMemo(() => layers.map((l, i) => pane.visible[i] !== false && !l.frozen && !l.gone), [layers, pane.visible]);
+  /** listelerde duran katmanlar; silinenin yeri `layers`'ta kalır */
+  const listed = useMemo(() => layers.filter((l) => !l.gone), [layers]);
+  const frozen = useMemo(() => layers.flatMap((l, i) => (l.frozen ? [i] : [])).join(), [layers]);
+  /** hesapta kullanılan, az önce kapatılan katmanlar */
+  const [doubted, setDoubted] = useState<string[]>([]);
+  /** standart denetiminin sonucu */
+  const [odd, setOdd] = useState<StandardReport | null>(null);
+  /** katmanlar ekranı bu süzgeçle açılır */
+  const layerView = useRef("");
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
@@ -208,7 +231,7 @@ export function App() {
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
   /** açık pencere */
-  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer">("");
+  const [dialog, setDialog] = useState<"" | "ruler" | "settings" | "views" | "saveView" | "saveWorkspace" | "turn" | "keys" | "history" | "query" | "similar" | "group" | "fenceSave" | "clean" | "macro" | "renameLayer" | "mergeLayer" | "layerState">("");
   /** adı değişecek ya da birleştirilecek katman */
   const [target, setTarget] = useState("");
   /** açılan sorgu penceresinin ilk yazısı */
@@ -300,6 +323,7 @@ export function App() {
     const d = await editView(s.stale);
     if (left()) return;
     setLayers(s.layers);
+    setLayer((was) => (s.layers.some((l) => l.name === was && !l.gone) ? was : (s.layers.find((l) => l.name === "0" && !l.gone) ?? s.layers.find((l) => !l.gone))?.name ?? "0"));
     setPanes((all) => all.map((p) => ({ ...p, visible: s.layers.map((l, i) => p.visible[i] ?? l.visible) })));
     if (s.stale) setDrawing(d);
     setEdit({ ...s, additions: s.stale ? null : d, hidden: s.stale ? NO_EDIT.hidden : s.hidden });
@@ -308,6 +332,8 @@ export function App() {
     const of = latest.current.opened;
     const s = await change(c);
     await showEdit(s, of);
+    const list = c.cmd === "renameLayers" ? c.list : c.cmd === "renameLayer" ? [[c.name, c.to] as const] : [];
+    if (list.length && latest.current.opened === of) setModules((m) => follow(m, new Map(list)));
     return s;
   }, []);
 
@@ -457,7 +483,7 @@ export function App() {
       if (fresh) kept = await park();
       const d = await openDrawing(path || null, tab);
       const restored = found && (await projectRestore(found.project));
-      const edited = found && (await change({ cmd: "state" }));
+      const edited = await change({ cmd: "state" });
       const visible = restored?.visible ?? d.layers.map((l) => l.visible);
       const crs = found?.project.crs ?? defaultCrs();
       const open = found ? found.project.terrainOpen : latest.current.terrain;
@@ -474,11 +500,12 @@ export function App() {
       setOverlay(null);
       setOpened((n) => n + 1);
       setDrawing(d);
-      setLayers(d.layers);
+      setLayers(edited.layers);
       setEdit(NO_EDIT);
       setPanes([{ visible, show: SHOW }]);
       setActive(0);
-      if (edited?.revision) await showEdit(edited);
+      if (edited.revision) await showEdit(edited);
+      else setEdit({ ...NO_EDIT, linetypeScale: edited.linetypeScale });
       if (blank) setTool("");
       setDrawTool("select");
       setLayer(d.layers.some((l) => l.name === "0") ? "0" : (d.layers[0]?.name ?? "0"));
@@ -491,7 +518,7 @@ export function App() {
       setModules(modules);
       setTerrain(open);
       applyCrs(crs);
-      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited?.revision ?? 0, modules: JSON.stringify(modules) });
+      setSaved(copy ? UNSAVED : { work, state: JSON.stringify([crs, visible]), edit: edited.revision, modules: JSON.stringify(modules) });
       if (copy) autosave.adopt();
       adopted = false;
       const notes = copy ? [t("recoveredText")] : [];
@@ -564,6 +591,10 @@ export function App() {
       const target = await pickSavePath(path);
       if (!target) return;
       name = fileName(target);
+      // biçimin kabul etmediği katman adları kaydetmeden önce gösterilir
+      const ncz = /\.ncz$/i.test(target);
+      const renames = ncz || /\.dwg$/i.test(target) ? await layerJob<[string, string][]>({ do: "names", dwg: !ncz }) : [];
+      if (renames.length && !(await confirmNames(renames, ncz))) return;
       setWorking(t("saving", name));
       setMessage(null);
       const done = savedMessage(name, await saveDrawing(target));
@@ -677,6 +708,15 @@ export function App() {
     chosenPick.current = chosen.clickNew;
     setMode({ pick: chosen.clickNew ? "new" : "add" });
   }, [chosen.clickNew]);
+  // standart denetimi: çizim ya da standart değişince
+  useEffect(() => {
+    const { standard } = modules;
+    if (!drawing || !standard) return setOdd(null);
+    let on = true;
+    const timer = setTimeout(() => void layerJob<StandardReport>({ do: "check", standard }).then((r) => on && setOdd(r), () => on && setOdd(null)), 60);
+    return () => ((on = false), clearTimeout(timer));
+  }, [opened, edit.revision, modules.standard]);
+  const oddCount = odd ? odd.layers.length + odd.own + odd.kind : 0;
   const changeModule = <K extends keyof Modules>(k: K) => (v: Modules[K]) => void (latest.current.opened === opened && setModules((m) => ({ ...m, [k]: v })));
 
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
@@ -770,13 +810,14 @@ export function App() {
   const saved0 = modules.views ?? [];
   const saveView = (name: string, key: string) => {
     const { x, y, scale, turn } = canvas.current!.view();
-    const v: SavedView = { name, key, x, y, scale, turn, hidden: layers.filter((_, i) => visible[i] === false).map((l) => l.name) };
+    const v: SavedView = { name, key, x, y, scale, turn, hidden: layers.filter((_, i) => pane.visible[i] === false).map((l) => l.name) };
     // aynı ad ya da tuş yenisinin olur
     changeModule("views")([...saved0.filter((o) => o.name !== name).map((o) => (key && o.key === key ? { ...o, key: "" } : o)), v]);
   };
   const applyView = (v: SavedView) => {
     canvas.current?.show(v);
-    setVisible(layers.map((l) => !v.hidden.includes(l.name)));
+    const off = new Set(v.hidden);
+    setPane({ visible: layers.map((l) => !off.has(l.name)), faded: undefined, before: undefined });
   };
   const split = (n: number) => {
     setPanes((all) => Array.from({ length: n }, (_, i) => all[i] ?? all[Math.min(active, all.length - 1)]));
@@ -894,11 +935,95 @@ export function App() {
       now.last = `macro:${m.name}`;
     }
   };
+  /** Kapatılan katmanlardan arazinin ve modüllerin hesapladıkları. */
+  const inUse = async (off: LayerRow[]): Promise<string[]> => {
+    const used = new Set<string>();
+    const seek = (v: unknown, key: string): void => {
+      if (typeof v === "string") void (/layer|parcels/i.test(key) && used.add(v));
+      else if (v && typeof v === "object") Object.entries(v).forEach(([k, x]) => seek(x, Array.isArray(v) ? key : k));
+    };
+    const { survey, cadastre, utility, junction, volume, pit, grading } = modules;
+    seek({ survey, cadastre, utility, junction, volume, pit, grading }, "");
+    const work = lastWork.current ? (JSON.parse(lastWork.current) as TerrainSettings) : null;
+    if (work && brief.ground) {
+      const surfaces = [work.ground, ...(work.reference.kind === "surface" ? [work.reference.source] : [])];
+      // katmanı seçilmemiş yüzey, o türün bütün katmanlarından kurulur
+      for (const { source: s, layer } of await terrainChoices()) if (s.kind !== "none" && surfaces.some((o) => o.kind === s.kind && (o.layer === null || o.layer === s.layer))) used.add(layer);
+    }
+    return off.filter((l) => used.has(l.name)).map((l) => l.name);
+  };
+  const freeze = (names: string[]) => runEdit({ cmd: "layers", list: names.map((n) => [n, { frozen: true }]) });
+  /** Geçerli pencerede görünenler; donuk katmanı göstermek onu çözer. Hesapta kullanılan kapatılıyorsa ne olacağı sorulur. */
+  const setVisible = (next: boolean[]) => {
+    const thaw = layers.filter((l, i) => next[i] && l.frozen);
+    setPane({ visible: layers.map((l, i) => (l.frozen && !next[i] ? pane.visible[i] !== false : !!next[i])) });
+    void (async () => {
+      if (thaw.length) await runEdit({ cmd: "layers", list: thaw.map((l) => [l.name, { frozen: false }]) });
+      const how = settings().hiddenLayer;
+      const off = how === "keep" ? [] : layers.filter((l, i) => visible[i] && !next[i] && l.count);
+      const used = off.length ? await inUse(off) : [];
+      if (used.length) await (how === "drop" ? freeze(used) : setDoubted(used));
+    })().catch((x) => addLog(errorText(x), "error"));
+  };
+  /** Verilen (yoksa seçili nesnelerin, o da yoksa geçerli) katmandan başkasını gizler ya da soldurur. */
+  const isolate = async (fade: boolean, name?: string) => {
+    const ids = editPanel.current?.selected() ?? [];
+    const keep = new Set(name !== undefined || !ids.length ? [layers.findIndex((l) => l.name === (name ?? layer))] : await layersOf(ids));
+    const before = pane.before ?? pane.visible;
+    if (fade) setPane({ before, visible: [...before], faded: layers.map((_, i) => !keep.has(i)) });
+    else setPane({ before, visible: layers.map((_, i) => keep.has(i)), faded: undefined });
+    addLog(t("isolated", keep.size === 1 ? layers[[...keep][0]].name : formatCount(keep.size)));
+  };
+  const setups = modules.layerStates ?? [];
+  const saveSetup = (name: string) => changeModule("layerStates")([...setups.filter((s) => s.name !== name), {
+    name, layers: listed.map((l) => [l.name, pane.visible[layers.indexOf(l)] !== false, { color: l.color, lineweight: l.lineweight, linetype: l.linetype, locked: l.locked, frozen: l.frozen, plot: l.plot, transparency: l.transparency, description: l.description }]),
+  }]);
+  /** Katman durumu: görünürlük ve özellikler. Durumda olmayan katman değişmez, silinen geri gelmez. */
+  const applySetup = async (name: string) => {
+    const s = setups.find((o) => o.name === name);
+    if (!s) return;
+    const of = new Map(s.layers.map((l) => [l[0], l]));
+    setPane({ visible: layers.map((l, i) => of.get(l.name)?.[1] ?? pane.visible[i]), faded: undefined, before: undefined });
+    const list = listed.flatMap((l): [string, LayerStyle][] => (of.has(l.name) ? [[l.name, of.get(l.name)![2]]] : []));
+    if (list.length) await runEdit({ cmd: "layers", list });
+    addLog(t("layerStateDone", name));
+  };
+  /** Standarda uydurur; `only`: yalnız bu katmanlar. */
+  const conform = async (only?: string[]): Promise<Message | null> => {
+    const { standard } = modules;
+    if (!standard) return null;
+    const to = odd?.layers.find((o) => o.name === layer)?.to;
+    const left = await layerJob<StandardReport>({ do: "conform", standard, only });
+    if (to && (!only || only.includes(layer))) setLayer(to);
+    await refresh();
+    setOdd(left);
+    const n = left.layers.length + left.own + left.kind;
+    return only ? null : { kind: "done", title: t("standard"), text: n ? t("stdLeft", formatCount(n)) : t("stdFine") };
+  };
+  const setupCommands = [
+    command("layerStateSave", () => setDialog("layerState"), { silent: true, names: "katman durumu layerstate las" }),
+    ...setups.map((s) => command([`layerState:${s.name}`, () => t("layerStateNamed", s.name)], () => void applySetup(s.name).catch((x) => addLog(errorText(x), "error")), { names: "katman durumu layerstate las" })),
+  ];
+  const standardCommands = [
+    command("standardShow", () => ((layerView.current = odd ? "s:odd" : ""), setTool("layers")), { silent: true, names: "standart standards checkstandards" }),
+    command("standardFix", () => void conform().then((m) => m && setMessage(m), (x) => addLog(errorText(x), "error")), { disabled: off || !oddCount, names: "standart duzelt laytrans" }),
+    command("standardSelect", () => odd && found(odd.ids), { silent: true, disabled: off || !odd?.ids.length, names: "standart" }),
+  ];
+  const isolateCommands = [
+    command("layerIsolate", () => void isolate(false), { hint: t("layerIsolateHint"), names: "layiso yalit" }),
+    command("layerIsolateFade", () => void isolate(true), { hint: t("layerIsolateHint"), names: "layiso yalit soldur fade" }),
+    command("layerIsolateEnd", () => pane.before && setPane({ visible: layers.map((_, i) => pane.before![i] ?? true), faded: undefined, before: undefined }), { disabled: off || !pane.before, names: "layuniso" }),
+  ];
+  const ofSelection = command("layerOfSelection", () => void (async () => {
+    const ids = editPanel.current?.selected() ?? [];
+    if (!ids.length) return addLog(t("editSelectFirst"), "error");
+    const l = layers[(await layersOf(ids.slice(0, 1)))[0]];
+    if (l) setLayer(l.name), addLog(`${t("editLayer")}: ${l.name}`, "result");
+  })().catch((x) => addLog(errorText(x), "error")), { silent: true, hint: t("layerOfSelectionHint"), names: "laymcur gecerli katman" });
   const layerCommands = (name: string) => [
     command("layerCurrent", () => setLayer(name), { silent: true, names: "clayer gecerli katman" }),
-    command("layerIsolate", () => setVisible(layers.map((l) => l.name === name)), { names: "layiso" }),
     command("layerRename", () => (setTarget(name), setDialog("renameLayer")), { silent: true, disabled: off || name === "0", names: "rename" }),
-    command("layerMerge", () => (setTarget(name), setDialog("mergeLayer")), { silent: true, disabled: off || layers.length < 2, names: "laymrg" }),
+    command("layerMerge", () => (setTarget(name), setDialog("mergeLayer")), { silent: true, disabled: off || listed.length < 2, names: "laymrg" }),
   ];
   const e = () => editPanel.current;
   /** Menülerde durmayan işler: süren komutunkiler, tutamağınkiler, tek seferlik yakalama. */
@@ -997,7 +1122,8 @@ export function App() {
       { title: t("groupOrder"), sub: orderCommands },
       { title: t("groupMap"), sub: mapCommands },
       null,
-      command("layers", () => go("layers"), { hint: t("layersHint"), on: tool === "layers", names: "layer katman tabaka" }),
+      command("layers", () => ((layerView.current = ""), go("layers")), { hint: t("layersHint"), on: tool === "layers", names: "layer katman tabaka" }),
+      { title: t("layerTools"), sub: [ofSelection, ...isolateCommands, ...setupCommands, ...standardCommands] },
       command("solid", openSolid, { hint: t("solidTitle"), on: tool === "solid", names: "3b 3d solid uc boyut" }),
       null,
       ...modeCommands,
@@ -1233,10 +1359,10 @@ export function App() {
           );
         })}
       </Header>
-      <Ribbon tabs={tabs} tab={contextTab && selected.kind === "parcel" ? "parcel" : ribbonTab} onTab={onTab} disabled={off} tool={editing ? drawTool : ""} layers={layers} layer={layer} home={home} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
+      <Ribbon tabs={tabs} tab={contextTab && selected.kind === "parcel" ? "parcel" : ribbonTab} onTab={onTab} disabled={off} tool={editing ? drawTool : ""} layers={listed} layer={layer} home={home} pick={ofSelection} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
       <main ref={main}>
         <Dock side="left" {...docking} />
-        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => setTool("layers")}
+        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} odd={odd} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => ((layerView.current = ""), setTool("layers"))}
           modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command([`open:${k}`, () => t(k)], () => setTool(k)))} place={{ lat, lon, geoid }} /></Panel>}
         <div className="center">
         <div className="stage" ref={setStage}>
@@ -1275,10 +1401,10 @@ export function App() {
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage}
+        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage}
           roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
           onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
-        {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
+        {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} run={runEdit} revision={edit.revision} onPrompt={(p) => ((promptNow.current = p), setPrompt(p))} onFault={() => setFault((n) => n + 1)} onRepeat={() => repeat()} onStep={(s) => void (ran.current.steps && !ran.current.playing && ran.current.steps.push(s))}
           onBoundary={(p) => {
             terrainPanel.current?.boundary(p);
@@ -1293,25 +1419,30 @@ export function App() {
             setContextTab(kind === "parcel");
           }}
           onStakeout={() => openSurvey("points")} /></Panel>}
-        {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} settings={modules.plot}
+        {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} layers={layers} settings={modules.plot}
           onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} map={map} convert={convert} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
         {drawing && tool === "template" && <TemplateView key={`t${opened}`} revision={`${solved}/${edit.revision}`} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} plot={modules.plot} utility={modules.utility}
           onPlot={changeModule("plot")} onClose={() => setTool(fromPlot.current ? "plot" : "")} onMessage={setMessage} />}
         {drawing && <Panel id="tool"><SurveyPanel key={`s${opened}`} open={tool === "survey"} onClose={close} goto={surveyTab} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}
           onChange={changeModule("survey")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
-        {drawing && <Panel id="tool"><CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} settings={modules.cadastre}
+        {drawing && <Panel id="tool"><CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={listed} revision={edit.revision} settings={modules.cadastre}
           onChange={changeModule("cadastre")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
-        {drawing && <Panel id="tool"><UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} onClose={close} canvas={canvas} dock={profileDock} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.utility}
+        {drawing && <Panel id="tool"><UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} onClose={close} canvas={canvas} dock={profileDock} path={project || path} layers={listed} revision={edit.revision} results={overlay} settings={modules.utility}
           onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} onView={() => setTool("sewer")} /></Panel>}
-        {drawing && tool === "sewer" && <UtilityView key={`n${opened}`} {...calculation} layers={layers} settings={modules.utility} onChange={changeModule("utility")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} onPanel={() => setTool("utility")} />}
-        {drawing && <Panel id="tool"><JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={layers} revision={edit.revision} results={overlay} settings={modules.junction}
+        {drawing && tool === "sewer" && <UtilityView key={`n${opened}`} {...calculation} layers={listed} settings={modules.utility} onChange={changeModule("utility")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} onPanel={() => setTool("utility")} />}
+        {drawing && <Panel id="tool"><JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={listed} revision={edit.revision} results={overlay} settings={modules.junction}
           onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
         {drawing && tool === "solid" && <Panel id="tool"><SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
           onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} /></Panel>}
         {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
         {drawing && tool === "pit" && <PitView key={`k${opened}`} {...calculation} settings={modules.pit} onChange={changeModule("pit")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} />}
         {drawing && tool === "grading" && <GradingView key={`g${opened}`} {...calculation} settings={modules.grading} onChange={changeModule("grading")} />}
-        {drawing && tool === "layers" && <LayersView file={fileName(path || project)} visible={visible} onVisible={setVisible} current={layer} onCurrent={setLayer} selected={editPanel.current?.selected() ?? []} run={runEdit} revision={edit.revision} onClose={close} onMessage={setMessage} onMenu={(x, y, name) => setMenu({ x, y, title: name, items: [as("layerCurrent", "layerCurrentShort"), as("layerIsolate", "menuIsolate"), as("layerRename", "layerRenameShort"), as("layerMerge", "editJoin")].map((c, i) => ({ ...layerCommands(name)[i], title: c.title })) })} />}
+        {drawing && tool === "layers" && <LayersView key={`l${opened}`} all={layers} file={fileName(path || project)} seen={visible} onVisible={setVisible} modules={modules} onModule={(k, v) => changeModule(k)(v)} odd={odd} start={layerView.current}
+          onState={(what, name) => (what === "save" ? saveSetup(name) : void applySetup(name).catch((x) => setMessage({ kind: "error", title: t("layerStates"), text: errorText(x) })))} onStandard={conform} onSelect={(ids) => (setTool("edit"), found(ids))}
+          current={layer} onCurrent={setLayer} selected={editPanel.current?.selected() ?? []} run={runEdit} revision={edit.revision} onClose={close} onMessage={setMessage} onMenu={(x, y, name) => setMenu({ x, y, title: name, items: [
+            ...layerCommands(name).map((c, i) => ({ ...c, title: t((["layerCurrentShort", "layerRenameShort", "editJoin"] as const)[i]) })), null,
+            { ...as("layerIsolate", "menuIsolate"), run: () => void isolate(false, name) }, { ...as("layerIsolateFade", "menuFade"), run: () => void isolate(true, name) }, as("layerIsolateEnd", "menuIsolateEnd"),
+          ] })} />}
         {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={() => openSurvey("points")}
           onDrawn={async (at) => {
             await refresh();
@@ -1319,14 +1450,14 @@ export function App() {
           }} />}
         {space && <div className="spacenotice">{notice}</div>}
       </main>
-      <StatusBar angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} onLayer={() => !off && setTool("layers")} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
+      <StatusBar angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} odd={odd && oddCount} onOdd={() => byId("standardShow").run()} onLayer={() => !off && byId("layers").run()} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
         place={<span className="coord">
           {t("east")} <output ref={east}>–</output> · {t("north")} <output ref={north}>–</output> · Z <output ref={height}>–</output>
         </span>}>
         <CrsPicker list={systems} epsg={epsg} onChange={changeCrs} />
         <span className="outside" ref={outside} title={t("outsideTitle")} hidden>{t("outside")}</span>
       </StatusBar>
-      <Palette open={palette} onOpen={setPalette} commands={commands} settings={settingCommands} layers={drawing ? layers : []} onLayer={setLayer} onObject={(o) => void findObject(o)} />
+      <Palette open={palette} onOpen={setPalette} commands={commands} settings={settingCommands} layers={drawing ? listed : []} onLayer={setLayer} onObject={(o) => void findObject(o)} />
       {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
       {dialog === "keys" && <ShortcutsDialog commands={registry.current} onClose={() => setDialog("")} />}
       {dialog === "history" && <HistoryDialog revision={edit.revision} onClose={() => setDialog("")} onGoto={async (revision) => {
@@ -1335,7 +1466,7 @@ export function App() {
         await runEdit({ cmd: "goto", revision });
         editPanel.current?.select([]);
       }} />}
-      {dialog === "query" && <QueryDialog start={asked} layers={layers} visible={visible} selection={editPanel.current?.selected() ?? []} fence={fence?.fence ?? null} saved={queries} onSaved={(l: SavedQuery[]) => changeModule("queries")(l)} onSelect={found} onClose={() => setDialog("")} />}
+      {dialog === "query" && <QueryDialog start={asked} fields={modules.dataFields} layers={listed} visible={visible} selection={editPanel.current?.selected() ?? []} fence={fence?.fence ?? null} saved={queries} onSaved={(l: SavedQuery[]) => changeModule("queries")(l)} onSelect={found} onClose={() => setDialog("")} />}
       {dialog === "similar" && <SimilarDialog onClose={() => setDialog("")} onSelect={similar} />}
       {dialog === "group" && <NameDialog title={t("groupMake").replace(/…$/, "")} onClose={() => setDialog("")} onSave={(name) => void runEdit({ cmd: "group", name, ids: editPanel.current?.selected() ?? [] }).catch((e) => addLog(errorText(e), "error"))} />}
       {dialog === "fenceSave" && fence && <NameDialog title={t("fenceSave").replace(/…$/, "")} start={fence.name} onClose={() => setDialog("")} onSave={(name) => {
@@ -1354,7 +1485,13 @@ export function App() {
         setDialog("");
       }} onSave={(name) => keepMacros([...macros.filter((m) => m.name !== name), { name, steps: ran.current.steps ?? [] }])} />}
       {dialog === "renameLayer" && <NameDialog title={t("layerRename")} start={target} onClose={() => setDialog("")} onSave={(to) => void runEdit({ cmd: "renameLayer", name: target, to }).then(() => layer === target && setLayer(to), (e) => setMessage({ kind: "error", title: t("layerRename"), text: errorText(e) }))} />}
-      {dialog === "mergeLayer" && <MergeDialog name={target} layers={layers} onClose={() => setDialog("")} onMerge={(to) => void runEdit({ cmd: "mergeLayer", name: target, to }).then(() => layer === target && setLayer(to), (e) => setMessage({ kind: "error", title: t("layerMerge"), text: errorText(e) }))} />}
+      {dialog === "layerState" && <NameDialog title={t("layerStateSave").replace(/…$/, "")} onClose={() => setDialog("")} onSave={saveSetup} />}
+      {doubted.length > 0 && <HiddenDialog names={doubted} onDone={(drop, always) => {
+        if (always) setSettings({ hiddenLayer: drop ? "drop" : "keep" });
+        setDoubted([]);
+        if (drop) void freeze(doubted).catch((x) => addLog(errorText(x), "error"));
+      }} />}
+      {dialog === "mergeLayer" && <MergeDialog names={[target]} layers={listed} onClose={() => setDialog("")} onMerge={(to) => void runEdit({ cmd: "mergeLayer", name: target, to }).then(() => layer === target && setLayer(to), (e) => setMessage({ kind: "error", title: t("layerMerge"), text: errorText(e) }))} />}
       {dialog === "ruler" && <Calibration onClose={() => setDialog("")} />}
       {dialog === "settings" && <SettingsView angles={angles} onAngles={changeModule("angles")} at={setting} north={north0} onClose={() => setDialog("")} />}
       {dialog === "views" && <ViewsDialog views={saved0} onChange={changeModule("views")} onApply={applyView} onClose={() => setDialog("")} />}

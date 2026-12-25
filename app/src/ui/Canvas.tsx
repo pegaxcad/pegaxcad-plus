@@ -95,7 +95,7 @@ function lasso(path: readonly (readonly [number, number])[], scale: number): [nu
 }
 
 /** Pencerenin gösterdikleri. */
-export interface PaneState { visible: readonly boolean[]; show: Show }
+export interface PaneState { visible: readonly boolean[]; show: Show; /** yalıtmada soluklaşan katmanlar */ faded?: readonly boolean[]; /** yalıtmadan önce açık olanlar */ before?: readonly boolean[] }
 
 interface Props {
   drawing: Drawing | null;
@@ -205,7 +205,7 @@ export function Canvas(props: Props) {
     const { panes, locked } = c.props;
     return {
       ...c.size, locked, outdated: c.props.outdated, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
-      panes: panes.slice(0, PANES).map((p, i) => ({ view: c.views[i], visible: p.visible, show: p.show, images: [], detail: c.detail[i].ready && !!c.detail[i].box && inside(c.views[i], c.detail[i].box!) && needsDetail(c.props.drawing, c.views[i]) })),
+      panes: panes.slice(0, PANES).map((p, i) => ({ view: c.views[i], visible: p.visible, show: p.show, faded: p.faded, images: [], detail: c.detail[i].ready && !!c.detail[i].box && inside(c.views[i], c.detail[i].box!) && needsDetail(c.props.drawing, c.views[i]) })),
     };
   };
   /** Izgara ve harita: çizgilerin altındaki resim. */

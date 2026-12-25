@@ -7,8 +7,8 @@ import { area, resize, type Renderer } from "./renderer";
 const SHADER = /* wgsl */ `
 struct View { center: vec4f, turn: vec4f, px: vec2f, mark: vec2f }
 @group(0) @binding(0) var<uniform> view: View;
-// renk; çizgide kalınlık, dolguda opaklık
-@group(1) @binding(0) var<uniform> color: vec4f;
+struct Paint { color: vec4f, width: vec4f }
+@group(1) @binding(0) var<uniform> how: Paint;
 
 fn project(p: vec2f) -> vec2f {
   let d = (p - view.center.xy) - view.center.zw;
@@ -31,12 +31,11 @@ fn project(p: vec2f) -> vec2f {
   var d = vec2f(1, 0);
   if (l > 0) { d = (e - s) / l; }
   let end = (i & 2) != 0;
-  let q = select(s, e, end) + (d * select(-1.0, 1.0, end) + vec2f(-d.y, d.x) * select(-1.0, 1.0, (i & 1) != 0)) * color.w * 0.5;
+  let q = select(s, e, end) + (d * select(-1.0, 1.0, end) + vec2f(-d.y, d.x) * select(-1.0, 1.0, (i & 1) != 0)) * how.width.x * 0.5;
   return vec4f(q * view.px, 0, 1);
 }
 
-@fragment fn paint() -> @location(0) vec4f { return vec4f(color.rgb, 1); }
-@fragment fn tint() -> @location(0) vec4f { return vec4f(color.rgb * color.w, color.w); }
+@fragment fn paint() -> @location(0) vec4f { return vec4f(how.color.rgb * how.color.a, how.color.a); }
 `;
 const PICTURE = /* wgsl */ `
 @group(0) @binding(0) var image: texture_2d<f32>;
@@ -73,7 +72,7 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
       vertex: { module, entryPoint, buffers: [entryPoint === "wide"
         ? { arrayStride: 16, stepMode, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }, { shaderLocation: 1, offset: 8, format: "float32x2" }] }
         : { arrayStride: 8, stepMode, attributes: [{ shaderLocation: 0, offset: 0, format: "float32x2" }] }] },
-      fragment: topology === "triangle-list" ? { module, entryPoint: "tint", targets: [{ format, blend }] } : { module, entryPoint: "paint", targets: [{ format }] },
+      fragment: { module, entryPoint: "paint", targets: [{ format, blend }] },
       primitive: { topology },
       multisample: { count: 4 },
     });
@@ -164,10 +163,10 @@ export async function createWebGpu(canvas: HTMLCanvasElement, onLost: () => void
       if (!colorBuffer || colorBuffer.size < need) {
         colorBuffer?.destroy();
         colorBuffer = uniform(need * 2);
-        colorGroup = bind(1, colorBuffer, 16);
+        colorGroup = bind(1, colorBuffer, 32);
         colorData = new Float32Array((need * 2) / 4);
       }
-      draws.flat().forEach((d, i) => d.kind !== "image" && colorData.set([...d.color, d.kind === "fill" ? d.alpha : d.px], (i * ALIGN) / 4));
+      draws.flat().forEach((d, i) => d.kind !== "image" && colorData.set([...d.color, d.alpha, d.px], (i * ALIGN) / 4));
       device.queue.writeBuffer(colorBuffer, 0, colorData, 0, need / 4);
 
       const spent: GPUTexture[] = [];

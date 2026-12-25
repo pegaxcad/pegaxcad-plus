@@ -9,7 +9,7 @@ export const SHOW: Show = { weights: false, fills: true, texts: true, numbers: t
 /** Çizgilerin arasına giren resim (arka plan haritası, altta kalan yazılar); pencere boyundadır. `level`: bu düzeyin üstüne çizilir. */
 export interface Layered { level: number; canvas: HTMLCanvasElement }
 
-export interface Pane { view: View; visible: readonly boolean[]; show: Show; images: Layered[]; /** bu pencerenin yakın bakış parçası yüklü ve geçerli */ detail: boolean }
+export interface Pane { view: View; visible: readonly boolean[]; show: Show; /** yalıtmada soluklaşan katmanlar */ faded?: readonly boolean[]; images: Layered[]; /** bu pencerenin yakın bakış parçası yüklü ve geçerli */ detail: boolean }
 
 export interface Paint {
   /** tuval, CSS pikseli */
@@ -34,7 +34,7 @@ export const STROKES = -1;
 
 export type Rgb = readonly [number, number, number];
 export type Kind = "fill" | "line" | "wide" | "point";
-/** Ekran kartına verilecek tek çizim çağrısı. Birim: çizgi parçası, üçgen ya da nokta. `px`: çizgi kalınlığı, `alpha`: opaklık (yalnız taramada 1'den küçük olur). */
+/** Ekran kartına verilecek tek çizim çağrısı. Birim: çizgi parçası, üçgen ya da nokta. `px`: çizgi kalınlığı, `alpha`: opaklık. */
 export interface Draw { kind: Kind; scene: number; color: Rgb; alpha: number; px: number; first: number; count: number; level: number }
 export interface ImageDraw { kind: "image"; canvas: HTMLCanvasElement; level: number }
 
@@ -73,6 +73,10 @@ export function ready(d: Drawing): Ready {
 }
 
 export const rgb = (argb: number): Rgb => [((argb >> 16) & 255) / 255, ((argb >> 8) & 255) / 255, (argb & 255) / 255];
+/** Rengin opaklığı; 0, saydamlığı yazılmamış renktir. */
+const opacity = (argb: number) => (argb >>> 24) / 255 || 1;
+/** Yalıtılmayan katmanların opaklığı. */
+export const ASIDE = 0.18;
 const mix = (a: Rgb, b: Rgb, k: number): Rgb => [a[0] + (b[0] - a[0]) * k, a[1] + (b[1] - a[1]) * k, a[2] + (b[2] - a[2]) * k];
 /** Üzerine gelinen nesne: kendi renginde, %20 parlak. */
 export const brighten = (c: Rgb): Rgb => [Math.min(1, c[0] * 1.2), Math.min(1, c[1] * 1.2), Math.min(1, c[2] * 1.2)];
@@ -89,11 +93,11 @@ function scene(s: Ready, index: number, v: View, look: Look, strokes: Strokes, o
   const [cx, cy] = [v.x - d.origin.x, v.y - d.origin.y];
   const [hw, hh] = reach(v);
   const [x0, y0, x1, y1] = [cx - hw, cy - hh, cx + hw, cy + hh];
-  if (look.show.fills) for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", scene: index, color: look.color(f.layer, f.color), alpha: (f.color >>> 24) / 255 || 1, px: 0, first: f.first, count: f.count, level: f.level });
+  if (look.show.fills) for (const f of d.fills) if (on(f.layer) && f.count) out.push({ kind: "fill", scene: index, color: look.color(f.layer, f.color), alpha: opacity(f.color), px: 0, first: f.first, count: f.count, level: f.level });
   const line = (b: Drawing["buckets"][number], scene: number, first: number, count: number) => {
     const px = (look.show.weights ? weightOf(b.lineweight, look.pxmm) : 1) + look.more;
     // ekran kartının kendi çizgisi bir aygıt pikselidir: sık pikselli ekranda ince kalır
-    out.push({ kind: px * devicePixelRatio > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), alpha: 1, px, first, count, level: b.level });
+    out.push({ kind: px * devicePixelRatio > 1 ? "wide" : "line", scene, color: look.color(b.layer, b.color), alpha: opacity(b.color), px, first, count, level: b.level });
   };
 
   // yakından kirişleri görünen yaylar
@@ -151,7 +155,7 @@ export const OUTDATED = 0.35;
 export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint, select: Rgb, strokes: Strokes): (Draw | ImageDraw)[] {
   const pane = p.panes[index];
   const v = pane.view;
-  const plain = (l: number, c: number) => (p.locked[l] ? mix(p.ground, rgb(c), p.fade) : rgb(c));
+  const plain = (l: number, c: number) => (pane.faded?.[l] ? mix(p.ground, rgb(c), ASIDE) : p.locked[l] ? mix(p.ground, rgb(c), p.fade) : rgb(c));
   const look: Look = { visible: pane.visible, show: pane.show, color: plain, more: 0, pxmm: p.pxmm };
   const out: (Draw | ImageDraw)[] = [];
   let sorted = pane.images.length > 0;

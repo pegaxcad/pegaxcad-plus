@@ -80,6 +80,7 @@ jobs:
         working-directory: app
         env: { MILYON: 1 }
       - run: npm run test:adim4
+      - run: npm run test:adim5
         working-directory: app
       - run: npm run test:milyon
         working-directory: app

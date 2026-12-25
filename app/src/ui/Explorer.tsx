@@ -1,8 +1,13 @@
-import { useState, type ReactNode, type Ref } from "react";
-import type { Layer } from "../drawing/wire";
+import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { formatCount, formatNumber, t } from "../i18n";
 import { css } from "../render/texts";
+import type { LayerRow, StandardReport } from "./api";
 import type { Command } from "./commands";
+import { faultText } from "./LayersView";
+import { useRows } from "./rows";
+
+/** Katman satırının boyu, piksel (`.layers li`). */
+const ROW = 24;
 
 /** Arazi çalışmasının ağaçta gösterilen özeti. */
 export interface TerrainBrief {
@@ -19,7 +24,9 @@ export const NO_TERRAIN: TerrainBrief = { ground: "", reference: "", net: null, 
 
 interface Props {
   name: string;
-  layers: Layer[];
+  layers: LayerRow[];
+  /** standart denetiminin sonucu */
+  odd: StandardReport | null;
   visible: readonly boolean[];
   onVisible(v: boolean[]): void;
   /** katman başına nokta sayısı */
@@ -50,7 +57,7 @@ const saved = (): Branch[] => {
 };
 const signed = (v: number) => `${v > 0 ? "+" : ""}${formatNumber(v, 1)} m³`;
 
-export function Explorer({ name, layers, visible, onVisible, points, sets, onSet, terrain, modules, onTerrain, onLayers, epsg, place, tasks }: Props) {
+export function Explorer({ name, layers, visible, onVisible, odd, points, sets, onSet, terrain, modules, onTerrain, onLayers, epsg, place, tasks }: Props) {
   const [open, setOpen] = useState(saved);
   const is = (b: Branch) => open.includes(b);
   const toggle = (b: Branch) => {
@@ -75,31 +82,38 @@ export function Explorer({ name, layers, visible, onVisible, points, sets, onSet
     </button>
   );
   const none = (text: string) => <p className="none">{text}</p>;
-  const all = (on: boolean) => onVisible(visible.map(() => on));
+  const all = (on: boolean) => onVisible(layers.map((l) => on && !l.frozen && !l.gone)); // donuk katman topluca çözülmez
+  const shown = useMemo(() => layers.flatMap((l, i) => (l.gone ? [] : [{ l, i }])), [layers]);
+  const rows = useRows(shown.length, ROW);
+  const wrong = useMemo(() => new Map(odd?.layers.map((o) => [o.name, faultText(o)]) ?? []), [odd]);
   const pointCount = points.reduce((n, p) => n + p[1], 0);
   return (
     <aside className="explorer" aria-label={t("explorer")}>
       <h2 className="sec">{t("explorer")}</h2>
       {branch("project", name, null, (
         <>
-          {branch("layers", t("layers"), formatCount(layers.length), (
+          {branch("layers", t("layers"), formatCount(shown.length), (
             <div className="layers">
               <div className="row">
                 <button onClick={() => all(true)}>{t("allOn")}</button>
                 <button onClick={() => all(false)}>{t("allOff")}</button>
                 <button onClick={onLayers} title={t("layersHint")}>{t("layersManage")}</button>
               </div>
-              <ul>
-                {layers.map((l, i) => (
+              <ul ref={rows.ref}>
+                {rows.before > 0 && <li aria-hidden="true" style={{ height: rows.before }} />}
+                {shown.slice(rows.first, rows.last).map(({ l, i }) => (
                   <li key={i}>
-                    <label title={l.name}>
+                    <label title={l.frozen ? `${l.name} · ${t("layerIs_frozen")}` : l.name}>
                       <input type="checkbox" checked={visible[i] ?? true} aria-label={t("layerToggle", l.name)} onChange={(e) => onVisible(visible.with(i, e.target.checked))} />
                       <i style={{ background: css(l.color) }} />
                       <span className="name">{l.name}</span>
+                      {l.frozen && <span className="frozen" aria-hidden="true">❄</span>}
+                      {wrong.has(l.name) && <span className="odd" role="img" aria-label={wrong.get(l.name)} title={wrong.get(l.name)}>!</span>}
                       <small>{formatCount(l.count)}</small>
                     </label>
                   </li>
                 ))}
+                {rows.after > 0 && <li aria-hidden="true" style={{ height: rows.after }} />}
               </ul>
             </div>
           ))}

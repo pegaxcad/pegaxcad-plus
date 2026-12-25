@@ -9,6 +9,7 @@ import {
 import { AccuBox, type BoxHandle } from "./AccuBox";
 import { clips, handlesOf, outlineOf, reshape } from "./fence";
 import { ObjectDialog } from "./ObjectDialog";
+import { Properties, type EdgeGoal } from "./Properties";
 import { ACQUIRED, align, axes, DWELL, FREE, isFree, locked, raysOf, unit, type Acquired, type Aligned, type Lock, type Ray } from "./track";
 import { gridStep } from "../render/decor";
 import type { CanvasHandle, Keys, Sketch, Want } from "./Canvas";
@@ -95,6 +96,11 @@ interface Props {
   open: boolean;
   canvas: RefObject<CanvasHandle | null>;
   layers: { name: string; color: number }[];
+  /** ek veri alanları */
+  fields: string[] | undefined;
+  onFields(list: string[]): void;
+  /** çizgi tiplerinin genel ölçeği */
+  linetypeScale: number;
   visible: readonly boolean[];
   modes: Modes;
   onModes(m: Partial<Modes>): void;
@@ -165,16 +171,13 @@ const GUIDES = "YARDIMCI";
 /** Çit tutamağının yakınlığı, piksel. */
 const GRIP = 8;
 const [DRAFT, SNAP] = ["#ff7ad9", "#ffe14d"];
-/** Köşe tablosunda gösterilen en çok satır. */
+/** Kotu yüzeyden sorulan en çok köşe. */
 const ROWS = 200;
 /** Listele komutunun yazdığı en çok köşe. */
 const LISTED = 10;
 /** Boyu yazılan en çok kenar; yazının sığdığı en kısa kenar, piksel. */
 const EDGES = 200;
 const EDGE_GAP = 70;
-/** ACI: katmanınki, kırmızı … beyaz */
-const COLORS = [256, 1, 2, 3, 4, 5, 6, 7];
-
 
 /** Türü katmanından anlaşılan alanların adı. */
 const word = (layer: string | null) => (/parsel|parcel/i.test(layer ?? "") ? t("wordParcel") : /yap[ıi]|b[iİ]na|building/i.test(layer ?? "") ? t("wordBuilding") : "");
@@ -230,7 +233,7 @@ function insideOf(p: P2[]): P2 {
 /** Nokta alınınca çözülenler. */
 const LOOSENED = { track: null, acquired: [] as Acquired[], lock: FREE, tentative: null, snaps: [] as Snap[], snapKey: "", snapAt: 0 };
 
-export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, onBoundary, onSplitArea, onSelected, onStakeout, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
+export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, onLayer, onTool, onLog, bar, measure: measured, commandInput: input, surface, summary, onBoundary, onSplitArea, onSelected, onStakeout, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -245,6 +248,10 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
   const [boxHost, setBoxHost] = useState<HTMLElement | null>(null);
   const boxes = useRef<BoxHandle>(null);
   const [keep, setKeep] = useState(true);
+  /** imlecin altındaki köşe; tablodaki satırı */
+  const [near, setNear] = useState<number | null>(null);
+  /** alan hedefi: taşınacak kenar */
+  const [edge, setEdge] = useState<EdgeGoal | null>(null);
   const [form, setForm] = useState<Form>(FORM);
   /** eşlenecek özellikler */
   const [what, setWhat] = useState<readonly Trait[]>(TRAITS);
@@ -268,6 +275,9 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
     asking: "",
     trial: null as Trial | null,
     trying: false,
+    /** tabloda üzerinde durulan köşe */
+    mark: null as number | null,
+    edge: null as EdgeGoal | null,
     shown: "",
     /** basılı tuşlar */
     shift: false,
@@ -676,7 +686,16 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
       // çizginin kendisini çizici, seçim renginde çizer (`picked`)
       if (c.single?.closed) for (const l of c.outline) line(l, "transparent", { fill: theme("select-fill") });
       c.hot = c.grip < 0 ? gripAt(c.at) : -1;
+      const over = c.single ? c.grips[c.grip >= 0 ? c.grip : c.hot] : undefined;
+      setNear(over?.kind === "vertex" ? over.index : null);
+      const corners = c.single?.vertices ?? [];
+      if (c.edge && corners[c.edge.index]) {
+        const [a, b] = [corners[c.edge.index], corners[(c.edge.index + 1) % corners.length]];
+        line([[a[0], a[1]], [b[0], b[1]]], SNAP, { width: 3 });
+      }
       if (c.tool === "select") c.grips.slice(0, GRIPS).forEach((g, i) => s.marks.push({ at: [g.p[0], g.p[1]], color: i === c.grip ? DRAFT : g.locked ? theme("faint") : g.kind === "vertex" ? SELECTED : theme("select-light"), square: true, hot: i === c.hot }));
+      // tutamacın üstünde
+      if (c.mark !== null && corners[c.mark]) s.marks.push({ at: [corners[c.mark][0], corners[c.mark][1]], color: SNAP, square: true, hot: true });
       if (c.tool === "select" && c.single && c.single.vertices.length > 1) labels(s);
       const v = c.points;
       // yarı saydam: imlece bağlı, henüz kesin olmayan kısım
@@ -807,6 +826,10 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
     const end = (r: Change) => ({ r, done: true });
     const layer = c.layer;
     if (c.confirm) return null;
+    if (c.edge && c.ids.length === 1 && c.tool === "select" && c.grip < 0) {
+      const area = parseNumber(c.edge.area);
+      return area && area > 0 ? end({ cmd: "edgeArea", id: c.ids[0], index: c.edge.index, area }) : null;
+    }
     if (c.grip >= 0) {
       const g = c.grips[c.grip];
       if (!g || !p) return null;
@@ -1052,7 +1075,8 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
   const reset = () => {
     canvas.current?.hover(null);
     clearTimeout(c.dwell.timer);
-    Object.assign(c, { points: [], first: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false, ...LOOSENED, axis: null, under: [], ties: 0, lockedLayer: "", corner: null, preview: null, fenceGrip: -1, parts: null, confirm: null, cut: null, area2: null, gaps: [], placing: false, series: null, gripWay: "stretch", trial: null, asking: "" });
+    Object.assign(c, { points: [], first: null, grip: -1, ready: c.ids.length > 0, snap: null, hoverId: null, box: null, once: null, curved: false, ...LOOSENED, axis: null, under: [], ties: 0, lockedLayer: "", corner: null, preview: null, fenceGrip: -1, parts: null, confirm: null, cut: null, area2: null, gaps: [], placing: false, series: null, gripWay: "stretch", trial: null, asking: "", edge: null });
+    setEdge(null);
     showTrial(null);
     c.dwell = { key: "", timer: 0 };
     setStack(null);
@@ -1097,6 +1121,8 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
       if (c.ids.length) c.previous = c.ids;
     }
     c.ids = next;
+    if (c.edge || c.mark !== null) [c.edge, c.mark] = [null, null];
+    setEdge(null);
     setIds(next);
     setProps({});
     const [outline, info, grips] = next.length ? await Promise.all([editOutline(next), editInfo(next), editGrips(next, settings().gripLimit)]).catch(() => [[], null, []] as const) : [[], null, []];
@@ -1118,6 +1144,19 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
       report(info);
     }
     paint();
+  };
+  const aimEdge = (e: EdgeGoal | null) => {
+    c.edge = e;
+    setEdge(e);
+    setNote("");
+    paint();
+  };
+  /** Hedef alan: seçilen kenar kendine paralel taşınır. */
+  const reachArea = async () => {
+    const r = pendingAt(null)?.r;
+    if (r?.cmd !== "edgeArea") return;
+    const s = await act(r, "select");
+    if (s) onLog(t("areaReached", formatNumber(s.report?.area ?? r.area, 4)), "result");
   };
   /** İstekler sırayla gider; hata panelde yazılır. */
   const act = async (request: Change, after: "select" | "clear" | "keep" = "clear"): Promise<EditState | null> => {
@@ -1612,6 +1651,17 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
     if (!c.open || c.confirm) return;
     const at: P2 = [p.x, p.y];
     [c.at, c.shift, c.ctrl] = [at, keys.shift, keys.ctrl];
+    if (c.edge && c.single) {
+      // alan hedefinin kenarı çizimden seçilir
+      const v = c.single.vertices;
+      const to = v.map((a, i) => {
+        const b = v[(i + 1) % v.length];
+        const [dx, dy] = [b[0] - a[0], b[1] - a[1]];
+        const k = Math.max(0, Math.min(1, ((at[0] - a[0]) * dx + (at[1] - a[1]) * dy) / (dx * dx + dy * dy || 1)));
+        return Math.hypot(a[0] + k * dx - at[0], a[1] + k * dy - at[1]);
+      });
+      return aimEdge({ ...c.edge, index: to.indexOf(Math.min(...to)) });
+    }
     if (selecting()) return pick(at, keys, turn);
     if (picks()) return object(at);
     // tuş, tıklama işlenirken bırakılabilir
@@ -2089,7 +2139,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
   );
   const chips = [...(WAYS[tool] ?? []).map((k) => ({ k, on: wayOf(tool) === k })), ...(SWITCHES[tool] ?? []).filter((k) => k !== "copy").map((k) => ({ k, on: c.on.has(`${tool}.${k}`) }))];
   const effects = trial ? effectsOf(trial) : [];
-  const setProp = (change: Omit<Extract<Change, { cmd: "props" }>, "cmd" | "ids">) => void act({ cmd: "props", ids, ...change }, "select");
+  const setProp = (change: Omit<Extract<Change, { cmd: "props" }>, "cmd" | "ids">) => then(() => act({ cmd: "props", ids: c.ids, ...change }, "select"));
   const s = info?.single;
   const apply1 = () => {
     const [height, z] = [props.height, props.z].map((v) => (v === undefined ? undefined : parseNumber(v) ?? undefined));
@@ -2099,13 +2149,12 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
   const label = (areas: boolean) => {
     const [height, digits] = [parseNumber(form.height), parseNumber(form.digits)];
     if (!height || !(height > 0) || digits === null || !(digits >= 0 && digits <= 6)) return setNote(t("edit_invalid"));
-    void act({ cmd: "label", ids: c.ids, area: areas, height, digits: Math.round(digits), layer, linked: true }, "keep");
+    void act({ cmd: "label", ids: c.ids, area: areas, height, digits: Math.round(digits), layer, linked: true, ...(areas && form.labelForm.trim() ? { form: form.labelForm.trim() } : {}) }, "keep");
   };
 
   const closed = !!s?.closed;
   const title = !info?.count ? "" : s ? titleOf(s, info.layer) : t("selectedMany", formatCount(info.count));
   const kind = s ? (closed && /Polyline$/.test(s.kind) ? t("kindClosed") : t(`kind_${s.kind}` as MessageKey)) : "";
-  const known = heights.z.filter((z) => z !== null);
   /** Bağlam çubuğu: seçilenin adı ve türünün işleri. */
   const selectionBar = (
     <div className="quick" role="toolbar" aria-label={t("editSelection")}>
@@ -2207,51 +2256,9 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
       {note && <p className="warn" role="status">{note}</p>}
       {!info?.count ? tool === "select" && summary : (
         <>
-          <h2 className="sec">{t("properties")} · {title}</h2>
-          <dl className="kv">
-            {s ? <><dt>{t("propKind")}</dt><dd>{kind}</dd></> : Object.entries(info.kinds).map(([k, n]) => [<dt key={k}><button className="narrow" data-command={`narrow:${k}`} title={t("narrowTo", t(`kind_${k}` as MessageKey))} onClick={() => void editNarrow(ids, k).then((l) => select(l), () => {})}>{t(`kind_${k}` as MessageKey)}</button></dt>, <dd key={`${k}=`} className="mono">{formatCount(n)}</dd>])}
-            <dt>{t("editLayerOf")}</dt>
-            <dd className="mono">
-              <select aria-label={t("editLayerOf")} value={info.layer ?? ""} onChange={(e) => setProp({ layer: e.target.value })}>
-                {info.layer === null && <option value="">{t("editMixed")}</option>}
-                {layers.map((l) => <option key={l.name}>{l.name}</option>)}
-              </select>
-            </dd>
-            <dt>{t("propColor")}</dt>
-            <dd>
-              <select aria-label={t("editColor")} value={info.color ?? ""} onChange={(e) => setProp({ color: Number(e.target.value) })}>
-                {info.color === null && <option value="">{t("editMixed")}</option>}
-                {info.color !== null && !COLORS.includes(info.color) && <option value={info.color}>{info.color}</option>}
-                {COLORS.map((k) => <option key={k} value={k}>{k === 256 ? t("propByLayer") : t(`color_${k}` as MessageKey)}</option>)}
-              </select>
-            </dd>
-            {s?.name && <><dt>{t("editName")}</dt><dd className="mono">{s.name}</dd></>}
-            {s?.code && <><dt>{t("editCode")}</dt><dd className="mono">{s.code}</dd></>}
-          </dl>
-          {(info.length !== null || !!s) && <h2 className="sec">{t("propGeometry")}</h2>}
-          <dl className="kv numbers">
-            {info.area !== null && <><dt>{t("editArea")}</dt><dd>{formatNumber(info.area, 2)} m²</dd></>}
-            {info.length !== null && <><dt>{t(closed ? "propPerimeter" : "editLength")}</dt><dd>{formatNumber(info.length, closed ? 2 : 3)} m</dd></>}
-            {info.locked > 0 && <><dt>{t("propLocked")}</dt><dd>{formatCount(info.locked)}</dd></>}
-            {s?.radius != null && <><dt>{t("editRadiusOf")}</dt><dd>{formatNumber(s.radius, 3)} m</dd></>}
-            {s && s.vertices.length > 1 && <><dt>{t("propCount")}</dt><dd>{formatCount(s.vertices.length)}</dd></>}
-            {s && known.length > 1 && s.vertices.length <= ROWS && <><dt>{t("propHeights")}</dt><dd>{formatNumber(Math.min(...known), 2)} – {formatNumber(Math.max(...known), 2)} m</dd></>}
-          </dl>
-          {!!s?.vertices.length && (
-            <>
-              <h2 className="sec">{t(s.vertices.length > 1 ? "propVertices" : "propPlace")}</h2>
-              <table className="vertices">
-                <thead><tr><th>{t("propNo")}</th><th>{t("propEast")}</th><th>{t("propNorth")}</th><th>Z</th></tr></thead>
-                <tbody>
-                  {s.vertices.slice(0, ROWS).map((v, i) => (
-                    <tr key={i}><td>{i + 1}</td><td>{formatNumber(v[0], 2)}</td><td>{formatNumber(v[1], 2)}</td><td>{heights.z[i] == null ? "–" : formatNumber(heights.z[i]!, 2)}</td></tr>
-                  ))}
-                </tbody>
-              </table>
-              {s.vertices.length > ROWS && <p className="hint">{t("propMore", formatCount(s.vertices.length - ROWS))}</p>}
-              <p className="hint">{heights.own ? t("propFromObject") : surface ? t("propFromSurface", surface) : t("propNoHeights")}</p>
-            </>
-          )}
+          <Properties key={ids.length === 1 ? ids[0] : "many"} info={info} title={title} kind={kind} layers={layers} fields={fields ?? []} heights={heights} surface={surface} near={near} edge={edge} scale={linetypeScale}
+            onNarrow={(k) => void editNarrow(ids, k).then((l) => select(l), () => {})} onProp={setProp} onVertex={(index, to) => void act({ cmd: "vertex", id: ids[0], index, to }, "select")} onFields={onFields} onScale={(value) => void act({ cmd: "linetypeScale", value }, "keep")}
+            onMark={(i) => ((c.mark = i), paint())} onShow={(at) => canvas.current?.reveal(at, true)} onEdge={aimEdge} onReach={reachArea} />
           <details>
             <summary>{t("propEdit")}</summary>
             <form onSubmit={(e) => (e.preventDefault(), apply1())}>
@@ -2260,8 +2267,8 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
               )}
               {s?.linked && <div className="tools"><button type="button" onClick={() => setProp({ text: s.text ?? "", unlink: true })}>{t("unlink")}</button></div>}
               <div className="pair">
-                {s?.height != null && (
-                  <label className="field">{t("editHeight")}<input value={props.height ?? formatExact(s.height)} onChange={(e) => setProps({ ...props, height: e.target.value })} /></label>
+                {(info.height !== null || "Text" in info.kinds || "MText" in info.kinds) && (
+                  <label className="field">{t("editHeight")}<input placeholder={t("editMixed")} value={props.height ?? (info.height === null ? "" : formatExact(info.height))} onChange={(e) => setProps({ ...props, height: e.target.value })} /></label>
                 )}
                 {s?.width != null && (
                   <label className="field">{t("editWidth")}<input name="width" defaultValue={formatExact(s.width)} key={`${ids[0]}`} onBlur={(e) => {
@@ -2271,7 +2278,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
                 )}
                 <label className="field">
                   {t("editSetZ")}
-                  <input value={props.z ?? (s?.vertices.length === 1 ? formatExact(s.vertices[0][2]) : "")} onChange={(e) => setProps({ ...props, z: e.target.value })} />
+                  <input placeholder={info.level === null ? t("editMixed") : undefined} value={props.z ?? (info.level === null ? "" : formatExact(info.level))} onChange={(e) => setProps({ ...props, z: e.target.value })} />
                 </label>
               </div>
               <div className="tools"><button type="submit" disabled={!Object.keys(props).length}>{t("editApply")}</button></div>
@@ -2282,6 +2289,7 @@ export function EditPanel({ ref, open, canvas, layers, visible, modes, layer, on
                   {field("height", t("editHeight"), positive)}
                   {field("digits", t("editDigits"))}
                 </div>
+                {info.area !== null && <label className="field" title={t("labelFormHint")}>{t("labelForm")}<input value={form.labelForm} placeholder={s?.form ?? "{malik} · {alan} m²"} onChange={(e) => setForm({ ...form, labelForm: e.target.value })} /></label>}
                 <div className="tools">
                   <button data-command="editLabelLengths" onClick={() => label(false)}>{t("editLabelLengths")}</button>
                   <button data-command="quickArea" disabled={info.area === null} onClick={() => label(true)}>{t("editLabelArea")}</button>

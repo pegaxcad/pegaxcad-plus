@@ -1,4 +1,4 @@
-/** Komutların pencereleri: kısayollar, işlem geçmişi, sorguyla seçme, dizi, katman birleştirme. */
+/** Komutların pencereleri: kısayollar, işlem geçmişi, temizlik. */
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCount, formatNumber, parseNumber, t, type MessageKey } from "../i18n";
 import { editAudit, editHistory, FLAWS, type Flaw, errorText, type History, type StepDone } from "./api";
@@ -126,12 +126,12 @@ export function ShortcutsDialog({ commands, onClose }: { commands: readonly Comm
 
 const TITLES: Record<string, MessageKey> = {
   add: "menuDraw", delete: "editDelete", move: "editMove", copy: "editCopy", rotate: "editRotate", scale: "editScale", mirror: "editMirror", offset: "editOffset", trim: "editTrim", extend: "editExtend", fillet: "editFillet", chamfer: "editChamfer", stretch: "editStretch", align: "editAlign", hatch: "editHatch", cloud: "editCloud", pline: "editPline", match: "editMatch", lock: "editLock", unlock: "editUnlock", clean: "cleanDrawing",
-  explode: "editExplode", join: "editJoin", split: "editSplit", vertex: "historyVertex", props: "properties", label: "editLabels", array: "editArray", paste: "editPaste", arrange: "groupOrder", layer: "layers", group: "groups",
+  explode: "editExplode", join: "editJoin", split: "editSplit", vertex: "historyVertex", props: "properties", label: "editLabels", array: "editArray", paste: "editPaste", arrange: "groupOrder", layer: "layers", group: "groups", edgeArea: "edgeArea", linetypeScale: "linetypeScale", standard: "standard",
 };
 /** "Ofset: 3 nesne, 2.50 m" */
 export function doneText({ cmd, count, value, name }: StepDone): string {
-  const unit = value === null ? "" : cmd === "rotate" ? `${formatNumber(value, 4)}°` : cmd === "scale" ? `×${formatNumber(value, 4)}` : `${formatNumber(value, 2)} m`;
-  const title = name ? t("macroNamed", name) : t(TITLES[cmd] ?? "historyModule");
+  const unit = value === null ? "" : cmd === "rotate" ? `${formatNumber(value, 4)}°` : cmd === "scale" || cmd === "linetypeScale" ? `×${formatNumber(value, 4)}` : cmd === "edgeArea" ? `${formatNumber(value, 2)} m²` : `${formatNumber(value, 2)} m`;
+  const title = name && cmd === "macro" ? t("macroNamed", name) : t(TITLES[cmd] ?? "historyModule");
   return count ? `${title}: ${[t("historyObjects", formatCount(count)), unit].filter(Boolean).join(", ")}` : title;
 }
 /** Bütün adımlar; tıklanan adımın sonrasına dönülür. */
@@ -191,24 +191,6 @@ export function CleanDialog({ ids, visible, onClean, onClose }: { ids: number[];
         {found && !FLAWS.some((k) => found[k]) && <p className="hint" role="status">{t("cleanNothing")}</p>}
         {error && <p className="warn">{error}</p>}
         <div className="acts"><button type="button" onClick={onClose}>{t("dialogCancel")}</button><button className="primary" disabled={!chosen.length}>{t("cleanFix")}</button></div>
-      </form>
-    </Dialog>
-  );
-}
-
-export function MergeDialog({ name, layers, onMerge, onClose }: { name: string; layers: readonly { name: string }[]; onMerge(to: string): void; onClose(): void }) {
-  const others = layers.filter((l) => l.name !== name);
-  const [to, setTo] = useState(others[0]?.name ?? "");
-  return (
-    <Dialog title={t("layerMergeTitle", name)} onClose={onClose}>
-      <form onSubmit={(e) => {
-        e.preventDefault();
-        onClose();
-        if (to) onMerge(to);
-      }}>
-        <p className="hint">{t("layerMergeText", name)}</p>
-        <label className="field">{t("layerMergeTo")}<select value={to} onChange={(e) => setTo(e.target.value)}>{others.map((l) => <option key={l.name}>{l.name}</option>)}</select></label>
-        <div className="acts"><button type="button" onClick={onClose}>{t("dialogCancel")}</button><button className="primary" disabled={!to}>{t("editJoin")}</button></div>
       </form>
     </Dialog>
   );

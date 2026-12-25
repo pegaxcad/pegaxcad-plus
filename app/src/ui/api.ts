@@ -27,7 +27,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[] };
 /** `live`: canlı küme, çizim değiştikçe yenilenir */
 export interface SavedQuery { name: string; text: string; live: boolean }
 export interface SavedFence { name: string; fence: FenceShape; mode: FenceMode }
@@ -352,6 +352,8 @@ export interface PlotSettings {
   project: string; title: string; owner: string; drawn: string; checked: string; approved: string; date: string;
   /** en kesit şablonu, bütünüyle */
   template?: Template | null;
+  /** paftada kapalı katmanlar; yoksa penceredeki görünürlük geçerlidir */
+  hidden?: string[] | null;
 }
 /** `pegax_plot::template` */
 export interface TemplateBand {
@@ -641,7 +643,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many"];
+const CODES = ["in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {
@@ -713,8 +715,14 @@ export type Change =
   | { cmd: "split" | "insertVertex"; id: number; x: number; y: number }
   | { cmd: "fillet"; a: number; pa: P2; b: number; pb: P2; r: number; chamfer?: P2; index?: number }
   | { cmd: "vertex"; id: number; index: number; to: [number, number, number] | null; shared?: boolean }
-  | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string; /** bağlı etiketin bağını koparır */ unlink?: boolean }
-  | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string; /** nesne değişince yenilenir */ linked?: boolean }
+  | { cmd: "props"; ids: number[]; layer?: string; color?: number; height?: number; z?: number; text?: string; /** `ByLayer`, `ByBlock` ya da adı */ linetype?: string; linetypeScale?: number; /** 1/100 mm; −1 katmandan, −2 bloktan, −3 varsayılan */ lineweight?: number; /** yüzde; −1 katmandan, −2 bloktan */ transparency?: number; /** ek veri; boş değer siler */ data?: [string, string][]; /** bağlı etiketin bağını koparır */ unlink?: boolean }
+  | { cmd: "edgeArea"; id: number; /** kenarın ilk köşesi */ index: number; area: number }
+  | { cmd: "layers"; list: [string, LayerStyle][] }
+  | { cmd: "renameLayers"; list: [string, string][] }
+  | { cmd: "mergeLayers"; names: string[]; to: string }
+  | { cmd: "deleteLayers"; names: string[] }
+  | { cmd: "linetypeScale"; value: number }
+  | { cmd: "label"; ids: number[]; area: boolean; height: number; digits: number; layer: string; /** nesne değişince yenilenir */ linked?: boolean; /** alan etiketinin kalıbı: `{malik} · {alan} m²` */ form?: string }
   | { cmd: "array"; ids: number[]; rows: number; columns: number; d: P2 }
   | { cmd: "bend"; id: number; index: number; arc: boolean }
   | { cmd: "paste"; at: P2 }
@@ -728,7 +736,20 @@ export type Change =
   | { cmd: "arrangeAll"; what: "hatches" | "texts"; front: boolean }
   | { cmd: "veil"; ids: number[]; only: boolean }
   | { cmd: "unveil" }
-  | { cmd: "layer"; name: string; color?: number; lineweight?: number; linetype?: string; locked?: boolean };
+  | ({ cmd: "layer"; name: string } & LayerStyle);
+/** `pegax_edit::LayerStyle`: yazılmayan özellik değişmez. */
+export interface LayerStyle { color?: number; lineweight?: number; linetype?: string; locked?: boolean; frozen?: boolean; plot?: boolean; transparency?: number; description?: string }
+/** Katmanın bugünkü hali. `gone`: silindi, satırı yer tutar (numaralar değişmesin). */
+export interface LayerRow { name: string; color: number; visible: boolean; count: number; locked: boolean; lineweight: number; linetype: string; frozen: boolean; plot: boolean; transparency: number; description?: string; gone?: boolean }
+export interface LayerSetup { name: string; layers: [string, boolean, LayerStyle][] }
+export const LAYER_STATES = ["used", "empty", "hidden", "frozen", "locked", "noPlot", "current", "odd"] as const;
+export type LayerMark = (typeof LAYER_STATES)[number];
+export interface LayerFilter { name: string; text: string; states: LayerMark[]; linetype: string; color: string }
+export interface LayerGroup { name: string; layers: string[] }
+/** `pegax_project::Standard` */
+export interface LayerRule { name: string; aliases?: string[]; color?: number; linetype?: string; lineweight?: number; description?: string; kinds?: string[] }
+export interface Standard { name: string; description: string; byLayer: boolean; layers: LayerRule[] }
+export interface StandardReport { layers: { name: string; unknown: boolean; to: string | null; props: ("color" | "linetype" | "lineweight")[] }[]; own: number; kind: number; ids: number[] }
 /** Geçmişteki adımın özeti (`pegax_edit::Done`). */
 export interface StepDone { cmd: string; count: number; value: number | null; name: string | null }
 /** `at`: uygulanmış adım sayısı; `first`: ilk adımdan önceki halin numarası */
@@ -742,7 +763,9 @@ export interface EditState {
   /** geçici olarak gizlenen nesne var */
   veiled: boolean;
   hidden: Hidden;
-  layers: { name: string; color: number; visible: boolean; count: number; locked: boolean; lineweight: number; linetype: string }[];
+  layers: LayerRow[];
+  /** çizgi tiplerinin genel ölçeği */
+  linetypeScale: number;
   added: number[];
   skipped: number;
   /** kaynağını yitirip düz yazı olan etiketler */
@@ -753,7 +776,7 @@ export interface EditState {
   sets: LiveSet[];
   groups: number;
   /** hizalamanın bulduğu dönüşüm */
-  report?: Fitted;
+  report?: Fitted & { /** birleştirme ve silmede: değişmeyen nesne, silinemeyen katman */ skipped?: number; kept?: number; /** ters alanda bulunan alan */ area?: number };
 }
 export interface Fitted { scale: number; /** derece */ rotation: number; residuals: P2[]; m0: number | null }
 /** Denenen değişikliğin sonucu; çizim değişmez (`pegax_edit::Trial`). */
@@ -771,7 +794,7 @@ export interface Trial {
   report: { report?: Fitted; gaps?: [P2, P2][] } | null;
 }
 export interface LiveSet { name: string; count: number }
-export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, additions: null as Drawing | null, hidden: NOTHING, linked: 0, sets: [] as LiveSet[], groups: 0 };
+export const NO_EDIT = { revision: 0, canUndo: false, canRedo: false, veiled: false, linetypeScale: 1, additions: null as Drawing | null, hidden: NOTHING, linked: 0, sets: [] as LiveSet[], groups: 0 };
 /** Rust'un aradığı yakalama türleri (`pegax_edit::SnapKind`), sonra arayüzün izlemeyle bulduğu ikisi. */
 export const CORE_SNAPS = ["end", "intersection", "node", "insertion", "corner", "station", "center", "centroid", "mid", "quadrant", "perpendicular", "tangent", "apparent", "nearest", "surface"] as const;
 export const SNAP_KINDS = [...CORE_SNAPS, "extension", "parallel"] as const;
@@ -783,11 +806,24 @@ export interface Info {
   kinds: Record<string, number>;
   layer: string | null;
   color: number | null;
+  /** null: nesneler ayrı değer taşır; özel değerler `props` isteğindeki gibi */
+  linetype: string | null;
+  linetypeScale: number | null;
+  lineweight: number | null;
+  transparency: number | null;
+  vertices: number;
+  /** en düşük ve en yüksek kot */
+  levels: P2 | null;
+  level: number | null;
+  height: number | null;
+  /** baştan sona, % */
+  slope: number | null;
+  data: [string, string | null][];
   length: number | null;
   area: number | null;
   /** kendisi kilitli olanlar */
   locked: number;
-  single: { fill: FillStyle | null; /** sınırına bağlı tarama */ bound: boolean; cloud: P2[] | null; /** içinde olduğu dizi */ series: ArraySpec | null; width: number | null; widths: number[] | null;  kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
+  single: { fill: FillStyle | null; /** sınırına bağlı tarama */ bound: boolean; cloud: P2[] | null; /** içinde olduğu dizi */ series: ArraySpec | null; width: number | null; widths: number[] | null;  kind: string; vertices: [number, number, number][]; closed: boolean; text: string | null; height: number | null; radius: number | null; name: string | null; code: string | null; /** yay parçası var */ curved: boolean; /** başka nesneden türetilen yazı */ linked: boolean; /** o yazının kalıbı */ form?: string | null; /** kapalı alanın içindeki yazı */ title: string | null; title_at: P2 | null; /** o yazının kimliği */ title_id: number | null; /** bloğun öznitelikleri: kimlik, etiket, değer */ attributes?: [number, string, string][] } | null;
 }
 const edit = <T>(request: object) => invoke<T>("edit", { request });
 /** `pegax_project::layers` */
@@ -797,7 +833,21 @@ export interface LayerLevels {
   prefix: string; prefixes: [string, number][]; texts: number; layers: string[]; repeated: number; total: number;
   items: (LayerRing & { z: number })[]; conflicts: LayerRing[]; missing: LayerRing[];
 }
-export const layerJob = <T>(job: { do: "names" } | { do: "summary"; layer: string } | { do: "levels"; layer: string; prefix: string | null } | { do: "setLevels"; layer: string; prefix: string }) => task<T>("layers", { job });
+export const layerJob = <T>(job: { do: "names"; dwg?: boolean } | { do: "check"; standard: Standard } | { do: "conform"; standard: Standard; only?: string[] } | { do: "extract"; name: string } | { do: "library"; job: StandardJob } | { do: "summary"; layer: string } | { do: "levels"; layer: string; prefix: string | null } | { do: "setLevels"; layer: string; prefix: string }) => task<T>("layers", { job });
+export type StandardJob =
+  | { do: "list"; folder: string }
+  | { do: "store"; folder: string; group: TemplateGroup; standard: Standard; was: [TemplateGroup, string] | null }
+  | { do: "remove"; folder: string; group: TemplateGroup; name: string }
+  | { do: "write"; path: string; standard: Standard }
+  | { do: "read"; path: string };
+export const standardJob = async <T>(job: StandardJob) => layerJob<T>({ do: "library", job });
+const standardFiles = () => [{ name: t("stdFiles"), extensions: ["pegaxkatman"] }];
+export const pickStandard = () => open({ title: t("stdRead"), multiple: false, filters: standardFiles() });
+export const pickStandardPath = (name: string) => save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.pegaxkatman`, filters: standardFiles() });
+export const standardFolder = async () => join(await appLocalDataDir(), "standartlar");
+/** Kaydederken değişecek katman adları gösterilir; doğru: kaydedilsin. */
+export const confirmNames = (list: readonly [string, string][], ncz: boolean) =>
+  confirm(`${t(ncz ? "layersNcz" : "layersDwg")}\n${list.slice(0, 12).map(([a, b]) => `${a} → ${b}`).join("\n")}${list.length > 12 ? `\n${t("layersMore", formatCount(list.length - 12))}` : ""}`, { title: t("layers"), kind: "warning", okLabel: t("dialogSave"), cancelLabel: t("dialogCancel") });
 export const layerLinetypes = () => edit<string[]>({ cmd: "linetypes" });
 export const layersOf = (ids: number[]) => edit<number[]>({ cmd: "layersOf", ids });
 export const change = (c: Change) => edit<EditState>(c);

@@ -64,7 +64,7 @@ export const FORM = {
   z: "0", name: "1", code: "", text: "", height: "2", angle: "0", distance: "5", radius: "5", digits: "2", sides: "6",
   width: "0", width2: "0", size: "2", corner: "1", bevel1: "1", bevel2: "1", tol: "0.001",
   rows: "2", columns: "3", dx: "10", dy: "10", count: "6", times: "1", sweep: "360", spacing: "",
-  pattern: "SOLID", patternScale: "1", patternAngle: "0", transparency: "0", originX: "0", originY: "0",
+  pattern: "SOLID", patternScale: "1", patternAngle: "0", transparency: "0", originX: "0", originY: "0", labelForm: "",
 };
 export type Form = typeof FORM;
 

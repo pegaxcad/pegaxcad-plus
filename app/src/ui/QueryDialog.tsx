@@ -23,16 +23,20 @@ const WORDS = { contains: ["içerir", "contains"], starts: ["ile başlar", "star
 interface Rule { join: "and" | "or"; field: number; sign: string; value: string }
 const lang = () => (locale === "tr" ? 0 : 1);
 const quoted = (s: string) => (/^[\p{L}\d_./-]+$/u.test(s) ? s : `"${s.replaceAll('"', "")}"`);
+/** Alanlar ve çizimin ek verisi. */
+const fieldsOf = (data: readonly string[]) => [...FIELDS, ...data.map((n) => (/^[\p{L}\d_]+$/u.test(n) ? [`veri.${n}`, `data.${n}`, "text"] : [`[${n}]`, `[${n}]`, "text"]) as [string, string, "text"])];
 /** Kuralların yazılı hali. */
-const written = (rules: readonly Rule[]) =>
+const written = (rules: readonly Rule[], fields: ReturnType<typeof fieldsOf>) =>
   rules.filter((r) => r.value.trim()).map((r, i) => {
     const l = lang();
     const sign = r.sign in WORDS ? WORDS[r.sign as keyof typeof WORDS][l] : r.sign;
-    return `${i ? `${r.join === "and" ? ["ve", "and"][l] : ["veya", "or"][l]} ` : ""}${FIELDS[r.field][l]} ${sign} ${FIELDS[r.field][2] === "number" ? r.value.trim() : quoted(r.value.trim())}`;
+    return `${i ? `${r.join === "and" ? ["ve", "and"][l] : ["veya", "or"][l]} ` : ""}${fields[r.field][l]} ${sign} ${fields[r.field][2] === "number" ? r.value.trim() : quoted(r.value.trim())}`;
   }).join(" ");
 
 interface Props {
   start: string;
+  /** ek veri alanları */
+  fields: string[] | undefined;
   layers: readonly { name: string }[];
   visible: readonly boolean[];
   selection: number[];
@@ -43,7 +47,8 @@ interface Props {
   onClose(): void;
 }
 /** Yazılı sorgu: yazdıkça sınanır, yanlışın yeri altı çizili gösterilir; kural satırları sorguyu yazar. */
-export function QueryDialog({ start, layers, visible, selection, fence, saved, onSaved, onSelect, onClose }: Props) {
+export function QueryDialog({ start, fields: data = [], layers, visible, selection, fence, saved, onSaved, onSelect, onClose }: Props) {
+  const fields = fieldsOf(data);
   const [text, setText] = useState(start);
   const [state, setState] = useState<{ text: string; count: number; error: QueryError | null } | null>(null);
   const [rules, setRules] = useState<Rule[]>([]);
@@ -62,7 +67,7 @@ export function QueryDialog({ start, layers, visible, selection, fence, saved, o
   }, [text]);
   const write = (next: Rule[]) => {
     setRules(next);
-    setText(written(next));
+    setText(written(next, fields));
   };
   const error = state?.text === text ? state.error : null;
   const good = state?.text === text && !error;
@@ -89,12 +94,12 @@ export function QueryDialog({ start, layers, visible, selection, fence, saved, o
         </p>
         <h2 className="sec">{t("queryRules")}</h2>
         {rules.map((r, i) => {
-          const [, , type] = FIELDS[r.field];
+          const [, , type] = fields[r.field];
           const set = (change: Partial<Rule>) => write(rules.with(i, { ...r, ...change }));
           return (
             <div key={i} className="rule">
               {i ? <select aria-label={t("queryJoin")} value={r.join} onChange={(e) => set({ join: e.target.value as Rule["join"] })}><option value="and">{t("queryAnd")}</option><option value="or">{t("queryOr")}</option></select> : <span />}
-              <select aria-label={t("queryField")} value={r.field} onChange={(e) => set({ field: Number(e.target.value), sign: "=", value: "" })}>{FIELDS.map((f, k) => <option key={k} value={k}>{f[lang()]}</option>)}</select>
+              <select aria-label={t("queryField")} value={r.field} onChange={(e) => set({ field: Number(e.target.value), sign: "=", value: "" })}>{fields.map((f, k) => <option key={k} value={k}>{f[lang()]}</option>)}</select>
               <select aria-label={t("querySign")} value={r.sign} onChange={(e) => set({ sign: e.target.value })}>{SIGNS[type === "number" ? "number" : "text"].map((k) => <option key={k} value={k}>{k in WORDS ? WORDS[k as keyof typeof WORDS][lang()] : k}</option>)}</select>
               {type === "kind" ? <select aria-label={t("queryValue")} value={r.value} onChange={(e) => set({ value: e.target.value })}><option value="" />{KIND_WORDS.map((k) => <option key={k[0]} value={k[lang()]}>{k[lang()]}</option>)}</select>
                 : <input aria-label={t("queryValue")} value={r.value} list={type === "layer" ? "sorgu-katman" : undefined} autoComplete="off" onChange={(e) => set({ value: e.target.value })} />}

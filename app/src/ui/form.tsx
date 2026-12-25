@@ -1,5 +1,5 @@
 /** Panellerin ortak alanları. */
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { formatExact, locale, parseNumber, t } from "../i18n";
 import { Icon } from "./icons";
 
@@ -15,6 +15,22 @@ export function PanelHead({ title, onClose, children }: { title: string; onClose
 
 export function Field({ label, title, children }: { label: string; title?: string; children: ReactNode }) {
   return <label className="field" title={title}>{label}{children}</label>;
+}
+
+/** Yazılan değer, alandan çıkınca ya da Enter'la uygulanır. `value` null: seçilenler ayrı değer taşır. */
+export function Cell({ label, value, suffix = "", disabled, ok = () => true, onChange }: { label: string; value: string | null; suffix?: string; disabled?: boolean; ok?(v: string): boolean; onChange(v: string): void }) {
+  const [text, setText] = useState<string | null>(null);
+  const dropped = useRef(false);
+  const plain = (s: string) => s.replace(suffix, "").trim();
+  const bad = text !== null && !(value === null && !text) && !ok(plain(text));
+  return <input className="cell" aria-label={label} title={value ?? undefined} placeholder={value === null ? t("editMixed") : undefined} disabled={disabled} aria-invalid={bad} value={text ?? (value === null ? "" : `${value}${suffix}`)} onFocus={() => ((dropped.current = false), setText(value ?? ""))} onChange={(e) => setText(e.target.value)}
+    onBlur={() => (!dropped.current && text !== null && !bad && plain(text) !== (value ?? "") && onChange(plain(text)), setText(null))} onKeyDown={(e) => {
+      if (e.key === "Enter") e.preventDefault(), e.currentTarget.blur();
+      if (e.key !== "Escape") return;
+      e.stopPropagation();
+      dropped.current = true;
+      e.currentTarget.blur();
+    }} />;
 }
 
 export function Text({ label, value, placeholder, onChange }: { label: string; value: string; placeholder?: string; onChange(v: string): void }) {

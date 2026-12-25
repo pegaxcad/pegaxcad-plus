@@ -66,7 +66,8 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     return cmd === "projectSave" ? args.path : r;
   });
   // modüllerin yazdığı dosyalar da geçici klasöre gider
-  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...((q.job?.path || q.job?.folder) && { job: { ...q.job, ...(q.job.path && { path: projectFile(q.job.path) }), ...(q.job.folder && { folder: join(dirname(bin), "sablonlar") }) } }) } }));
+  const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : "sablonlar") }), ...(job.job && { job: place(job.job) }) };
+  await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job && typeof q.job === "object" && { job: place(q.job) }) } }));
   /** Diskteki kurtarma kopyaları. */
   const copies = () => {
     const dir = join(dirname(bin), "kurtarma");
@@ -87,7 +88,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
     ([engine, file, ayarlar]) => {
       localStorage.setItem("cizici", engine);
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
-      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, pxmm: 96 / 25.4, ...ayarlar });
+      localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", pxmm: 96 / 25.4, ...ayarlar });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
