@@ -163,6 +163,8 @@ export interface RoadReport {
   rates: [number, number][];
   pvis: { s: number; z: number; l: number }[];
   issues: { s0: number; s1: number; severity: "info" | "warning" | "error"; rule: string; values: (number | null)[]; reference: string }[];
+  /** çiğnenmeyen ana koşullar (`pegax_calc::check::Passed`) */
+  passed: { rule: string; values: number[] }[];
   cut: number;
   fill: number;
   strip: number;
@@ -247,6 +249,12 @@ export interface Road {
   cross: Section | null;
   /** en kesitin sıyrılmış zemini; sıyırma yoksa null */
   stripped: { d: Float64Array; z: Float64Array } | null;
+  /** `axis` noktalarının istasyonu */
+  stations: Float64Array;
+  /** dever diyagramı: istasyon, sol ve sağ yanın dışarı doğru eğimi (ondalık) */
+  bank: [number, number, number][];
+  /** kübaj satırlarında sol ve sağ platform kenarı, şev ucu; `kind`: 1 kazı, −1 dolgu, 0 açık */
+  slopes: { edge: P2; toe: P2; kind: number }[][];
 }
 /** Yol (`pegax_terrain::road::encode`); yoksa null. */
 export async function terrainRoad(): Promise<Road | null> {
@@ -259,7 +267,7 @@ export async function terrainRoad(): Promise<Road | null> {
   const none = new Float64Array(0);
   const pairs = (a: Float64Array) => Array.from({ length: a.length / 2 }, (_, i): [number, number] => [a[2 * i], a[2 * i + 1]]);
   const [axis, left, right, toeL, toeR] = [next(), next(), next(), next(), next()].map(pairs);
-  const [d, z, reference, table, ground, design, benches, seen, stripped] = [next(), next(), next(), next(), next(), next(), next(), next(), next()];
+  const [d, z, reference, table, ground, design, benches, seen, stripped, stations, bank, slopes] = Array.from({ length: 12 }, next);
   if (!axis.length) return null;
   /** NaN'da bölünen çizgiler */
   const split = (line: [number, number][]) => {
@@ -276,6 +284,12 @@ export async function terrainRoad(): Promise<Road | null> {
   const column = (a: Float64Array, k: number, n = 2) => Float64Array.from({ length: a.length / n }, (_, i) => a[n * i + k]);
   const [s, ahead, back, needAhead, needBack] = [0, 1, 2, 3, 4].map((k) => column(seen, k, 5));
   return {
+    stations,
+    bank: Array.from({ length: bank.length / 3 }, (_, i): [number, number, number] => [bank[3 * i], bank[3 * i + 1], bank[3 * i + 2]]),
+    slopes: Array.from({ length: slopes.length / 10 }, (_, i) => [0, 1].map((k) => {
+      const p = (n: number): P2 => [slopes[10 * i + 4 * k + n], slopes[10 * i + 4 * k + n + 1]];
+      return { edge: p(0), toe: p(2), kind: slopes[10 * i + 8 + k] };
+    })),
     axis, edges: [left, right], toes: [toeL, toeR].flatMap(split), benches: split(pairs(benches)), rows,
     profile: { d, z, reference, breaks: none },
     mass: { d: Float64Array.from(rows, (r) => r[0]), z: Float64Array.from(rows, (r) => r[7]), reference: none, breaks: none },
@@ -511,6 +525,12 @@ export const siteBalance = (settings: GradingSettings) => site<{ by: number }>({
 export const siteSections = (settings: PitSettings, sheet: PlotSettings, words: Record<string, string>, path: string) =>
   site<{ pages: number; sections: number; large: number }>({ do: "sections", settings, sheet, words, path });
 /** `pegax_plot::report::Report` */
+/** `pegax_project::road::Job` */
+const roadJob = <T>(job: object) => task<T>("road", { job });
+export const roadContours = () => roadJob<{ view: [number, number, number, number]; contours: { interval: number; lines: { z: number; points: P2[] }[] } }>({ do: "contours" });
+export const roadBalance = (pvi: number | null) => roadJob<{ by: number; pvis: { s: number; z: number; l: number | null }[] }>({ do: "balance", pvi });
+export const roadStakes = (step: number) => roadJob<{ s: number; name: string; p: P2; z: number; azimuth: number; edges: [number, number, number][] }[]>({ do: "stakes", step });
+export const roadDraw = () => roadJob<{ count: number }>({ do: "draw" });
 export type ReportShape = { points: (readonly [number, number | null])[]; color?: number; fill?: number; width?: number; dashed?: boolean };
 export type ReportBlock =
   | { kind: "heading" | "text"; text: string }

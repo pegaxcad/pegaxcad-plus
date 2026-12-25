@@ -219,7 +219,7 @@ fn raster(r: &Raster) -> Value {
 }
 
 /// Eşyükselti çizgileri: aralık ve (kot, çizgi) listesi. `interval` boşsa kot farkından.
-fn contours(r: &Raster, interval: Option<f64>) -> (f64, Vec<(f64, Vec<P2>)>) {
+pub(crate) fn contours(r: &Raster, interval: Option<f64>) -> (f64, Vec<(f64, Vec<P2>)>) {
     let known = || r.v.iter().copied().filter(|v| !v.is_nan());
     let (lo, hi) = (known().fold(f64::INFINITY, f64::min), known().fold(f64::NEG_INFINITY, f64::max));
     if lo > hi {
@@ -229,15 +229,15 @@ fn contours(r: &Raster, interval: Option<f64>) -> (f64, Vec<(f64, Vec<P2>)>) {
     let levels = ((lo / step).ceil() as i64..=(hi / step).floor() as i64).take(200).map(|k| k as f64 * step);
     (step, levels.flat_map(|z| r.contour(z).into_iter().map(move |l| (z, l))).collect())
 }
-fn lines(c: &(f64, Vec<(f64, Vec<P2>)>)) -> Value {
+pub(crate) fn lines(c: &(f64, Vec<(f64, Vec<P2>)>)) -> Value {
     json!({ "interval": c.0, "lines": c.1.iter().map(|(z, l)| json!({ "z": z, "points": l })).collect::<Vec<_>>() })
 }
-fn view(b: [f64; 4]) -> [f64; 4] {
+pub(crate) fn view(b: [f64; 4]) -> [f64; 4] {
     let by = 0.08 * (b[2] - b[0]).max(b[3] - b[1]);
     [b[0] - by, b[1] - by, b[2] + by, b[3] + by]
 }
 /// Ekranda gösterilen yerin zemini.
-fn around(g: &Tin, b: [f64; 4]) -> Raster {
+pub(crate) fn around(g: &Tin, b: [f64; 4]) -> Raster {
     let cell = ((b[2] - b[0]) * (b[3] - b[1]) / SHOWN).sqrt();
     Raster::new(b, cell).fill(|p| g.z_at(p[0], p[1]))
 }

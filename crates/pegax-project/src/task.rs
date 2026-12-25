@@ -2,7 +2,7 @@
 //! Çizimi değiştiren görevler, değişikliği [`pegax_edit::Editor::commit`] ile tek geri alınabilir adım olarak yapar.
 
 use crate::output::{Job, PlotError};
-use crate::{cadastre, junction, layers, site, survey, utility, Work};
+use crate::{cadastre, junction, layers, road, site, survey, utility, Work};
 use pegax_plot::Fault;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -23,6 +23,8 @@ pub enum Task {
     Junction { job: Box<junction::Job> },
     /// kübaj, temel kazısı, arazi düzenleme
     Site { job: Box<site::Job> },
+    /// yol ekranı: eşyükselti, denge, aplikasyon, çizime işleme
+    Road { job: road::Job },
     /// katman özeti, kot yazılarından kot atama
     Layers { job: layers::Job },
     /// PDF hesap raporu
@@ -68,6 +70,7 @@ impl Work {
             Task::Utility { job } => self.utility(*job),
             Task::Junction { job } => self.junction(*job),
             Task::Site { job } => self.site(*job),
+            Task::Road { job } => self.road(job),
             Task::Layers { job } => self.layers(job),
             Task::Report { path, report } => {
                 let bytes = pegax_plot::report::write(&report);

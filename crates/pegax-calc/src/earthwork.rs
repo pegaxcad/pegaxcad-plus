@@ -1,6 +1,8 @@
 //! Toprak işi: en kesitte tasarımın zeminle buluşması, kazı ve dolgu alanı; ortalama alan yöntemiyle hacim ve kütle.
 
-use crate::road::Design;
+use crate::alignment::Alignment;
+use crate::profile::Pvi;
+use crate::road::{Design, Road};
 use crate::station;
 use pegax_tin::{analysis, Tin};
 use serde::Serialize;
@@ -351,6 +353,9 @@ pub struct Row {
     pub mass: f64,
     /// şev uçlarının eksenden uzaklığı (sol eksi); açıksa NaN
     pub toes: [f64; 2],
+    /// platform kenarlarının eksenden uzaklığı (sol eksi)
+    pub edges: [f64; 2],
+    pub ends: [End; 2],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -412,7 +417,7 @@ pub fn table(d: &Design, t: &Tin) -> Table {
         out.fill += fill;
         out.strip += strip;
         mass += cut - d.used.compaction * fill;
-        let row = out.rows.len();
+        let (row, sides) = (out.rows.len(), d.sides(s));
         out.benches.extend(c.benches.iter().enumerate().flat_map(|(i, b)| b.iter().enumerate().map(move |(k, b)| (row, i, k, *b))));
         let p = d.alignment.at(s).p;
         let toe = |i: usize, p: Option<&[f64; 2]>| if c.ends[i] == End::Open { f64::NAN } else { p.map_or(f64::NAN, |p| p[0]) };
@@ -428,7 +433,53 @@ pub fn table(d: &Design, t: &Tin) -> Table {
             strip_volume: strip,
             mass,
             toes: [toe(0, c.design.first()), toe(1, c.design.last())],
+            edges: [-d.half_width(&sides[0]), d.half_width(&sides[1])],
+            ends: c.ends,
         });
     }
     out
+}
+
+/// Dengenin arandığı en büyük kot farkı, m.
+const REACH_Z: f64 = 256.0;
+
+/// Kırmızı çizginin kazı ile (sıkışma katsayılı) dolguyu eşitleyen kaydırması, cm'ye yuvarlanmış. `pvi`: yalnız bu some noktası
+/// (istasyon sırasıyla), yoksa bütün çizgi. Yol kurulamıyorsa ya da denge bulunamıyorsa `None`.
+pub fn balance(r: &Road, t: &Tin, pvi: Option<usize>, ground: impl Fn(&Alignment) -> Vec<[f64; 2]>) -> Option<(f64, Vec<Pvi>)> {
+    let first = Design::new(r, &ground).ok()?;
+    let mut line = r.pvis.clone();
+    line.sort_by(|a, b| a.s.total_cmp(&b.s));
+    if line.len() < 2 {
+        line = first.profile.pvis.iter().map(|p| Pvi { s: p.s + first.start, z: p.z, l: None }).collect();
+    }
+    if pvi.is_some_and(|i| i >= line.len()) {
+        return None;
+    }
+    let moved = |by: f64| -> Vec<Pvi> {
+        let z = |i: usize, z: f64| if pvi.is_none_or(|k| k == i) { ((z + by) * 100.0).round() / 100.0 } else { z };
+        line.iter().enumerate().map(|(i, p)| Pvi { z: z(i, p.z), ..*p }).collect()
+    };
+    let spare = |by: f64| {
+        let d = Design::new(&Road { pvis: moved(by), ..r.clone() }, &ground).ok()?;
+        table(&d, t).rows.last().map(|r| r.mass)
+    };
+    // kot arttıkça kazı azalır, dolgu artar
+    let now = spare(0.0)?;
+    let (mut a, mut b) = (0.0, if now > 0.0 { 1.0 } else { -1.0 });
+    while (spare(b)? > 0.0) == (now > 0.0) {
+        (a, b) = (b, b * 2.0);
+        if b.abs() > REACH_Z {
+            return None;
+        }
+    }
+    while (b - a).abs() > 0.01 {
+        let m = (a + b) / 2.0;
+        if (spare(m)? > 0.0) == (now > 0.0) {
+            a = m;
+        } else {
+            b = m;
+        }
+    }
+    let best = if spare(a)?.abs() < spare(b)?.abs() { a } else { b };
+    Some((best, moved(best)))
 }

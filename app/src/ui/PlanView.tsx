@@ -20,6 +20,8 @@ export interface PlanShape {
   arrow?: boolean;
 }
 export interface PlanNote { at: P2; text: string; color?: string; mono?: boolean; size?: number; dy?: number; /** yerinden başlar */ start?: boolean }
+/** Ekranda sabit boyda im: daire ya da `along` verilirse ona dik çentik. */
+export interface PlanDot { at: P2; r: number; color: string; fill?: string; fade?: number; width?: number; along?: P2 }
 /** Sürüklenen: `row` yatay, `column` düşey kesit hattı (`at`: konumu), `area` çokgen, `spot` nokta. */
 export type Grip =
   | { id: string; kind: "row" | "column"; at: number; letter: string; color: string }
@@ -35,12 +37,13 @@ export function values(r: SiteRaster): Float32Array {
   return new Float32Array(b.buffer);
 }
 
-export function PlanView({ label, view, heat, shapes, notes, grips = [], onDrag, onDrop, onPick, children }: {
+export function PlanView({ label, view, heat, shapes, notes, dots = [], grips = [], onDrag, onDrop, onPick, children }: {
   label: string;
   view: readonly number[] | null;
   heat?: Heat | null;
   shapes: PlanShape[];
   notes: PlanNote[];
+  dots?: PlanDot[];
   grips?: Grip[];
   /** `by`: sürüklemenin başından beri kayma */
   onDrag?(id: string, at: P2, by: P2): void;
@@ -127,6 +130,21 @@ export function PlanView({ label, view, heat, shapes, notes, grips = [], onDrag,
         }
       }
       g.globalAlpha = 1;
+    }
+    for (const d of dots) {
+      const [x, y] = [sx(d.at[0]), sy(d.at[1])];
+      g.strokeStyle = theme(d.color);
+      g.lineWidth = d.width ?? (d.along ? 1 : 1.4);
+      g.beginPath();
+      if (d.along) (g.moveTo(x - d.along[1] * d.r, y - d.along[0] * d.r), g.lineTo(x + d.along[1] * d.r, y + d.along[0] * d.r));
+      else g.arc(x, y, d.r, 0, 7);
+      if (d.fill) {
+        g.globalAlpha = d.fade ?? 1;
+        g.fillStyle = theme(d.fill);
+        g.fill();
+        g.globalAlpha = 1;
+      }
+      g.stroke();
     }
     for (const c of grips) {
       if (c.kind !== "row" && c.kind !== "column") continue;

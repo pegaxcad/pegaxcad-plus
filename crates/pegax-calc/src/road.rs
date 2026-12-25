@@ -381,6 +381,17 @@ impl Design {
         out
     }
 
+    /// Dever diyagramının köşeleri: istasyon, sol ve sağ yanın dışarı doğru eğimi (ondalık); arada doğrusal.
+    pub fn crossfalls(&self) -> Vec<[f64; 3]> {
+        let l = self.alignment.length;
+        let end = |s: f64| {
+            let [a, b] = self.sides(s);
+            [s, a.slope, b.slope]
+        };
+        let inner = self.crossfall.iter().filter(|c| c[0] > 0.0 && c[0] < l).copied();
+        std::iter::once(end(0.0)).chain(inner).chain([end(l)]).collect()
+    }
+
     /// Genişliğin eğiminin değiştiği yerler (kurp genişletmesi ve kamalar), yolun içinde; sırasız.
     pub(crate) fn width_breaks(&self) -> Vec<f64> {
         let bends = self.bends.iter().filter(|b| b.widening > 0.0);

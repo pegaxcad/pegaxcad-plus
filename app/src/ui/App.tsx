@@ -60,7 +60,7 @@ export function App() {
   /** düzenlemenin ekrandaki sonucu ve numarası */
   const [edit, setEdit] = useState(NO_EDIT);
   /** sağdaki araç paneli; aynı anda biri açıktır */
-  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import">("");
+  const [tool, setTool] = useState<"" | "edit" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road">("");
   const [terrain, setTerrain] = useState(false);
   /** arazi hesabının numarası */
   const [solved, setSolved] = useState(0);
@@ -378,7 +378,7 @@ export function App() {
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
   /** tam ekran hesap ekranı açık */
-  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import";
+  const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "road";
   const go = (what: typeof tool) => setTool((v) => (v === what ? "" : what));
   const openSurvey = (tab: SurveyTab) => {
     setSurveyTab({ tab });
@@ -388,6 +388,10 @@ export function App() {
     if (tool === "edit" || leave) setTool("");
     setTerrain(true);
     terrainPanel.current?.show(road ? "road" : "surface");
+  };
+  const openRoad = () => {
+    openTerrain(true);
+    setTool("road");
   };
   const openSolid = () => {
     if (tool === "solid") return setTool("");
@@ -449,7 +453,7 @@ export function App() {
       null, draw("offset", "o offset otele"), draw("extend", "ex extend"), draw("trim", "tr trim buda"), draw("fillet", "f fillet"), draw("split", "br break bol"), draw("addVertex", "kose"),
       null, act("editExplode", "explode", "x explode"), act("editJoin", "join", "j join"),
     ] },
-    { title: t("menuCalc"), items: [draw("measure", "di dist olc"), draw("area", "aa area"), draw("azimuth", "semt aci"), null, ...tasks, null, panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
+    { title: t("menuCalc"), items: [draw("measure", "di dist olc"), draw("area", "aa area"), draw("azimuth", "semt aci"), null, ...tasks, null, command(t("roadMenu"), openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
     { title: t("menuModules"), items: [
       command(t("terrain"), () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
       panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"),
@@ -552,7 +556,8 @@ export function App() {
         </div>
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
         {drawing && <TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onMessage={setMessage}
-          initial={initial} onWork={setWork} />}
+          roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
+          onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} />}
         {drawing && <EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={layers} visible={visible} modes={modes} onModes={setMode} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} run={runEdit}
           onBoundary={(p) => {

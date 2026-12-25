@@ -330,11 +330,44 @@ pub fn sort(issues: &mut [Issue]) {
     issues.sort_by(|a, b| a.s0.total_cmp(&b.s0).then(b.severity.cmp(&a.severity)));
 }
 
-/// Tasarımın elemanlarını denetler; bulgular yol boyunca, aynı yerde ağır olan önce.
-pub fn check(d: &Design) -> Vec<Issue> {
-    let (u, a, p) = (&d.used, &d.alignment, &d.profile);
-    let lane = u.lanes / if d.class.divided { 2.0 } else { 1.0 };
-    let c = Context { class: d.class, v: u.speed, emax: u.emax, max_grade: u.max_grade, lane, vehicle: "WB-12" };
+/// Sağlanan ana koşul: `rule`, çiğnenseydi çıkacak bulgu; değerler en kritik eleman ve sınırı.
+#[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Passed {
+    pub rule: Rule,
+    pub values: Vec<f64>,
+}
+
+/// Yarıçap (R, asgari), klotoid (A, R; en küçük yarıçaplı daireninki), eğim (%, azami), tepe ve dere kurbu (K, asgari).
+/// `issues`: [`check`]'in bulguları; orada geçen kural sağlanmış sayılmaz.
+pub fn passed(d: &Design, issues: &[Issue]) -> Vec<Passed> {
+    let v = d.used.speed;
+    let (h, w) = elements(d);
+    let mut out = vec![];
+    let mut add = |rule: Rule, values: Option<Vec<f64>>| {
+        if let Some(values) = values.filter(|_| issues.iter().all(|i| i.rule != rule)) {
+            out.push(Passed { rule, values });
+        }
+    };
+    let least = |a: Option<f64>, b: f64| Some(a.map_or(b, |a: f64| a.min(b)));
+    let curves = || h.iter().filter_map(|e| if let Horizontal::Curve { r, ls1, ls2, .. } = e.2 { Some((r, ls1, ls2)) } else { None });
+    add(Rule::RadiusSmall, curves().map(|c| c.0).fold(None, least).map(|r| vec![r, std_::rmin(v, d.used.emax)]));
+    let spirals = curves().flat_map(|(r, a, b)| [(r, a), (r, b)]).filter(|c| c.1 > 0.0);
+    add(Rule::SpiralParameter, spirals.min_by(|a, b| a.0.total_cmp(&b.0)).map(|(r, l)| vec![(r * l).sqrt(), r]));
+    let grade = w.iter().filter_map(|e| if let Vertical::Grade(g) = e.2 { Some(g.abs() * 100.0) } else { None });
+    add(Rule::GradeSteep, grade.reduce(f64::max).map(|g| vec![g, d.used.max_grade]));
+    for (crest, rule, table) in [(true, Rule::CrestSharp, &std_::K_CREST), (false, Rule::SagSharp, &std_::K_SAG)] {
+        let k = w.iter().filter_map(|e| match e.2 {
+            Vertical::Curve { g1, g2 } if (g2 < g1) == crest => Some((e.1 - e.0) / ((g2 - g1).abs() * 100.0)),
+            _ => None,
+        });
+        add(rule, k.fold(None, least).map(|k| vec![k, at(table, v)]));
+    }
+    out
+}
+
+/// Tasarımın yatay ve düşey elemanları.
+fn elements(d: &Design) -> (Vec<Span<Horizontal>>, Vec<Span<Vertical>>) {
+    let (a, p) = (&d.alignment, &d.profile);
     let mut h: Vec<Span<Horizontal>> = vec![];
     let mut end = 0.0;
     let curve = |s: f64| a.curves.iter().find(|c| (c.ts - s).abs() < 1e-6);
@@ -365,7 +398,6 @@ pub fn check(d: &Design) -> Vec<Issue> {
             }
         }
     }
-    let mut out = horizontal(&c, &h);
     // yolun dışında kalan eğimler sayılmaz
     let mut v: Vec<Span<Vertical>> = vec![];
     let mut end = 0.0;
@@ -386,6 +418,16 @@ pub fn check(d: &Design) -> Vec<Issue> {
     }
     let i = (0..last).rev().find(|i| p.pvis[*i].s < a.length).unwrap_or(0);
     v.extend(grade(end, a.length, i));
+    (h, v)
+}
+
+/// Tasarımın elemanlarını denetler; bulgular yol boyunca, aynı yerde ağır olan önce.
+pub fn check(d: &Design) -> Vec<Issue> {
+    let (u, a, p) = (&d.used, &d.alignment, &d.profile);
+    let lane = u.lanes / if d.class.divided { 2.0 } else { 1.0 };
+    let c = Context { class: d.class, v: u.speed, emax: u.emax, max_grade: u.max_grade, lane, vehicle: "WB-12" };
+    let (h, v) = elements(d);
+    let mut out = horizontal(&c, &h);
     out.extend(coordination(&c, &h, &v, |s| p.z(s), a.length));
     // iki dairenin birbirine uzaklığı yoktur; ortak bulguları bir kez yazılır
     out.retain(|i| i.s0 <= i.s1);
@@ -451,5 +493,28 @@ mod tests {
         assert!(rules(&mid(None, None), &hill(Some(30.0))).contains(&Rule::CrestSharp));
         assert!(rules(&mid(None, None), &[(0.0, 100.0, None), (900.0, 200.0, None)]).contains(&Rule::GradeSteep));
         assert!(rules(&mid(None, None), &[(0.0, 100.0, None), (900.0, 101.0, None)]).contains(&Rule::GradeFlat));
+    }
+
+    /// Elle: R = 350, Ls = 90 → A = √31500 = 177,48; %2 çıkış, %−1 iniş, L = 150 → K = 50. Çiğnenen kural sağlananlarda yoktur.
+    #[test]
+    fn passed_rules_carry_the_critical_values() {
+        let find = |r: f64, l: f64| {
+            let mut pis: Vec<Pi> = [(0.0, 0.0), (500.0, 0.0), (900.0, 300.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
+            pis[1] = Pi { r: Some(r), ls: Some(r.min(270.0) / 3.0), ..pis[1] };
+            let pvis = [(0.0, 100.0, None), (400.0, 108.0, Some(l)), (900.0, 103.0, None)].map(|p| Pvi { s: p.0, z: p.1, l: p.2 }).into();
+            let d = Design::new(&Road { pis, pvis, speed: Some(70.0), emax: Some(8.0), ..Default::default() }, |_| vec![]).unwrap();
+            passed(&d, &check(&d))
+        };
+        let v = find(350.0, 150.0);
+        assert_eq!(
+            v.iter().map(|p| p.rule).collect::<Vec<_>>(),
+            [Rule::RadiusSmall, Rule::SpiralParameter, Rule::GradeSteep, Rule::CrestSharp]
+        );
+        assert_eq!(v[0].values, [350.0, 170.0]);
+        assert!((v[1].values[0] - 177.482_393_492_988_5).abs() < 1e-9 && v[1].values[1] == 350.0);
+        assert!((v[2].values[0] - 2.0).abs() < 1e-9);
+        assert!((v[3].values[0] - 50.0).abs() < 1e-9 && v[3].values[1] == 21.0);
+        let bad: Vec<_> = find(100.0, 30.0).iter().map(|p| p.rule).collect();
+        assert!(!bad.contains(&Rule::RadiusSmall) && !bad.contains(&Rule::CrestSharp), "{bad:?}");
     }
 }

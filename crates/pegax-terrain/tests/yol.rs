@@ -57,7 +57,14 @@ fn road_follows_the_ground_and_only_its_own_part_changes() {
         assert!((v.z - t.at(p.0, p.1).unwrap().z).abs() < 0.0051, "{v:?}");
     }
     let a = arrays(&t.road());
-    assert_eq!(a.len(), 14);
+    assert_eq!(a.len(), 17);
+    // eksen noktalarının istasyonu; dever diyagramı; şevler satır satır ve şev uçları ayrı verilenlerle aynı
+    assert!(a[14].len() == a[0].len() / 2 && a[14][0] == 0.0 && (a[14][a[14].len() - 1] - road.length).abs() < 1e-9);
+    assert!(a[15].len() % 3 == 0 && (a[15][a[15].len() - 3] - road.length).abs() < 1e-9);
+    for (r, (l, q)) in a[16].chunks(10).zip(a[3].chunks(2).zip(a[4].chunks(2))) {
+        assert!((r[2] == l[0] || l[0].is_nan()) && (r[6] == q[0] || q[0].is_nan()) && (r[8] == 0.0) == l[0].is_nan());
+    }
+    assert_eq!(a[16].len(), road.sections * 10);
     assert!(a[11].is_empty() && a[13].is_empty());
     // görüş satırları: istasyon artar, yolun sonuna varır; iki yönde görülen ve gereken mesafe artıdır
     let sight: Vec<_> = a[12].chunks_exact(5).collect();

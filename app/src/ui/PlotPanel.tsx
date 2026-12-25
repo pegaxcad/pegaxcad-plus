@@ -32,6 +32,7 @@ export const plotWords = (system: string): Record<string, string> => ({ ...Objec
 export interface PlotHandle {
   /** Tek paftanın ortası. */
   click(p: { x: number; y: number }): void;
+  show(view: PlotJob["view"]): void;
 }
 interface Props {
   ref: Ref<PlotHandle>;
@@ -96,6 +97,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, s
 
   useImperativeHandle(ref, () => ({
     click: (p) => view === "plan" && s.split === "one" && set({ center: [p.x, p.y] }),
+    show: setView,
   }));
 
   const write = async () => {

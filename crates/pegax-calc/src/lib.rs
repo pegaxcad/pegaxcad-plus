@@ -22,5 +22,6 @@ pub mod profile;
 pub mod raster;
 pub mod road;
 pub mod sight;
+pub mod stake;
 pub mod standard;
 pub mod station;

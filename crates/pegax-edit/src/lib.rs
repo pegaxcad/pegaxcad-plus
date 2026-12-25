@@ -222,6 +222,10 @@ impl Editor {
 
     /// Tek adımda siler ve ekler; eklenenlerin sıralarını verir.
     pub fn commit(&mut self, removed: Vec<u32>, added: &[Entity]) -> Result<Vec<u32>, Fault> {
+        self.commit_on(removed, added, &[])
+    }
+    /// [`commit`](Self::commit); çizimde olmayan katmanlar `layers`'taki renkle (ARGB) açılır, ötekiler beyaz.
+    pub fn commit_on(&mut self, removed: Vec<u32>, added: &[Entity], layers: &[(&str, u32)]) -> Result<Vec<u32>, Fault> {
         if removed.is_empty() && added.is_empty() {
             return Err(Fault::Nothing);
         }
@@ -233,6 +237,9 @@ impl Editor {
             if e.f.iter().any(|v| v.is_infinite()) {
                 return Err(Fault::Invalid);
             }
+        }
+        for (name, color) in layers {
+            self.doc.add_layer(name, *color);
         }
         for e in added {
             let id = self.doc.push(e);

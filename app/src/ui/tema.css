@@ -35,6 +35,14 @@
   --contour: #2d4a63;
   --contour-minor: #1f3142;
   --contour-text: #4a6c8a;
+  --road-contour: #3a5f80;
+  --road-contour-minor: #22364a;
+  --road-toe: #8c6a2e;
+  --road-edge: #9aa4af;
+  --red-line: #ff5a5a;
+  --red-curve: #ffb4b4;
+  --red-text: #ff8a8a;
+  --lane-left: #b48cff;
   /* üç boyutlu görünüm: tasarımdaki 3B simülasyonun renkleri */
   --solid-ground: #465c3e;
   --solid-road: #969ca4;

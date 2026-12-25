@@ -26,6 +26,7 @@ pub use section::{CrossArea, Section};
 use edit::Replay;
 use pegax_calc::alignment::Problem;
 use pegax_calc::earthwork::CrossSection;
+use pegax_calc::profile::Pvi;
 use pegax_calc::road::{Design as RoadDesign, Road};
 use pegax_graph::{Graph, NodeId};
 use pegax_model::drawing::{DrawLayer, Fill, Runs, TextItem};
@@ -663,6 +664,14 @@ impl Terrain {
         let works = get!(w.graph.get(w.n.works), Works).clone()?;
         let ground = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
         Some(RoadWorks { design, works, ground })
+    }
+    /// Kırmızı çizginin kazı ile dolguyu eşitleyen kot farkı ve noktaları (istasyonları kesintisiz); `pvi` yoksa bütün çizgi oynar.
+    pub fn balance_road(&self, pvi: Option<usize>) -> Option<(f64, Vec<Pvi>)> {
+        let w = lock(&self.work);
+        let road = get!(w.graph.get(w.n.road), Road).clone()?;
+        let ground = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
+        drop(w);
+        pegax_calc::earthwork::balance(&road, &ground, pvi, |a| road::ground(a, &ground))
     }
     /// Üç boyutlu görünüm: zemin, yol, karşılaştırma ve `drawing`'in `visible` katmanları araziye serilmiş. Yüzey yoksa `None`.
     pub fn scene(&self, drawing: Option<(&Drawing, &[bool])>) -> Option<scene::Scene> {

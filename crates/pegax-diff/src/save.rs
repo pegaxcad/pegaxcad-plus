@@ -8,7 +8,9 @@ use std::path::Path;
 
 /// `source`: hakemin kaydettiği çizim. Dönüş: özet, dosya boyu.
 pub fn compare(source: &Path, reference: &Path) -> Result<(Summary, usize), String> {
-    let doc = read(source)?;
+    let mut doc = read(source)?;
+    // hakem katman kilidini kaydetmez, Rust kaydeder; korunduğu `pegax-project/tests/katman.rs`'te sınanır
+    doc.layers.iter_mut().for_each(|l| l.locked = false);
     let r = std::fs::read(reference).map_err(|e| e.to_string())?;
     let stamp = read_stamp(&r).ok_or("hakem dosyasının zaman ve kimlikleri okunamadı")?;
     let mut out = Vec::with_capacity(r.len());

@@ -62,6 +62,8 @@ jobs:
         working-directory: app
       - run: npm run test:saha
         working-directory: app
+      - run: npm run test:yol
+        working-directory: app
       - run: npm run test:sayfa
         working-directory: app
       - run: npm test

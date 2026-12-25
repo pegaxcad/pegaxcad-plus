@@ -1054,7 +1054,12 @@ try {
     await page.waitForFunction(() => document.querySelector(".edit").dataset.count !== "0");
     await page.keyboard.press("Delete");
     await settled(1);
-    assert.equal(await inkOf((v) => v === 0), 0, "dosyadan gelen nesneler silinmedi");
+    // kilitli katmandakiler kalır
+    const locked = (await state()).layers.flatMap((l, i) => (l.locked ? [i] : []));
+    const open = await ask({ cmd: "edit", request: { cmd: "all", visible: (await state()).layers.map((l) => l.visible && !l.locked) } });
+    assert.equal(open.length ?? open.ids?.length, 0, "dosyadan gelen nesneler silinmedi");
+    if (locked.length) assert.ok((await inkOf((v) => v < whole)) < whole);
+    else assert.equal(await inkOf((v) => v === 0), 0, "silinenler görünüyor");
     await page.keyboard.press("Control+z");
     await settled(2);
     assert.equal(await inkOf((v) => v === whole), whole, "geri alınca aynı görüntü gelmeli");

@@ -1,7 +1,7 @@
 //! Yolun arazi grafındaki sonuçları ve arayüze giden biçimleri. Hesap `pegax-calc`'tadır.
 
 use pegax_calc::alignment::{Alignment, Curve, Problem};
-use pegax_calc::check::{self, Issue};
+use pegax_calc::check::{self, Issue, Passed};
 use pegax_calc::earthwork::{self, CrossSection, End, Table};
 use pegax_calc::pavement::{self, Pavement};
 use pegax_calc::profile::Pvi;
@@ -39,10 +39,17 @@ pub struct Works {
     pub start: f64,
     pub table: Table,
     pub issues: Vec<Issue>,
+    pub passed: Vec<Passed>,
     /// boy kesit: istasyon, zemin (yüzey dışında NaN), kırmızı çizgi
     pub profile: Vec<[f64; 3]>,
     /// eksen, sol ve sağ platform kenarı (x, y, kot)
     pub lines: [Vec<[f64; 3]>; 3],
+    /// `lines` noktalarının yolun başından uzaklığı
+    pub at: Vec<f64>,
+    /// [`Design::crossfalls`]
+    pub crossfalls: Vec<[f64; 3]>,
+    /// kübaj satırlarında sol kenar, sol şev ucu, sağ kenar, sağ şev ucu (x, y); açık şevde uç NaN
+    pub slopes: Vec<[[f64; 2]; 4]>,
     /// sol ve sağ şev uçları; şevin açık kaldığı yerde NaN
     pub toes: [Vec<[f64; 3]>; 2],
     /// palyelerin iç ve dış kenarları (x, y, kot)
@@ -103,7 +110,7 @@ impl Works {
         stations.extend((0..=(a.length / step) as usize).map(|i| i as f64 * step));
         stations.sort_by(f64::total_cmp);
         stations.dedup_by(|b, a| *b - *a < 1e-6);
-        for s in stations {
+        for &s in &stations {
             let (at, z, sides) = (a.at(s), d.profile.z(s), d.sides(s));
             lines[0].push([at.p[0], at.p[1], z]);
             for (i, q) in sides.iter().enumerate() {
@@ -124,9 +131,15 @@ impl Works {
         let sight = sight::sight(&built, &built.driver());
         let mut issues = check::check(d);
         issues.extend(sight::issues(&sight, a.length));
+        let passed = check::passed(d, &issues);
         check::sort(&mut issues);
+        let slopes = |r: &earthwork::Row| [r.edges[0], r.toes[0], r.edges[1], r.toes[1]].map(|x| a.at(r.s).aside(x));
         Works {
             start: d.start,
+            passed,
+            at: stations,
+            crossfalls: d.crossfalls(),
+            slopes: table.rows.iter().map(slopes).collect(),
             toes: [toe(0), toe(1)],
             benches: bench_lines(a, &table),
             table,
@@ -153,6 +166,8 @@ pub struct RoadReport {
     /// kullanılan düşey some noktaları, sıralı
     pub pvis: Vec<Pvi>,
     pub issues: Vec<Issue>,
+    /// çiğnenmeyen ana koşullar
+    pub passed: Vec<Passed>,
     pub cut: f64,
     pub fill: f64,
     /// sıyrılan bitkisel toprak
@@ -194,6 +209,7 @@ impl RoadReport {
             rates: d_ok.map_or(vec![], Design::curve_rates),
             pvis: d_ok.map_or(vec![], |d| d.profile.pvis.iter().map(|p| Pvi { s: p.s + start, ..*p }).collect()),
             issues: w.map_or(vec![], |w| w.issues.iter().map(|i| Issue { s0: i.s0 + start, s1: i.s1 + start, ..i.clone() }).collect()),
+            passed: w.map_or(vec![], |w| w.passed.clone()),
             cut: table.map_or(0.0, |t| t.cut),
             fill: table.map_or(0.0, |t| t.fill),
             strip: table.map_or(0.0, |t| t.strip),
@@ -212,7 +228,9 @@ impl RoadReport {
 /// Arayüze giden ikili biçim, küçük-uçlu f64: art arda diziler, her biri önce uzunluğuyla. Sıra: eksen, sol ve sağ kenar, sol ve
 /// sağ şev ucu (x, y…); boy kesit (istasyon…), zemin…, kırmızı çizgi…; kübaj satırları ([`ROW`] sayı); en kesit zemini ve tasarımı
 /// (uzaklık, kot…); palye çizgileri (x, y…; her çizgiden sonra NaN, NaN); görüş satırları (istasyon, ileri ve geri görülen, ileri
-/// ve geri gereken mesafe); en kesitin sıyrılmış zemini (uzaklık, kot…). Yol yoksa bütün diziler boş. Okuyan: `app/src/ui/api.ts` › `terrainRoad`.
+/// ve geri gereken mesafe); en kesitin sıyrılmış zemini (uzaklık, kot…); eksen noktalarının istasyonu;
+/// dever diyagramı (istasyon, sol ve sağ yanın dışarı eğimi…); kübaj satırlarının şevleri ([`Works::slopes`]; sol ve sağ sonunun
+/// türü: 1 kazı, −1 dolgu, 0 açık; satır başına 10 sayı). Yol yoksa bütün diziler boş. Okuyan: `app/src/ui/api.ts` › `terrainRoad`.
 pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
     let mut out = vec![];
     let mut add = |v: Vec<f64>| {
@@ -239,6 +257,16 @@ pub fn encode(w: Option<&Works>, c: Option<&CrossSection>) -> Vec<u8> {
         rows.flat_map(|((s, a), n)| [s + start, a[0], a[1], n[0], n[1]]).collect()
     }));
     add(c.map_or(vec![], |c| c.stripped.concat()));
+    add(w.map_or(vec![], |w| w.at.iter().map(|s| s + start).collect()));
+    add(w.map_or(vec![], |w| w.crossfalls.iter().flat_map(|c| [c[0] + start, c[1], c[2]]).collect()));
+    let kind = |e: End| match e {
+        End::Cut => 1.0,
+        End::Fill => -1.0,
+        End::Open => 0.0,
+    };
+    add(w.map_or(vec![], |w| {
+        w.slopes.iter().zip(&w.table.rows).flat_map(|(p, r)| p.concat().into_iter().chain(r.ends.map(kind))).collect()
+    }));
     out
 }
 

@@ -12,7 +12,8 @@ const ground = (x, y) => 100 - 0.02 * (x - X) - 0.005 * (y - Y);
 const pi = (x, y, more) => ({ x, y, ...more });
 
 async function open(file, port, terrain, modules) {
-  const env = await start({ file, port, viewport: { width: 1440, height: 900 }, scale: shots ? 2 : 1 });
+  // ince borular 1× çözünürlükte bir pikselden dardır, rengi zemine karışır
+  const env = await start({ file, port, viewport: { width: 1440, height: 900 }, scale: 2 });
   const { page, ask, projectFile } = env;
   const path = "C:\\x\\uc.pegax";
   terrain.ground = (await ask({ cmd: "choices" })).find(terrain.ground).source;

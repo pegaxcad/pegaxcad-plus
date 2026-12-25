@@ -546,3 +546,33 @@ footer > button { flex: none; height: 22px; padding: 0 8px; background: none; bo
 .importpage .foot { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .importpage .foot .field { flex-direction: row; align-items: center; gap: 8px; }
 .importpage .foot button { height: 36px; padding: 0 14px; }
+
+/* yol ekranı */
+.space.road { --inputs: 299px; --results: 329px; }
+.space .right section { gap: 0; } .space.road .right { gap: 10px; }
+.space.road .plan { min-height: 260px; }
+.notes.note { border-color: var(--control); background: none; color: var(--text-menu); }
+.ctl.typical p { line-height: 1.6; color: var(--text-menu); }
+.space .left .more { background: none; color: var(--muted); font-size: 11px; }
+.diagram { flex: none; border-top: 1px solid var(--line); background: var(--panel); }
+.diagram .charthead { padding: 6px 12px 0; }
+.diagram .soft { color: var(--muted); }
+.diagram svg { display: block; }
+.diagram path { fill: none; }
+.diagram text { font: 9px var(--mono); fill: var(--faint); }
+.diagram .gridline, .diagram .level { stroke: var(--rule); } .diagram .gridline { opacity: 0.7; }
+.diagram .axis { stroke: var(--control); }
+.diagram .keyline { stroke: var(--control); stroke-dasharray: 3 3; } .diagram .keyline.faint { stroke: var(--rule); stroke-dasharray: 4 4; }
+.diagram .zemin { stroke: var(--road-edge); stroke-width: 1.3; }
+.diagram .tangent { stroke: var(--faint); stroke-width: 0.9; stroke-dasharray: 6 4; }
+.diagram .red { stroke: var(--red-line); stroke-width: 2; }
+.diagram .sag { stroke: var(--red-curve); stroke-width: 3; }
+.diagram .pvi { fill: color-mix(in srgb, var(--red-line) 25%, transparent); stroke: var(--red-line); stroke-width: 2; cursor: ns-resize; touch-action: none; }
+.diagram text.grade { font-size: 10px; fill: var(--red-text); stroke: var(--panel); stroke-width: 3; paint-order: stroke; pointer-events: none; }
+.diagram text.value { font-size: 10px; fill: var(--text-menu); }
+.diagram text.key { font-family: var(--font); fill: var(--muted); } .diagram text.redkey { fill: var(--red-text); }
+.diagram text.leftkey { fill: var(--lane-left); } .diagram text.rightkey { fill: var(--good); }
+.diagram text.name { font: 600 9px var(--font); fill: var(--muted); }
+.diagram .leftlane { stroke: var(--lane-left); stroke-width: 1.8; } .diagram .rightlane { stroke: var(--good); stroke-width: 1.8; }
+.diagram .massline { stroke: var(--accent); stroke-width: 2; }
+.mapkey.row.roadkey { right: auto; left: 14px; }

@@ -11,6 +11,7 @@ import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSe
 import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
 import { PanelHead } from "./form";
+import { RoadView } from "./RoadView";
 import { SectionChart } from "./SectionChart";
 
 type Point = { x: number; y: number };
@@ -47,6 +48,14 @@ interface Props {
   onOverlay(d: Drawing): void;
   /** hesap bitti: üç boyutlu görünüm yenilensin */
   onUpdate(): void;
+  /** tam ekran yol ekranı açık */
+  roadView: boolean;
+  onRoadView(open: boolean): void;
+  /** yolun en kesit paftaları */
+  onSheets(): void;
+  onDrawn(): Promise<void>;
+  /** proje ya da çizim: çıktıların adı */
+  file: string;
   /** projeden gelen çalışma */
   initial: TerrainSettings | null;
   /** Çalışma değişti: ayarların JSON'u; dokunulmamışsa boş, alanlardan biri geçersizse null. */
@@ -174,7 +183,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onUpdate, onMessage, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, path, canvas, dock, onOverlay, onUpdate, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -618,6 +627,13 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   };
 
   return (
+    <>
+    {roadView && choices && (
+      <RoadView path={file} form={form.road} report={report?.road ?? null} road={road} ground={!!s || working || !report} surface={`${form.ground}/${form.edits.length}/${revision}`} working={working} set={setRoadForm}
+        onClose={() => onRoadView(false)} onMessage={(m) => m && onMessage(m)} onDrawn={onDrawn} onSheets={onSheets}
+        onTerrain={() => (setTab("surface"), onRoadView(false))} onPanel={() => (setTab("road"), onRoadView(false))}
+        onAxis={() => (setTab("road"), onRoadView(false), choose("road"))} />
+    )}
     <aside className="terrain" hidden={!open} aria-label={t("terrain")} onKeyDown={(e) => e.key === "Home" && e.stopPropagation()}>
       <PanelHead title={t("terrain")} onClose={onClose}>{working && <small role="status"> {t("terrainWorking")}</small>}</PanelHead>
       {!!choices?.length && (
@@ -633,7 +649,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       {tab === "road" && s && routes.length > 0 && <Routes routes={routes} use={takeRoute} close={() => setRoutes([])} />}
       {tab === "road" && s && (
         <RoadPanel form={form.road} report={report.road} road={road} working={working} tool={tool} choose={choose} table={table} onSave={() => save(true)}
-          onImport={importRoute} set={setRoadForm} />
+          onImport={importRoute} onView={() => onRoadView(true)} set={setRoadForm} />
       )}
       {tab === "road" && note && <p className="warn" role="status">{note}</p>}
       {tab === "surface" && !!choices?.length && (
@@ -793,5 +809,6 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         </>
       )}
     </aside>
+    </>
   );
 }

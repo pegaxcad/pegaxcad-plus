@@ -155,9 +155,23 @@ const SEVERITY: Record<string, MessageKey> = { error: "roadError", warning: "roa
 const short = (v: number | null) => (v === null ? "–" : formatNumber(v, Math.abs(v) < 1 ? 2 : Math.abs(v) < 100 ? 1 : 0));
 
 /** Bir problemin yerleri: some noktaları S1…, kırmızı çizgi noktaları 1…; `at` 0'dan sayılır. */
-function problemText(p: RoadReport["problems"][number]): string {
+export function problemText(p: RoadReport["problems"][number]): string {
   const at = p.at ?? 0;
   return t(`roadP_${p.kind}` as MessageKey, String(at + 1), String(at + 2), formatNumber(p.missing ?? p.max ?? 0, p.max === undefined ? 1 : 2));
+}
+
+export const ruleText = (q: RoadReport["issues"][number]) => t(`roadR_${q.rule}` as MessageKey, ...q.values.map(short));
+
+/** Kırmızı çizginin en geniş aralığının ortasına, çizginin üstüne nokta. */
+export function addPvi(f: RoadForm, r: RoadReport | null, road: Road | null): { pvis: Pvi[]; at: number } | null {
+  const pvis = pvisOf(f, r);
+  if (!road || pvis.length < 2) return null;
+  const s = pvis.map((p) => parseNumber(p.s) ?? 0);
+  let at = 1;
+  for (let i = 2; i < s.length; i++) if (s[i] - s[i - 1] > s[at] - s[at - 1]) at = i;
+  const mid = (s[at] + s[at - 1]) / 2;
+  const k = Math.max(0, road.profile.d.findIndex((d) => d >= mid));
+  return { pvis: [...pvis.slice(0, at), { s: formatPlain(mid, 2), z: formatPlain(road.profile.reference[k], 2), l: "" }, ...pvis.slice(at)], at };
 }
 
 /** Dosyadaki güzergâhın alınamama nedeni ya da notu. */
@@ -204,10 +218,12 @@ interface Props {
   onSave(): void;
   /** LandXML'den güzergâh al */
   onImport(): void;
+  /** tam ekran yol ekranı */
+  onView(): void;
   table(rows: [string, ReactNode][]): ReactNode;
 }
 
-export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, table }: Props) {
+export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, onView, table }: Props) {
   const used = report?.used;
   /** ikinci yarıçap alanları açılmış, henüz doldurulmamış some noktası */
   const [opened, setSecond] = useState<number | null>(null);
@@ -253,16 +269,9 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
   );
   const pvis = pvisOf(form, report);
   const setPi = (i: number, change: Partial<RoadForm["pis"][number]>) => set({ pis: form.pis.map((p, k) => (k === i ? { ...p, ...change } : p)) });
-  const addPvi = () => {
-    if (!road || pvis.length < 2) return;
-    // en geniş aralığın ortasına, şimdiki kırmızı çizginin üstüne
-    const s = pvis.map((p) => parseNumber(p.s) ?? 0);
-    let at = 1;
-    for (let i = 2; i < s.length; i++) if (s[i] - s[i - 1] > s[at] - s[at - 1]) at = i;
-    const mid = (s[at] + s[at - 1]) / 2;
-    const k = Math.max(0, road.profile.d.findIndex((d) => d >= mid));
-    const p = { s: formatPlain(mid, 2), z: formatPlain(road.profile.reference[k], 2), l: "" };
-    set({ pvis: [...pvis.slice(0, at), p, ...pvis.slice(at)] });
+  const insertPvi = () => {
+    const next = addPvi(form, report, road);
+    if (next) set({ pvis: next.pvis });
   };
   const autoL = (s: string) => {
     const v = parseNumber(s);
@@ -310,6 +319,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         <button aria-pressed={tool === "road"} onClick={() => choose(tool === "road" ? null : "road")}>{t("roadDraw")}</button>
         <button disabled={!form.pis.length} aria-pressed={tool === "movePi"} onClick={() => choose(tool === "movePi" ? null : "movePi")}>{t("roadMove")}</button>
         <button onClick={onImport} title={t("roadImportTitle")}>{t("roadImport")}</button>
+        <button disabled={!form.pis.length} onClick={onView} title={t("roadViewTitle")}>{t("roadViewOpen")}</button>
       </div>
       {(tool === "road" || tool === "movePi") && <p className="hint">{t(tool === "road" ? "roadDrawHint" : "roadMoveHint")}</p>}
       <label className="field">
@@ -413,7 +423,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
             })}
           </div>
           <div className="tools">
-            <button disabled={!road || pvis.length < 2} onClick={addPvi}>{t("roadAddPvi")}</button>
+            <button disabled={!road || pvis.length < 2} onClick={insertPvi}>{t("roadAddPvi")}</button>
             <button disabled={!form.pvis.length} onClick={() => set({ pvis: [] })}>{t("roadResetPvi")}</button>
           </div>
           <p className="hint">{t("roadProfileHint")}</p>
@@ -515,7 +525,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
             {report.issues.map((q, i) => (
               <li key={i}>
                 <button onClick={() => set({ station: formatPlain(q.s0, 2) })}>
-                  <strong className={q.severity === "info" ? "" : "warn"}>{t(SEVERITY[q.severity])}</strong> {t(`roadR_${q.rule}` as MessageKey, ...q.values.map(short))}
+                  <strong className={q.severity === "info" ? "" : "warn"}>{t(SEVERITY[q.severity])}</strong> {ruleText(q)}
                   <small>{km(st.shown(q.s0))}{q.s1 - q.s0 > 0.5 && ` – ${km(st.back(q.s1) ?? st.shown(q.s1))}`} · {q.reference}</small>
                 </button>
               </li>

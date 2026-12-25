@@ -25,12 +25,12 @@ function useEscape(onClose: () => void) {
   }, [onClose]);
 }
 
-export function Workspace({ name, crumbs, badge, tabs, actions, left, right, children, leftLabel, wide, onClose }: {
-  name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; wide?: boolean; onClose(): void;
+export function Workspace({ className = "", name, crumbs, badge, tabs, actions, left, right, children, leftLabel, wide, onClose }: {
+  className?: string; name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; wide?: boolean; onClose(): void;
 }) {
   useEscape(onClose);
   return (
-    <div className="space" role="region" aria-label={name}>
+    <div className={`space ${className}`} role="region" aria-label={name}>
       <header className="top">
         <div className="logo" aria-hidden="true">P</div>
         <strong>{name}</strong>
@@ -70,7 +70,7 @@ export const Facts = ({ rows }: { rows: ([string, ReactNode, string?] | false)[]
 export const Total = ({ kind, label, value, unit, note }: { kind: "cut" | "fill"; label: string; value: string; unit?: string; note?: string }) => (
   <div className={`total ${kind}`}><span>{label}</span><b>{value}</b>{unit && <small>{unit}</small>}{note && <small>{note}</small>}</div>
 );
-export const Notice = ({ kind, title, children }: { kind: "good" | "care" | "alert"; title: string; children?: ReactNode }) => (
+export const Notice = ({ kind, title, children }: { kind: "good" | "care" | "alert" | "note"; title: string; children?: ReactNode }) => (
   <div className={`notes ${kind}`} role={kind === "alert" ? "alert" : undefined}>{title}{children && <p>{children}</p>}</div>
 );
 

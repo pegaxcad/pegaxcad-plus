@@ -1,7 +1,7 @@
 //! Kübajın bağımsız denetimi: elle hesap, kapalı formül ve en kesit kullanmayan plan ızgarası.
 
 use pegax_calc::alignment::Pi;
-use pegax_calc::earthwork::{cross_section, stations, table, End};
+use pegax_calc::earthwork::{balance, cross_section, stations, table, End};
 use pegax_calc::profile::Pvi;
 use pegax_calc::road::{Design, Road};
 use pegax_calc::station::Equation;
@@ -513,4 +513,71 @@ fn bench_edges_by_hand() {
     let k = table(&d, &t);
     assert_eq!(k.benches.len(), 2 * k.rows.len());
     assert!(k.benches.iter().enumerate().all(|(i, b)| (b.0, b.1, b.2) == (i / 2, i % 2, 0)));
+}
+
+/// Eksene dik %10 eğimli düzlemde denge kotu kapalı formülden: eksende `h` yüksek platformun kazısı ve dolgusu iki üçgendir.
+#[test]
+fn balance_meets_the_closed_form() {
+    let g = 0.1;
+    let t = terrain([400.0, 200.0], 10.0, |_, y| 50.0 - g * y);
+    let areas = |h: f64| {
+        let (up, down, x0) = (5.0 * g - h, 5.0 * g + h, h / g);
+        // kazı şevi 1:1, dolgu 1:1,5
+        (up / 2.0 * (5.0 - x0 + up / (1.0 - g)), down / 2.0 * (5.0 + x0 + down / (1.0 / 1.5 - g)))
+    };
+    for k in [1.0, 1.2] {
+        let (mut lo, mut hi) = (-0.5, 0.5);
+        for _ in 0..60 {
+            let m = (lo + hi) / 2.0;
+            let (cut, fill) = areas(m);
+            if cut > k * fill {
+                lo = m;
+            } else {
+                hi = m;
+            }
+        }
+        for z in [43.0, 50.0, 71.5] {
+            let r = Road { compaction: Some(k), ..road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, z), (200.0, z)]) };
+            let (by, pvis) = balance(&r, &t, None, |_| vec![]).unwrap();
+            assert!((z + by - (50.0 + lo)).abs() < 0.0151 && pvis.iter().all(|p| (p.z - (50.0 + lo)).abs() < 0.0101), "{k} {z}: {by} {lo}");
+        }
+    }
+}
+
+/// Yalnız seçilen some noktası oynar; bulunan kotun 1 cm altı ve üstü dengeye daha yakın değildir.
+#[test]
+fn balance_moves_only_the_chosen_point() {
+    let t = terrain([500.0, 200.0], 10.0, |x, y| 50.0 + 3.0 * (x / 60.0).sin() + 0.05 * y);
+    let mut r = road(&[[0.0, 0.0], [300.0, 0.0]], &[(300.0, 51.0), (0.0, 50.0), (140.0, 58.0)]);
+    r.start = 1000.0;
+    r.pvis.iter_mut().for_each(|p| p.s += 1000.0);
+    r.pvis[2].l = Some(60.0);
+    let (_, pvis) = balance(&r, &t, Some(1), |_| vec![]).unwrap();
+    assert!((pvis[0].s, pvis[0].z, pvis[2].s, pvis[2].z) == (1000.0, 50.0, 1300.0, 51.0) && pvis[1].l == Some(60.0));
+    let spare = |by: f64| {
+        let mut r = r.clone();
+        r.pvis = pvis.clone();
+        r.pvis[1].z += by;
+        table(&design(&r, &t), &t).rows.last().unwrap().mass
+    };
+    assert!(spare(-0.01) > 0.0 && spare(0.01) < 0.0 && spare(0.0).abs() < spare(0.01).abs().max(spare(-0.01).abs()));
+    assert!(balance(&r, &t, Some(3), |_| vec![]).is_none());
+}
+
+/// Dever diyagramının köşeleri arasındaki doğrular, her yerde tasarımın eğimidir.
+#[test]
+fn crossfall_diagram_is_the_design() {
+    let mut r = road(&[[0.0, 0.0], [300.0, 0.0], [500.0, 250.0], [900.0, 250.0]], &[(0.0, 50.0), (900.0, 50.0)]);
+    (r.superelevation, r.crossfall) = (true, None);
+    let d = Design::new(&r, |_| vec![]).unwrap();
+    let c = d.crossfalls();
+    assert!(c[0][0] == 0.0 && c[c.len() - 1][0] == d.alignment.length && c.len() > 6);
+    assert!(c.iter().any(|c| c[1] > 0.02) && c.iter().any(|c| c[2] > 0.02));
+    for i in 1..c.len() {
+        for f in [0.25, 0.5, 0.9] {
+            let at = |k: usize| c[i - 1][k] + (c[i][k] - c[i - 1][k]) * f;
+            let got = d.sides(at(0));
+            assert!((got[0].slope - at(1)).abs() < 1e-9 && (got[1].slope - at(2)).abs() < 1e-9, "{}", at(0));
+        }
+    }
 }
