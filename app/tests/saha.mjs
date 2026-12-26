@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { menu, start } from "./ortam.mjs";
+import { layersOpen, menu, start } from "./ortam.mjs";
 
 const shots = process.env.EKRAN;
 const [X, Y] = [465000, 4204000];
@@ -20,7 +20,7 @@ async function open(file, port, viewport, ground, modules, more = {}) {
   await ask({ cmd: "projectSave", path: projectFile(path), work: { crs: 5254, visible: [], terrainOpen: true, terrain, modules } });
   await page.evaluate((path) => (window.sonraki = path), path);
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").waitFor();
+  await page.locator(".explorer").waitFor({ timeout: 30000 }); // üç oturum birden açılır
   const pick = menu(page);
   const b64 = (f) => `data:image/png;base64,${readFileSync(f).toString("base64")}`;
   /** Ekranın görüntüsü, üstünde tasarımı. */
@@ -111,7 +111,7 @@ const volume = async () => {
     await page.getByRole("status").getByText("Çizime işlendi").waitFor();
     await space.getByRole("button", { name: "Çizime dön" }).click();
     assert.equal(await space.count(), 0);
-    await page.locator(".explorer").getByText("Katmanlar", { exact: true }).click();
+    await layersOpen(page);
     await page.locator(".explorer li", { hasText: "KUBAJ_SIFIR" }).waitFor();
     assert.ok(await page.locator(".explorer").getByText("Kübaj", { exact: true }).isVisible());
   });

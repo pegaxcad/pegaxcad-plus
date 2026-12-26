@@ -78,7 +78,7 @@ export function Palette({ open, onOpen, commands, settings, layers, onLayer, onO
     <div className="veil palette" onPointerDown={(e) => e.target === e.currentTarget && onOpen(false)}>
       <div className="dialog" role="dialog" aria-modal="true" aria-label={t("search")}>
         <label>
-          <Icon name="search" size={14} width={2} />
+          <Icon name="search" />
           <input ref={input} role="combobox" aria-expanded={rows.length > 0} aria-controls="arama" aria-activedescendant={rows.length ? `arama-${at}` : undefined} aria-label={t("search")} placeholder={t("searchAll")} value={query} spellCheck={false} autoComplete="off"
             onChange={(e) => (setQuery(e.target.value), setActive(0))}
             onKeyDown={(e) => {

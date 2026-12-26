@@ -1,0 +1,34 @@
+:root {
+  /* yuzeyler */
+  --zemin: #17181B;        /* baslik ve durum cubugu */
+  --panel: #1E2024;        /* serit, paneller */
+  --panel-baslik: #24272C;
+  --alan: #2A2D33;         /* gecerli satir, ikincil dugme */
+  --cizim: #111316;        /* cizim alani */
+  --ayirac: #0E0F11;       /* paneller arasi 1px */
+  --kenar: #33373E;
+  --satir: #26292E;
+  /* metin */
+  --metin: #E4E6EA;
+  --metin-guclu: #F0F1F3;
+  --metin-ikincil: #9BA1AB;
+  /* anlam renkleri */
+  --secim: #4CC9F0;        /* secim, tutamac, komutun sonucu */
+  --secim-zemin: #1D3641;
+  --secim-kenar: #2F6377;
+  --degisim: #F2B24C;      /* onizleme, degisen deger */
+  --eylem: #F5A524;        /* birincil dugme */
+  --kazi: #E08A3C;
+  --dolgu: #4A83D8;
+  --uygun: #5FB36E;
+  --silinen: #F0705E;
+  --yakalama: #5FD97A;
+  /* marka, yalniz logoda */
+  --marka-sari: #FFC900;
+  --marka-siyah: #111111;
+  /* dugme */
+  --ustune: #2C3037;  --ustune-kenar: #3D424B;  --basili: #15171A;
+  /* yazi */
+  --yazi: Inter, sans-serif;
+  --yazi-sayi: "JetBrains Mono", monospace;
+}

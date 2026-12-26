@@ -90,6 +90,8 @@ export interface EditHandle {
   /** Seçili nesnenin düzenleyicisini açar. */
   modify(): void;
   quick(what: Quick): void;
+  /** seçilenin özelliğini değiştirir */
+  prop(change: Omit<Extract<Change, { cmd: "props" }>, "cmd" | "ids">): void;
 }
 export type GripAct = "move" | "add" | "delete" | "arc" | "line";
 /** Makroya yazılan girdi: noktalar yakalanmış halleriyle, seçimler yerleriyle. */
@@ -165,7 +167,7 @@ interface Props {
   /** seçilen alan kadastroda bölünsün; `at` alanın içindedir */
   onSplitArea(layer: string, at: P2): void;
   /** seçimin türü ve sayısı değişti */
-  onSelected(kind: Selected, count: number): void;
+  onSelected(kind: Selected, count: number, info: Info | null): void;
   /** nokta aplikasyonu */
   onStakeout(): void;
   /** ölçme sonucu; null: hızlı ölçte imleç boşta */
@@ -195,7 +197,6 @@ type GripWay = (typeof GRIP_WAYS)[number];
 const GUIDES = "YARDIMCI";
 /** Çit tutamağının yakınlığı, piksel. */
 const GRIP = 8;
-const [DRAFT, SNAP] = ["#ff7ad9", "#ffe14d"];
 /** Kotu yüzeyden sorulan en çok köşe. */
 const ROWS = 200;
 /** Listele komutunun yazdığı en çok köşe. */
@@ -228,7 +229,7 @@ const QUICK: Record<Exclude<Selected, "">, readonly Quick[]> = {
   point: ["move", "copy", "stakeout", "delete"],
   other: ["move", "copy", "rotate", "delete"],
 };
-export const quickTitle = (k: Quick) => t(({ area: "quickArea", volume: "quickVolume", lengths: "editLabelLengths" } as Partial<Record<Quick, MessageKey>>)[k] ?? key(k));
+const quickTitle = (k: Quick) => t(({ area: "quickArea", volume: "quickVolume", lengths: "editLabelLengths" } as Partial<Record<Quick, MessageKey>>)[k] ?? key(k));
 /** Bağlam işinin kayıttaki komutu. */
 export const quickId = (k: Quick) => (({ area: "quickArea", volume: "quickVolume", lengths: "editLabelLengths", split: "quickSplit" }) as Partial<Record<Quick, string>>)[k] ?? key(k);
 /** Çizilen şeklin son noktası; yoksa null. */
@@ -733,7 +734,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     s.marks.push({ at: title_at ?? insideOf(c.outline[0]), color: light, plain: true, mono: true, start: !!title_at, down: title_at ? 16 : 4, label: withUnit("area", c.area, 2) });
   };
   const paint = useCallback(() => {
-    const SELECTED = theme("select");
+    const [SELECTED, DRAFT, SNAP] = [theme("select"), theme("change"), theme("snap")];
     const s: Sketch = { shapes: [], marks: [] };
     const line = (points: P2[], color: string, more = {}) => points.length > 1 && s.shapes.push({ points, color, ...more });
     let measure = "";
@@ -776,7 +777,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
         line(circle([(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], r), theme("bad"), { width: 2.5 });
       }
       if (c.cut) line(c.cut, c.tool === "cloud" ? DRAFT : theme("bad"), { dashed: true });
-      if (c.area2 && c.tool === "stretch") line(c.area2, theme("good"), { closed: true, dashed: true, width: 1 });
+      if (c.area2 && c.tool === "stretch") line(c.area2, theme("crossing"), { closed: true, dashed: true, width: 1 });
       if (c.tool === "align") for (let i = 0; i + 1 < v.length; i += 2) line([[v[i][0], v[i][1]], [v[i + 1][0], v[i + 1][1]]], SNAP, { dashed: true, width: 1 });
       if (PATHS.includes(c.tool) && c.grip < 0) line(flatten(v), DRAFT);
       if (p) {
@@ -832,7 +833,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       if (window) {
         const { path, turn } = window;
         const crossing = crossingOf(path, turn, window.ctrl);
-        const color = theme(crossing ? "good" : "select");
+        const color = theme(crossing ? "crossing" : "select");
         const [a, b] = path;
         // ekranın yatayına göre köşeler
         const [ux, uy] = [Math.cos(turn), Math.sin(turn)];
@@ -1401,7 +1402,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     c.info = info;
     if (c.grip >= c.grips.length) c.grip = -1;
     setInfo(info);
-    onSelected(kindOf(info), info?.count ?? 0);
+    onSelected(kindOf(info), info?.count ?? 0, info);
     setHeights({ own: true, z: [] });
     if (info?.count) {
       const title = info.single ? titleOf(info.single, info.layer) : t("selectedMany", formatCount(info.count));
@@ -2452,6 +2453,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     modify: () => then(async () => (c.ids.length === 1 ? modify(c.ids[0]) : setNote(t("editSelectFirst")))),
     select: (ids) => then(() => select(ids)),
     quick: doQuick,
+    prop: (change) => setProp(change),
     addLayer: (name, color) => void act({ cmd: "layer", name, color }, "keep").then((s) => {
       const found = s?.layers.find((l) => l.name.toLocaleUpperCase(locale) === name.toLocaleUpperCase(locale));
       if (found) onLayer(found.name);

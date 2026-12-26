@@ -29,7 +29,7 @@ export function StartScreen({ tab, onOpen, onPath, onNew, onSample, onRecover, o
           <ul>{recent.map((r) => (
             <li key={r.path}>
               <button className="item" title={r.path} onClick={() => onPath(r.path)}><strong>{fileName(r.path)}</strong><small>{formatTime(r.at)}</small></button>
-              <button className="shut" aria-label={t("startForget", fileName(r.path))} title={t("startForget", fileName(r.path))} onClick={() => forget(r.path)}><Icon name="close" size={11} /></button>
+              <button className="shut" aria-label={t("startForget", fileName(r.path))} title={t("startForget", fileName(r.path))} onClick={() => forget(r.path)}><Icon name="kapat" /></button>
             </li>
           ))}</ul>
         </section>

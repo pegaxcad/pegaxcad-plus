@@ -1,7 +1,8 @@
 /** Tasarımdaki tam ekran hesap ekranlarının ortak çerçevesi ve parçaları. */
-import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { formatCount, formatNumber, parseNumber, t } from "../i18n";
 import { errorText, fileName, pickPdfPath, siteShapes, writeReport, type Area, type ClosedShape, type Message, type P2, type ReportBlock } from "./api";
+import { Logo } from "./Header";
 import { withUnit } from "./units";
 
 export interface SpaceProps {
@@ -33,7 +34,7 @@ export function Workspace({ className = "", name, crumbs, badge, tabs, actions, 
   return (
     <div className={`space ${className}`} role="region" aria-label={name}>
       <header className="top">
-        <div className="logo" aria-hidden="true">P</div>
+        <Logo />
         <strong>{name}</strong>
         <div className="crumbs">{crumbs.map((c, i) => <span key={i}>{i > 0 && " › "}{c}</span>)}</div>
         {tabs}
@@ -53,7 +54,7 @@ export function Page({ className, name, crumb, back, onClose, children }: { clas
   return (
     <div className={`space page ${className}`} role="region" aria-label={name}>
       <header className="top">
-        <div className="logo" aria-hidden="true">P</div>
+        <Logo />
         <strong>{name}</strong>
         <div className="crumbs">{crumb}</div>
         <div className="acts"><button onClick={onClose}>{back}</button></div>
@@ -83,6 +84,11 @@ export function Slide({ label, value, unit, digits, min, max, step, low = min, h
 }) {
   const id = useId();
   const [text, setText] = useState<string | null>(null);
+  const box = useRef<HTMLInputElement>(null);
+  // kutudayken hesap bitip değer değişirse seçim kalkar, yazılan sayı eskisinin sonuna eklenirdi
+  useLayoutEffect(() => {
+    if (text === null && box.current === document.activeElement) box.current?.select();
+  }, [value]);
   const read = (s: string) => {
     const v = parseNumber(s.replace(/\s/g, ""));
     return v !== null && v >= low && v <= high ? v : null;
@@ -97,7 +103,7 @@ export function Slide({ label, value, unit, digits, min, max, step, low = min, h
       <div>
         <label htmlFor={id}>{label}</label>
         <span>
-          {sign}<input className="exact" aria-label={t("spaceExact", label)} inputMode="decimal" value={text ?? formatNumber(value, digits)} size={Math.max(sign ? 1 : 4, (text ?? formatNumber(value, digits)).length)} aria-invalid={text !== null && read(text) === null}
+          {sign}<input ref={box} className="exact" aria-label={t("spaceExact", label)} inputMode="decimal" value={text ?? formatNumber(value, digits)} size={Math.max(sign ? 1 : 4, (text ?? formatNumber(value, digits)).length)} aria-invalid={text !== null && read(text) === null}
             onFocus={(e) => e.target.select()} onChange={(e) => setText(e.target.value)} onBlur={leave} onKeyDown={(e) => {
               if (e.key === "Enter") leave();
               if (e.key === "Escape") setText(null);

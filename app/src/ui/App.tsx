@@ -8,7 +8,7 @@ import { formatCoord, formatCount, formatDegrees, formatNumber, formatSheet, for
 import {
   change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, drawingGlimpse, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
   projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
-  confirmRemove, type Attached, type SheetSetup, confirmDynamic, editInfo, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables,
+  confirmRemove, type Attached, type SheetSetup, confirmDynamic, editInfo, layerLinetypes, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables,
 } from "./api";
 import {
   backupOpen, backupWrite, checkFile, compareClear, comparisonView, compareWith, confirmAct, packageFolder, packageJob, pickCheck, pickOlder, sampleOpen, userName, CORE_SNAPS, editSnaps, type SnapKind,
@@ -46,17 +46,20 @@ import { ContextMenu, type MenuAt } from "./ContextMenu";
 import { bindings, chord, LATER, LATER_KEYS, rereadKeymap, useKeymap } from "./keymap";
 import { commandsOf, named, suggest, type Command, type Item, type Menu } from "./commands";
 import { parseAddress } from "./draft";
-import { EditPanel, OPTIONS, type OptionId, PICKS, quickId, quickTitle, type EditHandle, type MacroStep, type Modes, type Quick, type Selected, type Tool } from "./EditPanel";
+import { EditPanel, OPTIONS, type OptionId, PICKS, quickId, type EditHandle, type MacroStep, type Modes, type Selected, type Tool } from "./EditPanel";
 import { ExportDialog, PointGroupDialog, StakeoutDialog } from "./ExchangeDialogs";
 import { Explorer, NO_TERRAIN } from "./Explorer";
 import { ImportView } from "./ImportView";
 import { LayersView } from "./LayersView";
 import { Header } from "./Header";
-import { Icon, type IconName } from "./icons";
+import { Icon, iconOf } from "./icons";
 import { Palette } from "./Palette";
 import { Calibration, SETTING_GROUPS, settingTitle, SettingsView, ViewsDialog, type SettingName } from "./SettingsView";
 import { StatusBar } from "./StatusBar";
-import { Ribbon, type RibbonItem, type RibbonTab } from "./Ribbon";
+import { Ribbon, type Look, type RibbonItem, type RibbonTab } from "./Ribbon";
+import { FILE_MORE, QUICK, RENAMED, TABS, type Entry, type Item as SpecItem } from "./ribbonTabs";
+import { Tips } from "./Tips";
+import { QuantityPane, useTall, ViewHead } from "./ViewHead";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
 import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
 import { TemplateView } from "./TemplateView";
@@ -129,9 +132,9 @@ const store = (key: string, v: unknown) => localStorage.setItem(key, JSON.string
 /** Hazır düzenler; adları çevrilir. */
 const WORKSPACES = [
   { key: "workMap", ribbon: "home", terrain: false, road: false, tool: "" },
-  { key: "workVolume", ribbon: "calc", terrain: true, road: false, tool: "" },
-  { key: "workRoad", ribbon: "calc", terrain: true, road: true, tool: "" },
-  { key: "workUtility", ribbon: "modules", terrain: false, road: false, tool: "utility" },
+  { key: "workVolume", ribbon: "terrain", terrain: true, road: false, tool: "" },
+  { key: "workRoad", ribbon: "road", terrain: true, road: true, tool: "" },
+  { key: "workUtility", ribbon: "utility", terrain: false, road: false, tool: "utility" },
 ] as const;
 /** Kayıtlı görünümün tuşu: Alt ile. */
 const VIEW_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
@@ -298,6 +301,9 @@ export function App() {
   const [workspaces, setWorkspaces] = useState(() => stored<Workspace[]>("calismaAlanlari", []));
   /** şeridin sekmesi; seçime bağlı sekme öndeyse seçim kalkınca buna dönülür */
   const [ribbonTab, setRibbonTab] = useState("home");
+  /** seçilenin rengi, çizgi tipi, kalınlığı: şeritteki kutular */
+  const [look, setLook] = useState<Look | null>(null);
+  const [linetypes, setLinetypes] = useState<string[]>([]);
   const [contextTab, setContextTab] = useState(false);
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
@@ -335,7 +341,7 @@ export function App() {
   const [outdated, setOutdated] = useState(false);
   useKeymap();
   const [setting, setSetting] = useState<SettingName | null>(null);
-  const main = useRef<HTMLElement>(null);
+  const main = useRef<HTMLDivElement>(null);
   /** açılan çizim sayısı: her çizimde arazi paneli baştan kurulur */
   const [opened, setOpened] = useState(0);
   const [overlay, setOverlay] = useState<Drawing | null>(null);
@@ -360,6 +366,8 @@ export function App() {
   const detail = useCallback((b: Box) => editDetail([b.x0, b.y0, b.x1, b.y1]), []);
   const onView = useCallback((v: View) => {
     if (scaleBox.current && document.activeElement !== scaleBox.current) scaleBox.current.value = formatNumber(screenScale(v), 0);
+    scaleText.current = `1:${formatNumber(screenScale(v), 0)}`;
+    if (scaleSpan.current) scaleSpan.current.textContent = scaleText.current;
     // açı yavaş değişir: görünümün ortası bir km oynayınca yeniden sorulur
     const key = [epsgNow.current, Math.round(v.x / 1000), Math.round(v.y / 1000)].join();
     if (key === northAsked.current) return;
@@ -367,6 +375,20 @@ export function App() {
     crsConvergence(epsgNow.current, v.x, v.y).then((a) => northAsked.current === key && setNorth(a), () => {});
   }, []);
   const scaleBox = useRef<HTMLInputElement>(null);
+  /** görünüm başlığındaki ölçek; başlık yeniden kurulunca son değerle gelir */
+  const scaleSpan = useRef<HTMLElement | null>(null);
+  const scaleText = useRef("");
+  const scaleNote = useCallback((e: HTMLElement | null) => {
+    scaleSpan.current = e;
+    if (e) e.textContent = scaleText.current;
+  }, []);
+  const isTall = useTall();
+  /** alttaki kesit ve metraj bölmeleri elle kapatıldı; arazi paneli açılınca geri gelir */
+  const [lowerShut, setLowerShut] = useState(false);
+  useEffect(() => {
+    if (terrain) setLowerShut(false);
+  }, [terrain]);
+  useEffect(() => void (drawing && look && layerLinetypes().then(setLinetypes, () => {})), [drawing, !!look]);
 
   const applyCrs = useCallback((epsg: number) => {
     setEpsg(epsg);
@@ -989,7 +1011,7 @@ export function App() {
   /** Kayda bir iş: `id` ileti anahtarıdır; anahtardan ayrıysa kimlik ve adını veren işlev. */
   const command = (id: MessageKey | readonly [string, () => string], start: () => void, { keys, ...more }: Partial<Omit<Command, "id" | "title" | "other" | "run" | "short">> & { draws?: boolean } = {}): Command => {
     const [name, text] = typeof id === "string" ? [id, () => t(id)] : id;
-    const c: Command = { id: name, title: text(), other: inOther(text), disabled: off, ...bindings(name, keys), ...more, run: () => exec(c, start) };
+    const c: Command = { id: name, title: text(), other: inOther(text), disabled: off, icon: iconOf(name), ...bindings(name, keys), ...more, run: () => exec(c, start) };
     return c;
   };
   /** Her iş buradan geçer: son komut, kullanım sayısı, makro kaydı, komut geçmişi. */
@@ -1080,6 +1102,8 @@ export function App() {
     command("pointGroup", () => setDialog("pointGroup"), { hint: t("pointGroupHint"), names: "nokta grubu kod kot" }),
   ];
   const sheetOpen = tool === "sheet" && !!sheets[sheetAt];
+  // alttaki bölmeler, zemin varken arazi paneli kapansa da kalır
+  const lower = isTall && !!drawing && !sheetOpen && (terrain || (!!brief.ground && !lowerShut));
   const sheetCommands = [
     command("sheetNew", addSheet, { names: "layout pafta yeni" }),
     command("sheetRename", () => setDialog("sheetName"), { disabled: !sheetOpen, names: "layout pafta ad" }),
@@ -1153,7 +1177,7 @@ export function App() {
   const arrangement = (name: string): Workspace => ({ name, layout, ribbon: ribbonTab, terrain, road: terrainPanel.current?.tab() === "road", tool });
   const applyWorkspace = (w: Workspace) => {
     setLayout(normal(w.layout));
-    setRibbonTab(w.ribbon);
+    setRibbonTab(RENAMED[w.ribbon] ?? w.ribbon);
     setContextTab(false);
     if (!drawing) return;
     setTool(w.tool);
@@ -1166,35 +1190,35 @@ export function App() {
   };
   const seen = panes[active]?.show ?? SHOW;
   const always = { disabled: false } as const;
-  const paneCommands = ([1, 2, 3, 4] as const).map((n) => command(`panes_${n}`, () => split(n), { on: panes.length === n, icon: (["one", "two", "three", "four"] as const)[n - 1], names: "pencere viewport bol" }));
+  const paneCommands = ([1, 2, 3, 4] as const).map((n) => command(`panes_${n}`, () => split(n), { on: panes.length === n, names: "pencere viewport bol" }));
   const showCommands = (["weights", "fills", "texts", "numbers", "heights"] as const).map((k) => command(`show_${k}`, () => setPanes((all) => all.map((p, i) => (i === active ? { ...p, show: { ...p.show, [k]: !p.show[k] } } : p))), { on: seen[k], names: "pencere gorunum" }));
   const viewCommands = [
-    command("viewSave", () => setDialog("saveView"), { icon: "view", names: "gorunum view" }),
+    command("viewSave", () => setDialog("saveView"), { names: "gorunum view" }),
     command("viewsManage", () => setDialog("views"), { names: "gorunum view" }),
     ...saved0.map((v) => command([`view:${v.name}`, () => t("viewNamed", v.name)], () => applyView(v), { keys: v.key && `Alt+${v.key}`, names: "gorunum view" })),
   ];
   const orderCommands = [
-    command("orderFront", () => arrange(true), { icon: "front", names: "draworder front" }),
-    command("orderBack", () => arrange(false), { icon: "back", names: "draworder back" }),
+    command("orderFront", () => arrange(true), { names: "draworder front" }),
+    command("orderBack", () => arrange(false), { names: "draworder back" }),
     command("editAbove", () => pick("above"), { hint: t("editAboveHint"), names: "draworder above" }),
     command("orderHatches", () => arrangeAll("hatches", false), { names: "draworder" }),
     command("orderTexts", () => arrangeAll("texts", true), { names: "draworder" }),
   ];
-  const mapCommands = (["", "street", "satellite"] as const).map((k) => command(k === "street" ? "mapStreet" : k ? "mapSatellite" : "mapNone", () => (k === "satellite" && !settings().satellite ? openSetting("satellite") : setSettings({ map: k })), { on: chosen.map === k, icon: k === "street" ? "street" : k ? "transform" : "hide", names: "harita map altlik" }));
+  const mapCommands = (["", "street", "satellite"] as const).map((k) => command(k === "street" ? "mapStreet" : k ? "mapSatellite" : "mapNone", () => (k === "satellite" && !settings().satellite ? openSetting("satellite") : setSettings({ map: k })), { on: chosen.map === k, names: "harita map altlik" }));
   const zoomCommands = [
-    command("zoomAll", zoomAll, { hint: t("zoomAllTitle"), names: "zoom extents", icon: "zoomAll" }),
-    command("zoomWindow", () => canvas.current?.zoomWindow(), { hint: t("zoomWindowTitle"), names: "zp zoom window", icon: "zoomWindow" }),
-    command("zoomSelected", zoomSelected, { names: "zs zoom object secilen", icon: "zoomSelected" }),
-    command("zoomPrevious", () => canvas.current?.step(-1), { names: "zoom previous", icon: "previous" }),
-    command("zoomNext", () => canvas.current?.step(1), { names: "zoom next", icon: "next" }),
+    command("zoomAll", zoomAll, { hint: t("zoomAllTitle"), names: "zoom extents" }),
+    command("zoomWindow", () => canvas.current?.zoomWindow(), { hint: t("zoomWindowTitle"), names: "zp zoom window" }),
+    command("zoomSelected", zoomSelected, { names: "zs zoom object secilen" }),
+    command("zoomPrevious", () => canvas.current?.step(-1), { names: "zoom previous" }),
+    command("zoomNext", () => canvas.current?.step(1), { names: "zoom next" }),
     command("zoomScale", () => scaleBox.current?.focus(), { names: "zoomscale" }),
-    command("viewTurn", () => setDialog("turn"), { names: "plan rotateview", icon: "rotate" }),
-    command("viewNorth", () => canvas.current?.turn(0), { names: "northup", icon: "compass" }),
+    command("viewTurn", () => setDialog("turn"), { names: "plan rotateview" }),
+    command("viewNorth", () => canvas.current?.turn(0), { names: "northup" }),
   ];
   const veilCommands = [
-    command("veilOnly", () => veil(true), { names: "isolate yalit", icon: "isolate" }),
-    command("veilHide", () => veil(false), { names: "hide gizle", icon: "hide" }),
-    command("veilEnd", () => void runEdit({ cmd: "unveil" }), { names: "unisolate goster", icon: "show", disabled: off || !edit.veiled }),
+    command("veilOnly", () => veil(true), { names: "isolate yalit" }),
+    command("veilHide", () => veil(false), { names: "hide gizle" }),
+    command("veilEnd", () => void runEdit({ cmd: "unveil" }), { names: "unisolate goster", disabled: off || !edit.veiled }),
   ];
   const panelCommands = [
     ...(["explorer", "side", "command"] as const).map((p) => command([`panel:${p}`, () => t("panelToggle", panelTitle(p))], () => setLayout({ ...layout, hidden: layout.hidden.includes(p) ? layout.hidden.filter((q) => q !== p) : [...layout.hidden, p] }), { ...always, on: !layout.hidden.includes(p), names: "panel" })),
@@ -1548,6 +1572,11 @@ export function App() {
   const extra = [
     command("editTransform", () => openSurvey("fit"), { hint: t("editTransformHint"), names: "helmert" }),
     command("editStakeout", () => openSurvey("points"), { hint: t("editStakeoutHint"), names: "stakeout" }),
+    command("sectionCut", () => {
+      if (tool) setTool("");
+      setTerrain(true);
+      terrainPanel.current?.cut();
+    }, { hint: t("sectionCutHint"), names: "kesit hatti section line" }),
     command("pan", () => canvas.current?.pan(), { names: "kaydir" }),
     ...VIEW_NAMES.map((v) => command(`solidView_${v}`, () => solidView.current?.view(v), { silent: true, disabled: off || tool !== "solid" })),
     ...quickCommands, ...layerCommands(layer), ...inCommand, ...optionCommands, ...pickCommands, ...snapCommands, ...gripCommands, ...narrowCommands,
@@ -1619,7 +1648,7 @@ export function App() {
       null,
       { title: t("panels"), sub: panelCommands },
       { title: t("workspaces"), sub: workspaceCommands },
-      command("settings", () => openSetting(null), { ...always, names: "settings options tercih tema dil", icon: "settings" }),
+      command("settings", () => openSetting(null), { ...always, names: "settings options tercih tema dil" }),
       command("customize", () => setDialog("customize"), { ...always, names: "cui arayuz ozellestir serit menu" }),
       command("settingsExport", saveSettings, { ...always, names: "ayar profil disa aktar" }),
       command("settingsImport", () => settingsFile.current?.click(), { ...always, hint: t("settingsImportHint"), names: "ayar profil al" }),
@@ -1715,69 +1744,31 @@ export function App() {
     c.run();
     return true;
   };
-  /** şeridin sekmeleri aynı işlerden kurulur */
-  const by = (key: MessageKey, icon: IconName): Command => ({ ...byId(key), icon });
-  /** Şeritte adı kısalan iş. */
-  const short = (key: MessageKey, title: MessageKey, icon: IconName): Command => ({ ...by(key, icon), title: t(title) });
-  const quick = (k: Quick, icon: IconName) => ({ ...byId(quickId(k)), title: quickTitle(k), icon });
-  const ready: RibbonTab[] = [
-    { id: "home", title: t("tabHome"), groups: [] },
-    { id: "draw", title: t("menuDraw"), groups: [
-      { title: t("groupLines"), items: [by("editSegment", "segment"), by("editLine", "line"), by("editPolygon", "polygon"), by("editRect", "rect"), by("editRegular", "polygon"), by("editCircle", "circle"), by("editArc", "arc"), by("editSpline", "spline"), by("editEllipse", "ellipse"), by("editCloud", "cloud")] },
-      { title: t("groupMarks"), items: [by("editPoint", "point"), by("editText", "text"), by("editHatch", "hatch"), by("editXline", "guide"), by("editRay", "guide")] },
-    ] },
-    { id: "note", title: t("menuNote"), groups: [
-      { title: t("groupTexts"), items: [by("editText", "text"), short("editMtext", "ribbonMtext", "text"), by("editTable", "table"), short("textFind", "ribbonFind", "search"), short("textSpell", "ribbonSpell", "spell")] },
-      { title: t("groupDims"), items: [short("editDim", "ribbonDim", "dim"), short("dimEdges", "ribbonEdges", "dim"), short("editLeader", "ribbonLeader", "leader"), short("editSymbol", "ribbonSymbol", "level"), short("styles", "ribbonStyles", "settings")] },
-      { title: t("groupLabels"), items: [short("labelAreas", "ribbonAreas", "area"), short("labelLevels", "ribbonLevels", "point"), short("labelAll", "ribbonLabels", "label"), short("declutter", "ribbonDeclutter", "label")] },
-      { title: t("groupBlocks"), items: [short("blocks", "ribbonBlocks", "block"), short("editInsert", "ribbonInsert", "block"), short("editDefine", "ribbonDefine", "block"), short("attributeTable", "ribbonAttributes", "table")] },
-    ] },
-    { id: "change", title: t("menuChange"), groups: [
-      { title: t("groupTransform"), items: [by("editMove", "move"), by("editCopy", "copy"), by("editRotate", "rotate"), by("editScale", "scale"), by("editMirror", "mirror"), by("editStretch", "stretch"), by("editAlign", "align"), by("editArray", "array")] },
-      { title: t("groupShape"), items: [by("editOffset", "offset"), by("editExtend", "extend"), by("editTrim", "trim"), by("editCorner", "corner"), by("editFillet", "fillet"), by("editChamfer", "chamfer"), by("editBreak", "break"), by("editAddVertex", "addVertex"), by("editPline", "line")] },
-      { title: t("groupOrder"), small: true, items: orderCommands },
-      { title: t("menuEdit"), small: true, items: [by("editUndo", "undo"), by("editRedo", "redo"), by("editDelete", "erase"), by("editExplode", "explode"), by("editJoin", "join"), by("editMatch", "brush"), by("editLock", "lock"), by("cleanDrawing", "clean")] },
-    ] },
-    { id: "map", title: t("tabMap"), groups: [
-      { title: t("groupData"), items: [by("taskImport", "import"), by("taskExport", "export"), by("coords", "transform"), by("survey", "survey")] },
-      { title: t("cadastre"), items: [by("cadastre", "parcel")] },
-      { title: t("groupMap"), items: mapCommands },
-    ] },
-    { id: "calc", title: t("menuCalc"), groups: [
-      { title: t("ribbonMeasure"), items: [by("editMeasure", "measure"), by("editArea", "area"), by("editAzimuth", "azimuth"), by("editAngle", "azimuth"), by("editAround", "measure"), by("calculator", "volume")] },
-      { title: t("groupEarth"), items: [by("taskVolume", "volume"), by("pit", "pit"), by("grading", "grading")] },
-      { title: t("groupDesign"), items: [by("roadMenu", "road"), by("utilityView", "pipe")] },
-    ] },
-    { id: "modules", title: t("menuModules"), groups: [
-      { title: t("menuModules"), items: [by("terrain", "terrain"), by("survey", "survey"), by("cadastre", "parcel"), by("utility", "pipe"), by("junction", "junction")] },
-    ] },
-    { id: "view", title: t("menuView"), groups: [
-      { title: t("groupZoom"), small: true, items: zoomCommands },
-      { title: t("groupPanes"), small: true, items: [...paneCommands, ...showCommands] },
-      { title: t("groupVeil"), small: true, items: veilCommands },
-      { title: t("views"), small: true, items: viewCommands.slice(0, 6) },
-      { title: t("workspaces"), small: true, items: [...workspaceCommands.slice(0, 4), workspaceCommands[4 + workspaces.length]] },
-    ] },
-    { id: "sheet", title: t("plot"), groups: [
-      { title: t("plot"), items: [by("sheetNew", "sheet"), by("print", "print"), by("printAll", "print"), by("plot", "sheet"), by("template", "template")] },
-      { title: t("sheetList"), small: true, items: [...setSheets, ...sheetCommands.slice(1)] },
-      { title: t("refs"), items: [by("refs", "link"), by("refAttach", "link")] },
-    ] },
-    ...(selected.kind === "parcel" ? [{ id: "parcel", title: t("wordParcel"), context: true, groups: [
-      { title: t("wordParcel"), items: [quick("offset", "offset"), quick("split", "split"), quick("area", "text"), quick("lengths", "measure"), quick("volume", "volume")] },
-      { title: t("groupTransform"), items: [quick("move", "move"), quick("copy", "copy"), quick("rotate", "rotate"), quick("delete", "erase")] },
-      { title: t("menuModules"), items: [by("cadastre", "parcel"), { ...zoomCommands[2] }, { ...veilCommands[0] }] },
-    ] }] : []),
-  ];
-  // kullanıcının düzenlediği şerit: komut kimlikleri kayıttan çözülür, çizimleri hazır sekmelerdekidir
-  const icons = new Map(ready.flatMap((k) => k.groups.flatMap((g) => g.items.flatMap((c) => (c.icon ? [[c.id, c.icon] as const] : [])))));
-  const known = (id: string): Command[] => {
-    const c = registry.current.find((o) => o.id === id);
-    return c ? [{ ...c, icon: c.icon ?? icons.get(id) }] : [];
+  const known = (id: string): Command[] => registry.current.filter((c) => c.id === id);
+  /** `ribbonTabs.ts`'teki satırlar kayıttan çözülür; boş öbek ve art arda ayırıcı kalmaz. */
+  const several = (ids: readonly string[]): Command[] => ids.flatMap((id) => (id.endsWith(":*") ? registry.current.filter((c) => c.id.startsWith(id.slice(0, -1))) : known(id)));
+  const entries = (list: readonly Entry[]): Item[] => {
+    const all = list.flatMap((v): Item[] => {
+      if (!v) return [null];
+      if (typeof v === "string") return several([v]);
+      const sub = several(v.sub);
+      return sub.length ? [{ title: t(v.title), sub }] : [];
+    });
+    return all.filter((c, i) => c || (i > 0 && all[i - 1] && i < all.length - 1));
   };
+  /** Süren çizim aracının komutu; düğmesi seçili durur. */
+  const underway = editing ? `edit${drawTool[0].toUpperCase()}${drawTool.slice(1)}` : "";
+  const ribbonItem = (v: string | SpecItem): RibbonItem[] => {
+    const i: SpecItem = typeof v === "string" ? { id: v } : v;
+    const c = i.id ? known(i.id)[0] : undefined;
+    if (i.id && !c) return [];
+    return [{ id: i.id ?? "", label: i.label ? t(i.label) : (c?.title ?? "").replace(/…$/, ""), icon: i.icon ?? c?.icon, big: i.big, later: i.later, more: entries(i.more ?? []), command: c && { ...c, on: c.on ?? (c.id === underway || undefined) } }];
+  };
+  const ready: RibbonTab[] = TABS.filter((k) => !k.context || k.id === selected.kind).map((k) => ({ id: k.id, title: t(k.title), context: k.context, groups: k.groups.map((g) => ({ title: t(g.title), items: g.items.flatMap(ribbonItem), rest: entries(g.rest ?? []), boxes: g.boxes })) }));
+  // kullanıcının düzenlediği şerit: komut kimlikleri kayıttan çözülür, hazır sekmedeki düğme menüsüyle birlikte gelir
   const drawn = (k: (typeof ownParts.tabs)[number]) => k.groups.map((g) => {
-    const items = g.items.flatMap(known);
-    return { title: g.title, items, small: items.length > 9 };
+    const base = ready.find((o) => o.id === k.id)?.groups;
+    return { title: g.title, rest: base?.find((o) => o.title === g.title)?.rest ?? [], items: g.items.flatMap((id) => base?.flatMap((o) => o.items).find((i) => i.id === id) ?? ribbonItem(id)) };
   });
   const tabs: RibbonTab[] = ordered([
     ...ready.map((k) => {
@@ -1838,7 +1829,6 @@ export function App() {
     const { last, playing } = ran.current;
     if (!playing && last) registry.current.find((c) => c.id === last)?.run();
   };
-  const home = (k: RibbonItem) => byId(`edit${k[0].toUpperCase()}${k.slice(1)}`);
 
   const segments = drawing ? (drawing.segments.length + (edit.additions?.segments.length ?? 0) - 4 * edit.hidden.segments.reduce((n, r) => n + r[1], 0)) / 4 : 0;
   const summary = (
@@ -1878,7 +1868,7 @@ export function App() {
 
   return (
     <>
-      <Header menus={menus} quick={ownParts.quick.flatMap(known)} search={byId("search")}>
+      <Header fixed={QUICK.flatMap(known)} quick={ownParts.quick.flatMap(known)} search={byId("search")}>
         {order.map((id) => {
           const p = parked.find((p) => p.id === id);
           const close = <button className="shut" aria-label={t("tabClose")} title={t("tabClose")} onClick={() => void closeTab(id)} />;
@@ -1891,16 +1881,22 @@ export function App() {
           return id === tab && (
             <div key={id} className="file" title={path}>
               {dirty && !working && <span className="dirty" role="img" aria-label={t("projectUnsaved")} title={t("projectUnsaved")}>• </span>}
+              {(working || title) && <Icon name="pafta" />}
               <span className="name">{working || title}</span>
               {drawing && !working && close}
             </div>
           );
         })}
       </Header>
-      <Ribbon tabs={tabs} tab={contextTab && selected.kind === "parcel" ? "parcel" : ribbonTab} onTab={onTab} disabled={off} tool={editing ? drawTool : ""} layers={listed} layer={layer} home={home} pick={ofSelection} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)} />
-      <main ref={main}>
+      <Ribbon tabs={tabs} tab={contextTab && selected.kind === "parcel" ? "parcel" : ribbonTab} onTab={onTab} file={[...menus[0].items, ...entries(FILE_MORE)]} disabled={off} layers={listed} layer={layer} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)}
+        look={editing && selected.count ? look : null} onLook={(v) => editPanel.current?.prop(v)} linetypes={linetypes} />
+      <Tips find={(id) => registry.current.find((c) => c.id === id)} />
+      <div className="work" ref={main}>
+      <main>
         <Dock side="left" {...docking} />
-        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} odd={odd} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief} epsg={epsg} tasks={tasks} onTerrain={openTerrain} onLayers={() => ((layerView.current = ""), setTool("layers"))}
+        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} odd={odd} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief} epsg={epsg} tasks={tasks} search={byId("search")} onTerrain={openTerrain} section={!!sectionLine}
+          layer={layer} onLayer={setLayer} onLock={(name, locked) => void runEdit({ cmd: "layer", name, locked }).catch((e) => addLog(errorText(e), "error"))} onNewLayer={(name) => editPanel.current?.addLayer(name, 0xffffff)}
+          sheets={sheets.map((_, i) => nameOf(sheets, i))} onSheet={openSheet} onLayers={() => ((layerView.current = ""), setTool("layers"))}
           modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command([`open:${k}`, () => t(k)], () => setTool(k)))} place={{ lat, lon, geoid }} /></Panel>}
         <div className="center">
         {drawing && (measured || calc) && <div className="floats">
@@ -1911,6 +1907,25 @@ export function App() {
             editPanel.current?.choose(what === "distance" ? "azimuth" : "identify");
           }} onSend={runCommand} onClose={() => (setCalc(false), void (calcWant.current = null))} />}
         </div>}
+        {drawing && (
+          <ViewHead title={sheetOpen ? nameOf(sheets, sheetAt) : tool === "solid" ? t("solid") : t("viewPlan")} note={sheetOpen ? t("sheetPanel") : tool === "solid" ? "" : t("viewTop")} scale={sheetOpen || tool === "solid" ? undefined : scaleNote}
+            legend={terrain && !!brief.volume} solid={byId("solid")} panes={paneCommands} all={byId("zoomAll")}>
+            <div className="sheets" role="group" aria-label={t("sheets")}>
+              <button aria-pressed={!plotOn && !sheetOpen && tool !== "solid"} onClick={() => (plotOn || sheetOpen || tool === "solid") && close()}>{t("model")}</button>
+              {plotOn && <button aria-pressed>{t("sheetQuick", String((modules.plot ?? PLOT_DEFAULTS).scale))}</button>}
+              {sheets.map((s, i) => (
+                <button key={i} aria-pressed={sheetOpen && i === sheetAt} onClick={() => openSheet(i)} onDoubleClick={() => setDialog("sheetName")} onContextMenu={(e) => {
+                  e.preventDefault();
+                  openSheet(i);
+                  const { clientX: x, clientY: y } = e;
+                  after(() => setMenu({ x, y, title: t("sheetPanel"), items: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", "sheetRemove", "print"].map((id) => registry.current.find((c) => c.id === id)!) }));
+                }}>{nameOf(sheets, i)}{scaleOf(s) ? ` · 1:${scaleOf(s)}` : ""}</button>
+              ))}
+              <button aria-label={t("sheetNew")} title={t("sheetNew")} data-command="sheetNew" onClick={() => byId("sheetNew").run()}>+</button>
+              <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
+            </div>
+          </ViewHead>
+        )}
         <div className="stage" ref={setStage}>
           <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : terrain ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} onCursor={showCursor} onRenderer={setRenderer}
             onDouble={(p) => editPanel.current?.double(p, (kind) => {
@@ -1918,7 +1933,7 @@ export function App() {
               own?.run();
               return !!own;
             })} onClick={(p, keys, turn) => (tool === "ext" && placing ? void placeExtension(p).catch((e) => addLog(e instanceof Error ? e.message : errorText(e), "error")) : editing ? editPanel.current?.click(p, keys, turn) : tool === "plot" ? plotPanel.current?.click(p) : tool === "refs" ? refsPanel.current?.click(p, turn) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
-          {outdated && terrain && <p className="outdated" role="status"><Icon name="clock" size={14} width={2} />{t("terrainOutdated")}</p>}
+          {outdated && terrain && <p className="outdated" role="status"><Icon name="saat" />{t("terrainOutdated")}</p>}
           <div ref={setBar} className="quickplace" />
           {edit.opened && (
             <div className="quick blockbar" role="toolbar" aria-label={t("blockOpened", edit.opened)}>
@@ -1937,7 +1952,7 @@ export function App() {
           {!space && watch.changes.length > 0 && (
             <div className="watch" role="status" aria-label={t("watchTitle")}>
               <strong>{t("watchTitle")}</strong>
-              <button className="shut" aria-label={t("dismiss")} title={t("dismiss")} onClick={watch.dismiss}><Icon name="close" size={11} /></button>
+              <button className="shut" aria-label={t("dismiss")} title={t("dismiss")} onClick={watch.dismiss}><Icon name="kapat" /></button>
               <ul>{watch.changes.map((c) => {
                 const w = watched.find((o) => o.key === c.key)!;
                 return <li key={c.key} data-key={c.key}><span>{w.title}: {w.text(c.from)} → <b>{w.text(c.to)}</b></span><button aria-label={t("watchBackOf", w.title)} onClick={() => watch.back(c)}>{t("watchBack")}</button></li>;
@@ -1946,25 +1961,12 @@ export function App() {
           )}
         </div>
         <div ref={setProfileDock} className="dock" hidden={tool !== "utility"} />
-        <div ref={setDock} className="dock" hidden={!terrain} />
-        {drawing && (
-          <div className="sheets" role="group" aria-label={t("sheets")}>
-            <button aria-pressed={!plotOn && !sheetOpen && tool !== "solid"} onClick={() => (plotOn || sheetOpen || tool === "solid") && close()}>{t("model")}</button>
-            {plotOn && <button aria-pressed>{t("sheetQuick", String((modules.plot ?? PLOT_DEFAULTS).scale))}</button>}
-            {sheets.map((s, i) => (
-              <button key={i} aria-pressed={sheetOpen && i === sheetAt} onClick={() => openSheet(i)} onDoubleClick={() => setDialog("sheetName")} onContextMenu={(e) => {
-                e.preventDefault();
-                openSheet(i);
-                const { clientX: x, clientY: y } = e;
-                after(() => setMenu({ x, y, title: t("sheetPanel"), items: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", "sheetRemove", "print"].map((id) => registry.current.find((c) => c.id === id)!) }));
-              }}>{nameOf(sheets, i)}{scaleOf(s) ? ` · 1:${scaleOf(s)}` : ""}</button>
-            ))}
-            <button aria-label={t("sheetNew")} title={t("sheetNew")} data-command="sheetNew" onClick={() => byId("sheetNew").run()}>+</button>
-            <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
-          </div>
-        )}
+        <div className="bottom" data-tall={lower || undefined} hidden={!terrain && !lower}>
+          <div ref={setDock} className="dock" />
+          {lower && <div className="paneempty"><div className="panehead"><b>{t("paneSection")}</b><span>{t("paneSectionNote")}</span></div><p className="none">{t("paneSectionEmpty")}</p></div>}
+          {lower && <QuantityPane brief={brief} all={byId("taskVolume")} onClose={terrain ? undefined : () => setLowerShut(true)} />}
+        </div>
         <Panel id="command"><CommandLine log={log} input={commandInput} measure={measure} prompt={prompt} fault={fault} tall={tall} commands={registry.current} uses={() => ran.current.uses} onSubmit={runCommand} onOption={(l) => editPanel.current?.option(l)} onAgain={(a) => ("input" in a ? runCommand(a.input) : registry.current.find((c) => c.id === a.command)?.run())} /></Panel>
-        <Dock side="bottom" {...docking} />
         </div>
         <Dock side="right" {...docking} />
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
@@ -1983,7 +1985,8 @@ export function App() {
             setTool("cadastre");
             cadastrePanel.current?.split(name, at);
           }}
-          onSelected={(kind, count) => {
+          onSelected={(kind, count, info) => {
+            setLook(info && { color: info.color, linetype: info.linetype, lineweight: info.lineweight });
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
             setContextTab(kind === "parcel");
             setPicks((n) => n + 1);
@@ -2067,9 +2070,11 @@ export function App() {
           }} />}
         {space && <div className="spacenotice">{notice}</div>}
       </main>
-      <StatusBar batch={batch.state} onStop={() => byId("printStop").run()} changedRefs={refs.changed.length} onRefs={() => refs.reload(refs.changed)} angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} odd={odd && oddCount} onOdd={() => byId("standardShow").run()} onLayer={() => !off && byId("layers").run()} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
+      <Dock side="bottom" {...docking} />
+      </div>
+      <StatusBar weights={byId("show_weights")} picked={editing ? selected.count : 0} batch={batch.state} onStop={() => byId("printStop").run()} changedRefs={refs.changed.length} onRefs={() => refs.reload(refs.changed)} angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} odd={odd && oddCount} onOdd={() => byId("standardShow").run()} onLayer={() => !off && byId("layers").run()} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
         place={<span className="coord">
-          {t("east")} <output ref={east}>–</output> · {t("north")} <output ref={north}>–</output> · Z <output ref={height}>–</output>
+          {t("east")} <output ref={east}>–</output> {t("north")} <output ref={north}>–</output> Z <output ref={height}>–</output>
         </span>}>
         <CrsPicker list={systems} epsg={epsg} onChange={changeCrs} />
         <span className="outside" ref={outside} title={t("outsideTitle")} hidden>{t("outside")}</span>

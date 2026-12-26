@@ -124,7 +124,7 @@ export function RoadView({ path: file, form, report, road, ground, surface, work
       return a.flatMap((p, k): PlanShape[] => {
         const q = b[k];
         if (!p.kind || !q.kind) return [];
-        return [{ points: [p.edge, p.toe, q.toe, q.edge], closed: true, fill: q.kind > 0 ? "accent" : "map-fill", fade: q.kind > 0 ? 0.28 : 0.35 }];
+        return [{ points: [p.edge, p.toe, q.toe, q.edge], closed: true, fill: q.kind > 0 ? "map-cut" : "map-fill", fade: q.kind > 0 ? 0.28 : 0.35 }];
       });
     });
     // eksen: doğru, klotoid, daire

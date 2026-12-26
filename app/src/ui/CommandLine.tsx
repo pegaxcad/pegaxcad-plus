@@ -34,7 +34,7 @@ interface Props {
 /** Hatırlanan komut sayısı. */
 const HISTORY = 50;
 
-/** Komut geçmişi, istem ve satır. Yazdıkça öneriler çıkar; satır boşken ok tuşları önceki komutları getirir. */
+/** Tek satır: istem ve girdi solda, geçmişin son satırı sağda; F2 bütün geçmişi açar. Yazdıkça öneriler çıkar; satır boşken ok tuşları önceki komutları getirir. */
 export function CommandLine({ log, input, measure, prompt, fault, tall, commands, uses, onSubmit, onOption, onAgain }: Props) {
   const [text, setText] = useState("");
   const [active, setActive] = useState(-1);
@@ -80,11 +80,6 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
   };
   return (
     <div className={tall ? "command tall" : "command"}>
-      <div className="log" ref={box} role="log" aria-label={t("commandLog")} title={t("commandLogTitle")}>
-        {log.map((l, i) => l.again
-          ? <button key={i} className={l.kind} title={t("commandAgain")} onClick={() => onAgain(l.again!)}>{title(l)}</button>
-          : <div key={i} className={l.kind}>{l.text}</div>)}
-      </div>
       {list.length > 0 && (
         <div className="menu suggest" role="listbox" id="oneriler" aria-label={t("commandSuggest")}>
           {list.map((c, i) => (
@@ -101,7 +96,7 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
         if (sure && !prompt && !LATER[typed.toLowerCase()] && list[0] && !named(commands, typed)) return choose(list[0]);
         send(typed);
       }}>
-        ›
+        <b aria-hidden="true">›</b>
         {prompt && (
           <span className="ask" role="status" aria-label={t("commandPrompt")}>
             {prompt.text}
@@ -126,6 +121,11 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
           }} />
         <output ref={measure} aria-label={t("editMeasured")} />
       </form>
+      <div className="log" ref={box} role="log" aria-label={t("commandLog")} title={t("commandLogTitle")}>
+        {log.map((l, i) => l.again
+          ? <button key={i} className={l.kind} title={t("commandAgain")} onClick={() => onAgain(l.again!)}>{title(l)}</button>
+          : <div key={i} className={l.kind}>{l.text}</div>)}
+      </div>
     </div>
   );
 }

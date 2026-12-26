@@ -5,12 +5,12 @@
  */
 import { readFileSync, writeFileSync } from "node:fs";
 import { circle, dxf, far, frames, high, line, median, need, pixels, poly, text } from "./adim1-arac.mjs";
-import { menu } from "./ortam.mjs";
+import { layersOpen, menu } from "./ortam.mjs";
 import { all, E, N, near, only, problems, same, session } from "./oturum.mjs";
 
 const at = (l) => l.map(([x, y]) => [E + x, N + y]);
 const z3 = (layer, x, y, z) => [[0, "POINT"], [8, layer], [10, E + x], [20, N + y], [30, z]];
-const GROUND = [10, 12, 16]; // --canvas
+const GROUND = [17, 19, 22]; // --canvas
 
 /** Katman ekranının ve özellikler panelinin ortak işleri. */
 function desk(o) {
@@ -90,7 +90,8 @@ async function layers() {
     });
     await test("T8.03", "Kilitli katman", async () => {
       const [dim, full] = [await ink(30, 50), await ink(30, 56)];
-      need(dim[0] > 10 && dim[0] < 0.6 * full[0], `soluk ${dim} / ${full}`);
+      // soluklaştırma %40: kalan tam 0,6 kattır, 8 bitlik renk bir basamak yuvarlanır
+      need(dim[0] > 10 && dim[0] < 0.6 * full[0] + 1, `soluk ${dim} / ${full}`);
       await pick([30, 50]); same(await chosen(), [], "seçildi");
       await o.type("L"); await o.move(60, 50.05);
       need(/uç/i.test(await o.badge()), `yakalanmadı: ${await o.badge()}`);
@@ -104,14 +105,14 @@ async function layers() {
       const picker = page.locator(".layerpicker > button").first();
       await picker.click(); await page.locator(".layerpicker").getByRole("option", { name: "HAT" }).first().click();
       await page.getByRole("button", { name: "Geçerli katman: HAT", exact: true }).waitFor();
-      await pick([30, 40]); await page.locator('.layerpicker [data-command="layerOfSelection"]').click();
+      await pick([30, 40]); await page.locator('.ribbon .items [data-command="layerOfSelection"]').click();
       await page.getByRole("button", { name: "Geçerli katman: YOL_EKSEN", exact: true }).waitFor();
       return { value: "şeritten; seçilenin katmanı tek tıkla" };
     });
     await test("T8.05", "Pencereye ve paftaya özel görünürlük", async () => {
       await o.run("İki pencere"); await page.waitForTimeout(150);
       const box = page.locator('.explorer [aria-label="HAT katmanını aç/kapat"]');
-      if (!(await box.count())) await page.locator(".explorer .tr", { hasText: "Katmanlar" }).click();
+      if (!(await box.count())) await layersOpen(page);
       const states = async () => JSON.parse(await page.locator(".decor").getAttribute("data-marks")).length;
       same(await states(), 2, "pencere");
       const paneInk = async (k, x, y) => { await page.mouse.move(700, 5); await frames(page, 3); const [px, py] = (await o.glance(k)).screen(E + x, N + y); const p = await pixels(page, { x: Math.round(px) - 4, y: Math.round(py) - 4, width: 9, height: 9 }, ".decor,.quickplace{visibility:hidden!important}"); let m = 0; for (let i = 0; i < p.w; i++) for (let j = 0; j < p.h; j++) m = Math.max(m, far(p.get(i, j), GROUND)); return m; };
@@ -349,7 +350,7 @@ async function calculation() {
     await net.waitFor({ timeout: 15000 }); await calm();
     await test("T8.02", "Kapalı ve donuk katman", async () => {
       const [was, box, w] = [await net.innerText(), (n) => page.locator(`.explorer [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
-      if (!(await box("HAT").count())) await page.locator(".explorer .tr", { hasText: "Katmanlar" }).click();
+      if (!(await box("HAT").count())) await layersOpen(page);
       // hesapta olmayan katman sorulmaz
       await box("HAT").uncheck(); await page.waitForTimeout(250); same(await w.count(), 0, "gereksiz soru"); await box("HAT").check();
       await box("ZEMIN").uncheck(); await w.getByText("ZEMIN").first().waitFor(); await w.getByRole("button", { name: "Hesapta kalsın" }).click(); await w.waitFor({ state: "detached" }); await page.waitForTimeout(300);
@@ -373,9 +374,9 @@ async function big() {
       const searching = [];
       for (let k = 0; k < 6; k++) {
         await page.keyboard.press("Escape");
-        await page.getByRole("menuitem", { name: "Görünüm", exact: true }).click();
+        await page.locator('.ribbontabs [data-tab="home"]').click();
         opening.push(await page.evaluate(() => new Promise((done) => {
-          const item = [...document.querySelectorAll('[data-command="layers"]')].at(-1); const t = performance.now();
+          const item = document.querySelector('.ribbon .items [data-command="layers"]'); const t = performance.now();
           const look = () => (document.querySelectorAll(".lt tbody:not([aria-hidden]) tr").length > 5 ? requestAnimationFrame(() => done(performance.now() - t)) : requestAnimationFrame(look));
           item.click(); look();
         })));

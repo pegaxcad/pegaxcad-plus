@@ -54,16 +54,16 @@ async function interfaceTests() {
     const parcel = () => click(E + 20, N);
 
     await test("T1.01", "Çalışma düzeni", async () => {
-      await tab("Çiz").click();
+      await tab("Çizim").click();
       await parcel();
       const context = tabs.locator(".context");
       need((await context.innerText()) === "Parsel" && (await context.getAttribute("aria-selected")) === "true", "Parsel sekmesi açılmadı");
       const color = await context.evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
-      need(/245, 165, 36/.test(color), `turuncu alt çizgi yok: ${color}`);
+      need(/76, 201, 240/.test(color), `mavi alt çizgi yok: ${color}`);
       await escape();
-      need((await context.count()) === 0 && (await tab("Çiz").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
+      need((await context.count()) === 0 && (await tab("Çizim").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
       await tab("Giriş").click();
-      return { value: "Parsel sekmesi seçimle açıldı (turuncu alt çizgi), seçim kalkınca kapandı ve Çiz sekmesine dönüldü" };
+      return { value: "Parsel sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Çizim sekmesine dönüldü" };
     });
 
     await test("T1.02", "Komut arama", async () => {
@@ -182,14 +182,14 @@ async function interfaceTests() {
         const css = (sel, k) => page.locator(sel).first().evaluate((e, k) => { const c = getComputedStyle(e)[k].match(/[\d.]+/g).map(Number); return `#${c.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("")}`; }, k);
         return {
           serit: await at("header", 700, 3), panel: await at('.host[data-panel="explorer"]', 3, -3), cizim: await at(".canvas", 5, 300),
-          metin: await css("body", "color"), ikincil: await css(".explorer h2, .explorer .sec", "color"), kenar: await css("header", "borderBottomColor"),
+          metin: await css("body", "color"), ikincil: await css(".explorer small", "color"), kenar: await css(".ribbon", "borderBottomColor"),
         };
       };
       const dark = await sample();
-      const want = { serit: "#14181e", panel: "#11151a", metin: "#e6edf3", ikincil: "#8c96a1", kenar: "#252c35", cizim: "#0a0c10" };
+      const want = { serit: "#17181b", panel: "#1e2024", metin: "#e4e6ea", ikincil: "#9ba1ab", kenar: "#0e0f11", cizim: "#111316" };
       const off = Object.entries(want).filter(([k, v]) => far(rgb(dark[k]), rgb(v)) > 1).map(([k, v]) => `${k} ${dark[k]} ≠ ${v}`);
       const vars = await page.evaluate(() => ["--ground", "--accent", "--select", "--good"].map((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim().toLowerCase()));
-      need(String(vars) === "#0d1014,#f5a524,#4cc9f0,#3fb950", `${vars}`);
+      need(String(vars) === "#17181b,#f5a524,#4cc9f0,#5fb36e", `${vars}`);
       need(!off.length, off.join(", "));
       const set = async (theme) => {
         await run("Ayarlar");
@@ -204,7 +204,7 @@ async function interfaceTests() {
       const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
       const ratios = [contrast(light.metin, light.panel), contrast(light.ikincil, light.panel)];
       need(lum(light.panel) > 0.7 && light.cizim === want.cizim && Math.min(...ratios) >= 4.5, `açık tema ${JSON.stringify(light)} ${ratios}`);
-      return { value: `koyu temada README'nin dokuz rengi aynı; açık temada panel ${light.panel}, metin ${light.metin} (karşıtlık ${ratios.map((r) => r.toFixed(1)).join(" ve ")})`, note: "README açık tema rengi vermez" };
+      return { value: `koyu temada tokens.css'in on rengi aynı; açık temada panel ${light.panel}, metin ${light.metin} (karşıtlık ${ratios.map((r) => r.toFixed(1)).join(" ve ")})`, note: "README açık tema rengi vermez" };
     });
 
     await test("T1.11", "Dil", async () => {
@@ -234,14 +234,16 @@ async function interfaceTests() {
       await scan("settings");
       await escape();
       await scan("main");
-      for (const m of await page.locator("header [role=menuitem]").all()) {
-        const name = await m.innerText();
-        await m.click();
-        await scan(`menu ${name}`);
-        for (const s of await page.locator("header [role=menu] [aria-haspopup]").all()) { await s.hover(); await page.waitForTimeout(60); await scan(`menu ${name}`); }
-        await escape();
-      }
-      for (const b of await tabs.getByRole("tab").all()) { await b.click(); await scan("ribbon"); }
+      const menus = async (where, root) => {
+        for (const m of await root.locator("[aria-haspopup=menu]:enabled").all()) {
+          await m.click();
+          await scan(`menu ${where}`);
+          for (const s of await page.locator(".menu.fixed .into").all()) { await s.click(); await page.waitForTimeout(60); await scan(`menu ${where}`); }
+          await page.keyboard.press("Escape");
+        }
+      };
+      await menus("file", tabs); await menus("explorer", page.locator(".explorer")); await menus("view", page.locator(".viewhead"));
+      for (const b of await tabs.getByRole("tab").all()) { await b.click(); await scan("ribbon"); await menus("ribbon", page.locator(".groups")); }
       await parcel(); await scan("parcel"); await escape();
       const screens = ["Terrain", "Plot", "Survey", "Cadastre", "Utilities", "Junction", "Section template", "Layers", "Volume", "Foundation pit", "Grading", "Import points / GNSS", "Utility view", "Road", "3D view"];
       const opened = [];

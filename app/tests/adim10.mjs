@@ -20,7 +20,8 @@ const gap = (x) => 0.05 * x - 5;
 const med = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
 
 async function session(file, terrain, f, { modules = {}, settings } = {}) {
-  const env = await start({ file, port: PORT, viewport: { width: 1440, height: 900 } });
+  // tuval 587 × 663 pikseldir: ölçüler bu boyda yapılır, panellerin ölçüsünden bağımsızdır
+  const env = await start({ file, port: PORT, viewport: { width: 1420, height: 916 } });
   const { page, ask, projectFile } = env;
   page.setDefaultTimeout(15000);
   const path = "C:\\x\\uc.pegax";
@@ -30,7 +31,7 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
   await ask({ cmd: "projectSave", path: projectFile(path), work: { crs: 5254, visible: [], terrainOpen: true, terrain: t, modules } });
   await page.evaluate(([path, s]) => ((window.sonraki = path), s && localStorage.setItem("gorunum3b", JSON.stringify(s))), [path, settings]);
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").getByText("Yüzeyler").waitFor();
+  await page.locator(".explorer").getByText("TIN", { exact: true }).first().waitFor({ timeout: 60000 }); // bir milyon üçgende uzun sürer
   await menu(page)("3B görünüm");
   const panel = page.getByRole("complementary", { name: "3B görünüm" });
   const canvas = page.locator(".solid canvas");
@@ -382,14 +383,19 @@ async function sections() {
       return { value: `düzlem kendine dik ${(p[0][1] - Y - 80).toFixed(1)} m gitti, ucu döndürdü; kesit penceresi yeni hattı gösterir, yüzey yeniden alınmaz` };
     });
     await test("16.8", "Kesilen taraf gizlenir, imleç bağlı", async () => {
-      await panel.getByLabel("Öndeki tarafı gizle").check();
+      // kesmeden önce, aynı bakışta: kenar yumuşatması tek tük pikseli bu renge yaklaştırabilir
       await o.view("Güneyden bak");
+      const plain = await o.count("solid-earth", 2);
+      await panel.getByLabel("Öndeki tarafı gizle").check();
       await o.settled();
       const earth = await o.count("solid-earth", 2);
-      need(earth > 1500, `kesit yüzü ${earth}`);
+      need(plain < 10 && earth > 1500, `kesit yüzü ${plain} → ${earth}`);
       await panel.getByLabel("Öndeki tarafı gizle").uncheck();
       await o.settled();
-      need((await o.count("solid-earth", 2)) === 0, "yüz kaldı");
+      // yavaş makinede yeni kare gecikebilir
+      let left = earth;
+      for (let k = 0; k < 20 && left !== plain; k++) { left = await o.count("solid-earth", 2); if (left !== plain) await page.waitForTimeout(150); }
+      need(left === plain, `yüz kaldı: ${plain} → ${left}`);
       // kesit penceresinde gezen imleç düzlemde düşey çizgidir
       const none = await o.count("accent", 125);
       const g = await page.getByRole("region", { name: "Boy kesit" }).locator("svg, canvas").first().boundingBox();

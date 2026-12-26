@@ -8,7 +8,7 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { modules } from "./moduller.mjs";
-import { menu, shown, start } from "./ortam.mjs";
+import { layersOpen, menu, shown, start } from "./ortam.mjs";
 
 const root = join(import.meta.dirname, "../..");
 const file = process.env.DOSYA ?? "RÖLEVE VE ÖLÇÜ KROKİSİ.dxf";
@@ -44,7 +44,7 @@ try {
       c.drawImage(bmp, 0, 0);
       const p = c.getImageData(0, 0, bmp.width, bmp.height).data;
       let n = 0;
-      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - 0x0a) + Math.abs(p[i + 1] - 0x0c) + Math.abs(p[i + 2] - 0x10) > 30) n++;
+      for (let i = 0; i < p.length; i += 4) if (Math.abs(p[i] - 0x11) + Math.abs(p[i + 1] - 0x13) + Math.abs(p[i + 2] - 0x16) > 30) n++;
       return n;
     }, png);
   };
@@ -53,7 +53,7 @@ try {
   await page.getByRole("heading", { name: "Açık çizim yok" }).waitFor();
   await shot("bos");
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").getByText("Katmanlar", { exact: true }).click();
+  await layersOpen(page);
   await page.locator(".explorer").getByText("Koordinat sistemi", { exact: true }).click();
   await page.locator("aside li").first().waitFor();
   await drawn({ webgpu: "WebGPU", webgl2: "WebGL2" }[engine]);
@@ -287,7 +287,8 @@ try {
     const value = async () => Number((await station.inputValue()).replace(",", "."));
     assert.ok(Math.abs((await value()) - length / 2) < 0.02 * length, `en kesit ortada değil: ${await value()} / ${length}`);
     const chart = await profile.locator("svg").boundingBox();
-    await page.mouse.click(chart.x + chart.width * 0.7, chart.y + 60);
+    // hattın ucu dar arazinin dışına taşabilir: zeminin olduğu yere
+    await page.mouse.click(chart.x + chart.width * 0.65, chart.y + 60);
     assert.ok((await value()) > length * 0.55 && (await value()) < length * 0.8, `grafikten yer: ${await value()} / ${length}`);
     await profile.getByText(/^Zemin \d/).waitFor();
     assert.ok((await profile.locator("path").nth(1).getAttribute("d")).length > 50, "zemin çizgisi boş");
@@ -971,6 +972,7 @@ try {
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
     // katman, nokta ve adın artması
+    await page.locator('.ribbontabs [data-tab="home"]').click();
     const layer = page.getByRole("button", { name: /^Geçerli katman/ });
     await layer.click();
     await page.getByLabel("Yeni katman ekle").fill("NİRENGİ");

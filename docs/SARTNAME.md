@@ -26,7 +26,7 @@ AutoCAD ve MicroStation örnek alınır ama kopyalanmaz. Her maddede önce kayna
 
 ## 1. Arayüz ve görüntü kalitesi
 
-Arayüz `tasarim/ekranlar` içindeki dokuz ekrana birebir uyar; profesyonel görünümü belirleyen şey çizgi, yazı ve tepkinin keskinliğidir.
+Arayüz `tasarim/ekranlar` içindeki ekranlara uyar; ana ekran, renkler, simgeler ve düğmeler için tasarim/v2 geçerlidir; profesyonel görünümü belirleyen şey çizgi, yazı ve tepkinin keskinliğidir.
 
 | Özellik | İlham | PegaXCad+ davranışı |
 | --- | --- | --- |
@@ -35,7 +35,7 @@ Arayüz `tasarim/ekranlar` içindeki dokuz ekrana birebir uyar; profesyonel gör
 | Bağlam çubuğu | Y | Seçimin hemen üstünde o nesneye uygun 4–6 işlem. Ana ekran tasarımındaki “Parsel 128/4” çubuğu. |
 | Paneller | A paletler, M araç kutuları | Sol gezgin, sağ özellikler, alt komut ve durum. Paneller taşınır, gizlenir, düzen kaydedilir. |
 | Çalışma alanları | A workspace | Harita, Kübaj, Yol, Altyapı hazır düzenleri. Kullanıcı kendi düzenini kaydeder. |
-| Tema | A koyu/açık | Koyu tema varsayılan, açık tema seçilebilir. Renkler `tasarim/README.md` değerleri. |
+| Tema | A koyu/açık | Koyu tema varsayılan, açık tema seçilebilir. Renkler `tasarim/v2/tokens.css` değerleri. |
 | Çizgi kalitesi | A high-fidelity | GPU ile kenar yumuşatma (MSAA 4x), gerçek yay ve daire (parçalı değil), her yakınlıkta keskin. |
 | Kilitli katman soluklaşması | A line fading, M | Kilitli katman nesneleri %40 soluk gösterilir; oran ayarlanır. |
 | Vurgulama | A, M | Üzerine gelinen nesne 2 px kalın ve aydınlık; seçili nesne camgöbeği #4CC9F0 ve tutamaçlı. |
@@ -46,20 +46,20 @@ Arayüz `tasarim/ekranlar` içindeki dokuz ekrana birebir uyar; profesyonel gör
 
 **İmleç ve çizim alanı**
 
-- Komut yokken imleç: artı işareti (kollar 40 px, ayarlanabilir %5–100 ekran) ve ortasında 6 px seçim kutusu. Çizgi rengi #E6EDF3, %70 opaklık, 1 px.
+- Komut yokken imleç: artı işareti (kollar 40 px, ayarlanabilir %5–100 ekran) ve ortasında 6 px seçim kutusu. Çizgi rengi #F0F1F3, %70 opaklık, 1 px.
 - Nokta isteyen komutta: seçim kutusu kaybolur, yalnız artı kalır. Nesne isteyen komutta: yalnız seçim kutusu kalır (A davranışı).
 - İmleç yanı rozeti (cursor badge): aktif komutun kısa adı ve yakalama türü, imlecin sağ altında 12 px uzakta. Ayardan kapatılır.
-- Çizim alanı arka planı #0A0C10, ızgara çizgileri #14181E; ızgara aralığı ekranda 8 px’ten sıklaşınca bir üst kademeye geçer (1 → 10 → 100 m).
+- Çizim alanı arka planı #111316, ızgara çizgileri #24272C; ızgara aralığı ekranda 8 px’ten sıklaşınca bir üst kademeye geçer (1 → 10 → 100 m).
 
 **Vurgulama ve seçim görünümü**
 
 - Üzerine gelme: nesne kendi renginde, 1 px kalınlaşır ve %20 parlaklık artar. Değişim 0 ms; animasyon yok.
-- Seçili: #4CC9F0, kesik çizgi değil düz (kalabalık çizimde kesik çizgi okunmaz). Tutamaç: 8 px kare, içi #0D1014, kenarı #4CC9F0. Üzerine gelinen tutamaç #F5A524 dolu.
+- Seçili: #4CC9F0, kesik çizgi değil düz (kalabalık çizimde kesik çizgi okunmaz). Tutamaç: 8 px kare, içi #111316, kenarı #4CC9F0. Üzerine gelinen tutamaç #F5A524 dolu.
 - Pencere seçimi dikdörtgeni: kenar #4CC9F0, dolgu %10 opak. Kesişen seçim: kenar #3FB950 kesik, dolgu %10 opak.
 
 **Şerit ve paneller**
 
-- Şerit sekmeleri: Giriş, Çiz, Değiştir, Harita, Hesap, Modüller, Görünüm, Pafta. Seçime bağlı sekme (örnek “Parsel”) turuncu alt çizgiyle ayrılır ve seçim kalkınca kaybolur; kullanıcının son sekmesine dönülür.
+- Şerit sekmeleri: Dosya, Giriş, Çizim, Harita, Arazi, Yapı, Yol, Altyapı, Metraj ve hakediş, Pafta, Görünüm. Seçime bağlı sekme (örnek “Parsel”) camgöbeği zeminle ayrılır ve seçim kalkınca kaybolur; kullanıcının son sekmesine dönülür.
 - Paneller sürüklenerek kenara yapışır, sekme olarak birleşir, ayrı pencereye (ikinci ekran) alınır. Düzen her çıkışta kaydedilir.
 - Ctrl+K paleti: ekranın üst ortasında 640 px genişlik. Sonuçlar gruplu: Komutlar, Katmanlar, Nesneler (nokta no, parsel no), Ayarlar. Enter çalıştırır, Esc kapatır.
 
@@ -82,7 +82,7 @@ Arayüz `tasarim/ekranlar` içindeki dokuz ekrana birebir uyar; profesyonel gör
 | T1.09 | Vurgulama | Üzerine gel, seç | Yukarıdaki renk ve kalınlıklar piksel örneklemesiyle doğrulanır |
 | T1.10 | Yazı tipi | Koordinat sütunları | Ondalık noktalar alt alta hizalı |
 | T1.11 | Dil | Dili İngilizceye çevir | Arayüzde çevrilmemiş metin kalmaz (otomatik tarama) |
-| T1.12 | Tasarıma uyum | 1-Main.png ile karşılaştırma | Fark listesi boş |
+| T1.12 | Tasarıma uyum | tasarim/v2/ana-ekran.png ile karşılaştırma | Fark listesi boş |
 | T1.13 | Açılış | Soğuk açılış süresi | 2 s’den kısa |
 | T1.14 | Tepki | 1M nesnede imleç hareketi | Kare süresi 16 ms’den kısa |
 
@@ -538,7 +538,7 @@ Katmanlar çizimi düzenler, standartlar katmanları denetler; özellikler panel
 
 | Özellik | İlham | PegaXCad+ davranışı |
 | --- | --- | --- |
-| Özellikler paneli | A Ctrl+1 | Seçime göre genel, geometri ve mühendislik bölümleri. Tasarım: 1-Main.png sağ panel. |
+| Özellikler paneli | A Ctrl+1 | Seçime göre genel, geometri ve mühendislik bölümleri. Tasarım: tasarim/v2/ana-ekran.png sağ panel. |
 | Çoklu seçim | A | Ortak özellikler gösterilir, farklı olanlar “*çeşitli*” yazar. Değişiklik hepsine uygulanır. |
 | Katmandan / Bloktan | A ByLayer, ByBlock | Renk, çizgi tipi, kalınlık, saydamlık katmandan ya da nesneye özel. Özel değer işaretli görünür. |
 | Çizgi tipleri | A, M | Yükleme gerekmeden tüm standart tipler; genel ve nesne ölçeği; harita tipleri (sınır, çit, istinat, ayırıcı). |
@@ -869,7 +869,7 @@ Geri alma yalnız kullanıcının yaptığı değişiklikleri kaydeder; hesaplan
 
 Bölümler aşağıdaki sırayla uygulanır; her adım bir öncekinin üzerine kurulur ve kabul testleri geçmeden sonrakine geçilmez.
 
-1. **Temel ve görünüm** (Bölüm 1 ve 3): tema, panel düzeni, GPU çizimi, yakınlaştırma ve kaydırma, büyük koordinat hassasiyeti. Hedef: 1-Main.png ile birebir.
+1. **Temel ve görünüm** (Bölüm 1 ve 3): tema, panel düzeni, GPU çizimi, yakınlaştırma ve kaydırma, büyük koordinat hassasiyeti. Hedef: tasarim/v2/ana-ekran.png ile birebir.
 2. **Komut altyapısı** (Bölüm 2 ve 17): tek komut kaydı, ortak komut akışı, komut satırı, kısayollar, sağ tık menüleri, geri alma ve bağımlılık grafı çatısı.
 3. **Seçim ve yakalama** (Bölüm 4 ve 5): mekansal indeks (R-tree) ile birlikte. Diğer her şey bunun üzerine kurulur.
 4. **Temel çizim ve değiştirme** (Bölüm 6 temel nesneler ve 7).

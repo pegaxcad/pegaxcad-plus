@@ -8,7 +8,7 @@ export function PanelHead({ title, onClose, children }: { title: string; onClose
   return (
     <div className="panelhead">
       <h2 className="sec">{title}{children}</h2>
-      <button aria-label={t("closePanel", title)} title={t("closePanel", title)} onClick={onClose}><Icon name="close" size={12} width={2} /></button>
+      <button aria-label={t("closePanel", title)} title={t("closePanel", title)} onClick={onClose}><Icon name="kapat" /></button>
     </div>
   );
 }

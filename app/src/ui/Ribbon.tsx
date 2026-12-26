@@ -1,117 +1,173 @@
-import { useMemo, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { Layer } from "../drawing/wire";
 import { searchKey, t, type MessageKey } from "../i18n";
 import { css } from "../render/texts";
-import type { Tool } from "./EditPanel";
-import type { Command } from "./commands";
+import type { Info } from "./api";
+import type { Command, Item } from "./commands";
+import { Drop } from "./Drop";
 import { useDismiss } from "./Header";
-import { Icon, type IconName } from "./icons";
+import { Down, hasLarge, Icon } from "./icons";
+import { lineName, weight, WEIGHTS } from "./LayersView";
 import { nameFilter, useRows } from "./rows";
 
 /** Listenin satırı, piksel; aranabilen listenin boyu. */
 const [ROW, LONG] = [28, 12];
 
-/** Giriş sekmesinden sonraki sekmeler; `context` yalnız uygun nesne seçiliyken durur. */
-export interface RibbonTab { id: string; title: string; groups: { title: string; items: Command[]; /** küçük düğmeler, üç satır */ small?: boolean }[]; context?: boolean }
+export interface RibbonItem {
+  /** komutun kimliği; yalnız menü açan ya da hazırlanan düğmede boş */
+  id: string;
+  label: string;
+  icon?: string;
+  big?: boolean;
+  command?: Command;
+  /** oku açınca gelenler */
+  more: Item[];
+  later?: boolean;
+}
+export interface RibbonGroup { title: string; items: RibbonItem[]; rest: Item[]; boxes?: boolean }
+/** `context` yalnız uygun nesne seçiliyken durur. */
+export interface RibbonTab { id: string; title: string; groups: RibbonGroup[]; context?: boolean }
 
-/** Giriş sekmesindeki gruplar; `transform` ve `stakeout` ölçü panelini açar, ötekiler çizim aracıdır. */
-const GROUPS = [
-  ["ribbonDraw", ["segment", "line", "polygon", "point", "text"]],
-  ["ribbonChange", ["move", "copy", "offset", "extend", "trim"]],
-  ["ribbonMeasure", ["measure", "area", "azimuth"]],
-  ["ribbonCoordinate", ["transform", "stakeout"]],
-] as const satisfies readonly (readonly [MessageKey, readonly IconName[]])[];
-export type RibbonItem = (typeof GROUPS)[number][1][number];
-
+/** Seçilenin renk, çizgi tipi ve kalınlığı. */
+export type Look = Pick<Info, "color" | "linetype" | "lineweight">;
 interface Props {
   tabs: RibbonTab[];
   tab: string;
   onTab(id: string): void;
+  /** Dosya düğmesinin menüsü */
+  file: Item[];
   disabled: boolean;
-  /** seçili çizim aracı */
-  tool: Tool | "";
   layers: Layer[];
   layer: string;
-  /** giriş sekmesindeki düğmenin komutu */
-  home(item: RibbonItem): Command;
   onLayer(name: string): void;
-  /** seçili nesnenin katmanını geçerli yapar */
-  pick: Command;
   /** yeni katman ekler ya da rengini değiştirir */
   onChangeLayer(name: string, color: number): void;
+  look: Look | null;
+  onLook(v: Partial<{ [K in keyof Look]: NonNullable<Look[K]> }>): void;
+  linetypes: readonly string[];
 }
 
-export function Ribbon({ tabs, tab, onTab, disabled, tool, layers, layer, home, pick, onLayer, onChangeLayer }: Props) {
-  const open = tabs.find((k) => k.id === tab);
+const plain = (s: string) => s.replace(/…$/, "");
+function Button({ i }: { i: RibbonItem }) {
+  const c = i.command;
+  const face: ReactNode = (
+    <>
+      {i.icon && <>{i.big && <Icon name={i.icon} size={hasLarge(i.icon) ? 32 : 16} />}<Icon name={i.icon} /></>}
+      <span>{i.label}</span>
+    </>
+  );
+  const shape = `${i.big ? "b1" : "b2"}${i.more.length ? " split" : ""}`;
+  const down = <Down />;
+  if (i.later) return <div className={shape} data-tip={i.label} data-tip-text={t("ribbonLater")}><button aria-disabled="true" data-later>{face}</button></div>;
+  if (!c) return <div className={shape} data-tip={i.label}><Drop title={i.label} items={i.more} className="whole">{face}<i className="arrow">{down}</i></Drop></div>;
   return (
-    <div className="ribbon">
-    <div className="groups" role="toolbar" aria-label={t("ribbon")}>
-      {open && open.id !== "home" && open.groups.map((g) => (
-        <div key={g.title} className="group" role="group" aria-label={g.title}>
-          <div className={g.small ? "small" : undefined}>
-            {g.items.map((c) => (
-              <button key={c.id} data-command={c.id} aria-pressed={c.on} disabled={c.disabled} title={[c.hint, c.keys?.split(" ")[0]].filter(Boolean).join(" · ") || c.title} onClick={c.run}>
-                {c.icon && <Icon name={c.icon} size={g.small ? 13 : 18} />}
-                <span>{c.title.replace(/…$/, "")}</span>
-              </button>
-            ))}
-          </div>
-          <div className="label" aria-hidden="true">{g.title}</div>
-        </div>
-      ))}
-      {(!open || open.id === "home") && GROUPS.map(([title, items]) => (
-        <div key={title} className="group" role="group" aria-label={t(title)}>
-          <div>
-            {items.map((k) => {
-              const c = home(k);
-              return (
-                <button key={k} data-command={c.id} aria-pressed={tool === k} disabled={c.disabled} title={c.hint} onClick={c.run}>
-                  <Icon name={k} />
-                  {c.title}
-                </button>
-              );
-            })}
-          </div>
-          <div className="label" aria-hidden="true">{t(title)}</div>
-        </div>
-      ))}
-      {(!open || open.id === "home") && <div className="group last">
-        <LayerPicker pick={pick} disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} />
-        <div className="label" aria-hidden="true">{t("ribbonLayer")}</div>
-      </div>}
-    </div>
-    <div className="ribbontabs" role="tablist" aria-label={t("ribbonTabs")}>
-      {tabs.map((k) => <button key={k.id} role="tab" className={k.context ? "context" : undefined} aria-selected={k.id === (open?.id ?? "home")} onClick={() => onTab(k.id)}>{k.title}</button>)}
-    </div>
+    <div className={shape} data-on={c.on || undefined} data-off={c.disabled || undefined}>
+      <span className="act" data-tip={c.id}><button data-command={c.id} aria-pressed={c.on} disabled={c.disabled} onClick={c.run}>{face}</button></span>
+      {i.more.length > 0 && <Drop title={i.label} label={t("ribbonMore", i.label)} items={i.more} className="arrow">{down}</Drop>}
     </div>
   );
 }
 
-function LayerPicker({ pick, disabled, layers, layer, onLayer, onChangeLayer }: Pick<Props, "pick" | "disabled" | "layers" | "layer" | "onLayer" | "onChangeLayer">) {
+/** Şerit: dar pencerede gruplar sağdan başlayarak küçülür; önce büyük düğmeler küçülür, sonra yazılar kalkar. */
+export function Ribbon({ tabs, tab, onTab, file, disabled, layers, layer, onLayer, onChangeLayer, look, onLook, linetypes }: Props) {
+  const open = tabs.find((k) => k.id === tab) ?? tabs[0];
+  const strip = useRef<HTMLDivElement>(null);
+  const shape = open?.groups.map((g) => `${g.title}:${g.items.map((i) => `${i.label}${i.more.length}`).join()}`).join("|");
+  useLayoutEffect(() => {
+    const root = strip.current!;
+    const fit = () => {
+      const groups = [...root.children] as HTMLElement[];
+      for (const g of groups) g.dataset.level = "0";
+      for (const level of ["1", "2"]) for (const g of [...groups].reverse()) {
+        if (root.scrollWidth <= root.clientWidth) return;
+        g.dataset.level = level;
+      }
+    };
+    fit();
+    const size = new ResizeObserver(fit);
+    size.observe(root);
+    return () => size.disconnect();
+  }, [open?.id, shape]);
+  return (
+    <div className="ribbon">
+      <div className="ribbontabs">
+        <Drop title={t("menuFile")} items={file} className="filebutton">{t("menuFile")}</Drop>
+        <div role="tablist" aria-label={t("ribbonTabs")}>
+          {tabs.map((k) => <button key={k.id} role="tab" data-tab={k.id} className={k.context ? "context" : undefined} aria-selected={k.id === open?.id} onClick={() => onTab(k.id)}>{k.title}</button>)}
+        </div>
+      </div>
+      <div className="groups" role="toolbar" aria-label={t("ribbon")} ref={strip} onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
+        {open?.groups.map((g, n) => (
+          <div key={`${open.id}${n}`} className="group" role="group" aria-label={g.title}>
+            <div className="items">
+              {g.items.filter((i) => i.big).map((i) => <Button key={i.id || i.label} i={i} />)}
+              {g.boxes && <Boxes disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} look={look} onLook={onLook} linetypes={linetypes} />}
+              {g.items.filter((i) => !i.big).map((i) => <Button key={i.id || i.label} i={i} />)}
+            </div>
+            <div className="label">
+              <span aria-hidden="true">{g.title}</span>
+              {g.rest.length === 1 && g.rest[0] && "run" in g.rest[0] ? <button className="rest" data-command={g.rest[0].id} data-tip={g.rest[0].id} disabled={g.rest[0].disabled} aria-label={plain(g.rest[0].title)} onClick={g.rest[0].run}><Corner /></button>
+                : g.rest.length > 0 && <Drop title={g.title} label={t("ribbonRest", g.title)} items={g.rest} className="rest"><Corner /></Drop>}
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+/** Grubun geri kalanını açan ok (tasarımdaki çizim). */
+const Corner = () => <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 1L7 7M7.500 3.500V7.500H3.500" /></svg>;
+
+/** Geçerli katman ile seçilenin rengi, çizgi tipi ve kalınlığı. Seçim yoksa üçü de basılamaz. */
+function Boxes({ disabled, layers, layer, onLayer, onChangeLayer, look, onLook, linetypes }: Pick<Props, "disabled" | "layers" | "layer" | "onLayer" | "onChangeLayer" | "look" | "onLook" | "linetypes">) {
+  const box = (label: MessageKey, value: string | number | null, list: readonly (readonly [string | number, string])[], put: (v: string) => void) => (
+    <span className="cb" data-tip={t(label)} data-tip-text={look ? undefined : t("boxNone")}>
+      <select aria-label={t(label)} disabled={disabled || !look} value={value ?? ""} onChange={(e) => put(e.target.value)}>
+        {value === null && <option value="">{look ? t("editMixed") : t("propByLayer")}</option>}
+        {value !== null && !list.some(([k]) => k === value) && <option value={value}>{value}</option>}
+        {list.map(([k, name]) => <option key={k} value={k}>{name}</option>)}
+      </select>
+      <Down />
+    </span>
+  );
+  return (
+    <div className="boxes">
+      <LayerPicker disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} />
+      {box("boxColor", look?.color ?? null, [256, 0, 1, 2, 3, 4, 5, 6, 7].map((k) => [k, k === 256 ? t("propByLayer") : k === 0 ? t("propByBlock") : t(`color_${k}` as MessageKey)]), (v) => onLook({ color: Number(v) }))}
+      <div className="two">
+        {box("boxLinetype", look?.linetype ?? null, ["ByLayer", "ByBlock", ...linetypes].map((n) => [n, lineName(n)]), (linetype) => onLook({ linetype }))}
+        {box("boxWeight", look?.lineweight ?? null, [-1, -2, ...WEIGHTS].map((w) => [w, weight(w)]), (v) => onLook({ lineweight: Number(v) }))}
+      </div>
+    </div>
+  );
+}
+
+function LayerPicker({ disabled, layers, layer, onLayer, onChangeLayer }: Pick<Props, "disabled" | "layers" | "layer" | "onLayer" | "onChangeLayer">) {
   const [open, setOpen] = useState(false);
   const [name, setName] = useState("");
   const [query, setQuery] = useState("");
   const root = useDismiss(open, () => setOpen(false));
+  const button = useRef<HTMLButtonElement>(null);
   const shown = useMemo(() => {
     const ok = nameFilter(query);
     return open ? layers.filter((l) => ok(searchKey(l.name))) : [];
   }, [layers, query, open]);
   const rows = useRows(shown.length, ROW);
   const color = (n: string) => css(layers.find((l) => l.name === n)?.color ?? 0xffffff);
+  const under = open ? button.current?.getBoundingClientRect() : undefined;
   return (
     <div className="layerpicker" ref={root} onKeyDown={(e) => {
       if (e.key !== "Escape" || !open) return;
       e.stopPropagation();
       setOpen(false);
     }}>
-      <button disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={`${t("editLayer")}: ${layer}`} onClick={() => setOpen(!open)}>
+      <button ref={button} className="cb" disabled={disabled} aria-haspopup="listbox" aria-expanded={open} aria-label={`${t("editLayer")}: ${layer}`} onClick={() => setOpen(!open)}>
         <i style={{ background: color(layer) }} />
         <span className="name">{layer}</span>
-        <span className="arrow">▾</span>
+        <Down />
       </button>
-      <button className="oflayer" data-command={pick.id} disabled={pick.disabled} title={pick.hint} aria-label={pick.title} onClick={pick.run}><Icon name="brush" size={13} /></button>
       {open && (
-        <div className="menu">
+        <div className="menu fixed" style={{ left: under?.left, top: (under?.bottom ?? 0) + 2 }}>
           {layers.length > LONG && <input autoFocus placeholder={t("layersSearch")} aria-label={t("layersSearch")} value={query} onChange={(e) => setQuery(e.target.value)} />}
           <div role="listbox" aria-label={t("editLayer")} ref={rows.ref}>
             {rows.before > 0 && <div style={{ height: rows.before }} />}

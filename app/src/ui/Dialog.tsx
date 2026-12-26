@@ -28,7 +28,7 @@ export function Dialog({ title, onClose, children, wide }: { title: string; onCl
         e.stopPropagation();
         if (e.key === "Escape") onClose();
       }}>
-        <header><h2>{title}</h2><button aria-label={t("closePanel", title)} onClick={onClose}><Icon name="close" size={14} /></button></header>
+        <header><h2>{title}</h2><button aria-label={t("closePanel", title)} onClick={onClose}><Icon name="kapat" /></button></header>
         {children}
       </div>
     </div>

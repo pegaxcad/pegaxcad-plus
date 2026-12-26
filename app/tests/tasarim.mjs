@@ -1,6 +1,6 @@
 /**
  * Ana ekranı tasarımdaki çizimle açıp görüntüsünü yazar: node tests/tasarim.mjs <klasör>
- * Klasöre ana.png (1480 × 900, tasarımla aynı) ve karsilastirma.png (üstte tasarım, altta uygulama) gelir.
+ * Klasöre ana.png (1920 × 1080, tasarımla aynı) ve karsilastirma.png (solda tasarım, sağda uygulama) gelir.
  */
 import assert from "node:assert/strict";
 import { mkdirSync, readFileSync } from "node:fs";
@@ -9,7 +9,7 @@ import { start } from "./ortam.mjs";
 
 const out = process.argv[2] ?? ".";
 mkdirSync(out, { recursive: true });
-const { page, problems, stop } = await start({ file: "tasarim/PROJE1_SINCAN.dxf", port: 4185, viewport: { width: 1480, height: 900 }, scale: 1 });
+const { page, problems, stop } = await start({ file: "tasarim/PROJE1_SINCAN.dxf", port: 4185, viewport: { width: 1920, height: 1080 }, scale: 1 });
 try {
   page.setDefaultTimeout(8000);
   await page.getByText("Açık çizim yok").waitFor();
@@ -67,9 +67,12 @@ try {
   await terrain.getByLabel("Kot (m)", { exact: true }).fill("922.10");
   await page.locator(".explorer .accent").waitFor();
   await terrain.getByRole("button", { name: "Arazi panelini kapat" }).click();
-  await page.getByRole("button", { name: "Pafta ekle" }).click();
-  for (const v of ["500", "1000"]) await page.getByLabel("Ölçek 1:").fill(v);
-  await page.getByRole("button", { name: "Model", exact: true }).click();
+  // kesit hattı parselin içinden geçer
+  await page.locator('.ribbon .items [data-command="sectionCut"]').click();
+  for (const q of [[421345, 4182560], [421520, 4182680]]) { const s = await at(...q); await page.mouse.click(...s); }
+  await page.keyboard.press("Enter");
+  await page.locator(".bottom .section svg, .bottom .section canvas").first().waitFor();
+  await terrain.getByRole("button", { name: "Arazi panelini kapat" }).click();
   await page.getByRole("button", { name: /^Geçerli katman/ }).click();
   await page.locator(".layerpicker").getByRole("option", { name: "PARSEL", exact: true }).click();
   await at(421352.184, 4182617.903);
@@ -78,8 +81,9 @@ try {
   assert.deepEqual(problems, []);
 
   const b64 = (f) => `data:image/png;base64,${readFileSync(f).toString("base64")}`;
-  const design = join(import.meta.dirname, "../../tasarim/tasarim/ekranlar/1-Main.png");
-  await page.setContent(`<body style="margin:0;background:#fff;font:600 20px sans-serif"><p style="margin:8px">Tasarım</p><img width=1480 src="${b64(design)}"><p style="margin:8px">Uygulama</p><img width=1480 src="${b64(join(out, "ana.png"))}"></body>`);
+  const design = join(import.meta.dirname, "../../tasarim/v2/ana-ekran.png");
+  await page.setViewportSize({ width: 3864, height: 1130 });
+  await page.setContent(`<body style="margin:0;background:#fff;font:600 20px sans-serif"><div style="display:grid;grid-template-columns:1920px 1920px;gap:4px 24px"><b style="padding:8px">Tasarım</b><b style="padding:8px">Uygulama</b><img width=1920 src="${b64(design)}"><img width=1920 src="${b64(join(out, "ana.png"))}"></div></body>`);
   await page.screenshot({ path: join(out, "karsilastirma.png"), fullPage: true });
 } catch (e) {
   await page.screenshot({ path: join(out, "hata.png") });

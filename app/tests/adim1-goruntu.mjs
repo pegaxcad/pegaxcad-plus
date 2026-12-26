@@ -1,7 +1,7 @@
 /** Şartname T3.01, T3.03–T3.11, T3.13 ve çizim niteliği T1.07–T1.09: sentetik çizimde, yerleri ve pikselleri okuyarak. */
 import { readFileSync } from "node:fs";
 import { circle, dxf, far, frames, hex, line, median, need, pixels, point, poly, rgb, solid, table, text, tools } from "./adim1-arac.mjs";
-import { start } from "./ortam.mjs";
+import { layersOpen, start } from "./ortam.mjs";
 
 const [E, N] = [421500, 4182000];
 const file = dxf("adim1.dxf",
@@ -31,7 +31,7 @@ const { test, rows } = table(async (id) => {
 const CONVERGENCE = -0.545675608403483;
 const CLEAN = ".cursor, .canvas .badge, .decor { visibility: hidden !important }";
 const footerScale = async () => num(await page.locator('footer input[name="scale"]').inputValue());
-const ground = rgb("#0a0c10");
+const ground = rgb("#111316");
 const layerBox = (name) => page.locator("aside li").filter({ has: page.getByText(name, { exact: true }) }).locator("input").first();
 /** Parlaklık fazlası, satır boyunca toplam. */
 const excess = (p, i0, i1, j) => { let s = 0; for (let i = i0; i < i1; i++) s += Math.max(...p.get(i, j).map((v, k) => v - ground[k])); return s / (i1 - i0); };
@@ -45,7 +45,7 @@ const seen = async () => {
 };
 try {
   await open();
-  await page.locator(".explorer").getByText("Katmanlar", { exact: true }).click();
+  await layersOpen(page);
   await page.locator("aside li").first().waitFor();
 
   await test("T3.01", "Yakınlaştırma türleri", async () => {
@@ -238,10 +238,10 @@ try {
       const [gx, gy] = l.screen(E + 80, y).map(Math.round);
       const p = await pixels(page, { x: gx - 8, y: gy - 8, width: 16, height: 16 }, CLEAN);
       const row = Array.from({ length: p.w }, (_, i) => p.get(i, 13));
-      return { in: p.get(13, 13), edge: p.at(gx - 3.75, gy - 2.25), size: row.filter((c) => far(c, ground) > 40 || far(c, rgb("#0d1014")) <= 1).length / p.k };
+      return { in: p.get(13, 13), edge: p.at(gx - 3.75, gy - 2.25), size: ((l) => (l.length ? l.at(-1) - l[0] + 1 : 0) / p.k)(row.flatMap((c, i) => (far(c, ground) > 40 ? [i] : []))) };
     };
     const g = await grip();
-    need(far(g.in, rgb("#0d1014")) <= 2 && far(g.edge, rgb("#4cc9f0")) <= 6 && g.size === 8, `tutamaç ${hex(g.in)} ${hex(g.edge)} ${g.size}`);
+    need(far(g.in, ground) <= 2 && far(g.edge, rgb("#4cc9f0")) <= 6 && g.size === 8, `tutamaç ${hex(g.in)} ${hex(g.edge)} ${g.size}`);
     await page.mouse.move(...l.screen(E + 80, y)); await page.waitForTimeout(300);
     const hot = await grip();
     need(far(hot.in, rgb("#f5a524")) <= 6, `sıcak tutamaç ${hex(hot.in)}`);

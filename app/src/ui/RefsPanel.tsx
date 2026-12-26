@@ -164,7 +164,7 @@ export function RefsPanel({ ref, open, onClose, canvas, epsg, systems, visible, 
           const [s, name] = [state(a), fileName(a.path)];
           return (
             <li key={a.id} aria-current={a.id === r?.id || undefined} data-state={s}>
-              <button className="eye" aria-label={t("refVisible", name)} aria-pressed={a.visible} onClick={() => set(a.id, { visible: !a.visible })}><Icon name={a.visible ? "show" : "hide"} size={14} /></button>
+              <button className="eye" aria-label={t("refVisible", name)} aria-pressed={a.visible} onClick={() => set(a.id, { visible: !a.visible })}><Icon name={a.visible ? "eye" : "eye-off"} /></button>
               <button className="name" title={a.path} onClick={() => setPicked(a.id)}>{name}</button>
               <small>{s ? t(`ref_${s}` as MessageKey) : t("refReading")}</small>
             </li>
@@ -230,7 +230,7 @@ export function RefsPanel({ ref, open, onClose, canvas, epsg, systems, visible, 
                         <td>{i + 1}</td>
                         {([0, 1] as const).map((k) => <td key={k}><Cell label={`${t(k ? "refFitY" : "refFitX")} ${i + 1}`} value={formatCoord(b[k])} ok={(s) => parseNumber(s) !== null} onChange={move(k)} /></td>)}
                         <td>{v ? formatNumber(Math.hypot(...v), 3) : "–"}</td>
-                        <td><button aria-label={t("refFitRemove", String(i + 1))} onClick={() => setDoing({ ...doing, pairs: doing.pairs.filter((_, j) => j !== i) })}><Icon name="close" size={10} width={2} /></button></td>
+                        <td><button aria-label={t("refFitRemove", String(i + 1))} onClick={() => setDoing({ ...doing, pairs: doing.pairs.filter((_, j) => j !== i) })}><Icon name="kapat" /></button></td>
                       </tr>
                     );
                   })}

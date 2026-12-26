@@ -1,10 +1,12 @@
 import { useLayoutEffect, useRef, useState, type KeyboardEvent } from "react";
 import type { Command, Item } from "./commands";
 import { useDismiss } from "./Header";
+import { Icon } from "./icons";
 
 const Row = ({ c }: { c: Command }) => (
   <>
     <span className="tick">{c.on ? "✓" : ""}</span>
+    {c.icon ? <Icon name={c.icon} /> : <span className="ico" />}
     <span className="name">{c.title}</span>
     {c.keys && <kbd>{c.keys.split(" ")[0]}</kbd>}
   </>
