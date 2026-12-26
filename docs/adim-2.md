@@ -25,7 +25,7 @@ Donanım [README](../README.md)'dedir. Testler: `npm run test:adim2` (T2.xx, T17
 | T2.19 | Orta tuş | geçti | kaydırmada sapma 8.9e-9 piksel; çift tık bütün çizimi gösterir |
 | T17.01 | Tutarlılık | geçti | 1000 komut, 1000 geri alma, 1000 yineleme: her adımda türetilen sonuçlar sıfırdan hesaplananla aynı |
 | T17.02 | Döngü | geçti (yalnız graf) | bağ reddedilir, zincir “a → b → a” diye verilir. Arayüzde döngü kurabilecek bir bağ olmadığından ekranda gösterilmesi denenmedi |
-| T17.03 | Artan hesap | **kısmen** | nokta taşınınca zincirdeki her düğüm 1 kez, ötekiler 0 kez hesaplanır. Ama yüzey düğümü bütün üçgenleri yeniden kurar; “yalnız etkilenen üçgenler” sağlanmıyor |
+| T17.03 | Artan hesap | **kısmen** | nokta taşınınca zincirdeki her düğüm 1 kez, ötekiler 0 kez hesaplanır. Ama yüzey düğümü bütün üçgenleri yeniden kurar; “yalnız etkilenen üçgenler” sağlanmıyor. Hacim Adım 10'da artan hale geldi (`docs/adim-10.md`) |
 | T17.04 | Güncel değil işareti | geçti | işaret 197 ms'de çıktı; sonuçların parlaklığı %35'e indi, bitince geri geldi. Gecikme yapaydır (2.5 s) |
 | T17.05 | Deterministik | geçti | iki açılışta bit bit aynı |
 | T17.06 | Elle ayar korunur | geçti | taşınan etiket yerinde kaldı, yazısı yenilendi |

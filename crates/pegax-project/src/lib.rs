@@ -11,6 +11,7 @@ mod junction;
 mod layers;
 pub mod measure;
 mod notes;
+mod objects;
 mod output;
 pub mod package;
 pub mod recovery;
@@ -29,6 +30,7 @@ mod work;
 
 pub use cadastre::Settings as CadastreSettings;
 pub use junction::Settings as JunctionSettings;
+pub use objects::Buildings;
 pub use output::{Job, Output, View};
 pub use package::Package;
 pub use pegax_edit::{Changes, LayerStyle};
@@ -37,7 +39,7 @@ pub use standard::{Rule, Standard};
 pub use symbols::{symbols, Symbol};
 pub use task::{Task, TaskError};
 pub use utility::Settings as UtilitySettings;
-pub use work::{glimpse, SaveError, Work};
+pub use work::{glimpse, SaveError, SceneQuery, Work};
 
 use pegax_model::{Document, Drawing};
 use pegax_terrain::{Settings, Source};
@@ -183,6 +185,9 @@ pub struct Modules {
     /// platformlu arazi düzenleme
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grading: Option<GradingSettings>,
+    /// üç boyutlu görünümde yükseltilen yapılar
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub buildings: Option<Buildings>,
     /// kayıtlı görünümler
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub views: Vec<SavedView>,

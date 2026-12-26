@@ -74,8 +74,8 @@ import { SheetPanel, type SheetHandle } from "./SheetPanel";
 import { fitScale, nameOf, PORT, rectOf, roomOf, scaleOf, SETUP } from "./sheets";
 import { useBatch } from "./batch";
 import { mapSource, rereadSettings, setLanguage, settings, setSettings, useSettings } from "./settings";
-import { SolidView, type SolidHandle } from "./SolidView";
-import { TerrainPanel, workOf, type TerrainHandle } from "./TerrainPanel";
+import { SolidView, VIEW_NAMES, type SolidHandle } from "./SolidView";
+import { TerrainPanel, workOf, type SectionLine, type TerrainHandle } from "./TerrainPanel";
 
 /** TUREF / TM30 */
 const DEFAULT_CRS = 5254;
@@ -222,6 +222,8 @@ export function App() {
   const [solved, setSolved] = useState(0);
   const [stage, setStage] = useState<HTMLDivElement | null>(null);
   const solidView = useRef<SolidHandle>(null);
+  /** arazi panelinin kesit hattı; 3B görünümde kesit düzlemi */
+  const [sectionLine, setSectionLine] = useState<SectionLine | null>(null);
   /** çizme ve seçme kipi: başka panel açık değilken de */
   const editing = tool === "edit" || tool === "blocks" || tool === "compare" || tool === "ext" || (!tool && !terrain);
   /** seçili çizim aracı, geçerli katman, kipler */
@@ -1547,6 +1549,7 @@ export function App() {
     command("editTransform", () => openSurvey("fit"), { hint: t("editTransformHint"), names: "helmert" }),
     command("editStakeout", () => openSurvey("points"), { hint: t("editStakeoutHint"), names: "stakeout" }),
     command("pan", () => canvas.current?.pan(), { names: "kaydir" }),
+    ...VIEW_NAMES.map((v) => command(`solidView_${v}`, () => solidView.current?.view(v), { silent: true, disabled: off || tool !== "solid" })),
     ...quickCommands, ...layerCommands(layer), ...inCommand, ...optionCommands, ...pickCommands, ...snapCommands, ...gripCommands, ...narrowCommands,
     command(["commandHistory", () => t("commandLog")], () => setTall((v) => !v), { ...always, anywhere: true, silent: true }),
   ];
@@ -1967,7 +1970,7 @@ export function App() {
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage}
+        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage}
           roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
           onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
         {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
@@ -2017,6 +2020,7 @@ export function App() {
         {drawing && <Panel id="tool"><JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={listed} revision={edit.revision} results={overlay} settings={modules.junction}
           onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
         {drawing && tool === "solid" && <Panel id="tool"><SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
+          layers={listed.map((l) => l.name)} buildings={modules.buildings} onBuildings={changeModule("buildings")} section={sectionLine} onSection={(path) => terrainPanel.current?.section(path)}
           onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} /></Panel>}
         {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
         {drawing && tool === "pit" && <PitView key={`k${opened}`} {...calculation} settings={modules.pit} onChange={changeModule("pit")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} />}

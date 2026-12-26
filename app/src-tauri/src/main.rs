@@ -425,13 +425,9 @@ async fn terrain_cross(s: f64, state: tauri::State<'_, Open>) -> Result<Response
 
 /// Üç boyutlu görünüm ([`pegax_project::Work::scene`]).
 #[tauri::command]
-async fn scene(
-    visible: Option<Vec<bool>>,
-    utility: Option<pegax_project::UtilitySettings>,
-    state: tauri::State<'_, Open>,
-) -> Result<Response, CommandError> {
+async fn scene(query: pegax_project::SceneQuery, state: tauri::State<'_, Open>) -> Result<Response, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(Response::new(work.scene(visible.as_deref(), utility.as_ref())))).await
+    blocking(move || Ok(Response::new(work.scene(&query)))).await
 }
 
 /// Yolu (`road`) ya da zemini ve eşyükseltileri yeni bir dosyaya yazar ([`pegax_project::export`]).

@@ -183,7 +183,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
             await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
             return window.arazi({ cmd: "update", settings: args.settings });
           }
-          if (cmd === "scene") return buffer("scene", args);
+          if (cmd === "scene") return (window.sahneler = (window.sahneler ?? 0) + 1), buffer("scene", args);
           if (cmd === "edit") {
             const r = await window.arazi({ cmd: "edit", request: args.request });
             if (r?.code === "edit") throw r;

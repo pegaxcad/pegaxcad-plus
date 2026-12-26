@@ -24,7 +24,7 @@ function multiples(lo: number, hi: number, step: number): number[] {
 const digits = (step: number) => Math.max(0, -Math.floor(Math.log10(step) + 1e-9));
 
 /** `x`'teki değer (doğrusal); çizginin dışında ya da boşluğunda NaN. */
-function valueAt(d: Float64Array, v: Float64Array, x: number): number {
+export function valueAt(d: Float64Array, v: Float64Array, x: number): number {
   let [lo, hi] = [0, d.length - 1];
   if (!v.length || !(x >= d[0] && x <= d[hi])) return NaN;
   while (hi - lo > 1) {

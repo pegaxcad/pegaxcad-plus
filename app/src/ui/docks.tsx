@@ -174,50 +174,61 @@ export function DockDrag({ layout, onLayout, area }: { layout: Layout; onLayout(
   return mark && <div className="dropmark" style={mark} />;
 }
 
+/**
+ * `node`'u gösteren ayrı pencere: biçimleri ve kısayolları ana pencereninkidir. Pencere kapanınca `gone` çağrılır. Dönen işlev
+ * pencereyi kapatır; pencere engellendiyse `null`.
+ */
+export function childWindow(name: string, title: string, size: string, node: HTMLElement, gone: () => void): (() => void) | null {
+  const w = window.open("", name, `popup,${size}`);
+  if (!w) return null;
+  const d = w.document;
+  d.documentElement.lang = document.documentElement.lang;
+  d.documentElement.dataset.theme = document.documentElement.dataset.theme;
+  d.head.replaceChildren(...[...document.querySelectorAll('style, link[rel="stylesheet"]')].map((s) => {
+    const copy = s.cloneNode(true) as HTMLElement;
+    if (s instanceof HTMLLinkElement) (copy as HTMLLinkElement).href = s.href;
+    return copy;
+  }));
+  // başlık da `head`tedir: biçemlerden sonra yazılır
+  d.title = `${title} — PegaXCad+`;
+  d.body.className = "panelwindow";
+  d.body.replaceChildren(node);
+  let live = true;
+  const left = () => {
+    if (!live) return;
+    live = false;
+    // düğüm, pencere ölmeden ana belgeye döner
+    document.adoptNode(node);
+    gone();
+  };
+  // kısayollar ana penceredekilerdir
+  const key = (e: KeyboardEvent) => {
+    if ((e.target as HTMLElement).closest?.("input, select, textarea")) return;
+    const { key, code, ctrlKey, shiftKey, altKey, metaKey } = e;
+    if (!dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, altKey, metaKey, cancelable: true }))) e.preventDefault();
+  };
+  const shut = () => w.close();
+  w.addEventListener("pagehide", left);
+  w.addEventListener("keydown", key);
+  addEventListener("pagehide", shut);
+  return () => {
+    live = false;
+    removeEventListener("pagehide", shut);
+    document.adoptNode(node);
+    w.close();
+  };
+}
+
 /** Ayrı penceredeki panel. Pencere kapanınca panel eski kenarına döner. */
 export function DockWindow({ id, onClose }: { id: PanelId; onClose(): void }) {
   const close = useRef(onClose);
   close.current = onClose;
   // düzen etkisi: panel, kenardaki yerine konmadan önce pencereden ayrılır
   useLayoutEffect(() => {
-    const w = window.open("", `pegax-${id}`, "popup,width=380,height=720");
+    const shut = childWindow(`pegax-${id}`, panelTitle(id), "width=380,height=720", hostOf(id), () => close.current());
     // engellendiyse kenarda kalır
-    if (!w) return close.current();
-    const d = w.document;
-    d.title = `${panelTitle(id)} — PegaXCad+`;
-    d.documentElement.lang = document.documentElement.lang;
-    d.documentElement.dataset.theme = document.documentElement.dataset.theme;
-    d.head.replaceChildren(...[...document.querySelectorAll('style, link[rel="stylesheet"]')].map((s) => {
-      const copy = s.cloneNode(true) as HTMLElement;
-      if (s instanceof HTMLLinkElement) (copy as HTMLLinkElement).href = s.href;
-      return copy;
-    }));
-    d.body.className = "panelwindow";
-    d.body.replaceChildren(hostOf(id));
-    let live = true;
-    const gone = () => {
-      if (!live) return;
-      live = false;
-      // düğüm, pencere ölmeden ana belgeye döner
-      document.adoptNode(hostOf(id));
-      close.current();
-    };
-    // kısayollar ana penceredekilerdir
-    const key = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement).closest?.("input, select, textarea")) return;
-      const { key, code, ctrlKey, shiftKey, altKey, metaKey } = e;
-      if (!dispatchEvent(new KeyboardEvent("keydown", { key, code, ctrlKey, shiftKey, altKey, metaKey, cancelable: true }))) e.preventDefault();
-    };
-    const shut = () => w.close();
-    w.addEventListener("pagehide", gone);
-    w.addEventListener("keydown", key);
-    addEventListener("pagehide", shut);
-    return () => {
-      live = false;
-      removeEventListener("pagehide", shut);
-      document.adoptNode(hostOf(id));
-      w.close();
-    };
+    if (!shut) return close.current();
+    return shut;
   }, [id]);
   return null;
 }

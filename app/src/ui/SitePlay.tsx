@@ -10,7 +10,7 @@ import { withUnit } from "./units";
 
 /** Düşey abartma. */
 const LIFT = 2;
-const SHOW: Show = { paint: "plain", scale: LIFT, contour: 0, lines: true, reference: false, pipes: true, through: false };
+const SHOW: Show = { paint: "plain", scale: LIFT, contour: 0, lines: true, reference: false, pipes: true, through: false, light: true, edges: false, objects: false, buildings: false, step: 1, clip: false, coarse: false };
 /** Bütün işin oynatma süresi, ms. */
 const LENGTH = 6000;
 const argb = (name: string) => (0xff000000 | parseInt(theme(name).slice(1), 16)) >>> 0;
@@ -117,7 +117,7 @@ function build(s: Site, r: GradingResult, pads: readonly Platform[], f: number):
     index.push(2 * N + 2, 2 * N + 3, 2 * N + 4);
     meshes.push({ part: Part.platform, color: argb(m.from === null || m.to === null ? "outside" : "text"), points: Float32Array.from(p), index: Uint32Array.from(index) });
   }
-  return { origin: [s.origin[0], s.origin[1], low], road: [0, 0], partial: false, meshes, min: [0, 0, 0], max: [nx * cell, ny * cell, s.high - low] };
+  return { origin: [s.origin[0], s.origin[1], low], road: [0, 0], partial: false, buildings: [0, 0], most: 0, meshes, min: [0, 0, 0], max: [nx * cell, ny * cell, s.high - low] };
 }
 
 /** `time`: işin geçen bölümü, 0–1. */

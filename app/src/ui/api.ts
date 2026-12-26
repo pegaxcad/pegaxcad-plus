@@ -28,7 +28,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[]; /** kurulduğu paket */ package?: PackageStamp; /** gösterim birimleri */ units?: Units; /** işlem günlüğü */ journal?: Act[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; /** 3B görünümde yükseltilen yapılar */ buildings?: Buildings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[]; /** kurulduğu paket */ package?: PackageStamp; /** gösterim birimleri */ units?: Units; /** işlem günlüğü */ journal?: Act[] };
 /** `pegax_project::Act`: günlüğün satırı */
 export interface Act { at: number; who: string; cmd: string; count?: number; name?: string }
 export interface PackageStamp { name: string; version: number }
@@ -247,7 +247,10 @@ export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport
 export const terrainInterrupt = () => invoke<void>("terrain_interrupt");
 export const terrainOverlay = async (): Promise<Drawing> => decode(await invoke<ArrayBuffer>("terrain_overlay"));
 /** Üç boyutlu görünüm: `visible` katmanlar araziye serilir, `utility` verilirse borular eklenir. Yüzey yoksa null. */
-export const solidScene = async (visible: readonly boolean[] | null, utility: UtilitySettings | null) => decodeScene(await invoke<ArrayBuffer>("scene", { visible, utility }));
+/** Üç boyutlu görünümde yükseltilen yapılar: kapalı çizgilerin katmanı, yazılmamış yükseklik ve kat yüksekliği (m). */
+export interface Buildings { layer: string; height: number; floor: number }
+export interface SceneQuery { visible: readonly boolean[] | null; objects: boolean; utility: UtilitySettings | null; buildings: Buildings | null; difference: boolean }
+export const solidScene = async (query: SceneQuery) => decodeScene(await invoke<ArrayBuffer>("scene", { query }));
 /** Kurulmuş zeminin verilen yerlerdeki kotu; dışında null. */
 export const terrainHeights = (points: P2[]) => invoke<(number | null)[]>("terrain_heights", { points });
 export const terrainAt = (x: number, y: number) => invoke<{ z: number; slope: number | null; aspect: number | null } | null>("terrain_at", { x, y });

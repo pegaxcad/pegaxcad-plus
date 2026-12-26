@@ -31,14 +31,14 @@ use pegax_calc::road::{Design as RoadDesign, Road};
 use pegax_graph::{Graph, NodeId};
 use pegax_model::drawing::{DrawLayer, Fill, Runs, TextItem};
 use pegax_model::{Document, Drawing, Kind};
-use pegax_tin::analysis::{self, Contour, Volume};
+use pegax_tin::analysis::{self, Contour, Volume, VolumeCells};
 use pegax_tin::surface::{self, Quality};
 use pegax_tin::{Tin, TinModel};
 use road::{RoadReport, Works};
 use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::atomic::{AtomicU64, Ordering::SeqCst};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -295,12 +295,27 @@ impl Base {
                     }
                     p.extend(v);
                 }
+                let p = by_place(p, &mut breaks);
                 let b = surface::build(&p, &breaks, None, spec.max_edge, "");
-                let tin = Arc::new(Tin::new(b.surface?.to_tin()?));
+                let tin = Arc::new(Tin::new(b.surface?.ordered().to_tin()?));
                 Some(Ground { tin, duplicates: b.duplicates, failed_breaklines: b.failed_breaklines, skipped: vec![] })
             }
         }
     }
+}
+
+/// Noktalar belgedeki sırayla değil yerleriyle (mm) sıralanır: düzenlenen nesne belgenin sonuna gider, yoksa bir nokta oynayınca
+/// uzaktaki üçgenlerin de sırası değişirdi. Aynı yerdeki noktaların belgedeki sırası kalır (ilkinin kotu alınır).
+fn by_place(p: Vec<[f64; 3]>, breaks: &mut [[usize; 2]]) -> Vec<[f64; 3]> {
+    let key = |q: &[f64; 3]| [0, 1].map(|k| pegax_tin::java_round(q[k] * 1000.0));
+    let mut order: Vec<(i64, i64, u32)> = p.iter().map(key).enumerate().map(|(i, [x, y])| (x, y, i as u32)).collect();
+    order.sort_unstable();
+    if !breaks.is_empty() {
+        let mut to = vec![0; p.len()];
+        order.iter().enumerate().for_each(|(k, o)| to[o.2 as usize] = k);
+        breaks.iter_mut().flatten().for_each(|i| *i = to[*i]);
+    }
+    order.iter().map(|o| p[o.2 as usize]).collect()
 }
 
 /// Yüzeyi belirleyen ayarlar; üçgen kaynağını etkilemeyenler sıfırlanır ki değişince yüzey yeniden kurulmasın.
@@ -440,6 +455,8 @@ struct Work {
     n: Nodes,
     /// hesaplanan düğümler, adlarıyla
     made: Vec<(&'static str, NodeId)>,
+    /// son hacim hesabının hücreleri; yeni hesap yalnız değişen yerdekileri yeniler
+    cells: Arc<Mutex<Option<VolumeCells>>>,
 }
 
 impl Work {
@@ -488,15 +505,21 @@ impl Work {
             Value::Contours(get!(v[0], Ground).as_deref().map(|g| Arc::new(contours(&g.tin, *get!(v[1], Interval)))))
         });
         let boundary = g.input(Value::Section(Section::default()));
-        let volume = g.computed(&[ground, reference, level, boundary], |v| {
+        let cells = Arc::new(Mutex::new(None));
+        let kept = cells.clone();
+        let volume = g.computed(&[ground, reference, level, boundary], move |v| {
+            let mut kept = lock(&kept);
+            let old = kept.take();
             let Some(g) = get!(v[0], Ground) else { return Value::Volume(None) };
             let max = analysis::MAX_CELLS;
             let area = Some(&get!(v[3], Section).path[..]).filter(|p| p.len() > 2);
-            Value::Volume(match design(v[1], v[2]) {
-                Design::Surface(r) => Some(analysis::volume(&g.tin, |x, y| r.z_at(x, y), area, max)),
-                Design::Level(z) => Some(analysis::volume(&g.tin, |_, _| z, area, max)),
-                Design::None => None,
-            })
+            let against = match (get!(v[1], Ground), get!(v[2], Level)) {
+                (Some(r), _) => analysis::Against::Surface(r.tin.clone()),
+                (None, Some(z)) => analysis::Against::Level(*z),
+                _ => return Value::Volume(None),
+            };
+            *kept = VolumeCells::new(old, &g.tin, against, area, max);
+            Value::Volume(Some(kept.as_ref().map_or_else(Volume::default, |c| c.volume)))
         });
         let overlay = g.computed(&[base, ground, contours, quality, show_triangles, shade], |v| {
             let (Some(g), Some(c)) = (get!(v[1], Ground), get!(v[2], Contours)) else { return Value::Overlay(None) };
@@ -570,7 +593,7 @@ impl Work {
             volume,
             overlay,
         };
-        Work { graph: g, layers, n, made }
+        Work { graph: g, layers, n, made, cells }
     }
 
     /// `go` yanlış olunca bırakır; kalan hesap sıradakine kalır.
@@ -746,6 +769,10 @@ impl Terrain {
         let w = lock(&self.work);
         w.made.iter().map(|(name, id)| (*name, w.graph.runs(*id))).collect()
     }
+    /// Son hacim hesabında yeniden hesaplanan hücre ve bütün hücre sayısı.
+    pub fn volume_cells(&self) -> Option<[usize; 2]> {
+        lock(&lock(&self.work).cells).as_ref().map(|c| [c.counted, c.total()])
+    }
     /// Ekrana çizilecek eğriler, üçgenler ve sorunlu yerler (`pegax_model::wire` ile gönderilir). Yüzey yoksa boş çizim.
     pub fn overlay(&self) -> Arc<Drawing> {
         let w = lock(&self.work);
@@ -787,7 +814,8 @@ impl Terrain {
         pegax_calc::earthwork::balance(&road, &ground, pvi, |a| road::ground(a, &ground))
     }
     /// Üç boyutlu görünüm: zemin, yol, karşılaştırma ve `drawing`'in `visible` katmanları araziye serilmiş. Yüzey yoksa `None`.
-    pub fn scene(&self, drawing: Option<(&Drawing, &[bool])>) -> Option<scene::Scene> {
+    /// Çizimin `skip`'teki nesneleri serilmez. `differ`: zeminin karşılaştırılanla farkı istenir (yol konmaz).
+    pub fn scene(&self, drawing: Option<(&Drawing, &[bool], &HashSet<i32>)>, differ: bool) -> Option<scene::Scene> {
         let w = lock(&self.work);
         let ground = get!(w.graph.get(w.n.ground), Ground).clone()?;
         let reference = get!(w.graph.get(w.n.reference), Ground).clone();
@@ -800,7 +828,12 @@ impl Terrain {
             (None, Some(z)) => Some(scene::Other::Level(z, &boundary)),
             _ => None,
         };
-        Some(scene::scene(&ground.tin, other, design.as_deref().and_then(|d| d.as_ref().ok()), drawing))
+        Some(scene::scene(&ground.tin, other, design.as_deref().and_then(|d| d.as_ref().ok()), drawing, differ))
+    }
+    /// Zeminin ve karşılaştırılan yüzeyin kaynağı.
+    pub fn sources(&self) -> [Source; 2] {
+        let w = lock(&self.work);
+        [w.n.ground_spec, w.n.reference_spec].map(|n| get!(w.graph.get(n), Spec).source)
     }
     /// Kurulmuş zemin.
     pub fn ground(&self) -> Option<Arc<Tin>> {

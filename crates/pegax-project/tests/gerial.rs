@@ -195,6 +195,42 @@ fn only_the_affected_chain_runs() {
     assert!(ran.contains(&"hacim") && !ran.contains(&"zemin") && !ran.contains(&"eşyükselti") && !ran.contains(&"ekran"), "{ran:?}");
 }
 
+/// T17.03: taşınan noktanın çevresi dışındaki hacim hücreleri yeniden hesaplanmaz, sonuç baştan hesaplananla bit bit aynıdır.
+#[test]
+fn only_the_affected_cells_run() {
+    let (w, _) = Work::blank();
+    let mut shapes = vec![];
+    for k in 0..900 {
+        let (i, j) = ((k % 30) as f64, (k / 30) as f64);
+        // sınır düzgün, içi dağınık
+        let edge = [0.0, 29.0].contains(&i) || [0.0, 29.0].contains(&j);
+        let d = if edge { 0.0 } else { 3.0 };
+        let q =
+            [i * 10.0 + d * (k as f64 * 1.7).sin(), j * 10.0 + d * (k as f64 * 2.3).cos(), 100.0 + 5.0 * (i / 4.0).sin() * (j / 5.0).cos()];
+        shapes.push(json!({"kind": "point", "p": q}));
+    }
+    let ids = ok(&w, json!({"cmd": "add", "layer": "Z", "shapes": shapes}));
+    let source =
+        |w: &Work| w.current_terrain().choices().iter().find(|c| matches!(c.source, pegax_terrain::Source::Points { .. })).unwrap().source;
+    let s = Settings { ground: source(&w), reference: Reference::Level { z: 100.0 }, ..Default::default() };
+    w.current_terrain().update(&s);
+    let [first, total] = w.terrain().volume_cells().unwrap();
+    assert_eq!(first, total);
+    let at = |k: usize| shapes[k]["p"].as_array().unwrap().iter().map(|v| v.as_f64().unwrap()).collect::<Vec<_>>();
+    let moved = at(15 * 30 + 15);
+    ok(&w, json!({"cmd": "vertex", "id": ids[15 * 30 + 15], "index": 0, "to": [moved[0] + 1.0, moved[1] - 2.0, moved[2] + 3.0]}));
+    let after = w.current_terrain().update(&s);
+    let [counted, all] = w.terrain().volume_cells().unwrap();
+    println!("T17.03: {all} hacim hücresinin {counted} tanesi yeniden hesaplandı");
+    assert!(counted > 0 && counted * 50 < all, "{counted} / {all}");
+    // aynı çizimin sıfırdan hesabı
+    let fresh = w.current_terrain();
+    fresh.update(&Settings { reference: Reference::None, ..s.clone() });
+    let again = fresh.update(&s);
+    assert_eq!(w.terrain().volume_cells().unwrap()[0], total);
+    assert_eq!(serde_json::to_value(&after).unwrap()["volume"], serde_json::to_value(&again).unwrap()["volume"]);
+}
+
 /// T17.05
 #[test]
 fn two_openings_give_the_same_bits() {

@@ -4,6 +4,7 @@
 use crate::{java_round, Builder, Tin, TinModel};
 use pegax_geom::math::hypot;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 /// Yalnız seçilen katmanlardaki üçgenler (ör. "mevcut zemin", "proje"); boşsa `None`.
 pub fn subset(t: &TinModel, keep: impl Fn(u32) -> bool) -> Option<TinModel> {
@@ -197,66 +198,157 @@ pub struct Volume {
 /// Hücre sayısı sınırı.
 pub const MAX_CELLS: usize = 800_000;
 
+/// Hacim ızgarası: alanı tam bölen hücreler (kenarda model dışına taşan şerit kalmaz).
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct Cells {
+    from: [f64; 2],
+    size: [f64; 2],
+    n: [i32; 2],
+}
+impl Cells {
+    fn new(ground: &Tin, polygon: Option<&[[f64; 2]]>, max_cells: usize) -> Option<Cells> {
+        let (mut b0, mut b1) = ([ground.min[0], ground.min[1]], [ground.max[0], ground.max[1]]);
+        if let Some(p) = polygon.filter(|p| p.len() >= 3) {
+            for k in 0..2 {
+                b0[k] = p.iter().fold(f64::MAX, |a, q| a.min(q[k])).max(b0[k]);
+                b1[k] = p.iter().fold(-f64::MAX, |a, q| a.max(q[k])).min(b1[k]);
+            }
+        }
+        if b1[0] <= b0[0] || b1[1] <= b0[1] {
+            return None;
+        }
+        let c0 = ((b1[0] - b0[0]) * (b1[1] - b0[1]) / max_cells as f64).sqrt().max(0.02);
+        let n = [0, 1].map(|k| (((b1[k] - b0[k]) / c0).ceil() as i32).max(1));
+        Some(Cells { from: b0, size: [0, 1].map(|k| (b1[k] - b0[k]) / n[k] as f64), n })
+    }
+    fn at(&self, k: usize, i: i32) -> f64 {
+        self.from[k] + (i as f64 + 0.5) * self.size[k]
+    }
+    /// Hücre merkezleri satır satır; çokgen verilirse yalnız içindekiler.
+    fn each(&self, polygon: Option<&[[f64; 2]]>, mut f: impl FnMut(usize, f64, f64)) {
+        let mut xs: Vec<f64> = vec![];
+        for j in 0..self.n[1] {
+            let y = self.at(1, j);
+            // bu satırın çokgenle kesişimleri (çift-tek kuralı; hakemdeki gibi en çok 64)
+            xs.clear();
+            if let Some(p) = polygon {
+                for (i, a) in p.iter().enumerate() {
+                    let b = p[(i + 1) % p.len()];
+                    if (a[1] > y) != (b[1] > y) && xs.len() < 64 {
+                        xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
+                    }
+                }
+                xs.sort_unstable_by(f64::total_cmp);
+            }
+            for i in 0..self.n[0] {
+                let x = self.at(0, i);
+                if polygon.is_none() || xs.iter().take_while(|v| **v < x).count() % 2 == 1 {
+                    f(j as usize * self.n[0] as usize + i as usize, x, y);
+                }
+            }
+        }
+    }
+}
+
+impl Volume {
+    fn empty(c: &Cells) -> Volume {
+        Volume { cell: (c.size[0] * c.size[1]).sqrt(), ..Default::default() }
+    }
+    /// Kot farkı `dz` olan hücre; NaN sayılmaz.
+    fn add(&mut self, dz: f64, ca: f64) {
+        if dz.is_nan() {
+            return;
+        }
+        self.area += ca;
+        if dz > 0.0 {
+            self.cut += dz * ca;
+            self.cut_area += ca;
+        } else if dz < 0.0 {
+            self.fill += -dz * ca;
+            self.fill_area += ca;
+        }
+    }
+}
+
 /// Zemin ile proje kotu (`design`; NaN olan hücre sayılmaz) arasında kazı (zemin üstte) ve dolgu. Çokgen verilirse yalnız
 /// içi. Düzenli ızgarayla, hücre merkezinden; hücre boyu alana göre.
 pub fn volume(ground: &Tin, design: impl Fn(f64, f64) -> f64, polygon: Option<&[[f64; 2]]>, max_cells: usize) -> Volume {
-    let (mut b0, mut b1) = ([ground.min[0], ground.min[1]], [ground.max[0], ground.max[1]]);
-    if let Some(p) = polygon.filter(|p| p.len() >= 3) {
-        for k in 0..2 {
-            b0[k] = p.iter().fold(f64::MAX, |a, q| a.min(q[k])).max(b0[k]);
-            b1[k] = p.iter().fold(-f64::MAX, |a, q| a.max(q[k])).min(b1[k]);
-        }
-    }
-    let mut v = Volume::default();
-    if b1[0] <= b0[0] || b1[1] <= b0[1] {
-        return v;
-    }
-    let c0 = ((b1[0] - b0[0]) * (b1[1] - b0[1]) / max_cells as f64).sqrt().max(0.02);
-    // hücreler alanı tam böler (kenarda model dışına taşan şerit kalmaz)
-    let count = |k: usize| (((b1[k] - b0[k]) / c0).ceil() as i32).max(1);
-    let (nx, ny) = (count(0), count(1));
-    let (cwx, cwy) = ((b1[0] - b0[0]) / nx as f64, (b1[1] - b0[1]) / ny as f64);
-    let ca = cwx * cwy;
-    v.cell = ca.sqrt();
-    let mut xs: Vec<f64> = vec![];
-    for j in 0..ny {
-        let y = b0[1] + (j as f64 + 0.5) * cwy;
-        // bu satırın çokgenle kesişimleri (çift-tek kuralı; hakemdeki gibi en çok 64)
-        xs.clear();
-        if let Some(p) = polygon {
-            for (i, a) in p.iter().enumerate() {
-                let b = p[(i + 1) % p.len()];
-                if (a[1] > y) != (b[1] > y) && xs.len() < 64 {
-                    xs.push(a[0] + (y - a[1]) / (b[1] - a[1]) * (b[0] - a[0]));
-                }
-            }
-            xs.sort_unstable_by(f64::total_cmp);
-        }
-        for i in 0..nx {
-            let x = b0[0] + (i as f64 + 0.5) * cwx;
-            if polygon.is_some() && xs.iter().take_while(|v| **v < x).count() % 2 == 0 {
-                continue;
-            }
-            let g = ground.z_at(x, y);
-            if g.is_nan() {
-                continue;
-            }
-            let p = design(x, y);
-            if p.is_nan() {
-                continue;
-            }
-            v.area += ca;
-            let dz = g - p;
-            if dz > 0.0 {
-                v.cut += dz * ca;
-                v.cut_area += ca;
-            } else if dz < 0.0 {
-                v.fill += -dz * ca;
-                v.fill_area += ca;
-            }
-        }
-    }
+    let Some(c) = Cells::new(ground, polygon, max_cells) else { return Volume::default() };
+    let mut v = Volume::empty(&c);
+    c.each(polygon, |_, x, y| v.add(ground.z_at(x, y) - design(x, y), c.size[0] * c.size[1]));
     v
+}
+
+/// Karşılaştırılan yüzey ya da kot.
+#[derive(Clone, Debug)]
+pub enum Against {
+    Surface(Arc<Tin>),
+    Level(f64),
+}
+
+/// [`volume`]'un hücreleri: yüzeyin bir yeri değişince yalnız oradaki hücreler yeniden hesaplanır. Toplam her zaman bütün hücrelerden
+/// ve aynı sırayla alınır; sonuç baştan hesaplananla bit bit aynıdır.
+#[derive(Debug)]
+pub struct VolumeCells {
+    ground: Arc<Tin>,
+    against: Against,
+    polygon: Option<Vec<[f64; 2]>>,
+    cells: Cells,
+    /// zemin − proje; hesaba girmeyen hücrede NaN
+    dz: Vec<f64>,
+    /// son hesapta kotu yeniden bulunan hücre sayısı
+    pub counted: usize,
+    pub volume: Volume,
+}
+impl VolumeCells {
+    pub fn new(
+        old: Option<VolumeCells>,
+        ground: &Arc<Tin>,
+        against: Against,
+        polygon: Option<&[[f64; 2]]>,
+        max_cells: usize,
+    ) -> Option<VolumeCells> {
+        let cells = Cells::new(ground, polygon, max_cells)?;
+        // hücrelerin yeri aynıysa hangi arama hücrelerinde kot aynı kaldı; `None`: hepsinde
+        let kept = |new: &Arc<Tin>, old: &Arc<Tin>| if Arc::ptr_eq(new, old) { Some(None) } else { new.same_cells(old).map(Some) };
+        // üçgeni ızgarasından çok yüzeyde eskisiyle karşılaştırmak, hacmi baştan bulmaktan uzun sürer
+        let small = ground.m.triangle_count() < cells.n[0] as usize * cells.n[1] as usize;
+        let known = old.filter(|o| small && o.cells == cells && o.polygon.as_deref() == polygon).and_then(|o| {
+            let g = kept(ground, &o.ground)?;
+            let d = match (&against, &o.against) {
+                (Against::Surface(a), Against::Surface(b)) => kept(a, b)?,
+                (Against::Level(a), Against::Level(b)) if a.to_bits() == b.to_bits() => None,
+                _ => return None,
+            };
+            Some((g, d, o.dz))
+        });
+        let level = |x: f64, y: f64| match &against {
+            Against::Surface(t) => t.z_at(x, y),
+            Against::Level(z) => *z,
+        };
+        let (same, mut dz) = match known {
+            Some((g, d, dz)) => (Some((g, d)), dz),
+            None => (None, vec![f64::NAN; cells.n[0] as usize * cells.n[1] as usize]),
+        };
+        let stays = |t: &Tin, same: &Option<Vec<bool>>, x: f64, y: f64| same.as_ref().is_none_or(|s| t.cell_of(x, y).is_none_or(|c| s[c]));
+        let holds = |x: f64, y: f64| {
+            same.as_ref()
+                .is_some_and(|(g, d)| stays(ground, g, x, y) && if let Against::Surface(t) = &against { stays(t, d, x, y) } else { true })
+        };
+        let (mut volume, mut counted, area) = (Volume::empty(&cells), 0, cells.size[0] * cells.size[1]);
+        cells.each(polygon, |k, x, y| {
+            if !holds(x, y) {
+                dz[k] = ground.z_at(x, y) - level(x, y);
+                counted += 1;
+            }
+            volume.add(dz[k], area);
+        });
+        Some(VolumeCells { ground: ground.clone(), against, polygon: polygon.map(<[_]>::to_vec), cells, dz, counted, volume })
+    }
+    /// Izgaranın hücre sayısı.
+    pub fn total(&self) -> usize {
+        self.dz.len()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]

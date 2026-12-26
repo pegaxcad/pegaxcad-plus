@@ -44,7 +44,7 @@ pub struct Builder {
 }
 
 /// Java `Math.round`: en yakın tam sayı, yarımlar yukarı.
-pub(crate) fn java_round(x: f64) -> i64 {
+pub fn java_round(x: f64) -> i64 {
     let f = x.floor();
     (if x - f >= 0.5 { f + 1.0 } else { f }) as i64
 }
@@ -172,6 +172,40 @@ impl Tin {
         }
     }
 
+    /// Üçgenleri `old`'dakiyle bit bit aynı ve aynı sırada olan arama hücreleri: oradaki her yerin kotu da aynıdır. Izgaralar farklıysa
+    /// `None`.
+    fn same_cells(&self, old: &Tin) -> Option<Vec<bool>> {
+        let bits = |v: [f64; 2]| v.map(f64::to_bits);
+        let layout = |t: &Tin| (bits(t.m.origin), bits(t.g0), t.cell.to_bits(), t.gw, t.gh);
+        if layout(self) != layout(old) {
+            return None;
+        }
+        let list = |t: &Tin, c: usize| t.cell_start[c] as usize..t.cell_start[c + 1] as usize;
+        let same = |a: u32, b: u32| {
+            let (p, q) = (self.m.corners(a as usize), old.m.corners(b as usize));
+            (0..3).all(|k| {
+                let of = |t: &Tin, v: usize| [t.m.x[v], t.m.y[v], t.m.z[v]].map(f64::to_bits);
+                of(self, p[k]) == of(old, q[k])
+            })
+        };
+        let cells = 0..(self.gw * self.gh) as usize;
+        Some(
+            cells
+                .map(|c| {
+                    let (a, b) = (&self.cell_tris[list(self, c)], &old.cell_tris[list(old, c)]);
+                    a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(*a, *b))
+                })
+                .collect(),
+        )
+    }
+    /// Noktanın arama hücresi.
+    fn cell_of(&self, x: f64, y: f64) -> Option<usize> {
+        let at = |v: f64, k: usize, n: i32| {
+            Some(((v - self.m.origin[k] - self.g0[k]) / self.cell).floor() as i32).filter(|c| (0..n).contains(c))
+        };
+        Some((at(y, 1, self.gh)? * self.gw + at(x, 0, self.gw)?) as usize)
+    }
+
     /// Kutusu, yerel `[x0, y0, x1, y1]` kutusuna yakın üçgenler; her biri bir kez.
     pub(crate) fn within(&self, b: [f64; 4], out: &mut Vec<u32>) {
         out.clear();
@@ -189,8 +223,7 @@ impl Tin {
     /// Noktayı içeren ilk üçgen ve kotu (düzlemsel enterpolasyon).
     fn hit(&self, x: f64, y: f64) -> Option<(usize, f64)> {
         let (lx, ly) = (x - self.m.origin[0], y - self.m.origin[1]);
-        let at = |v: f64, g0: f64, n: i32| Some(((v - g0) / self.cell).floor() as i32).filter(|c| (0..n).contains(c));
-        let c = (at(ly, self.g0[1], self.gh)? * self.gw + at(lx, self.g0[0], self.gw)?) as usize;
+        let c = self.cell_of(x, y)?;
         self.cell_tris[self.cell_start[c] as usize..self.cell_start[c + 1] as usize].iter().find_map(|&k| {
             let w = self.bary(k as usize, lx, ly)?;
             let [a, b, c] = self.m.corners(k as usize);

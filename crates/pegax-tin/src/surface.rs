@@ -84,6 +84,22 @@ impl Surface {
         m
     }
 
+    /// Üçgenleri köşelerinin yerine (x, y) göre dizer. Üçgenleyicinin yazdığı sıra, ekleme sırasındaki kenar çevirmelerine bağlıdır:
+    /// bir nokta oynayınca uzaktaki üçgenler de yer değiştirirdi.
+    pub fn ordered(mut self) -> Surface {
+        let mut by: Vec<u32> = (0..self.x.len() as u32).collect();
+        let at = |v: u32| (self.x[v as usize], self.y[v as usize]);
+        by.sort_unstable_by(|a, b| at(*a).0.total_cmp(&at(*b).0).then(at(*a).1.total_cmp(&at(*b).1)).then(a.cmp(b)));
+        let mut rank = vec![0; by.len()];
+        by.iter().enumerate().for_each(|(k, v)| rank[*v as usize] = k as u32);
+        let first = |t: &[u32; 3]| (0..3).min_by_key(|k| rank[t[*k] as usize]).unwrap_or(0);
+        let turned = |t: &[u32; 3]| [0, 1, 2].map(|k| rank[t[(first(t) + k) % 3] as usize]);
+        let mut list: Vec<([u32; 3], u32)> = self.tri.iter().map(turned).zip(self.tri_layer.iter().copied()).collect();
+        list.sort_unstable();
+        (self.tri, self.tri_layer) = list.into_iter().map(|(t, l)| (t.map(|k| by[k as usize]), l)).unzip();
+        self
+    }
+
     /// Hesap modeli; sınırı aşarsa ya da bütün kotlar sıfırsa `None`.
     pub fn to_tin(&self) -> Option<TinModel> {
         let mut b = Builder::default();

@@ -116,6 +116,15 @@ cargo test -p pegax-project --test paket --test guvenlik --test karsilastir && c
 ```
 Sonuçlar: [docs/adim-9.md](docs/adim-9.md). Örnek eklenti: [testdata/eklenti/ornek.js](testdata/eklenti/ornek.js).
 
+### Şartname Adım 10 (3B görünüm, artan hesap, modüller)
+```bash
+cd app && npm run build && npm run test:adim10
+```
+```bash
+cargo test -p pegax-tin --test artan && cargo test -p pegax-project --test sahne --test gerial
+```
+Sonuçlar: [docs/adim-10.md](docs/adim-10.md).
+
 **Test donanımı** (süre ölçümleri): bulut sanal makinesi, Intel Xeon 2.30 GHz, 4 çekirdek, 16 GB bellek, Ubuntu; ekran kartı yoktur, çizimi işlemci yapar (SwiftShader, WebGL2). Süre testinin çizimi 1 000 000 nesneli, 54 MB'lık bir DXF'tir. Ekran kartlı Windows bilgisayarda ölçülmemiştir.
 
 ## Belgeler

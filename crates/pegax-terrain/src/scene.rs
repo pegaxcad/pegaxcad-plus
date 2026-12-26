@@ -6,8 +6,8 @@ use pegax_calc::road::Design;
 use pegax_geom::math::{cos, hypot, sin};
 use pegax_geom::triangulate::ear_clip;
 use pegax_model::Drawing;
-use pegax_tin::{analysis, Tin};
-use std::collections::HashMap;
+use pegax_tin::{analysis, prism, Tin};
+use std::collections::{HashMap, HashSet};
 
 /// Kesitlerin aralığı, m; uzun yolda en çok [`SLICES`] kesit.
 const SLICE: f64 = 5.0;
@@ -39,27 +39,37 @@ pub enum Part {
     Lines = 10,
     /// yol çizgileri: şerit kenarları ve ortası
     Marks = 11,
+    /// zeminin karşılaştırmayla kesilmiş parçaları; `values`: zemin − karşılaştırma
+    Difference = 12,
+    /// çizimdeki 3B yüzler; `color` kendilerinindir
+    Faces = 13,
+    /// kotu olan çizgiler, kendi kotunda; `index` çizgi uçları
+    Edges = 14,
+    /// yükseltilmiş yapılar
+    Building = 15,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Mesh {
     pub part: Part,
-    /// 0xAARRGGBB; yalnız çizgilerde
+    /// 0xAARRGGBB; yalnız çizgilerde ve çizimdeki yüzlerde
     pub color: i32,
     /// dünya koordinatı
     pub points: Vec<[f64; 3]>,
     pub index: Vec<u32>,
+    /// noktaların değerleri; yalnız [`Part::Difference`]'ta
+    pub values: Vec<f32>,
 }
 impl Mesh {
     pub fn new(part: Part) -> Mesh {
-        Mesh { part, color: 0, points: vec![], index: vec![] }
+        Mesh { part, color: 0, points: vec![], index: vec![], values: vec![] }
     }
     pub fn triangle(&mut self, p: [[f64; 3]; 3]) {
         let n = self.points.len() as u32;
         self.points.extend(p);
         self.index.extend([n, n + 1, n + 2]);
     }
-    fn quad(&mut self, p: [[f64; 3]; 4]) {
+    pub fn quad(&mut self, p: [[f64; 3]; 4]) {
         let n = self.points.len() as u32;
         self.points.extend(p);
         self.index.extend([n, n + 1, n + 2, n, n + 2, n + 3]);
@@ -99,22 +109,27 @@ pub struct Scene {
     pub meshes: Vec<Mesh>,
     /// çizimin bir bölümü çok büyük olduğu için serilmedi
     pub partial: bool,
+    /// yükseltilen ve altında zemin olmadığı için atlanan yapı
+    pub buildings: [u32; 2],
 }
 
 impl Scene {
-    /// Küçük uçlu: başlangıç (3 f64), yol (2 f64), parça sayısı ve eksik imi (u32); her parça için tür, renk, nokta ve sıra
-    /// sayısı (u32), yerel noktalar (f32 × 3), sıralar (u32). Noktalar f32'de milimetre altında kalsın diye yereldir.
+    /// Küçük uçlu: başlangıç (3 f64), yol (2 f64), parça sayısı, eksik imi, yükseltilen ve atlanan yapı (u32); her
+    /// parça için tür, renk, nokta, sıra ve değer sayısı (u32), yerel noktalar (f32 × 3), sıralar (u32), değerler (f32). Noktalar f32'de milimetre altında kalsın diye yereldir.
     pub fn encode(&self) -> Vec<u8> {
-        let size: usize = self.meshes.iter().map(|m| 16 + 12 * m.points.len() + 4 * m.index.len()).sum();
-        let mut out = Vec::with_capacity(48 + size);
+        let size: usize = self.meshes.iter().map(|m| 20 + 12 * m.points.len() + 4 * (m.index.len() + m.values.len())).sum();
+        let mut out = Vec::with_capacity(56 + size);
         self.origin.iter().chain(&self.road).for_each(|v| out.extend(v.to_le_bytes()));
-        out.extend([self.meshes.len() as u32, self.partial as u32].into_iter().flat_map(u32::to_le_bytes));
+        let [raised, skipped] = self.buildings;
+        out.extend([self.meshes.len() as u32, self.partial as u32, raised, skipped].into_iter().flat_map(u32::to_le_bytes));
         for m in &self.meshes {
-            out.extend([m.part as u32, m.color as u32, m.points.len() as u32, m.index.len() as u32].into_iter().flat_map(u32::to_le_bytes));
+            let head = [m.part as u32, m.color as u32, m.points.len() as u32, m.index.len() as u32, m.values.len() as u32];
+            out.extend(head.into_iter().flat_map(u32::to_le_bytes));
             for p in &m.points {
                 (0..3).for_each(|i| out.extend(((p[i] - self.origin[i]) as f32).to_le_bytes()));
             }
             m.index.iter().for_each(|i| out.extend(i.to_le_bytes()));
+            m.values.iter().for_each(|v| out.extend(v.to_le_bytes()));
         }
         out
     }
@@ -411,11 +426,47 @@ pub(crate) enum Other<'a> {
     Level(f64, &'a [[f64; 2]]),
 }
 
-/// `drawing`: çizim ve katmanlarının görünürlüğü.
-pub(crate) fn scene(t: &Tin, other: Option<Other>, design: Option<&Design>, drawing: Option<(&Drawing, &[bool])>) -> Scene {
+/// Zeminin, karşılaştırılanla arasındaki farkın doğrusal olduğu parçaları.
+fn difference(t: &Tin, other: &Other) -> Mesh {
+    let mut m = Mesh::new(Part::Difference);
+    let (design, ring) = match other {
+        Other::Surface(r) => (prism::Design::Surface(r), None),
+        Other::Level(z, line) => (prism::Design::Level(*z), Some(*line).filter(|l| l.len() > 2)),
+    };
+    let o = t.m.origin;
+    prism::pieces(t, design, ring, |k, p| {
+        let n = m.points.len() as u32;
+        let area = |i: usize| side([p[0][0], p[0][1]], [p[i][0], p[i][1]], [p[i + 1][0], p[i + 1][1]]).abs() / 2.0;
+        if p.len() < 3 || (1..p.len() - 1).map(area).sum::<f64>() < CRUMB {
+            return;
+        }
+        let c = t.m.corners(k)[0];
+        let g = t.m.gradient(k).unwrap_or_default();
+        m.index.extend((1..p.len() as u32 - 1).flat_map(|i| [n, n + i, n + i + 1]));
+        for v in p {
+            m.points.push([v[0] + o[0], v[1] + o[1], t.m.z[c] + g[0] * (v[0] - t.m.x[c]) + g[1] * (v[1] - t.m.y[c])]);
+            m.values.push(v[2] as f32);
+        }
+    });
+    m
+}
+
+/// `drawing`: çizim, katmanlarının görünürlüğü ve serilmeyecek nesneler ([`pegax_model::Bucket::source`]). `differ`: zeminin
+/// karşılaştırılanla farkı da istenir; o zaman zemin kesilmesin diye yol konmaz.
+pub(crate) fn scene(
+    t: &Tin,
+    other: Option<Other>,
+    design: Option<&Design>,
+    drawing: Option<(&Drawing, &[bool], &HashSet<i32>)>,
+    differ: bool,
+) -> Scene {
+    let design = design.filter(|_| !differ);
     let (mut meshes, hole) = design.map_or_else(|| (vec![], Footprint::new(&[])), |d| road(d, t));
     meshes.insert(0, ground(t, &hole));
     if let Some(o) = other {
+        if differ {
+            meshes.push(difference(t, &o));
+        }
         let mut m = Mesh::new(Part::Reference);
         match o {
             Other::Surface(r) => {
@@ -437,16 +488,17 @@ pub(crate) fn scene(t: &Tin, other: Option<Other>, design: Option<&Design>, draw
         road: design.map_or([0.0; 2], |d| [d.start, d.alignment.length]),
         meshes,
         partial: false,
+        buildings: [0; 2],
     };
-    if let Some((d, visible)) = drawing {
-        drape(t, d, visible, &hole, &mut s);
+    if let Some(d) = drawing {
+        drape(t, d, &hole, &mut s);
     }
     s.meshes.retain(|m| m.part == Part::Drive || !m.index.is_empty());
     s
 }
 
 /// Görünür katmanların çizgilerini araziye serer; yolun izine düşen ve arazinin dışında kalan bölümler atlanır.
-fn drape(t: &Tin, d: &Drawing, visible: &[bool], hole: &Footprint, s: &mut Scene) {
+fn drape(t: &Tin, (d, visible, skip): (&Drawing, &[bool], &HashSet<i32>), hole: &Footprint, s: &mut Scene) {
     let mut total = 0;
     let mut by_color: HashMap<i32, usize> = HashMap::new();
     for b in &d.buckets {
@@ -458,7 +510,7 @@ fn drape(t: &Tin, d: &Drawing, visible: &[bool], hole: &Footprint, s: &mut Scene
             s.meshes.len() - 1
         });
         let m = &mut s.meshes[at];
-        for q in &b.segs {
+        for (q, _) in b.segs.iter().zip(b.source.iter()).filter(|(_, source)| !skip.contains(source)) {
             if total >= DRAPED {
                 s.partial = true;
                 return;

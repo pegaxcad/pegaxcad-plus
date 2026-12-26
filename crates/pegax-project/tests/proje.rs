@@ -115,6 +115,7 @@ fn modules() -> Modules {
         "pens": [{ "color": "#ff0000", "layer": "YOL_*", "width": 0.5, "ink": "#000000" }] });
     let all = json!({
         "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading,
+        "buildings": { "layer": "BINA", "height": 7.5, "floor": 0.1 + 0.2 },
         "views": [{ "name": "Kavşak", "key": "3", "x": 465436.8261234567, "y": 4204429.105, "scale": 1.0 / 3.0, "turn": 0.1 + 0.2, "hidden": ["YOL"] }],
         "queries": [{ "name": "Uzunlar", "text": "uzunluk > 50", "live": true, "color": "#ff8800" }],
         "fences": [{ "name": "128/4", "fence": { "kind": "polygon", "points": [[0.1 + 0.2, 0.0, 0.0], [10.0, 0.0, 1.0 / 3.0], [10.0, 10.0, 0.0]] }, "mode": "clip" }],

@@ -71,6 +71,17 @@
   --solid-storm: #3fb950;
   --solid-water: #4c8dff;
   --solid-manhole: #c2cbd4;
+  --solid-building: #b9b2a3;
+  --solid-edge: #0a0c10;
+  --solid-earth: #4a3b2a;
+  /* kazı (derinden sığa), farksız, dolgu (sığdan derine) */
+  --diff-0: #ffc463;
+  --diff-1: #d98a1c;
+  --diff-2: #8a5a1f;
+  --diff-3: #7b848e;
+  --diff-4: #2f5fb0;
+  --diff-5: #4c8dff;
+  --diff-6: #a9cbff;
   --height-0: #2b3a2c;
   --height-1: #4f6b45;
   --height-2: #86a56c;

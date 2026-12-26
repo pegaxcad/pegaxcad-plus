@@ -59,6 +59,6 @@ fn main() {
     s.road.as_mut().expect("yol").interval = Some(1.0);
     run("1 m aralık", &s);
     let start = Instant::now();
-    let bytes = t.scene(None).expect("yüzey yok").encode().len();
+    let bytes = t.scene(None, false).expect("yüzey yok").encode().len();
     println!("üç boyutlu görünüm: {:.0} ms, {} MB", start.elapsed().as_secs_f64() * 1e3, bytes >> 20);
 }

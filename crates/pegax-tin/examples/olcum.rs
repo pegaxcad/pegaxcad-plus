@@ -24,12 +24,21 @@ fn main() {
     lap(&format!("{n} noktadan {} üçgen", b.tri.len()));
     surface::inspect(&b, surface::LONG_FACTOR, surface::MIN_ANGLE_DEG);
     lap("kalite");
-    let m = b.to_tin().expect("model");
-    lap("hesap modeli");
+    let m = b.ordered().to_tin().expect("model");
+    lap("hesap modeli (sıralı)");
     let t = Tin::new(m);
     lap("arama ızgarası");
     analysis::volume(&t, |_, _| 900.0, None, analysis::MAX_CELLS);
     lap("hacim");
+    // bir noktanın kotu değişince
+    let (g, mut m) = (std::sync::Arc::new(t.clone()), t.m.clone());
+    let mut cells = analysis::VolumeCells::new(None, &g, analysis::Against::Level(900.0), None, analysis::MAX_CELLS);
+    let v = m.z.len() / 2;
+    m.z[v] += 1.0;
+    let g = std::sync::Arc::new(Tin::new(m));
+    lap("hacim hücreleri ve değişen yüzeyin ızgarası");
+    cells = analysis::VolumeCells::new(cells, &g, analysis::Against::Level(900.0), None, analysis::MAX_CELLS);
+    lap(&format!("bir nokta değişince hacim ({} hücre yeniden)", cells.expect("hacim").counted));
     let c = analysis::contours(&t, analysis::suggest_interval(t.max[2] - t.min[2]), analysis::MAX_SEGMENTS);
     lap(&format!("{} eşyükselti", c.len()));
     analysis::slope_areas(&t.m);

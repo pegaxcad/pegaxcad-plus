@@ -65,6 +65,7 @@ const plane = async (port) => {
     const at = (fx, fy) => [b.x + b.width * fx, b.y + b.height * fy];
     await panel.getByLabel("Zemin rengi").selectOption("plain");
     await panel.getByLabel("Eşyükselti çizgileri").uncheck();
+    // imleç küpün üstüne gelmesin diye denenen yerler ortadadır
     // zeminde okunan kot düzlemin kotudur, abartma ve bakış ne olursa olsun
     const onGround = async (fx, fy) => {
       await page.mouse.move(...at(fx, fy));
@@ -74,7 +75,7 @@ const plane = async (port) => {
     };
     const spots = [[0.35, 0.5], [0.6, 0.35], [0.45, 0.6]];
     for (const s of spots) await onGround(...s);
-    await panel.getByLabel("Düşey abartma").selectOption("5");
+    await panel.getByLabel("Düşey abartma").fill("5");
     const spot = [0.45, 0.6];
     const before = await onGround(...spot);
     // tekerlek imlecin altındaki yeri korur
@@ -104,7 +105,7 @@ const plane = async (port) => {
     assert.ok(Math.hypot(moved[0] - turned[0], moved[1] - turned[1]) < 3, `${moved} ${turned}`);
 
     await page.keyboard.press("Home");
-    await panel.getByLabel("Düşey abartma").selectOption("1");
+    await panel.getByLabel("Düşey abartma").fill("1");
     // dolgu yolu: şevi ve platformu görünür, kazı yoktur; platformda okunan kot yolunkidir
     assert.ok((await near("solid-fill")) > 200);
     assert.ok(await panel.getByText("Dolgu şevi").isVisible());
@@ -164,7 +165,7 @@ const hills = async (port) => {
   };
   const { page, problems, near, shot, panel, stop } = await open("sentetik.xml", port, terrain, {});
   try {
-    await panel.getByLabel("Düşey abartma").selectOption("3");
+    await panel.getByLabel("Düşey abartma").fill("3");
     await shot("yukseklik");
     assert.ok((await near("solid-cut")) + (await near("solid-fill")) > 200);
     await panel.getByLabel("Zemin rengi").selectOption("slope");

@@ -134,6 +134,16 @@ impl Sum {
 
 /// `ring` verilmezse iki yüzeyin ortak alanının bütünü. Kendi üstüne binen (bozuk) zeminde alan iki kez sayılır.
 pub fn volume(ground: &Tin, design: Design, ring: Option<&[P2]>) -> Prism {
+    let mut sum = Sum { p: Prism::default(), zero: vec![] };
+    pieces(ground, design, ring, |_, p| sum.add(p));
+    let lines: Vec<Contour> = chain(0.0, false, &sum.zero, ground.m.origin);
+    sum.p.zero = lines.into_iter().map(|c| c.points).collect();
+    sum.p
+}
+
+/// Kot farkının (zemin − proje) doğrusal olduğu dışbükey parçalar: `f`, zemin üçgeninin sırasını ve parçanın köşelerini (yerel x, y
+/// ve fark) alır.
+pub fn pieces(ground: &Tin, design: Design, ring: Option<&[P2]>, mut f: impl FnMut(usize, &[[f64; 3]])) {
     let o = ground.m.origin;
     let local = |p: &P2| [p[0] - o[0], p[1] - o[1]];
     let bounds = ring.map(|r| {
@@ -142,14 +152,13 @@ pub fn volume(ground: &Tin, design: Design, ring: Option<&[P2]>) -> Prism {
     });
     let boxes: Vec<[f64; 4]> = bounds.iter().flatten().map(|t| box_of(t.iter().copied())).collect();
     let all = box_of(boxes.iter().flat_map(|b| [[b[0], b[1]], [b[2], b[3]]]));
-    let mut sum = Sum { p: Prism::default(), zero: vec![] };
     let m = &ground.m;
     let mut near = vec![];
     for k in 0..m.triangle_count() {
         let t = m.corners(k).map(|v| [m.x[v], m.y[v], m.z[v]]);
         let b = box_of(t.iter().map(|v| [v[0], v[1]]));
         let mut one = |piece: Vec<V>| match design {
-            Design::Level(z) => sum.add(&piece.iter().map(|v| [v[0], v[1], v[2] - z]).collect::<Vec<_>>()),
+            Design::Level(z) => f(k, &piece.iter().map(|v| [v[0], v[1], v[2] - z]).collect::<Vec<_>>()),
             Design::Surface(r) => {
                 let shift = [o[0] - r.m.origin[0], o[1] - r.m.origin[1]];
                 let b = box_of(piece.iter().map(|v| [v[0], v[1]]));
@@ -160,7 +169,7 @@ pub fn volume(ground: &Tin, design: Design, ring: Option<&[P2]>) -> Prism {
                     let q = c.map(|v| [r.m.x[v] - shift[0], r.m.y[v] - shift[1]]);
                     let mut p = common(piece.clone(), q);
                     p.iter_mut().for_each(|v| v[2] -= r.m.z[c[0]] + g[0] * (v[0] - q[0][0]) + g[1] * (v[1] - q[0][1]));
-                    sum.add(&p);
+                    f(k, &p);
                 }
             }
         };
@@ -177,9 +186,6 @@ pub fn volume(ground: &Tin, design: Design, ring: Option<&[P2]>) -> Prism {
             }
         }
     }
-    let lines: Vec<Contour> = chain(0.0, false, &sum.zero, o);
-    sum.p.zero = lines.into_iter().map(|c| c.points).collect();
-    sum.p
 }
 
 /// İki kırık çizginin (uzaklık, kot) arasında kazı (birinci üstte) ve dolgu alanı; ikisinin de bulunduğu yerde.

@@ -4,7 +4,7 @@ import type { Drawing } from "../drawing/wire";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
   errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, roadStakes, savedMessage, terrainAt, terrainChoices, terrainCross, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
-  terrainInterrupt, terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Shade, type Source, type TerrainReport, type TerrainSettings,
+  terrainInterrupt, terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Section, type Shade, type Source, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
@@ -12,7 +12,7 @@ import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
 import { hex, PanelHead } from "./form";
 import { RoadView } from "./RoadView";
-import { SectionChart, type ChartHandle } from "./SectionChart";
+import { SectionChart, valueAt, type ChartHandle } from "./SectionChart";
 import { settings as chosen } from "./settings";
 import { withUnit } from "./units";
 
@@ -25,8 +25,13 @@ export interface TerrainHandle {
   /** Kazı ve dolgunun sınırı. */
   boundary(p: [number, number][]): void;
   show(tab: "surface" | "road"): void;
+  /** Kesit hattı; 3B görünümdeki kesit düzlemi de budur. */
+  section(path: [number, number][]): void;
   tab(): "surface" | "road";
 }
+
+/** Kesit hattı; `along`, hattın bu haliyle bulunan boy kesittir. */
+export interface SectionLine { path: readonly (readonly [number, number])[]; along: Section | null }
 
 interface Props {
   ref: Ref<TerrainHandle>;
@@ -40,6 +45,10 @@ interface Props {
   passive: boolean;
   /** bir araç seçildi: tıklamalar bu panele gelmeli */
   onArm(): void;
+  /** kesit hattı ve boyunca kotlar değişti */
+  onSection(s: SectionLine | null): void;
+  /** kesit penceresinde gezen imlecin yeri ve zemindeki kotu */
+  onSpot(p: [number, number, number] | null): void;
   /** çizimin düzenleme numarası; değişince yüzey kaynakları yenilenir */
   revision: number;
   /** donuk katmanlar: değişince panel kapalıyken de yeniden hesaplanır */
@@ -170,7 +179,7 @@ const LINE = "#ff7ad9";
 const [AXIS, EDGE, TOE, BENCH, TANGENT] = ["#ff5c5c", "#e6e9ec", "#5fbf6a", "#4fb8c9", "#7d8894"];
 
 /** Hattın başından `d` uzaklığındaki yer ve doğrultu. */
-function along(path: [number, number][], d: number, at?: ArrayLike<number>): { at: [number, number]; u: [number, number] } | null {
+export function along(path: readonly (readonly [number, number])[], d: number, at?: ArrayLike<number>): { at: [number, number]; u: [number, number] } | null {
   let start = at?.[0] ?? 0;
   for (let i = 1; i < path.length; i++) {
     const [[x, y], [x1, y1]] = [path[i - 1], path[i]];
@@ -213,7 +222,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, onSection, onSpot, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -233,6 +242,9 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const [vertex, setVertex] = useState<Pick | null>(null);
   const [newZ, setNewZ] = useState("");
   const [sections, setSections] = useState<Sections>([null, null]);
+  /** boy kesitin alındığı hat */
+  const [cutPath, setCutPath] = useState<[number, number][] | null>(null);
+  useEffect(() => onSection(form.section.length > 1 ? { path: form.section, along: JSON.stringify(cutPath) === JSON.stringify(form.section) ? sections[0] : null } : null), [form.section, sections]);
   /** planda ya da boy kesitte gezen imlecin istasyonundaki en kesit; null: seçili istasyonunki */
   const [linked, setLinked] = useState<({ s: number } & NonNullable<Awaited<ReturnType<typeof terrainCross>>>) | null>(null);
   const profile = useRef<ChartHandle>(null);
@@ -257,6 +269,9 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const work = useRef({ live: true, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
     /** eklenen, henüz sonucu görülmeyen düzeltme */
     fresh: -1,
+    revision,
+    /** son hesabın kesit hattı dışındaki ayarları */
+    known: "",
     /** yüzey kuruldu: imleç kotu panel kapalıyken de okunur */
     built: false,
     draft: [] as [number, number][],
@@ -271,7 +286,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     ticks: [] as { at: [number, number]; label: string; main: boolean; turn: number }[],
     tool, vertex, form, tab, road,
   });
-  Object.assign(work.current, { open, passive, tool, vertex, form, tab, road });
+  Object.assign(work.current, { revision, open, passive, tool, vertex, form, tab, road });
 
   /** İmlecin altındaki yüzey; aynı anda tek istek, sonuç imlecin son yerine ait. */
   const ask = useCallback(async () => {
@@ -512,6 +527,11 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       setForm((f) => ({ ...f, boundary }));
     },
     show: setTab,
+    section(path) {
+      setTab("surface");
+      setTool(null);
+      setForm((f) => ({ ...f, section: path }));
+    },
     tab: () => work.current.tab,
   }));
 
@@ -585,12 +605,15 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         c.built = !!r.surface;
         setReport(r);
         setError("");
-        onUpdate();
+        // yalnız kesit hattı oynadıysa yüzeyi gösteren görünümler yenilenmez
+        const known = JSON.stringify([{ ...next, section: null }, c.revision]);
+        if (known !== c.known || !r.sectionsChanged || r.overlayChanged) onUpdate();
+        c.known = known;
         void ask();
         if (cut) {
           const s = await terrainSections();
           cut = false;
-          if (c.live) setSections(s);
+          if (c.live) setSections(s), setCutPath(next.section.path);
         }
         if (moved) {
           const d = await terrainRoad();
@@ -915,7 +938,11 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         <>
           {sections[0] && (
             <SectionChart ref={profile} title={t("terrainAlong")} section={sections[0]} station={station !== null && Number.isFinite(station) ? station : null}
-              onPick={(d) => set({ station: formatPlain(d, 2) })} onHover={(d) => hoverAt(d === null ? null : along(form.section, d)?.at ?? null)} />
+              onPick={(d) => set({ station: formatPlain(d, 2) })} onHover={(d) => {
+                const [at, z] = [d === null ? null : along(form.section, d)?.at ?? null, d === null ? NaN : valueAt(sections[0]!.d, sections[0]!.z, d)];
+                hoverAt(at);
+                onSpot(at && !Number.isNaN(z) ? [at[0], at[1], z] : null);
+              }} />
           )}
           {sections[1] && (
             <SectionChart title={t("terrainAcrossAt", form.station)} section={sections[1]}

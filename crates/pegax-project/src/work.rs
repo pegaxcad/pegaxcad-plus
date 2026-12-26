@@ -1,12 +1,14 @@
 //! Açık çizim: düzenleyici, arazi çalışması ve dosyanın kendisi birlikte. Masaüstü kabuğu ve arayüz testi bunu kullanır.
 
 use crate::cadastre::Land;
+use crate::objects::{buildings, objects, Buildings};
 use crate::utility::solids;
 use crate::{Origin, Project, Restored, Stamp, UtilitySettings};
 use pegax_cadastre::polygon::Arcs;
 use pegax_edit::Editor;
 use pegax_model::{wire, Drawing};
 use pegax_terrain::Terrain;
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard};
 
@@ -27,6 +29,20 @@ pub struct Work {
     pub(crate) batch: Mutex<crate::sheets::Batch>,
     /// son karşılaştırmanın ekran verisi
     pub(crate) compared: Mutex<Vec<u8>>,
+}
+
+/// Üç boyutlu görünümde istenenler.
+#[derive(Clone, Debug, Default, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct SceneQuery {
+    /// araziye serilecek katmanlar
+    pub visible: Option<Vec<bool>>,
+    /// 3B yüzler ve kotlu çizgiler kendi kotunda
+    pub objects: bool,
+    pub utility: Option<UtilitySettings>,
+    pub buildings: Option<Buildings>,
+    /// zeminin karşılaştırılan yüzeyle farkı
+    pub difference: bool,
 }
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -127,13 +143,29 @@ impl Work {
     }
     /// Üç boyutlu görünüm ([`pegax_terrain::scene::Scene::encode`]); yüzey kurulmadıysa boş. `visible` katmanlar araziye serilir,
     /// `utility` verilirse borular da eklenir.
-    pub fn scene(&self, visible: Option<&[bool]>, utility: Option<&UtilitySettings>) -> Vec<u8> {
-        let drawing = visible.map(|_| self.drawing());
+    pub fn scene(&self, q: &SceneQuery) -> Vec<u8> {
+        let drawing = q.visible.as_ref().map(|_| self.drawing());
         let terrain = self.terrain();
-        let Some(mut s) = terrain.scene(drawing.as_deref().zip(visible)) else { return vec![] };
-        if let Some(u) = utility {
+        let o = q.visible.as_ref().filter(|_| q.objects).map(|v| {
             let e = self.editor();
-            s.meshes.extend(solids(&mut Land { editor: &e, arcs: Arcs::default() }, terrain, u));
+            objects(e.doc(), terrain, &e.on_layers(v))
+        });
+        let taken = o.as_ref().map_or_else(Default::default, |o| o.taken.clone());
+        let drawn = drawing.as_deref().zip(q.visible.as_deref()).map(|(d, v)| (d, v, &taken));
+        let Some(mut s) = terrain.scene(drawn, q.difference) else { return vec![] };
+        if let Some(o) = o {
+            s.meshes.extend(o.meshes);
+            s.partial |= o.partial;
+        }
+        let e = self.editor();
+        let mut land = Land { editor: &e, arcs: Arcs::default() };
+        if let Some(u) = &q.utility {
+            s.meshes.extend(solids(&mut land, terrain, u));
+        }
+        if let Some(b) = &q.buildings {
+            let (mesh, count) = buildings(&mut land, terrain, b);
+            s.meshes.push(mesh);
+            s.buildings = count;
         }
         s.encode()
     }
@@ -176,7 +208,7 @@ impl Work {
 
 /// Çizimin kâğıda gidecek hali.
 pub(crate) fn drawn_at(e: &mut Editor, scale: f64) -> Arc<Drawing> {
-    let options = pegax_model::tessellate::Options { line_types: true, guides: false, ..Default::default() };
+    let options = pegax_model::tessellate::Options { line_types: true, by_index: true, guides: false, ..Default::default() };
     Arc::new(e.at_scale(scale, |doc| pegax_model::tessellate(doc, options)))
 }
 

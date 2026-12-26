@@ -2,7 +2,7 @@
 //!
 //! Kullanım: `arazi <çizim> [kurtarma klasörü]`; standart girdide satır başına bir istek (JSON), çıktıda satır başına bir yanıt (JSON):
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
-//! `{"cmd":"road","path":"çıktı.bin"}`, `{"cmd":"scene","visible":[…],"utility":null,"path":"çıktı.bin"}`,
+//! `{"cmd":"road","path":"çıktı.bin"}`, `{"cmd":"scene","query":{"visible":[…]},"path":"çıktı.bin"}`,
 //! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
 //! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `{"cmd":"references","path":…}`, `comparison`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
 //! `{"cmd":"task","task":{…}}` (`pegax_project::Task`),
@@ -115,9 +115,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 json!(true)
             }
             Some("scene") => {
-                let visible: Option<Vec<bool>> = serde_json::from_value(q["visible"].clone())?;
-                let utility: Option<pegax_project::UtilitySettings> = serde_json::from_value(q["utility"].clone())?;
-                std::fs::write(q["path"].as_str().ok_or("path")?, w.scene(visible.as_deref(), utility.as_ref()))?;
+                std::fs::write(q["path"].as_str().ok_or("path")?, w.scene(&serde_json::from_value(q["query"].clone())?))?;
                 json!(true)
             }
             Some("save") => {
