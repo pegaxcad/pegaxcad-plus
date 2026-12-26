@@ -383,17 +383,19 @@ async function sections() {
       return { value: `düzlem kendine dik ${(p[0][1] - Y - 80).toFixed(1)} m gitti, ucu döndürdü; kesit penceresi yeni hattı gösterir, yüzey yeniden alınmaz` };
     });
     await test("16.8", "Kesilen taraf gizlenir, imleç bağlı", async () => {
-      await panel.getByLabel("Öndeki tarafı gizle").check();
+      // kesmeden önce, aynı bakışta: kenar yumuşatması tek tük pikseli bu renge yaklaştırabilir
       await o.view("Güneyden bak");
+      const plain = await o.count("solid-earth", 2);
+      await panel.getByLabel("Öndeki tarafı gizle").check();
       await o.settled();
       const earth = await o.count("solid-earth", 2);
-      need(earth > 1500, `kesit yüzü ${earth}`);
+      need(plain < 10 && earth > 1500, `kesit yüzü ${plain} → ${earth}`);
       await panel.getByLabel("Öndeki tarafı gizle").uncheck();
       await o.settled();
       // yavaş makinede yeni kare gecikebilir
-      let left = 1;
-      for (let k = 0; k < 20 && left; k++) { left = await o.count("solid-earth", 2); if (left) await page.waitForTimeout(150); }
-      need(left === 0, `yüz kaldı: ${left}`);
+      let left = earth;
+      for (let k = 0; k < 20 && left !== plain; k++) { left = await o.count("solid-earth", 2); if (left !== plain) await page.waitForTimeout(150); }
+      need(left === plain, `yüz kaldı: ${plain} → ${left}`);
       // kesit penceresinde gezen imleç düzlemde düşey çizgidir
       const none = await o.count("accent", 125);
       const g = await page.getByRole("region", { name: "Boy kesit" }).locator("svg, canvas").first().boundingBox();
