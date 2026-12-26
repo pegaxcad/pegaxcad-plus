@@ -1,0 +1,10 @@
+PegaXCad+ logo takımı
+svg/simge.svg                     Uygulama simgesi, 48 piksel ve üstü
+svg/simge-kucuk.svg               32 piksel ve altı için sade sürüm
+svg/logo-yatay-koyu-zemin.svg     Koyu zeminde yazılı logo
+svg/logo-yatay-acik-zemin.svg     Açık zeminde yazılı logo
+svg/isaret-tek-renk-*.svg         Kaşe, faks, kazıma ve tek renk baskı
+png/                              Hazır PNG boyları
+PegaXCad.ico                      Windows simgesi (16-256 piksel)
+Renkler: sarı #FFC900, siyah #111111, beyaz #FFFFFF
+Yazı tipi: Inter Display Bold (SVG içinde çizgiye çevrildi)
