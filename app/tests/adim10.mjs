@@ -31,7 +31,7 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
   await ask({ cmd: "projectSave", path: projectFile(path), work: { crs: 5254, visible: [], terrainOpen: true, terrain: t, modules } });
   await page.evaluate(([path, s]) => ((window.sonraki = path), s && localStorage.setItem("gorunum3b", JSON.stringify(s))), [path, settings]);
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").getByText("TIN", { exact: true }).first().waitFor();
+  await page.locator(".explorer").getByText("TIN", { exact: true }).first().waitFor({ timeout: 60000 }); // bir milyon üçgende uzun sürer
   await menu(page)("3B görünüm");
   const panel = page.getByRole("complementary", { name: "3B görünüm" });
   const canvas = page.locator(".solid canvas");
@@ -390,7 +390,10 @@ async function sections() {
       need(earth > 1500, `kesit yüzü ${earth}`);
       await panel.getByLabel("Öndeki tarafı gizle").uncheck();
       await o.settled();
-      need((await o.count("solid-earth", 2)) === 0, "yüz kaldı");
+      // yavaş makinede yeni kare gecikebilir
+      let left = 1;
+      for (let k = 0; k < 20 && left; k++) { left = await o.count("solid-earth", 2); if (left) await page.waitForTimeout(150); }
+      need(left === 0, `yüz kaldı: ${left}`);
       // kesit penceresinde gezen imleç düzlemde düşey çizgidir
       const none = await o.count("accent", 125);
       const g = await page.getByRole("region", { name: "Boy kesit" }).locator("svg, canvas").first().boundingBox();

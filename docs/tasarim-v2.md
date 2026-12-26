@@ -30,6 +30,8 @@ Hepsi son derlemede koşuldu. Eski sürümde geçen hiçbir ölçüt kalmadı.
 
 Görünüme bağlı testler yeni yerlere göre güncellendi: menülerin yeri, zemin rengi, simge renkleri, tuval boyu. Ölçütler gevşetilmedi. T12.04 bir zamanlama yarışından düşüyordu, açılış iletisi yerine açılmış dosyanın adını bekler oldu. Kurulum paketi (.msi) yalnız CI'da üretilir.
 
+Bu sırada 0.1'den kalma bir hata düzeltildi: hacim ekranlarının kot kutusuna girildiği anda hesap biterse seçim kalkıyor, yazılan sayı eskisinin sonuna eklenip reddediliyordu (zorlanmış denemede eski sürümde 86'da 4; düzeltmeden sonra 164'te 0). `test:saha` ve `test:adim10` açılışı yavaş koşucuda daha uzun bekler, 16.8 yeni kareyi yoklar; ölçütleri aynıdır.
+
 ## Kalan farklar
 | Tasarımda | Programda | Neden |
 |---|---|---|

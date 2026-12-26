@@ -20,7 +20,7 @@ async function open(file, port, viewport, ground, modules, more = {}) {
   await ask({ cmd: "projectSave", path: projectFile(path), work: { crs: 5254, visible: [], terrainOpen: true, terrain, modules } });
   await page.evaluate((path) => (window.sonraki = path), path);
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").waitFor();
+  await page.locator(".explorer").waitFor({ timeout: 30000 }); // üç oturum birden açılır
   const pick = menu(page);
   const b64 = (f) => `data:image/png;base64,${readFileSync(f).toString("base64")}`;
   /** Ekranın görüntüsü, üstünde tasarımı. */
