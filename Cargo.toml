@@ -1,0 +1,62 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "app/src-tauri"]
+# Çekirdek arayüzden bağımsızdır: `cargo test` WebKit/GTK istemez. Uygulama: `cargo … -p pegaxcad`.
+default-members = ["crates/*", "app/src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+rust-version = "1.85"
+license = "LicenseRef-Proprietary"
+publish = false
+
+[workspace.dependencies]
+pegax-geom = { path = "crates/pegax-geom" }
+pegax-model = { path = "crates/pegax-model" }
+pegax-graph = { path = "crates/pegax-graph" }
+pegax-dxf = { path = "crates/pegax-dxf" }
+pegax-dwg = { path = "crates/pegax-dwg" }
+pegax-ncz = { path = "crates/pegax-ncz" }
+pegax-landxml = { path = "crates/pegax-landxml" }
+pegax-io = { path = "crates/pegax-io" }
+pegax-exchange = { path = "crates/pegax-exchange" }
+pegax-crs = { path = "crates/pegax-crs" }
+pegax-geoid = { path = "crates/pegax-geoid" }
+pegax-tin = { path = "crates/pegax-tin" }
+pegax-calc = { path = "crates/pegax-calc" }
+pegax-project = { path = "crates/pegax-project" }
+pegax-edit = { path = "crates/pegax-edit" }
+pegax-plot = { path = "crates/pegax-plot" }
+pegax-spell = { path = "crates/pegax-spell" }
+pegax-raster = { path = "crates/pegax-raster" }
+pegax-survey = { path = "crates/pegax-survey" }
+pegax-cadastre = { path = "crates/pegax-cadastre" }
+pegax-pipe = { path = "crates/pegax-pipe" }
+pegax-terrain = { path = "crates/pegax-terrain" }
+serde = { version = "1", features = ["derive"] }
+# float_roundtrip: proje dosyasındaki koordinat bit bit geri gelsin
+serde_json = { version = "1", features = ["float_roundtrip"] }
+libm = "0.2"
+robust = "1"
+regex = "1"
+memchr = "2"
+memmap2 = "0.9"
+encoding_rs = "0.8"
+quick-xml = "0.42"
+miniz_oxide = "0.9"
+hayro = { version = "0.10" }
+hayro-svg = { version = "0.10" }
+image = { version = "0.25", default-features = false, features = ["jpeg", "png", "tiff"] }
+png = "0.18"
+tiff = "0.11"
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+
+[profile.release]
+lto = "thin"
+
+# Diferansiyel test yüz MB'larca veriyi karşılaştırır; hata ayıklama derlemesinde de makul hızda olsun.
+[profile.dev]
+opt-level = 1

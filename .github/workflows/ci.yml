@@ -1,0 +1,190 @@
+name: CI
+
+on: [push, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rust:
+    name: Rust testleri
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal --component clippy,rustfmt && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo fmt --all --check
+      - run: cargo clippy --workspace --exclude pegaxcad --all-targets --locked -- -D warnings
+      - run: cargo test --workspace --exclude pegaxcad --locked
+
+  diferansiyel:
+    name: Kotlin hakemiyle diferansiyel test
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: actions/setup-java@v4
+        with: { distribution: temurin, java-version: 21 }
+      - uses: actions/cache@v4
+        with:
+          path: ~/.cache/pegax
+          key: hakem-${{ hashFiles('referans/**', 'kaynak/kotlin/**') }}
+          restore-keys: hakem-
+      - uses: Swatinem/rust-cache@v2
+      - run: ./diff-test.sh
+
+  arayuz:
+    name: Arayüz testi (${{ matrix.bolum }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      # süre sınırına sığsın diye koşut parçalar; her test tam bir parçadadır
+      matrix: { bolum: [ekranlar, cizim, veri] }
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: cargo build --release --locked -p pegax-io -p pegax-terrain --example ekran --example arazi
+      - run: cargo build --release --locked -p pegax-project --example basarim # büyük çizimi yazar
+        if: ${{ matrix.bolum == 'veri' }}
+      - run: npm ci
+        working-directory: app
+      - run: npm run build
+        working-directory: app
+      # indirme ara sıra takılıyor: süre sınırı ve yeniden deneme
+      - run: for k in 1 2 3; do timeout -k 10 150 npx playwright install --with-deps chromium && exit 0; done; exit 1
+        working-directory: app
+      - id: hazir
+        run: mkdir -p /tmp/ekran && echo EKRAN=/tmp/ekran >> "$GITHUB_ENV"
+      - run: npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:3b
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:saha
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:yol
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:altyapi
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:sablon
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:sekme
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:sayfa
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:adim1
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:adim2
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: DOSYA=sample_AC1032.dwg KATMAN=0 npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: DOSYA=BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ KATMAN=N_DETAY npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: DOSYA=sentetik.xml KATMAN=Proje npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: CIZICI=otomatik AYRINTI=1 npm test
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: MILYON=1 npm run test:adim3
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
+        working-directory: app
+      - run: npm run test:adim4
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
+        working-directory: app
+      - run: npm run test:milyon
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
+        working-directory: app
+      - run: npm run test:adim5
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
+      - run: npm run test:adim6
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
+      - run: npm run test:adim7
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
+      - run: npm run test:adim8
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
+      - run: npm run test:adim9
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
+      - run: npm run test:adim10
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      # düşen testin ekran görüntüsü
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: "arayuz-ekranlari-${{ matrix.bolum }}", path: /tmp/ekran, if-no-files-found: ignore }
+
+  basarim:
+    name: Performans hedefleri ve kötüleşme sayacı
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      # sayacın kayıtlı değerleri bu derleyicinindir
+      - run: rustup toolchain install "$(sed -n 's/^# rustc //p' testdata/basarim/sayac.txt)" --profile minimal
+      - run: sudo apt-get update && sudo apt-get install -y valgrind
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: ". -> target/basarim" }
+      - run: ./basarim.sh | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash
+
+  windows:
+    name: Windows kurulum paketi (.msi)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      # dosya kilidi, yeniden adlandırma ve yollar Windows'ta başka çalışır
+      - run: cargo test -p pegax-project --locked --no-fail-fast
+      - run: npx tauri build --bundles msi
+        working-directory: app
+      # kurulan programı .pegax dosyası çift tıklanınca başlatır mı?
+      - shell: pwsh
+        run: |
+          $msi = (Get-ChildItem target/release/bundle/msi/*.msi)[0].FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v kur.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content kur.log -Tail 40; throw "kurulum: $($p.ExitCode)" }
+          $file = Join-Path $env:RUNNER_TEMP "çift tık deneme.pegax"
+          Set-Content $file "{}"
+          Invoke-Item $file
+          Start-Sleep 10
+          $run = Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like "*çift tık deneme.pegax*" -and $_.Name -like "*pegaxcad*" }
+          $run | Format-List Name, CommandLine
+          if (-not $run) { cmd /c "assoc .pegax & ftype PegaXCadPlus.Project"; throw "program dosyayla açılmadı" }
+          Stop-Process -Id $run.ProcessId
+      - uses: actions/upload-artifact@v4
+        with:
+          name: PegaXCad-msi
+          path: target/release/bundle/msi/*.msi
+          if-no-files-found: error

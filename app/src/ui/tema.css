@@ -1,0 +1,229 @@
+/* Tasarım değerleri (tasarim/tasarim/README.md ve ekranlar/*.dc.html). Renk, yazı tipi ve ölçü yalnız burada yazılır;
+   öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur. Çizim alanı, grafikler ve planlar açık temada da koyudur (`.dark`). */
+:root, .dark, .solid, .plan, .section, .middle {
+  color-scheme: dark;
+  /* zeminler */
+  --ground: #0d1014;
+  --canvas: #0a0c10; /* tauri.conf.json › backgroundColor ile aynı */
+  --canvas-text: #e6edf3; /* çizim zemini açık temada da koyudur */
+  --panel: #11151a;
+  --bar: #14181e;
+  --command: #0f1317;
+  --hover: #1e252e;
+  --picked: #1b2129;
+  /* çizgiler */
+  --line: #252c35;
+  --control: #2c343e;
+  --rule: #20262e;
+  /* yazılar */
+  --text: #e6edf3;
+  --text-button: #d5dde5;
+  --text-menu: #c2cbd4;
+  --muted: #8c96a1;
+  --faint: #6b7682;
+  /* anlamlı renkler */
+  --accent: #f5a524;
+  --select: #4cc9f0;
+  --select-light: #8fddf5;
+  --select-fill: rgb(76 201 240 / 7%);
+  --on: #1b2a33;
+  --on-line: #2e5a6e;
+  --good: #3fb950;
+  --bad: #f0645c;
+  --bad-ground: #2a1618;
+  --bad-line: #7a3230;
+  /* çizimin üstündeki işaretler */
+  --fence: #ff8a3d;
+  --cross: #2a323c;
+  --cross-text: #6b7682;
+  --grid: #14181e;
+  --contour: #2d4a63;
+  --contour-minor: #1f3142;
+  --contour-text: #4a6c8a;
+  --road-contour: #3a5f80;
+  --road-contour-minor: #22364a;
+  --road-toe: #8c6a2e;
+  --road-edge: #9aa4af;
+  --red-line: #ff5a5a;
+  --red-curve: #ffb4b4;
+  --red-text: #ff8a8a;
+  --lane-left: #b48cff;
+  /* altyapı ekranı */
+  --pipe-care: #ffd23f;
+  --existing: #4c8dff;
+  --existing-text: #8fb4ff;
+  --street: #1e252e;
+  /* kesit şablonu: beyaz kâğıt ve üstündeki seçim */
+  --on-tree: #16303b;
+  --sheet: 860px;
+  --sheet-font: "Liberation Sans", Arial, sans-serif;
+  --sheet-white: #ffffff;
+  --sheet-select: #1ba7d6;
+  --sheet-cell: #d9dee3;
+  --sheet-block: #b8c0c8;
+  /* üç boyutlu görünüm: tasarımdaki 3B simülasyonun renkleri */
+  --solid-ground: #465c3e;
+  --solid-road: #969ca4;
+  --solid-cut: #b07846;
+  --solid-fill: #6080ba;
+  --solid-reference: #4cc9f0;
+  --solid-sewer: #b5713a;
+  --solid-storm: #3fb950;
+  --solid-water: #4c8dff;
+  --solid-manhole: #c2cbd4;
+  --solid-building: #b9b2a3;
+  --solid-edge: #0a0c10;
+  --solid-earth: #4a3b2a;
+  /* kazı (derinden sığa), farksız, dolgu (sığdan derine) */
+  --diff-0: #ffc463;
+  --diff-1: #d98a1c;
+  --diff-2: #8a5a1f;
+  --diff-3: #7b848e;
+  --diff-4: #2f5fb0;
+  --diff-5: #4c8dff;
+  --diff-6: #a9cbff;
+  --height-0: #2b3a2c;
+  --height-1: #4f6b45;
+  --height-2: #86a56c;
+  --height-3: #d3e0b4;
+  --slope-0: #3a4350;
+  --slope-1: #6d5c3c;
+  --slope-2: #b27d2c;
+  --slope-3: #ffc04d;
+  /* toprak işi: sonuç kutuları (zemin, çizgi, yazı) */
+  --cut-ground: #1f1808;
+  --cut-line: #5c4410;
+  --cut-text: #f5c26b;
+  --fill-ground: #0c1630;
+  --fill-line: #22407f;
+  --fill-text: #9db8ff;
+  --fine-ground: #0f1f14;
+  --fine-line: #23462b;
+  --fine-text: #7ee2a0;
+  --alert-ground: #24120c;
+  --alert-line: #6b2a1c;
+  --alert-text: #ff8a6b;
+  --care-ground: #221a0c;
+  --care-line: #6b4e16;
+  --source: #10232b;
+  /* kot farkı haritası: dolgu – sıfır – kazı */
+  --map-fill: #1e5bd8;
+  --map-zero: #1a2129;
+  --map-cut: #f59e0b;
+  --map-wall: #ff3b6b;
+  --fill: #4c8dff;
+  --fill-bright: #6f9bff;
+  --parcel: #8a96a3;
+  --slope-hatch: #b57a1c;
+  --design-line: #aeb8c3;
+  --outside: #ff6b4a;
+  --soil-0: #6b8e23;
+  --soil-1: #c08552;
+  --soil-2: #8c96a1;
+  --locked: #f5a524;
+  /* yazı tipleri */
+  --font: "Inter Variable", "Segoe UI", system-ui, sans-serif;
+  --mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
+  /* yazı boyları */
+  --size: 12px;
+  --size-small: 11px;
+  --size-label: 10px;
+  /* ölçüler */
+  --header: 38px;
+  --ribbon: 73px;
+  --sheets: 26px;
+  --command-height: 69px;
+  --status: 31px;
+  --explorer: 252px; /* 232 + iç boşluk; çizgi öbeğindir */
+  --properties: 316px; /* 288 + iç boşluk; çizgi öbeğindir */
+  /* hesap ekranları */
+  --spacebar: 46px;
+  --inputs: 290px;
+  --results: 310px;
+  --results-wide: 330px;
+  --palette: 640px;
+  --field: 28px;
+  --button: 30px;
+  --radius: 6px;
+  --radius-small: 5px;
+  --radius-box: 8px;
+}
+
+/* tam ekran sayfalar (3-Layers, 2-Import): tasarımda ana ekrandan bir ton açık */
+.page {
+  --ground: #0e1116;
+  --panel: #12161c;
+  --bar: #161b22;
+  --line: #262d36;
+  --control: #2f3742;
+  --rule: #222a33;
+  --text-menu: #c9d3dd;
+  --muted: #9aa4af;
+  --faint: #5b6672;
+  --hover: #1f2630;
+  --picked: #132733;
+  --size: 13px;
+  --pagebar: 55px;
+  --layerside: 340px;
+  --steps: 220px;
+  --step-done: #1f2a1f;
+}
+
+/* açık tema: README.md yalnız koyu değerleri verir; bunlar onların karşılığıdır, anlamlı renkler aynı tonun koyusudur */
+:root[data-theme="light"]:not(.dark) {
+  color-scheme: light;
+  --ground: #ffffff;
+  --panel: #f6f8fa;
+  --bar: #eceff3;
+  --command: #f6f8fa;
+  --hover: #dfe4ea;
+  --picked: #e3e8ee;
+  --line: #ccd3db;
+  --control: #b9c2cc;
+  --rule: #dde2e8;
+  --text: #11161c;
+  --text-button: #1f2831;
+  --text-menu: #2d3742;
+  --muted: #55606c;
+  --faint: #6b7682;
+  --accent: #9a5b00;
+  --select: #0b7fa6;
+  --select-light: #075f7e;
+  --on: #d5edf6;
+  --on-line: #7fbdd3;
+  --good: #1f7a33;
+  --bad: #b3261e;
+  --bad-ground: #fdecea;
+  --bad-line: #e3a19c;
+  --on-tree: #d5edf6;
+  --cut-ground: #fff5df;
+  --cut-line: #e5c27a;
+  --cut-text: #7a4a00;
+  --fill-ground: #e8eeff;
+  --fill-line: #a9bdf0;
+  --fill-text: #1f3f9a;
+  --fine-ground: #e6f5ea;
+  --fine-line: #9fd0ac;
+  --fine-text: #17602a;
+  --alert-ground: #fdeae4;
+  --alert-line: #e8a994;
+  --alert-text: #9a2f10;
+  --care-ground: #fff3dc;
+  --care-line: #dcb871;
+  --source: #e2f3f9;
+  --locked: #9a5b00;
+}
+:root[data-theme="light"] .page {
+  --ground: #ffffff;
+  --panel: #f8fafb;
+  --bar: #eef1f5;
+  --line: #ccd3db;
+  --control: #b9c2cc;
+  --rule: #dde2e8;
+  --text-menu: #2d3742;
+  --muted: #55606c;
+  --faint: #6b7682;
+  --hover: #dfe4ea;
+  --picked: #d5edf6;
+  --step-done: #e6f5ea;
+}

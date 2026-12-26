@@ -1,0 +1,7 @@
+# rustc 1.101.0
+dwg_oku 491
+ac 126
+dwg_yaz 495
+geri_al 122
+sec 107
+yuzey 71

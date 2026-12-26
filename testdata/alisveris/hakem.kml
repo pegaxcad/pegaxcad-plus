@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<kml:kml xmlns:kml="http://www.opengis.net/kml/2.2"><kml:Document>
+<kml:Style id="a"><kml:LineStyle><kml:color>#80112233</kml:color></kml:LineStyle><kml:PolyStyle><kml:color>05445566</kml:color></kml:PolyStyle></kml:Style>
+<kml:Style id="b"><kml:LineStyle><kml:color>bozuk</kml:color></kml:LineStyle><kml:PolyStyle><kml:fill>0</kml:fill></kml:PolyStyle></kml:Style>
+<kml:StyleMap id="m"><kml:Pair><kml:key>highlight</kml:key><kml:styleUrl>#b</kml:styleUrl></kml:Pair><kml:Pair><kml:key>normal</kml:key><kml:styleUrl>#a</kml:styleUrl></kml:Pair></kml:StyleMap>
+<kml:Folder><kml:name>Dış</kml:name><kml:Folder><kml:name>İç</kml:name>
+<kml:Placemark><kml:name>Çoklu</kml:name><kml:styleUrl>#m</kml:styleUrl><kml:MultiGeometry>
+<kml:Point><kml:coordinates>30.1,40.1</kml:coordinates></kml:Point>
+<kml:LineString><kml:coordinates>30.1,40.1,5 200,10 30.2,95 30.11,40.11 x,y 30.12,40.105,7</kml:coordinates></kml:LineString>
+<kml:MultiGeometry><kml:Point><kml:coordinates>30.15,40.1</kml:coordinates></kml:Point></kml:MultiGeometry>
+</kml:MultiGeometry></kml:Placemark>
+<kml:Placemark><kml:LinearRing><kml:coordinates>30.1,40.1 30.11,40.1 30.11,40.11 30.1,40.1</kml:coordinates></kml:LinearRing></kml:Placemark></kml:Folder>
+<kml:Folder><kml:Placemark><kml:name>Adsız klasörde</kml:name><kml:styleUrl>#b</kml:styleUrl><kml:Polygon><kml:outerBoundaryIs><kml:LinearRing><kml:coordinates>30.2,40.1 30.21,40.1 30.21,40.11 30.2,40.1</kml:coordinates></kml:LinearRing></kml:outerBoundaryIs></kml:Polygon></kml:Placemark></kml:Folder></kml:Folder>
+<kml:Placemark><kml:name>Satır &lt;içi&gt;</kml:name><kml:Style><kml:IconStyle><kml:color>ff00ff80</kml:color></kml:IconStyle><kml:PolyStyle><kml:color>c0010203</kml:color></kml:PolyStyle></kml:Style><kml:Polygon><kml:outerBoundaryIs><kml:LinearRing><kml:coordinates>30.3,40.1 30.31,40.1 30.31,40.11 30.3,40.11 30.3,40.1</kml:coordinates></kml:LinearRing></kml:outerBoundaryIs><kml:innerBoundaryIs><kml:LinearRing><kml:coordinates>30.303,40.103 30.306,40.103 30.306,40.106 30.303,40.103</kml:coordinates></kml:LinearRing></kml:innerBoundaryIs></kml:Polygon></kml:Placemark>
+<kml:Placemark><kml:styleUrl>#yok</kml:styleUrl><kml:Point><kml:coordinates> 29.5,39.5,12.5 </kml:coordinates></kml:Point></kml:Placemark>
+<kml:Placemark><kml:name>Boş</kml:name></kml:Placemark>
+</kml:Document></kml:kml>

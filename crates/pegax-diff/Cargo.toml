@@ -1,0 +1,29 @@
+[package]
+name = "pegax-diff"
+description = "Kotlin hakemiyle diferansiyel karşılaştırma aracı"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "pegax-diff"
+path = "src/main.rs"
+
+[dependencies]
+pegax-calc.workspace = true
+pegax-crs.workspace = true
+pegax-geoid.workspace = true
+pegax-geom.workspace = true
+pegax-tin.workspace = true
+pegax-landxml.workspace = true
+pegax-model.workspace = true
+pegax-dwg.workspace = true
+pegax-ncz.workspace = true
+pegax-dxf.workspace = true
+pegax-io.workspace = true
+pegax-exchange.workspace = true

@@ -1,0 +1,5 @@
+* text=auto
+*.sh text eol=lf
+testdata/** -text
+kaynak/** -text
+*.bin binary

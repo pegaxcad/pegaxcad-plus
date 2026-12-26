@@ -1,0 +1,7 @@
+Geoit modelleri / Geoid models
+
+TG-20 Türkiye Jeoit Modeli 2020 (5'), Harita Genel Müdürlüğü; Yıldız H. ve diğ. (2020), GFZ Data Services,
+DOI 10.5880/isg.2020.011, lisans CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/).
+Değerler santimetreye yuvarlanarak ikili biçime çevrilmiştir (values rounded to centimetres and repacked).
+
+EGM2008: National Geospatial-Intelligence Agency (NGA); 5' aralıkla seyreltilmiş, santimetreye yuvarlanmıştır.

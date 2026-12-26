@@ -1,0 +1,32 @@
+[package]
+name = "pegaxcad"
+description = "PegaXCad+ masaüstü uygulaması"
+version.workspace = true
+edition.workspace = true
+# kurtarma kopyasının kilidi: File::try_lock
+rust-version = "1.89"
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+pegax-edit.workspace = true
+pegax-crs.workspace = true
+pegax-dwg.workspace = true
+pegax-dxf.workspace = true
+pegax-geoid.workspace = true
+pegax-io.workspace = true
+pegax-landxml.workspace = true
+pegax-model.workspace = true
+pegax-ncz.workspace = true
+pegax-project.workspace = true
+pegax-terrain.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = [] }
+tauri-plugin-dialog = "2"

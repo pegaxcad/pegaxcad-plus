@@ -1,0 +1,16 @@
+[package]
+name = "pegax-pipe"
+description = "Altyapı: atıksu, yağmur suyu ve içme suyu şebekesi hesabı"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+pegax-geom.workspace = true
+
+[dev-dependencies]

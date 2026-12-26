@@ -1,0 +1,15 @@
+[package]
+name = "pegax-crs"
+description = "Koordinat sistemleri ve datum dönüşümleri"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+miniz_oxide.workspace = true
+pegax-geom.workspace = true

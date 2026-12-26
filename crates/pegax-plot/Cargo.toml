@@ -1,0 +1,20 @@
+[package]
+name = "pegax-plot"
+description = "Ölçekli pafta ve PDF çıktısı"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+miniz_oxide.workspace = true
+pegax-geom.workspace = true
+pegax-model.workspace = true
+serde.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
