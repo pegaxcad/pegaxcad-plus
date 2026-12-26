@@ -20,7 +20,7 @@ async function open(file, port, terrain, modules) {
   await ask({ cmd: "projectSave", path: projectFile(path), work: { crs: 5254, visible: [], terrainOpen: true, terrain, modules } });
   await page.evaluate((path) => (window.sonraki = path), path);
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").getByText("Yüzeyler").waitFor();
+  await page.locator(".explorer").getByText("TIN", { exact: true }).first().waitFor();
   await menu(page)("3B görünüm");
   const canvas = page.getByLabel("3B görünüm: arazi, yol ve borular");
   await page.locator('.solid canvas[data-ready="hazır"]').waitFor();

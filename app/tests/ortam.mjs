@@ -15,18 +15,26 @@ export const shown = (v, digits) => {
   const [whole, rest] = v.toFixed(digits).split(".");
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + (rest ? `.${rest}` : "");
 };
-/** Menüdeki yeri. */
-const MENU = {
-  Dosya: ["Yeni", "Aç…", "Projeyi kaydet", "Projeyi farklı adla kaydet…", "Çizimi farklı kaydet…", "Sonraki sekme", "Sekmeyi kapat"],
-  Görünüm: ["Tümünü göster", "Katmanlar", "3B görünüm"],
-  Hesap: ["Nokta / GNSS içe aktar", "Kübaj hesapla", "Yol", "Altyapı ekranı", "Temel kazısı", "Arazi düzenleme"],
-  Modüller: ["Arazi", "Pafta", "Ölçü", "Kadastro", "Altyapı", "Kavşak", "Kesit şablonu"],
+/** Gezginin altındaki katman listesini açar (açıksa bırakır). */
+export const layersOpen = async (page) => {
+  const head = page.locator(".explorer .layers .ph > .tr");
+  if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
 };
-/** Menüden bir iş. */
+/** Şeritteki yeri: sekmesi ve komutu. Burada olmayan iş Dosya menüsündedir. */
+const PLACES = {
+  "Tümünü göster": ["view", "zoomAll"], Katmanlar: ["home", "layers"], "3B görünüm": ["terrain", "solid"],
+  "Nokta / GNSS içe aktar": ["map", "taskImport"], "Kübaj hesapla": ["terrain", "taskVolume"], Yol: ["road", "roadMenu"], "Altyapı ekranı": ["utility", "utilityView"], "Temel kazısı": ["terrain", "pit"], "Arazi düzenleme": ["terrain", "grading"],
+  Arazi: ["terrain", "terrain"], Pafta: ["sheet", "plot"], Ölçü: ["map", "survey"], Kadastro: ["map", "cadastre"], Altyapı: ["utility", "utility"], Kavşak: ["road", "junction"], "Kesit şablonu": ["sheet", "template"],
+};
+/** Şeritten ya da Dosya menüsünden bir iş. */
 export const menu = (page) => async (item) => {
-  const [title] = Object.entries(MENU).find(([, items]) => items.includes(item));
-  await page.getByRole("menuitem", { name: title, exact: true }).click();
-  await page.getByRole("menu", { name: title }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
+  if (item in PLACES) {
+    const [tab, id] = PLACES[item];
+    await page.locator(`.ribbontabs [data-tab="${tab}"]`).click();
+    return page.locator(`.ribbon .items [data-command="${id}"]`).click();
+  }
+  await page.getByRole("button", { name: "Dosya", exact: true }).click();
+  await page.getByRole("menu", { name: "Dosya" }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
 };
 
 export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {}, flags = [] }) {

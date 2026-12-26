@@ -36,7 +36,7 @@ function Float({ name, className = "", onClose, children }: { name: string; clas
       e.stopPropagation();
       onClose();
     }}>
-      <header><h2>{name}</h2><button aria-label={t("closePanel", name)} onClick={onClose}><Icon name="close" size={12} width={2} /></button></header>
+      <header><h2>{name}</h2><button aria-label={t("closePanel", name)} onClick={onClose}><Icon name="kapat" /></button></header>
       {children}
     </section>
   );

@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { formatCount, formatNumber, parseNumber, t } from "../i18n";
 import { errorText, fileName, pickPdfPath, siteShapes, writeReport, type Area, type ClosedShape, type Message, type P2, type ReportBlock } from "./api";
+import { Logo } from "./Header";
 import { withUnit } from "./units";
 
 export interface SpaceProps {
@@ -33,7 +34,7 @@ export function Workspace({ className = "", name, crumbs, badge, tabs, actions, 
   return (
     <div className={`space ${className}`} role="region" aria-label={name}>
       <header className="top">
-        <div className="logo" aria-hidden="true">P</div>
+        <Logo />
         <strong>{name}</strong>
         <div className="crumbs">{crumbs.map((c, i) => <span key={i}>{i > 0 && " › "}{c}</span>)}</div>
         {tabs}
@@ -53,7 +54,7 @@ export function Page({ className, name, crumb, back, onClose, children }: { clas
   return (
     <div className={`space page ${className}`} role="region" aria-label={name}>
       <header className="top">
-        <div className="logo" aria-hidden="true">P</div>
+        <Logo />
         <strong>{name}</strong>
         <div className="crumbs">{crumb}</div>
         <div className="acts"><button onClick={onClose}>{back}</button></div>

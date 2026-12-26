@@ -4,6 +4,7 @@ import { defineConfig } from "vite";
 export default defineConfig({
   plugins: [react()],
   clearScreen: false,
-  server: { port: 1420, strictPort: true },
+  // simge, logo ve renkler deponun kökündeki tasarim/v2 klasöründendir
+  server: { port: 1420, strictPort: true, fs: { allow: [".."] } },
   build: { target: "es2022" },
 });

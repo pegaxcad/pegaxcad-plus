@@ -64,7 +64,7 @@ export function GradingView({ path, revision, settings, onChange, onClose, onDra
   }, [grid]);
   const heat = useMemo((): Heat | null => {
     if (!r || !grid) return null;
-    const [cut, fill, out] = ["accent", "map-fill", "bad"].map((c) => rgbOf(c).map((v) => v * 255));
+    const [cut, fill, out] = ["map-cut", "map-fill", "bad"].map((c) => rgbOf(c).map((v) => v * 255));
     const { nx, cell, origin } = r.ground;
     const beyond = (k: number) => s.parcel.ring.length > 0 && !shapeAt([s.parcel], [origin[0] + ((k % nx) + 0.5) * cell, origin[1] + (Math.floor(k / nx) + 0.5) * cell]);
     return {

@@ -873,7 +873,7 @@ function sketchPane(ctx: CanvasRenderingContext2D, v: View, sketches: readonly S
       }
       ctx.beginPath();
       if (m.square) {
-        ctx.fillStyle = m.hot ? theme("accent") : theme("ground");
+        ctx.fillStyle = m.hot ? theme("accent") : theme("canvas");
         ctx.strokeStyle = m.hot ? theme("accent") : m.color;
         ctx.lineWidth = 1;
         // 8 piksellik kare, kenarı içinde

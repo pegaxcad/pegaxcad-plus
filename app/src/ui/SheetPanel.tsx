@@ -456,7 +456,7 @@ function SetupTools({ setups, current, onSave, onTake }: { setups: readonly Shee
     <form className="tools" onSubmit={(e) => (e.preventDefault(), void keep())}>
       <input autoFocus aria-label={t("sheetSetupName")} placeholder={t("sheetSetupName")} value={name} onChange={(e) => setName(e.target.value)} />
       <button className="primary">{t("dialogSave")}</button>
-      <button type="button" aria-label={t("dialogCancel")} onClick={() => setName(null)}><Icon name="close" size={12} width={2} /></button>
+      <button type="button" aria-label={t("dialogCancel")} onClick={() => setName(null)}><Icon name="kapat" /></button>
     </form>
   );
 }

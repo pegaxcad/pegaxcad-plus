@@ -30,7 +30,7 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
   await ask({ cmd: "projectSave", path: projectFile(path), work: { crs: 5254, visible: [], terrainOpen: true, terrain: t, modules } });
   await page.evaluate(([path, s]) => ((window.sonraki = path), s && localStorage.setItem("gorunum3b", JSON.stringify(s))), [path, settings]);
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").getByText("Yüzeyler").waitFor();
+  await page.locator(".explorer").getByText("TIN", { exact: true }).first().waitFor();
   await menu(page)("3B görünüm");
   const panel = page.getByRole("complementary", { name: "3B görünüm" });
   const canvas = page.locator(".solid canvas");

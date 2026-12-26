@@ -136,6 +136,9 @@ jobs:
       - run: npm run test:adim10
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
+      - run: npm run test:gorunum
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
       # düşen testin ekran görüntüsü
       - uses: actions/upload-artifact@v4
         if: failure()

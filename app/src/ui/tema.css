@@ -1,58 +1,77 @@
-/* Tasarım değerleri (tasarim/tasarim/README.md ve ekranlar/*.dc.html). Renk, yazı tipi ve ölçü yalnız burada yazılır;
-   öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur. Çizim alanı, grafikler ve planlar açık temada da koyudur (`.dark`). */
+/* Tasarımın renkleri `tasarim/v2/tokens.css`'tedir; burada arayüzün adlarına bağlanır, orada olmayan ara tonlar (ana-ekran.html'den) ve ölçüler eklenir.
+   Renk, yazı tipi ve ölçü yalnız burada yazılır; öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur.
+   Çizim alanı, grafikler ve planlar açık temada da koyudur (`.dark`). */
+@import "../../../tasarim/v2/tokens.css";
 :root, .dark, .solid, .plan, .section, .middle {
   color-scheme: dark;
   /* zeminler */
-  --ground: #0d1014;
-  --canvas: #0a0c10; /* tauri.conf.json › backgroundColor ile aynı */
-  --canvas-text: #e6edf3; /* çizim zemini açık temada da koyudur */
-  --panel: #11151a;
-  --bar: #14181e;
-  --command: #0f1317;
-  --hover: #1e252e;
-  --picked: #1b2129;
+  --ground: var(--zemin);
+  --canvas: var(--cizim); /* tauri.conf.json › backgroundColor ile aynı */
+  --canvas-text: var(--metin); /* çizim zemini açık temada da koyudur */
+  --surface: var(--panel);
+  --bar: var(--panel-baslik);
+  --command: var(--surface);
+  --hover: var(--ustune);
+  --picked: var(--alan);
+  --pressed: var(--basili);
+  --hover-line: var(--ustune-kenar);
+  --strong: var(--metin-guclu);
+  --head: var(--panel-baslik); /* panel başlığı */
+  --subhead: #212429; /* panel içindeki bölüm başlığı */
+  --file-tab: #3a3f47; /* Dosya düğmesi */
+  --context: #1d2f37; /* bağlam sekmesi, durum çubuğunun açık düğmesi */
+  --context-text: #a6e3f6;
+  --plain: var(--kenar); /* ikincil düğme */
   /* çizgiler */
-  --line: #252c35;
-  --control: #2c343e;
-  --rule: #20262e;
+  --gap: var(--ayirac); /* paneller arası */
+  --line: var(--kenar);
+  --control: #3a3e45;
+  --rule: var(--satir);
   /* yazılar */
-  --text: #e6edf3;
-  --text-button: #d5dde5;
-  --text-menu: #c2cbd4;
-  --muted: #8c96a1;
-  --faint: #6b7682;
+  --text: var(--metin);
+  --text-button: #d5d8dd;
+  --text-menu: #b9bec6;
+  --muted: var(--metin-ikincil);
+  --faint: #7c828c;
   /* anlamlı renkler */
-  --accent: #f5a524;
-  --select: #4cc9f0;
-  --select-light: #8fddf5;
+  --accent: var(--eylem);
+  --select: var(--secim);
+  --select-light: #8adaf3;
   --select-fill: rgb(76 201 240 / 7%);
-  --on: #1b2a33;
-  --on-line: #2e5a6e;
-  --good: #3fb950;
-  --bad: #f0645c;
-  --bad-ground: #2a1618;
-  --bad-line: #7a3230;
+  --on: var(--secim-zemin);
+  --on-line: var(--secim-kenar);
+  --on-text: #ffffff;
+  --on-accent: #17181b;
+  --good: var(--uygun);
+  --bad: var(--silinen);
+  --change: var(--degisim);
+  --crossing: #3fb950; /* kesen seçim, kesikli */
+  --snap: var(--yakalama);
+  --earth-line: #c39a6c; /* kesitte mevcut zemin */
+  --earth-design: #f0f1f3;
+  --bad-ground: #2d1c1a;
+  --bad-line: #7a3d33;
   /* çizimin üstündeki işaretler */
   --fence: #ff8a3d;
-  --cross: #2a323c;
-  --cross-text: #6b7682;
-  --grid: #14181e;
-  --contour: #2d4a63;
-  --contour-minor: #1f3142;
-  --contour-text: #4a6c8a;
-  --road-contour: #3a5f80;
-  --road-contour-minor: #22364a;
-  --road-toe: #8c6a2e;
-  --road-edge: #9aa4af;
-  --red-line: #ff5a5a;
+  --cross: var(--kenar);
+  --cross-text: #7c828c;
+  --grid: var(--panel-baslik);
+  --contour: #8a6a45;
+  --contour-minor: #4a3b2a;
+  --contour-text: #c39a6c;
+  --road-contour: #9a7650;
+  --road-contour-minor: #4a3b2a;
+  --road-toe: #7fb069;
+  --road-edge: #c9cdd3;
+  --red-line: #d9534f;
   --red-curve: #ffb4b4;
-  --red-text: #ff8a8a;
+  --red-text: #f0898a;
   --lane-left: #b48cff;
   /* altyapı ekranı */
   --pipe-care: #ffd23f;
-  --existing: #4c8dff;
-  --existing-text: #8fb4ff;
-  --street: #1e252e;
+  --existing: var(--dolgu);
+  --existing-text: #8cb8f5;
+  --street: var(--ustune);
   /* kesit şablonu: beyaz kâğıt ve üstündeki seçim */
   --on-tree: #16303b;
   --sheet: 860px;
@@ -66,13 +85,13 @@
   --solid-road: #969ca4;
   --solid-cut: #b07846;
   --solid-fill: #6080ba;
-  --solid-reference: #4cc9f0;
+  --solid-reference: var(--secim);
   --solid-sewer: #b5713a;
   --solid-storm: #3fb950;
   --solid-water: #4c8dff;
   --solid-manhole: #c2cbd4;
   --solid-building: #b9b2a3;
-  --solid-edge: #0a0c10;
+  --solid-edge: var(--cizim);
   --solid-earth: #4a3b2a;
   /* kazı (derinden sığa), farksız, dolgu (sığdan derine) */
   --diff-0: #ffc463;
@@ -91,89 +110,80 @@
   --slope-2: #b27d2c;
   --slope-3: #ffc04d;
   /* toprak işi: sonuç kutuları (zemin, çizgi, yazı) */
-  --cut-ground: #1f1808;
-  --cut-line: #5c4410;
-  --cut-text: #f5c26b;
-  --fill-ground: #0c1630;
-  --fill-line: #22407f;
-  --fill-text: #9db8ff;
-  --fine-ground: #0f1f14;
-  --fine-line: #23462b;
-  --fine-text: #7ee2a0;
-  --alert-ground: #24120c;
-  --alert-line: #6b2a1c;
-  --alert-text: #ff8a6b;
-  --care-ground: #221a0c;
-  --care-line: #6b4e16;
-  --source: #10232b;
+  --cut-ground: #2b2118;
+  --cut-line: #6b4a2a;
+  --cut-text: #efa765;
+  --fill-ground: #1a2434;
+  --fill-line: #345c99;
+  --fill-text: #8cb8f5;
+  --fine-ground: #1b2a1f;
+  --fine-line: #33593c;
+  --fine-text: #8fd19a;
+  --alert-ground: #2d1c1a;
+  --alert-line: #7a3d33;
+  --alert-text: #f59c8d;
+  --care-ground: #2b2418;
+  --care-line: #6b5428;
+  --source: #1d2f37;
   /* kot farkı haritası: dolgu – sıfır – kazı */
-  --map-fill: #1e5bd8;
-  --map-zero: #1a2129;
-  --map-cut: #f59e0b;
+  --map-fill: var(--dolgu);
+  --map-zero: #24272c;
+  --map-cut: var(--kazi);
   --map-wall: #ff3b6b;
-  --fill: #4c8dff;
-  --fill-bright: #6f9bff;
-  --parcel: #8a96a3;
-  --slope-hatch: #b57a1c;
-  --design-line: #aeb8c3;
+  --fill: var(--dolgu);
+  --fill-bright: #8cb8f5;
+  --parcel: #8b919b;
+  --slope-hatch: #7fb069;
+  --design-line: #c9cdd3;
   --outside: #ff6b4a;
   --soil-0: #6b8e23;
   --soil-1: #c08552;
-  --soil-2: #8c96a1;
-  --locked: #f5a524;
+  --soil-2: var(--metin-ikincil);
+  --locked: var(--eylem);
   /* yazı tipleri */
   --font: "Inter Variable", "Segoe UI", system-ui, sans-serif;
   --mono: "JetBrains Mono Variable", "Cascadia Mono", Consolas, monospace;
   /* yazı boyları */
   --size: 12px;
   --size-small: 11px;
-  --size-label: 10px;
+  --size-label: 11px;
   /* ölçüler */
   --header: 38px;
-  --ribbon: 73px;
-  --sheets: 26px;
-  --command-height: 69px;
-  --status: 31px;
-  --explorer: 252px; /* 232 + iç boşluk; çizgi öbeğindir */
-  --properties: 316px; /* 288 + iç boşluk; çizgi öbeğindir */
+  --ribbon: 98px;
+  --sheets: 28px;
+  --command-height: 30px;
+  --status: 28px;
+  --explorer: 266px; /* 232 + iç boşluk; çizgi öbeğindir */
+  --properties: 342px; /* 288 + iç boşluk; çizgi öbeğindir */
   /* hesap ekranları */
   --spacebar: 46px;
   --inputs: 290px;
   --results: 310px;
   --results-wide: 330px;
   --palette: 640px;
-  --field: 28px;
-  --button: 30px;
-  --radius: 6px;
-  --radius-small: 5px;
-  --radius-box: 8px;
+  --field: 26px;
+  --button: 28px;
+  --radius: 4px;
+  --radius-small: 3px;
+  --radius-box: 6px;
 }
 
-/* tam ekran sayfalar (3-Layers, 2-Import): tasarımda ana ekrandan bir ton açık */
+/* tam ekran sayfalar (3-Layers, 2-Import): renkler ana ekranınki, ölçüleri tasarım 1'in */
 .page {
-  --ground: #0e1116;
-  --panel: #12161c;
-  --bar: #161b22;
-  --line: #262d36;
-  --control: #2f3742;
-  --rule: #222a33;
-  --text-menu: #c9d3dd;
-  --muted: #9aa4af;
-  --faint: #5b6672;
-  --hover: #1f2630;
-  --picked: #132733;
+  --ground: var(--zemin);
+  --picked: var(--secim-zemin);
   --size: 13px;
   --pagebar: 55px;
   --layerside: 340px;
   --steps: 220px;
-  --step-done: #1f2a1f;
+  --step-done: #1b2a1f;
 }
 
 /* açık tema: README.md yalnız koyu değerleri verir; bunlar onların karşılığıdır, anlamlı renkler aynı tonun koyusudur */
 :root[data-theme="light"]:not(.dark) {
   color-scheme: light;
   --ground: #ffffff;
-  --panel: #f6f8fa;
+  --surface: #f6f8fa;
   --bar: #eceff3;
   --command: #f6f8fa;
   --hover: #dfe4ea;
@@ -191,6 +201,8 @@
   --select-light: #075f7e;
   --on: #d5edf6;
   --on-line: #7fbdd3;
+  --on-text: #053f54;
+  --on-accent: #ffffff;
   --good: #1f7a33;
   --bad: #b3261e;
   --bad-ground: #fdecea;
@@ -212,10 +224,21 @@
   --care-line: #dcb871;
   --source: #e2f3f9;
   --locked: #9a5b00;
+  --pressed: #cfd6dd;
+  --hover-line: #b9c2cc;
+  --strong: #11161c;
+  --head: #e6eaef;
+  --subhead: #edf0f4;
+  --file-tab: #cdd4dc;
+  --context: #d5edf6;
+  --context-text: #075f7e;
+  --plain: #dfe4ea;
+  --gap: #b9c2cc;
+  --change: #9a5b00;
 }
 :root[data-theme="light"] .page {
   --ground: #ffffff;
-  --panel: #f8fafb;
+  --surface: #f8fafb;
   --bar: #eef1f5;
   --line: #ccd3db;
   --control: #b9c2cc;

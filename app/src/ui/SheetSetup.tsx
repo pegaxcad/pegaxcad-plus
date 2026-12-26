@@ -36,7 +36,7 @@ export function SetupFields({ value: s, onChange }: { value: SheetSetup; onChang
                     <td><Cell label={`${t("penLayer")} ${i + 1}`} value={p.layer} onChange={(layer) => pen(i, { layer })} /></td>
                     <td><Cell label={`${t("penWidth")} ${i + 1}`} value={p.width === undefined ? "" : String(p.width)} ok={(v) => !v || (Number(v.replace(",", ".")) >= 0 && Number(v.replace(",", ".")) <= 5)} onChange={(v) => pen(i, { width: v ? Number(v.replace(",", ".")) : undefined })} /></td>
                     <td><Cell label={`${t("penInk")} ${i + 1}`} value={p.ink} ok={isHex} onChange={(ink) => pen(i, { ink })} /></td>
-                    <td><button aria-label={t("penRemove", String(i + 1))} onClick={() => onChange({ pens: s.pens.filter((_, j) => j !== i) })}><Icon name="close" size={10} width={2} /></button></td>
+                    <td><button aria-label={t("penRemove", String(i + 1))} onClick={() => onChange({ pens: s.pens.filter((_, j) => j !== i) })}><Icon name="kapat" /></button></td>
                   </tr>
                 ))}
               </tbody>

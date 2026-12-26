@@ -27,6 +27,8 @@ export interface TerrainHandle {
   show(tab: "surface" | "road"): void;
   /** Kesit hattı; 3B görünümdeki kesit düzlemi de budur. */
   section(path: [number, number][]): void;
+  /** planda kesit hattı çizdirir */
+  cut(): void;
   tab(): "surface" | "road";
 }
 
@@ -527,6 +529,10 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       setForm((f) => ({ ...f, boundary }));
     },
     show: setTab,
+    cut() {
+      setTab("surface");
+      choose("section");
+    },
     section(path) {
       setTab("surface");
       setTool(null);
@@ -676,6 +682,7 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       ground: report?.surface ? nameOf(form.ground) : "",
       reference: level !== null && Number.isFinite(level) ? t("explorerPlatform", `${level >= 0 ? "+" : ""}${formatNumber(level, 2)}`) : nameOf(form.reference),
       net: report?.volume?.area ? report.volume.cut - report.volume.fill : null,
+      volume: report?.volume?.area ? { cut: report.volume.cut, fill: report.volume.fill, area: report.volume.area } : null,
       road: report?.road && !report.road.problems.length ? { length: report.road.length, net: report.road.cut - report.road.fill } : null,
     });
   }, [report]);

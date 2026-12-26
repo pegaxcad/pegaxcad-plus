@@ -1,7 +1,7 @@
 {
   "name": "pegaxcad-app",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
@@ -25,6 +25,7 @@
     "test:adim8": "node tests/adim8.mjs",
     "test:adim10": "node tests/adim10.mjs",
     "test:adim9": "node tests/adim9.mjs",
+    "test:gorunum": "node tests/gorunum.mjs",
     "test:milyon": "node tests/adim1-milyon.mjs"
   },
   "dependencies": {

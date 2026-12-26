@@ -3,7 +3,7 @@
  * T17.01, T17.03, T17.05, T17.06 `crates/pegax-project/tests/gerial.rs`'de, T17.02 `crates/pegax-graph`'tadır.
  */
 import { circle, dxf, frames, high, line, need, pixels, poly, table, tools } from "./adim1-arac.mjs";
-import { start } from "./ortam.mjs";
+import { layersOpen, start } from "./ortam.mjs";
 
 const PORT = Number(process.env.PORT ?? 4381);
 const only = process.argv[2];
@@ -124,22 +124,27 @@ async function commandTests() {
       const known = new Set(registry.map((c) => c.id));
       const seen = {};
       const stray = [];
-      const collect = async (where, root) => {
-        const l = await root.evaluateAll((l) => l.map((e) => [e.dataset.command ?? "", e.innerText.trim() || e.title]));
-        need(l.length, `${where} boş`);
+      const collect = async (where, root, some) => {
+        const l = await root.evaluateAll((l) => l.map((e) => [e.dataset.command ?? "", e.innerText.trim() || e.title, e.classList.contains("into")])).then((l) => (some ? l.filter((r) => !r[2]) : l));
+        need(l.length || some, `${where} boş`);
         seen[where] = (seen[where] ?? 0) + l.length;
         for (const [id, name] of l) if (!known.has(id)) stray.push(`${where}: ${name}`);
       };
-      const tops = page.locator("[aria-haspopup=menu]");
-      for (let i = 0; i < (await tops.count()); i++) {
-        await tops.nth(i).click();
-        const m = page.locator("nav .menu");
-        for (const s of await m.locator(".into").all()) { await s.click(); await collect("menü", m.locator("button:not(.into)")); await s.click(); }
-        await collect("menü", m.locator("button:not(.into)"));
-        await page.keyboard.press("Escape");
-      }
+      // her düğmenin menüsü, iç öbekleriyle
+      const menus = async (tops) => {
+        for (const b of await tops.locator("[aria-haspopup=menu]:enabled").all()) {
+          await b.click();
+          const m = page.locator(".menu.fixed");
+          for (const s of await m.locator(".into").all()) { await s.click(); await collect("menü", m.locator("button:not(.into)")); await s.click(); }
+          if (!(await m.locator(".into").count())) await collect("menü", m.locator("button:not(.into)"));
+          else await collect("menü", m.locator("button"), true);
+          await page.keyboard.press("Escape");
+        }
+      };
+      await menus(page.locator(".ribbontabs")); await menus(page.locator(".explorer")); await menus(page.locator(".viewhead"));
+      await collect("başlık", page.locator("header [data-command], header button:not([data-command]):not(.shut)"));
       const tabs = page.locator(".ribbontabs [role=tab]");
-      for (let i = 0; i < (await tabs.count()); i++) { await tabs.nth(i).click(); await collect("şerit", page.locator(".ribbon button:not([aria-haspopup]):not([role=tab])")); }
+      for (let i = 0; i < (await tabs.count()); i++) { await tabs.nth(i).click(); await collect("şerit", page.locator(".ribbon button:not([aria-haspopup]):not([role=tab]):not([data-later])")); await menus(page.locator(".groups")); }
       await tabs.first().click();
       await click(E + 20, N);
       await collect("bağlam çubuğu", page.locator(".quick button"));
@@ -477,7 +482,7 @@ async function commandTests() {
       await page.mouse.click(...q);
       await frames(page, 4);
       const b = (await link()).scale;
-      await page.locator(".explorer").getByRole("button", { name: /^Katmanlar/ }).click();
+      await layersOpen(page);
       await page.getByLabel("HAT katmanını aç/kapat", { exact: true }).click();
       await frames(page, 3);
       const off = await page.getByLabel("HAT katmanını aç/kapat", { exact: true }).isChecked();
@@ -614,7 +619,7 @@ async function outdatedTest() {
   await session({ file: "Ucgen_Model.NCZ", settings: {} }, async (o) => {
     const { page, test, run } = o;
     await test("T17.04", "Güncel değil işareti", async () => {
-      await page.locator(".explorer").getByRole("button", { name: /^Katmanlar/ }).click();
+      await layersOpen(page);
       await page.getByRole("button", { name: "Tümünü kapat" }).click();
       await run("Arazi");
       const panel = page.getByRole("complementary", { name: "Arazi", exact: true });

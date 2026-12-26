@@ -94,7 +94,7 @@ export function AccuBox({ ref, onHold, onAccept, onCancel, onSwap, onAxis }: Pro
             typed.current[k] = !!s.trim();
             onHold(k, s.trim() && plain(s) ? s.trim() : null);
           }} />
-          <Icon name="lock" size={10} width={2} />
+          <Icon name="lock" />
         </label>
       ))}
     </div>

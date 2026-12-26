@@ -97,7 +97,9 @@ function drawPane(ctx: CanvasRenderingContext2D, v: View, north: { letter: strin
   ctx.font = monoFont(10);
   // ikisi aynı karede çakışmaz
   const used = new Set([...tops.values()].map(String));
-  for (const [x, q] of tops) ctx.fillText(coordinate(x, step), q[0] + 4, q[1] - 6);
+  // kuzey okunun altına yazı girmez
+  const [nx, ny] = [v.width - 36, 46];
+  for (const [x, q] of tops) if (q[0] < nx - 95 || q[1] > ny + 30) ctx.fillText(coordinate(x, step), q[0] + 4, q[1] - 6);
   for (const [y, q] of rights) if (!used.has(String(q))) ctx.fillText(coordinate(y, step), q[0] + 4, q[1] - 6);
 
   // ölçek çubuğu, sağ alt
@@ -122,17 +124,24 @@ function drawPane(ctx: CanvasRenderingContext2D, v: View, north: { letter: strin
 
   // kuzey oku, sağ üst: ekranda yukarıdan saat yönünde `turn` − kuzeyin farkı
   const up = v.turn - north.turn;
-  const [nx, ny] = [v.width - 40, 52];
   ctx.save();
-  ctx.translate(nx, ny - 5);
+  ctx.translate(nx, ny);
+  ctx.beginPath();
+  ctx.arc(0, 0, 19, 0, 2 * Math.PI);
+  ctx.fillStyle = theme("head");
+  ctx.fill();
+  ctx.lineWidth = 1;
+  ctx.strokeStyle = theme("hover-line");
+  ctx.stroke();
   ctx.rotate(up);
   ctx.beginPath();
-  for (const [x, y] of [[0, -17], [10, 17], [0, 10], [-10, 17]]) ctx.lineTo(x, y);
+  for (const [x, y] of [[0, -10], [6, 9], [0, 5], [-6, 9]]) ctx.lineTo(x, y);
+  ctx.fillStyle = theme("text");
   ctx.fill();
   ctx.font = uiFont(12, 600);
-  ctx.translate(0, 34);
+  ctx.translate(0, -29);
   ctx.rotate(-up);
-  ctx.fillText(north.letter, 0, 0);
+  ctx.fillText(north.letter, 0, 4);
   ctx.restore();
   ctx.textAlign = "start";
   return { north: (up * 180) / Math.PI, bar, px: w };
