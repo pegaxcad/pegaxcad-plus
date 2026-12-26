@@ -329,6 +329,8 @@ async function safety() {
       const disk = readFileSync(d.file("yedekli.pegax"), "utf8");
       const n = (await o.ids()).length;
       for (let k = 10; k < 15; k++) { await segment(k); await page.waitForTimeout(900); }
+      // son değişikliğin yedeği de alınsın: sonradan alınan yedek, listedeki en eskisini siler
+      await page.waitForTimeout(1800);
       const list = await page.evaluate(() => window.proje("backupList", {}));
       need(list.length === 3, `yedek ${list.length}`);
       same(readFileSync(d.file("yedekli.pegax"), "utf8"), disk, "projenin dosyasına yazıldı");
