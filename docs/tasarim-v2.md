@@ -4,7 +4,7 @@ Kaynak: `tasarim/v2`. Yalnız görünüm değişti: komutların kimlikleri, hesa
 
 - Komutların ve düğmelerin yeni yerleri: [tasarim-v2-komutlar.md](tasarim-v2-komutlar.md)
 - Tasarımla yan yana: `tasarim-v2/yan-yana.png` (solda `ana-ekran.png`, sağda program, 1920 × 1080)
-- Onay bekleyen simgeler: `tasarim-v2/yeni-simgeler.png`
+- Sonradan çizilen, 26.12.2026'da onaylanan simgeler: `tasarim-v2/yeni-simgeler.png`
 
 ## Komutların denetimi
 | Denetim | Sonuç |
@@ -51,7 +51,7 @@ Görünüme bağlı testler yeni yerlere göre güncellendi: menülerin yeri, ze
 Açık temada paneller açık, çizim alanı koyudur (0.1'deki gibi).
 
 ## Simgesi olmayan komutlar
-Tasarımın simgeleriyle karşılanmayan komutlar için 16 pikselde 123, bunların şeritte büyük duranları için 32 pikselde 15 simge çizildi (`app/src/simgeler`). Kural README'dekidir: beyaz var olan, camgöbeği sonuç, turuncu zemin ve hacim, kırmızı silinen, gri yardımcı. **Onay bekliyor.**
+Tasarımın simgeleriyle karşılanmayan komutlar için 16 pikselde 123, bunların şeritte büyük duranları için 32 pikselde 15 simge çizildi (`app/src/simgeler`). Kural README'dekidir: beyaz var olan, camgöbeği sonuç, turuncu zemin ve hacim, kırmızı silinen, gri yardımcı. 26.12.2026'da onaylandı.
 
 | Simge | Boy | Komutlar |
 |---|---|---|
