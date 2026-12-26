@@ -20,7 +20,8 @@ const gap = (x) => 0.05 * x - 5;
 const med = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
 
 async function session(file, terrain, f, { modules = {}, settings } = {}) {
-  const env = await start({ file, port: PORT, viewport: { width: 1440, height: 900 } });
+  // tuval 587 × 663 pikseldir: ölçüler bu boyda yapılır, panellerin ölçüsünden bağımsızdır
+  const env = await start({ file, port: PORT, viewport: { width: 1420, height: 916 } });
   const { page, ask, projectFile } = env;
   page.setDefaultTimeout(15000);
   const path = "C:\\x\\uc.pegax";

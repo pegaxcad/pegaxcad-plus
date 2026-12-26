@@ -287,7 +287,8 @@ try {
     const value = async () => Number((await station.inputValue()).replace(",", "."));
     assert.ok(Math.abs((await value()) - length / 2) < 0.02 * length, `en kesit ortada değil: ${await value()} / ${length}`);
     const chart = await profile.locator("svg").boundingBox();
-    await page.mouse.click(chart.x + chart.width * 0.7, chart.y + 60);
+    // hattın ucu dar arazinin dışına taşabilir: zeminin olduğu yere
+    await page.mouse.click(chart.x + chart.width * 0.65, chart.y + 60);
     assert.ok((await value()) > length * 0.55 && (await value()) < length * 0.8, `grafikten yer: ${await value()} / ${length}`);
     await profile.getByText(/^Zemin \d/).waitFor();
     assert.ok((await profile.locator("path").nth(1).getAttribute("d")).length > 50, "zemin çizgisi boş");

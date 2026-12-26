@@ -67,9 +67,11 @@ small { color: var(--muted); font: 11px var(--mono); }
 .menu p { padding: 8px; color: var(--muted); }
 kbd { font: 10px var(--mono); color: var(--muted); }
 .files { align-self: stretch; display: flex; min-width: 0; flex: 0 1 auto; margin-left: 24px; }
-.file { display: flex; align-items: center; gap: 8px; min-width: 0; height: 100%; padding: 0 14px; background: var(--surface); color: var(--strong); }
+/* geçerli dosya sıkışmaz; önce arkadaki sekmeler daralır */
+.file { display: flex; align-items: center; gap: 8px; flex: none; max-width: min(420px, 40vw); height: 100%; padding: 0 14px; background: var(--surface); color: var(--strong); }
 .file:not(:has(.name:not(:empty))) { visibility: hidden; }
-.file .dirty { order: 1; font-size: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--change); }
+.file .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file .dirty { order: 1; flex: none; font-size: 0; width: 8px; height: 8px; border-radius: 50%; background: var(--change); }
 .files:has(.parked) { gap: 2px; }
 .parked { display: flex; align-items: center; min-width: 0; height: 100%; }
 .parked > button:first-child { display: flex; align-items: center; gap: 6px; min-width: 0; height: 100%; padding: 0 2px 0 12px; border: 0; background: none; color: var(--muted); font-weight: 400; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

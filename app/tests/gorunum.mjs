@@ -26,17 +26,20 @@ try {
   const places = new Map();
   const missing = new Set();
   const put = async (root, where) => {
-    for (const [id, bad] of await root.locator("[data-command]").evaluateAll((l) => l.map((e) => [e.dataset.command, !!e.querySelector("[data-missing]")]))) {
-      if (!places.has(id)) places.set(id, where);
+    for (const [id, bad, group] of await root.locator("[data-command]").evaluateAll((l) => l.map((e) => [e.dataset.command, !!e.querySelector("[data-missing]"), e.closest(".group")?.getAttribute("aria-label") ?? ""]))) {
+      if (!places.has(id)) places.set(id, new Set());
+      places.get(id).add(group && !where.includes("(") ? `${where} › ${group}` : where);
       if (bad) missing.add(id);
     }
   };
   const menus = async (root, where) => {
     for (const b of await root.locator("[aria-haspopup=menu]:enabled").all()) {
+      const group = await b.evaluate((e) => e.closest(".group")?.getAttribute("aria-label") ?? "");
+      const at = `${group ? `${where} › ${group}` : where} (açılan menü)`;
       await b.click();
       const m = page.locator(".menu.fixed");
-      await put(m, `${where}, açılan menü`);
-      for (const s of await m.locator(".into").all()) { await s.click(); await put(m, `${where}, açılan menü`); }
+      await put(m, at);
+      for (const s of await m.locator(".into").all()) { await s.click(); await put(m, at); }
       await page.keyboard.press("Escape");
     }
   };
@@ -49,7 +52,7 @@ try {
     await put(page.locator(".groups"), name);
     await menus(page.locator(".groups"), name);
   }
-  if (process.env.YERLER) for (const [id, title] of before) console.log(`${id}\t${title}\t${places.get(id) ?? ""}`);
+  if (process.env.YERLER) for (const [id, title] of before) console.log(`${id}\t${title}\t${[...(places.get(id) ?? [])].join(" · ")}`);
   assert.deepEqual(before.filter(([id, , menu]) => menu && !places.has(id)).map(([id]) => id), [], "eskiden menüde duran, şimdi yeri olmayan komut");
   assert.deepEqual([...missing], [], "simgesiz komut");
   assert.equal(await page.locator(".ico[data-missing]").count(), 0);

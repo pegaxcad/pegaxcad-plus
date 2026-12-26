@@ -145,7 +145,8 @@ async function templates() {
       const samples = await page.getByLabel("Örnek projeler").locator("strong").allInnerTexts();
       same(samples.length, 4, "örnek sayısı");
       await recent.locator(".item", { hasText: "yeni.pegax" }).click();
-      await page.locator(".top .file .name").getByText("yeni.pegax").first().waitFor();
+      // “yeni.pegax okunuyor…” iletisi değil, açılmış dosyanın adı
+      await page.locator(".top .file .name").getByText("yeni.pegax", { exact: true }).first().waitFor();
       await page.keyboard.press("Control+w"); await page.locator(".empty.start").waitFor();
       await page.getByLabel("Örnek projeler").getByRole("button", { name: /Halihazır harita/ }).click();
       await page.locator(".top .file .name").getByText("harita.dxf").first().waitFor();
