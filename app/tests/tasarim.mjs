@@ -21,7 +21,7 @@ try {
   await page.keyboard.press("Control+o");
   await page.locator(".parked").waitFor();
   await page.keyboard.press("Control+Tab");
-  await page.waitForFunction(() => /SINCAN/.test(document.querySelector("header .file")?.innerText));
+  await page.waitForFunction(() => /SINCAN/.test(document.querySelector(".files .file")?.innerText));
   await page.locator(".explorer").waitFor();
   const canvas = await page.locator(".canvas").boundingBox();
   await page.keyboard.press("Home");

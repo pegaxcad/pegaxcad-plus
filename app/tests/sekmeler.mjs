@@ -7,8 +7,8 @@ const env = await start({ file: "yol/baglanti.dxf", port: Number(process.env.POR
 const { page, ask, copies, until, problems } = env;
 const shots = process.env.EKRAN;
 const run = menu(page);
-const active = async (name) => page.waitForFunction((n) => document.querySelector("header .file")?.innerText.replace(/^•\s*/, "") === n, name);
-const others = () => page.locator("header .parked").allInnerTexts();
+const active = async (name) => page.waitForFunction((n) => document.querySelector(".files .file")?.innerText.replace(/^•\s*/, "") === n, name);
+const others = () => page.locator(".files .parked").allInnerTexts();
 const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
 const count = async () => (await ask({ cmd: "edit", request: { cmd: "state" } })).layers.reduce((n, l) => n + l.count, 0);
 const settle = async (n) => {
@@ -60,7 +60,7 @@ try {
   assert.equal(copies().length, 1);
   assert.equal(await count(), all);
   assert.equal(await middle(), place);
-  assert.equal(await page.locator("header .parked").getByRole("img", { name: "Kaydedilmemiş sekme" }).count(), 1);
+  assert.equal(await page.locator(".files .parked").getByRole("img", { name: "Kaydedilmemiş sekme" }).count(), 1);
   if (shots) await page.screenshot({ path: join(shots, "sekmeler.png") });
 
   // geri alma her sekmede kendi adımlarını alır

@@ -9,7 +9,7 @@ export async function modules({ page, file, projectFile, readProject, writeProje
   const dismiss = () => page.getByRole("button", { name: "Kapat", exact: true }).click();
   const choose = menu(page);
   const button = (n) => choose(n === "Aç" ? "Aç…" : n);
-  const title = (n) => page.waitForFunction((n) => document.querySelector("header .file")?.innerText.replace(/^•\s*/, "") === n, n);
+  const title = (n) => page.waitForFunction((n) => document.querySelector(".files .file")?.innerText.replace(/^•\s*/, "") === n, n);
   await answer({ cevap: "Kaydetmeden devam et" });
 
   // pafta: önizleme, sığdırma, bölme, antet, PDF, projeye kayıt

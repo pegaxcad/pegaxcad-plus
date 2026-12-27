@@ -106,8 +106,8 @@ export function Ribbon({ tabs, tab, onTab, file, disabled, layers, layer, onLaye
             </div>
             <div className="label">
               <span aria-hidden="true">{g.title}</span>
-              {g.rest.length === 1 && g.rest[0] && "run" in g.rest[0] ? <button className="rest" data-command={g.rest[0].id} data-tip={g.rest[0].id} disabled={g.rest[0].disabled} aria-label={plain(g.rest[0].title)} onClick={g.rest[0].run}><Corner /></button>
-                : g.rest.length > 0 && <Drop title={g.title} label={t("ribbonRest", g.title)} items={g.rest} className="rest"><Corner /></Drop>}
+              {g.rest.length === 1 && g.rest[0] && "run" in g.rest[0] ? <button className="rest" data-command={g.rest[0].id} data-tip={g.rest[0].id} disabled={g.rest[0].disabled} aria-label={plain(g.rest[0].title)} onClick={g.rest[0].run}><Down /></button>
+                : g.rest.length > 0 && <Drop title={g.title} label={t("ribbonRest", g.title)} items={g.rest} className="rest"><Down /></Drop>}
             </div>
           </div>
         ))}
@@ -116,7 +116,6 @@ export function Ribbon({ tabs, tab, onTab, file, disabled, layers, layer, onLaye
   );
 }
 /** Grubun geri kalanını açan ok (tasarımdaki çizim). */
-const Corner = () => <svg width="9" height="9" viewBox="0 0 9 9" fill="none" stroke="currentColor" aria-hidden="true"><path d="M1 1L7 7M7.500 3.500V7.500H3.500" /></svg>;
 
 /** Geçerli katman ile seçilenin rengi, çizgi tipi ve kalınlığı. Seçim yoksa üçü de basılamaz. */
 function Boxes({ disabled, layers, layer, onLayer, onChangeLayer, look, onLook, linetypes }: Pick<Props, "disabled" | "layers" | "layer" | "onLayer" | "onChangeLayer" | "look" | "onLook" | "linetypes">) {

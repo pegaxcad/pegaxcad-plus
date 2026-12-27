@@ -74,6 +74,15 @@ struct Note {
 }
 
 /// `KK: 921.10`, `KK=+921,10 m`: ön ad (en çok 4 harf) ve sayı.
+/// Ön adı açıkça verilen yazıda ayraç gerekmez: `KK 99.90`.
+pub(crate) fn level_of(s: &str, prefix: Option<&str>) -> Option<(String, f64)> {
+    level(s).or_else(|| {
+        let p = prefix.map(str::trim).filter(|p| !p.is_empty())?;
+        let rest = s.trim().get(p.len()..).filter(|_| s.trim().to_uppercase().starts_with(&p.to_uppercase()))?;
+        // `KK1 2.5` başka bir addır
+        rest.starts_with(char::is_whitespace).then(|| level(&format!("K:{rest}"))).flatten().map(|v| (p.to_uppercase(), v.1))
+    })
+}
 fn level(s: &str) -> Option<(String, f64)> {
     let s = s.trim();
     let end = s.find(|c: char| !c.is_alphabetic())?;
@@ -217,14 +226,14 @@ impl Work {
             repeated: m.as_ref().map_or(0, |m| m.repeated),
         }
     }
-    fn notes(&self) -> Vec<Note> {
+    fn notes(&self, prefix: Option<&str>) -> Vec<Note> {
         let e = self.editor();
         let doc = e.doc();
         let of = |r: pegax_model::EntRef| {
             let x = Entity::of(doc, &r);
             let s = x.s.first().cloned().flatten()?;
             let s = if x.kind == Kind::MText { pegax_model::mtext::parse(&s).text } else { s };
-            let (prefix, z) = s.lines().find_map(level)?;
+            let (prefix, z) = s.lines().find_map(|l| level_of(l, prefix))?;
             Some(Note { prefix, z, at: [x.f[0], x.f[1]], layer: x.layer.unwrap_or_else(|| "0".into()) })
         };
         let texts = doc.entities.iter().filter(|r| !r.is_hidden() && !r.is_paper() && matches!(r.kind(), Kind::Text | Kind::MText));
@@ -244,7 +253,7 @@ impl Work {
                 })
             })
             .collect();
-        let notes = self.notes();
+        let notes = self.notes(prefix.as_deref());
         let mut hits: BTreeMap<&str, BTreeMap<usize, Vec<&Note>>> = BTreeMap::new();
         for n in &notes {
             let holds = |i: &usize| {
@@ -297,6 +306,11 @@ mod tests {
     #[test]
     fn level_texts() {
         let of = |s| level(s).map(|(p, z)| format!("{p} {z}"));
+        let given = |s| super::level_of(s, Some("KK")).map(|(p, z)| format!("{p} {z}"));
+        assert_eq!(
+            (given("KK 99.90").as_deref(), given("kk: 5"), given("KK1 5"), given("P 5")),
+            (Some("KK 99.9"), Some("KK 5".into()), None, None)
+        );
         assert_eq!(of("KK: 921.10").as_deref(), Some("KK 921.1"));
         assert_eq!(of("kk=+921,10 m").as_deref(), Some("KK 921.1"));
         assert_eq!(of("SK : -3.25").as_deref(), Some("SK -3.25"));

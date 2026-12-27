@@ -56,6 +56,9 @@ pub enum Job {
         path: Option<PathBuf>,
         #[serde(default)]
         layer: String,
+        /// yalnız sayıları ver
+        #[serde(default)]
+        dry: bool,
     },
 }
 
@@ -230,7 +233,7 @@ impl Work {
                 let ids = self.editor().commit_on(vec![], &list, &[(LEGEND, 0xFFFF_FFFF)])?;
                 Ok(json!({ "ids": ids }))
             }
-            Job::Simplify { id, most, path, layer } => {
+            Job::Simplify { id, most, path, layer, dry } => {
                 if !(most.is_finite() && most > 0.0) {
                     return Err(TaskError::new("invalid", most));
                 }
@@ -238,6 +241,7 @@ impl Work {
                 let (tin, far) = t.simplified(id, most).ok_or_else(none)?;
                 let after = tin.m.triangle_count();
                 match path {
+                    _ if dry => {}
                     Some(p) if pegax_landxml::is_path(&p) => {
                         let name = p.file_stem().map_or_else(Default::default, |n| n.to_string_lossy().into_owned());
                         let [date, time] = pegax_landxml::write::now();

@@ -171,6 +171,11 @@ impl Work {
         let r = trace::radius_through(&pis, at, q).ok_or_else(|| fail("road_no_radius"))?;
         Ok(json!({ "r": r }))
     }
+    pub(crate) fn route_measure(&self, r: &Road) -> Result<Value, TaskError> {
+        let g = self.current_terrain().ground().ok_or_else(|| fail("site_no_ground"))?;
+        let t = pegax_calc::earthwork::table(&design(r, Some(&g))?, &g);
+        Ok(json!({ "cut": t.cut, "fill": t.fill }))
+    }
     pub(crate) fn route_split(&self, r: &Road, s: f64) -> Result<Value, TaskError> {
         let d = design(r, self.current_terrain().ground().as_deref())?;
         splice::split(r, &d, s).map(|p| json!({ "parts": p })).map_err(spliced)

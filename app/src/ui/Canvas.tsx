@@ -6,6 +6,7 @@ import { drawDecor, drawGrid } from "../render/decor";
 import { Strokes, trace } from "../render/curves";
 import { brighten, needsDetail, NOTHING, rgb, SCENE, type Hidden, type Layered, type Paint, type Show } from "../render/plan";
 import { area, createRenderer, resize, type Renderer } from "../render/renderer";
+import { TagPainter, type Tag } from "../render/tags";
 import { TextPainter } from "../render/texts";
 import { drawUnderlays, type References } from "../render/underlay";
 import { MapPainter, type Convert, type TileSource } from "../render/tiles";
@@ -46,7 +47,10 @@ export interface CanvasHandle {
   picked(d: Drawing | null): void;
   /** Üzerine gelinen nesnenin çizimi. */
   hover(d: Drawing | null): void;
-  want(w: Want): void;
+  /** `danger`: tıklanan silinir */
+  want(w: Want, danger?: boolean): void;
+  /** İmlecin altındaki yüzey kotu; yoksa boş. */
+  level(text: string): void;
   /** İmlecin yanındaki yazı; `locked`: kilit simgesiyle. */
   badge(text: string, locked?: boolean): void;
   /** İmlecin yanındaki kutuların yeri. */
@@ -132,6 +136,8 @@ interface Props {
   onCursor(p: { x: number; y: number } | null): void;
   /** Geçerli pencerenin görünümü değişti. */
   onView(v: View): void;
+  /** ekran etiketleri; etkin pencerededir */
+  tags: readonly Tag[];
   onRenderer(kind: string): void;
   /** Sol tık (sürüklemeden); `turn`: görünümün dönüklüğü. */
   onClick(p: { x: number; y: number }, keys: Keys, turn: number): void;
@@ -163,6 +169,8 @@ export function Canvas(props: Props) {
   const overlayTexts = useRef<HTMLCanvasElement>(null);
   const sketchCanvas = useRef<HTMLCanvasElement>(null);
   const decor = useRef<HTMLCanvasElement>(null);
+  const tagCanvas = useRef<HTMLCanvasElement>(null);
+  const level = useRef<HTMLSpanElement>(null);
   const cursor = useRef<SVGSVGElement>(null);
   const badge = useRef<HTMLSpanElement>(null);
   /** sağ tuşa basıldığı an */
@@ -196,6 +204,10 @@ export function Canvas(props: Props) {
     /** sol sürükleme çizimi kaydırır (Kaydır komutu) */
     pan: false,
     want: "any" as Want,
+    danger: false,
+    tagger: null as TagPainter | null,
+    /** görünümün son oynadığı an: durunca etiketler yeniden yazılır */
+    settle: 0,
     sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch, Sketch],
   });
   const c = s.current;
@@ -208,7 +220,7 @@ export function Canvas(props: Props) {
   const paint = (): Paint => {
     const { panes, locked } = c.props;
     return {
-      ...c.size, locked, references: c.props.references.visible, outdated: c.props.outdated, overlay: c.props.overlayLayers, fade: settings().fade / 100, pxmm: pxmm(), ground: rgbOf("canvas"),
+      ...c.size, locked, references: c.props.references.visible, outdated: c.props.outdated, overlay: c.props.overlayLayers, fade: settings().fade / 100, pxmm: pxmm(), thick: settings().thick ? settings().thickPx - 1 : 1, ground: rgbOf("canvas"),
       panes: panes.slice(0, PANES).map((p, i) => ({ view: c.views[i], visible: p.visible, show: p.show, faded: p.faded, images: [], detail: c.detail[i].ready && !!c.detail[i].box && inside(c.views[i], c.detail[i].box!) && needsDetail(c.props.drawing, c.views[i]) })),
     };
   };
@@ -258,6 +270,11 @@ export function Canvas(props: Props) {
       c.texts?.draw({ ...p, outdated: false });
       c.overlayTexts?.draw({ ...p, locked: [], references: [], panes: p.panes.map((q) => ({ ...q, visible: c.props.overlayLayers ?? [], faded: undefined })) });
       c.props.onView(c.views[act()]);
+      if (c.tagger && drawn) {
+        c.tagger.draw(c.size, c.views[act()], c.props.tags, settings().tagSize, true);
+        clearTimeout(c.settle);
+        if (c.props.tags.length) c.settle = window.setTimeout(() => c.tagger?.draw(c.size, c.views[act()], c.props.tags, settings().tagSize, false), 80);
+      }
       if (!running) p.panes.forEach((_, i) => void fetchDetail(i));
     }
     drawSketch(sketchCanvas.current!, c.size, c.views.slice(0, count()), c.sketches, c.hover, c.zoom);
@@ -388,10 +405,13 @@ export function Canvas(props: Props) {
       c.hover = d;
       resketch();
     },
-    want(w) {
-      if (c.want === w) return;
-      c.want = w;
+    want(w, danger = false) {
+      if (c.want === w && c.danger === danger) return;
+      [c.want, c.danger] = [w, danger];
       point();
+    },
+    level(text) {
+      if (level.current!.textContent !== text) level.current!.textContent = text;
     },
     badge(text, locked = false) {
       const b = badge.current!;
@@ -426,22 +446,33 @@ export function Canvas(props: Props) {
   const point = () => {
     const svg = cursor.current!;
     const want = c.zoom ? "point" : c.want;
-    const percent = settings().cursor;
-    const arm = percent ? (Math.max(c.size.width, c.size.height) * percent) / 100 : ARM;
-    const box = settings().pickBox;
+    const look = settings();
+    // sonsuz imleç istenirse yalnız komut sürerken
+    const percent = look.cursorQuiet && look.cursor >= 100 && want === "any" ? 0 : look.cursor;
+    const arm = percent >= 100 ? 2 * Math.max(c.size.width, c.size.height) : percent ? (Math.max(c.size.width, c.size.height) * percent) / 100 : ARM;
+    const box = look.pickBox;
     const from = want === "any" ? box : 0;
     svg.dataset.want = c.pan ? "pan" : want;
-    svg.querySelector("path")!.setAttribute("d", want === "object" ? "" : `M${-arm} 0H${-from}M${from} 0H${arm}M0 ${-arm}V${-from}M0 ${from}V${arm}`);
+    svg.toggleAttribute("data-danger", c.danger);
+    svg.style.opacity = c.pan ? "" : String(look.cursorOpacity / 100);
+    svg.style.strokeWidth = String(look.cursorWidth);
+    const path = svg.querySelector("path")!;
+    path.setAttribute("d", want === "object" ? "" : `M${-arm} 0H${-from}M${from} 0H${arm}M0 ${-arm}V${-from}M0 ${from}V${arm}`);
+    path.style.stroke = look.cursorColor;
+    path.style.transform = look.cursorTurn && c.views[act()].turn ? `rotate(${c.views[act()].turn}rad)` : "";
     const rect = svg.querySelector("rect")!;
     rect.style.display = want === "point" ? "none" : "";
+    rect.style.stroke = look.pickColor;
     for (const [k, v] of [["x", -box], ["y", -box], ["width", 2 * box], ["height", 2 * box]] as const) rect.setAttribute(k, String(v));
   };
   useEffect(point, [chosen, drawing]);
+  useEffect(redraw, [props.tags, chosen]);
 
   useEffect(() => {
     let live = true;
     c.texts = new TextPainter(textCanvas.current!);
     c.overlayTexts = new TextPainter(overlayTexts.current!);
+    c.tagger = new TagPainter(tagCanvas.current!);
     const el = host.current!;
     let attempt = 0;
     const start = async () => {
@@ -684,6 +715,8 @@ export function Canvas(props: Props) {
         badge.current!.style.transform = `translate(${x + 12}px, ${y + 12}px)`;
         boxes.current!.style.transform = `translate(${x + 14}px, ${y + 30}px)`;
         badge.current!.hidden = !settings().badge || !c.props.drawing;
+        level.current!.style.transform = `translate(${x + 12}px, ${y - 30}px)`;
+        level.current!.hidden = !settings().cursorLevel || !c.props.drawing;
         if (c.zoom) {
           c.zoom.b = [x, y];
           if (!c.zoom.a) c.zoom.pane = pane;
@@ -734,12 +767,14 @@ export function Canvas(props: Props) {
       onPointerLeave={() => {
         cursor.current!.style.visibility = "hidden";
         badge.current!.hidden = true;
+        level.current!.hidden = true;
         c.props.onCursor(null);
       }}
     >
       <canvas ref={decor} className="texts decor" />
       <canvas ref={textCanvas} className="texts" />
       <canvas ref={overlayTexts} className="texts" />
+      <canvas ref={tagCanvas} className="texts tags" width="0" height="0" aria-hidden="true" />
       <canvas ref={sketchCanvas} className="texts" />
       {panes.length > 1 && split(Math.min(PANES, panes.length), 100, 100).map((r, i) => (
         <div key={i} className="pane" aria-current={i === active || undefined} style={{ left: `${r.left}%`, top: `${r.top}%`, width: `${r.width}%`, height: `${r.height}%` }} />
@@ -748,6 +783,7 @@ export function Canvas(props: Props) {
       <svg ref={cursor} className="cursor" aria-hidden="true" width="1" height="1"><path /><rect /><g className="lock"><rect x="10" y="-16" width="9" height="7" /><path d="M12 -16v-2.5a2.5 2.5 0 0 1 5 0v2.5" /></g></svg>
       <div ref={boxes} className="boxes" />
       <span ref={badge} className="badge" aria-hidden="true" hidden />
+      <span ref={level} className="atlevel" aria-hidden="true" hidden />
       {failed && <p className="notice">{t("error_renderer")}</p>}
     </div>
   );
@@ -881,7 +917,10 @@ function sketchPane(ctx: CanvasRenderingContext2D, v: View, sketches: readonly S
         ctx.fillRect(l, u, 8, 8);
         ctx.rect(l + 0.5, u + 0.5, 7, 7);
       }
-      else if (m.glyph) drawGlyph(ctx, m.glyph, x, y);
+      else if (m.glyph) {
+        ctx.strokeStyle = settings().snapColor || m.color;
+        drawGlyph(ctx, m.glyph, x, y, settings().snapMark);
+      }
       else if (m.cross) {
         ctx.lineWidth = 1;
         ctx.moveTo(x - 4, y);

@@ -6,6 +6,8 @@ const FILES = {
   ...import.meta.glob<string>("../../../tasarim/v2/simgeler/*/*.svg", { query: "?raw", import: "default", eager: true }),
   ...import.meta.glob<string>("../simgeler/*/*.svg", { query: "?raw", import: "default", eager: true }),
 };
+/** 0.3'ün simgeleri; adları `v3/` ile başlar ki öncekilerin yerine geçmesin. */
+const NEW = import.meta.glob<string>("../../../tasarim/v3/simgeler/*/*.svg", { query: "?raw", import: "default", eager: true });
 /** Çok renkli simgelerin adı ve boyu; `genel` tek renklidir, yazının rengini alır. */
 const SMALL = new Map<string, string>();
 const LARGE = new Map<string, string>();
@@ -14,6 +16,11 @@ for (const [path, svg] of Object.entries(FILES)) {
   const name = file.replace(/\.svg$/, "");
   if (folder === "buyuk-32") LARGE.set(name, svg);
   else if (folder === "kucuk-16" || !SMALL.has(name)) SMALL.set(name, svg);
+}
+
+for (const [path, svg] of Object.entries(NEW)) {
+  const [folder, file] = path.split("/").slice(-2);
+  (folder === "buyuk-32" ? LARGE : SMALL).set(`v3/${file.replace(/\.svg$/, "")}`, svg);
 }
 
 export type IconName = string;
@@ -61,6 +68,24 @@ const OF: Record<string, IconName> = {
   editTransform: "donusum", editStakeout: "aplikasyon", survey: "olcme", cadastre: "kadastro", terrain: "arazi", sectionCut: "kesit", pit: "kazi", grading: "platform", roadMenu: "yol", junction: "kavsak", utilityView: "altyapi", utility: "boru-hesabi",
   // pafta
   plot: "plan-ciktisi", sheetNew: "pafta-ekle", sheetRename: "adlandir", sheetCopy: "pafta-kopyala", sheetLeft: "pafta-sola", sheetRight: "pafta-saga", sheetRemove: "pafta-sil", sheetTiles: "sayfalara-bol", sheetAlong: "yol-boyunca", sheetContents: "icindekiler", template: "kesit-sablonu",
+  spaceSite: "v3/arazi", spaceDraw: "v3/cizgi", "panel:explorer": "v3/alan", "panel:side": "v3/ozn", "panel:layers": "v3/katman",
+  // nokta
+  points: "v3/nokta", pointTable: "v3/ntablo", pointSwap: "v3/yxdeg", pointShift: "v3/otel", pointRound: "v3/yuvarla", pointRaise: "v3/kotart", pointDrape: "v3/kotyuz", pointSame: "v3/kotkm", pointLevelText: "v3/kkyazi", pointTimes: "v3/kotekle", pointNoLevelSet: "v3/sil",
+  pointNumber: "v3/numara", pointAffix: "v3/onek", pointReplace: "v3/sorgu", pointCode: "v3/kod", pointNameText: "v3/kkyazi", pointCorners: "v3/cizgi", pointAlong: "v3/mesafe", pointGrid: "v3/grid", pointCheck: "v3/denet", pointTwins: "v3/cift", pointSameName: "v3/onek", pointNoLevel: "v3/kotekle", pointOdd: "v3/ucg", pointOriginal: "geri-al",
+  // etiket ve imleç
+  tags: "v3/etik", tagsDraw: "v3/dikd", thickPicked: "v3/sec9", "tagSet:": "v3/etiket", tag_name: "v3/nokta", tag_level: "v3/kot", "tag_": "v3/etiket", cursor: "v3/imlec", cursorEndless: "v3/sonsuz", "cursorSet:": "v3/imlec",
+  // yüzey
+  surfaceNew: "v3/ucgen", surfaceAdd: "v3/veri", surfaceBreak: "v3/kirik", surfaceBreakClear: "v3/sil", surfaceOuter: "v3/sinir", surfaceEdge: "v3/sinir", surfaceOuterClear: "v3/sil", surfaceHole: "v3/delik", surfaceHide: "v3/delik", surfaceHoleClear: "v3/sil", surfaceDelete: "v3/sil", surfaceFit: "v3/eetik",
+  surfaceFlip: "v3/kenar", surfaceTriangleAdd: "v3/uek", surfaceTriangleRemove: "v3/usil", surfaceSimplify: "v3/sade", surfaceSetZ: "v3/kotd", surfacePointAdd: "v3/nek", surfacePointRemove: "v3/nsil", surfacePointMove: "v3/ntasi", surfaceRaise: "v3/yuks", surfaceGrade: "v3/kirik", surfaceMerge: "v3/birles",
+  surfaceRepair: "v3/oto", surfaceCheck: "v3/denet", surfaceSuspect: "v3/nokta", surfaceCompare: "v3/ist", surfaceEdits: "gecmis", surfaceContours: "v3/egri", surfaceLabels: "v3/eetik", surfaceSmooth: "v3/yumus", surfaceHalf: "v3/kirik", surfaceStyle: "v3/kotrenk", surfaceDraw: "v3/dikd",
+  surfaceSlope: "v3/egim", surfaceLevels: "v3/kotrenk", surfaceLegend: "v3/kotrenk", surfaceAspect: "v3/bakis", surfaceWater: "v3/su", surfaceStats: "v3/ist", surfaceSave: "v3/cikis",
+  // yol
+  roadNew: "v3/yol", roadDraw: "v3/guzer", roadIp: "v3/some", roadFromLines: "v3/nesne", roadZero: "v3/sifir", roadFit: "v3/asb", roadImport: "ice-aktar", roadDelete: "v3/sil", roadCurve: "v3/kurpy", roadSpiral: "v3/kloto", roadCurve2: "v3/bilesik", roadThrough: "v3/nokta", roadSuper: "v3/dever", roadWidening: "v3/serit",
+  roadGrade: "v3/kirmizi", roadVertical: "v3/duseyk", roadProfile: "v3/zemp", roadFixLevel: "v3/kotkm", roadBalance: "v3/denge", roadSection: "v3/tip", roadParts: "v3/plat", roadSlopes: "v3/sevt", roadLanes: "v3/serit", roadDitch: "v3/hendek", roadTypes: "v3/aralik",
+  roadLink: "v3/bagla", roadSplit: "v3/bol", roadJoin: "v3/birles", roadStations: "v3/kmesit", roadCheck: "v3/denet", roadSight: "v3/gorus", roadOptions: "v3/secenek", roadAsBuilt: "v3/asb", roadVolume: "v3/kubaj", roadDepots: "v3/hafr", roadMass: "v3/kutle", roadPavement: "v3/ustyapi", roadSheets: "v3/paftal", roadCross: "v3/enkesit", roadExpropriate: "v3/sinir", roadSave: "kaydet",
+  // kazı
+  dig: "v3/kazi", digPick: "v3/kazal", digCollect: "v3/toplu", digLevel: "v3/kkyazi", digPay: "v3/payk", digTrench: "v3/hendekb", digPlatform: "v3/terasm", digRaise: "v3/yuks", digBalance: "v3/denge", digRoad: "v3/yol", digSlope: "v3/sevt", digRules: "v3/hendek", digEdge: "v3/kenars", digBench: "v3/palye", digShored: "v3/iksa", digRamp: "v3/rampa",
+  digStages: "v3/asama", digBackfill: "v3/geridol", digCommon: "v3/ortak", digInterim: "v3/araal", digCheck: "v3/denet", digTable: "v3/kubaj", digSection: "v3/kesit", digSoils: "v3/hafr", digHaul: "v3/kamy", digSheets: "v3/paftal", digPlan: "v3/kazal", digStakes: "v3/apl", digMesh: "v3/ucg", digSave: "kaydet",
   "open:volume": "kubaj", "open:pit": "kazi", "open:grading": "platform", "open:survey": "olcme", "open:cadastre": "kadastro", "open:utility": "altyapi", "open:junction": "kavsak",
 };
 export const iconOf = (id: string): IconName | undefined => OF[id] ?? OF[/^[^:_]*[:_]/.exec(id)?.[0] ?? ""];

@@ -54,16 +54,16 @@ async function interfaceTests() {
     const parcel = () => click(E + 20, N);
 
     await test("T1.01", "Çalışma düzeni", async () => {
-      await tab("Çizim").click();
+      await tab("Değiştir").click();
       await parcel();
       const context = tabs.locator(".context");
       need((await context.innerText()) === "Parsel" && (await context.getAttribute("aria-selected")) === "true", "Parsel sekmesi açılmadı");
       const color = await context.evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
       need(/76, 201, 240/.test(color), `mavi alt çizgi yok: ${color}`);
       await escape();
-      need((await context.count()) === 0 && (await tab("Çizim").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
+      need((await context.count()) === 0 && (await tab("Değiştir").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
       await tab("Giriş").click();
-      return { value: "Parsel sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Çizim sekmesine dönüldü" };
+      return { value: "Parsel sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Değiştir sekmesine dönüldü" };
     });
 
     await test("T1.02", "Komut arama", async () => {

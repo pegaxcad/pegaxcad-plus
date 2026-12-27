@@ -24,11 +24,13 @@ const PATHS: Record<GlyphKind, string> = {
 };
 const paths = new Map<GlyphKind, Path2D>();
 /** Geçerli yola işareti ekler. */
-export function drawGlyph(ctx: CanvasRenderingContext2D, kind: GlyphKind, x: number, y: number) {
+export function drawGlyph(ctx: CanvasRenderingContext2D, kind: GlyphKind, x: number, y: number, size = 12) {
   let p = paths.get(kind);
   if (!p) paths.set(kind, (p = new Path2D(PATHS[kind])));
   ctx.save();
   ctx.translate(x, y);
+  // çizginin kalınlığı boyla büyümez
+  if (size !== 12) (ctx.scale(size / 12, size / 12), (ctx.lineWidth *= 12 / size));
   ctx.stroke(p);
   ctx.restore();
 }

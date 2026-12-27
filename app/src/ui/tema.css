@@ -150,10 +150,10 @@
   /* ölçüler */
   --header: 38px;
   --ribbon: 98px;
-  --sheets: 28px;
+  --sheets: 28px; --files: 29px;
   --command-height: 30px;
   --status: 28px;
-  --explorer: 266px; /* 232 + iç boşluk; çizgi öbeğindir */
+  --explorer: 252px; /* 232 + iç boşluk; çizgi öbeğindir */
   --properties: 342px; /* 288 + iç boşluk; çizgi öbeğindir */
   /* hesap ekranları */
   --spacebar: 46px;

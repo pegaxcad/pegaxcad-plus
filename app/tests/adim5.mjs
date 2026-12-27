@@ -111,8 +111,8 @@ async function layers() {
     });
     await test("T8.05", "Pencereye ve paftaya özel görünürlük", async () => {
       await o.run("İki pencere"); await page.waitForTimeout(150);
-      const box = page.locator('.explorer [aria-label="HAT katmanını aç/kapat"]');
-      if (!(await box.count())) await layersOpen(page);
+      const box = page.locator('.layers [aria-label="HAT katmanını aç/kapat"]');
+      if (!(await box.isVisible())) await layersOpen(page);
       const states = async () => JSON.parse(await page.locator(".decor").getAttribute("data-marks")).length;
       same(await states(), 2, "pencere");
       const paneInk = async (k, x, y) => { await page.mouse.move(700, 5); await frames(page, 3); const [px, py] = (await o.glance(k)).screen(E + x, N + y); const p = await pixels(page, { x: Math.round(px) - 4, y: Math.round(py) - 4, width: 9, height: 9 }, ".decor,.quickplace{visibility:hidden!important}"); let m = 0; for (let i = 0; i < p.w; i++) for (let j = 0; j < p.h; j++) m = Math.max(m, far(p.get(i, j), GROUND)); return m; };
@@ -349,8 +349,8 @@ async function calculation() {
     const net = page.locator(".explorer button", { hasText: /m³/ }).first();
     await net.waitFor({ timeout: 15000 }); await calm();
     await test("T8.02", "Kapalı ve donuk katman", async () => {
-      const [was, box, w] = [await net.innerText(), (n) => page.locator(`.explorer [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
-      if (!(await box("HAT").count())) await layersOpen(page);
+      const [was, box, w] = [await net.innerText(), (n) => page.locator(`.layers [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
+      if (!(await box("HAT").isVisible())) await layersOpen(page);
       // hesapta olmayan katman sorulmaz
       await box("HAT").uncheck(); await page.waitForTimeout(250); same(await w.count(), 0, "gereksiz soru"); await box("HAT").check();
       await box("ZEMIN").uncheck(); await w.getByText("ZEMIN").first().waitFor(); await w.getByRole("button", { name: "Hesapta kalsın" }).click(); await w.waitFor({ state: "detached" }); await page.waitForTimeout(300);
@@ -388,7 +388,7 @@ async function big() {
         if (k === 5 && process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/T8.22.png` });
         await shut();
       }
-      need((await page.locator(".explorer li").count()) < 200, "gezgin bütün satırları çiziyor");
+      need((await page.locator(".layers li").count()) < 200, "gezgin bütün satırları çiziyor");
       void open; void space;
       // tek ölçüm makinenin duraksamasına rastlayabilir: aramada %95, en uzunu da yazılır
       const [a, b] = [Math.max(...opening), high(searching)];

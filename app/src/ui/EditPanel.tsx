@@ -858,7 +858,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     }
     boxes.current?.show(box);
     if (measured.current) measured.current.value = measure;
-    canvas.current?.want(wants());
+    canvas.current?.want(wants(), c.tool === "trim" && wants() === "object");
     canvas.current?.badge(badge(), c.open && !!c.lockedLayer);
     const prompt = ask();
     const asked = JSON.stringify(prompt);

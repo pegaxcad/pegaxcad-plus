@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { start } from "./ortam.mjs";
+import { spaceOf, start } from "./ortam.mjs";
 
 /** 0.1 sürümünün komutları: kimliği, adı, menüdeki yeri (menüde durmayanlarda boş). */
 const before = JSON.parse(readFileSync(join(import.meta.dirname, "komutlar.json"), "utf8"));
@@ -44,14 +44,28 @@ try {
     }
   };
   const bar = page.locator(".ribbontabs");
-  for (const part of ["header", ".viewhead", "footer"]) await put(page.locator(part), part);
+  for (const part of ["header", ".files", "footer"]) await put(page.locator(part), part);
   await menus(bar, "Dosya");
-  for (const tab of await bar.getByRole("tab").all()) {
-    const name = await tab.innerText();
-    await tab.click();
-    await put(page.locator(".groups"), name);
-    await menus(page.locator(".groups"), name);
+  const tabs = async (space) => {
+    for (const tab of await bar.getByRole("tab").all()) {
+      const name = `${space} › ${await tab.innerText()}`;
+      await tab.click();
+      await put(page.locator(".groups"), name);
+      await menus(page.locator(".groups"), name);
+    }
+  };
+  await spaceOf(page, "Çizim"); await tabs("Çizim");
+  await spaceOf(page, "Harita ve inşaat"); await tabs("Harita");
+  // bağlam sekmeleri: yüzey ve yol
+  await bar.locator('[data-tab="home"]').click();
+  await page.locator('.ribbon .items [data-command="terrain"]').click();
+  for (const kind of ["surface", "road"]) {
+    if (kind === "road") await page.getByRole("complementary", { name: "Arazi" }).getByRole("tab", { name: "Yol", exact: true }).click();
+    await bar.locator(`[data-tab="${kind}"]`).click();
+    const name = `Harita › ${await bar.locator(`[data-tab="${kind}"]`).innerText()}`;
+    await put(page.locator(".groups"), name); await menus(page.locator(".groups"), name);
   }
+  await page.getByRole("button", { name: "Arazi panelini kapat" }).click();
   if (process.env.YERLER) for (const [id, title] of before) console.log(`${id}\t${title}\t${[...(places.get(id) ?? [])].join(" · ")}`);
   assert.deepEqual(before.filter(([id, , menu]) => menu && !places.has(id)).map(([id]) => id), [], "eskiden menüde duran, şimdi yeri olmayan komut");
   assert.deepEqual([...missing], [], "simgesiz komut");

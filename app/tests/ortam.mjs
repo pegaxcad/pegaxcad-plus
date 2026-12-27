@@ -15,19 +15,41 @@ export const shown = (v, digits) => {
   const [whole, rest] = v.toFixed(digits).split(".");
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + (rest ? `.${rest}` : "");
 };
-/** Gezginin altındaki katman listesini açar (açıksa bırakır). */
-export const layersOpen = async (page) => {
-  const head = page.locator(".explorer .layers .ph > .tr");
-  if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
+/** Soldaki sekmelerden katman panelini öne getirir. */
+export const layersOpen = (page) => page.locator(".dockgroup.left .docktabs").getByRole("tab", { name: "Katmanlar" }).click();
+/** Soldaki sekmelerden proje ağacını öne getirir. */
+export const treeOpen = (page) => page.locator(".dockgroup.left .docktabs").getByRole("tab", { name: "Proje" }).click();
+/** Çalışma alanı: "Harita ve inşaat" ya da "Çizim". */
+export const spaceOf = async (page, name) => {
+  await page.locator("button.spacepicker").click();
+  await page.locator(".menu").getByRole("menuitemcheckbox", { name }).or(page.locator(".menu").getByRole("menuitem", { name })).first().click();
 };
 /** Şeritteki yeri: sekmesi ve komutu. Burada olmayan iş Dosya menüsündedir. */
 const PLACES = {
-  "Tümünü göster": ["view", "zoomAll"], Katmanlar: ["home", "layers"], "3B görünüm": ["terrain", "solid"],
-  "Nokta / GNSS içe aktar": ["map", "taskImport"], "Kübaj hesapla": ["terrain", "taskVolume"], Yol: ["road", "roadMenu"], "Altyapı ekranı": ["utility", "utilityView"], "Temel kazısı": ["terrain", "pit"], "Arazi düzenleme": ["terrain", "grading"],
-  Arazi: ["terrain", "terrain"], Pafta: ["sheet", "plot"], Ölçü: ["map", "survey"], Kadastro: ["map", "cadastre"], Altyapı: ["utility", "utility"], Kavşak: ["road", "junction"], "Kesit şablonu": ["sheet", "template"],
+  "Tümünü göster": ["view", "zoomAll"], Katmanlar: ["home", "layers"], "3B görünüm": ["view", "solid"],
+  "Nokta / GNSS içe aktar": ["insert", "taskImport"], "Kübaj hesapla": ["analyze", "taskVolume"], Yol: ["home", "roadMenu"], "Altyapı ekranı": ["home", "utilityView"],
+  Arazi: ["home", "terrain"], Pafta: ["output", "plot"], Ölçü: ["survey", "survey"], Kadastro: ["analyze", "cadastre"], Kavşak: ["home", "junction"], "Kesit şablonu": ["output", "template"],
 };
+/** Büyük düğmenin açılan menüsünde duranlar. */
+const UNDER = { Altyapı: ["home", "utilityView", "Altyapı"] };
 /** Şeritten ya da Dosya menüsünden bir iş. */
 export const menu = (page) => async (item) => {
+  // tek temel raporu ile taşıma ve simülasyon, kazı modülünün içindedir
+  const inDig = { "Temel kazısı": ["pit", "Tek temel raporu"], "Arazi düzenleme": ["grading", "Taşıma"] }[item];
+  if (inDig) {
+    await page.locator('.ribbontabs [data-tab="analyze"]').click();
+    await page.locator(`.ribbon .items [data-command="${inDig[0]}"]`).click();
+    await page.locator(".dig").waitFor();
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    await line.fill(inDig[1]);
+    return line.press("Enter");
+  }
+  if (item in UNDER) {
+    const [tab, id, name] = UNDER[item];
+    await page.locator(`.ribbontabs [data-tab="${tab}"]`).click();
+    await page.locator(".ribbon .items .split", { has: page.locator(`[data-command="${id}"]`) }).locator(".arrow").click();
+    return page.locator(".menu.fixed").getByText(name, { exact: true }).click();
+  }
   if (item in PLACES) {
     const [tab, id] = PLACES[item];
     await page.locator(`.ribbontabs [data-tab="${tab}"]`).click();
@@ -116,6 +138,8 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
       localStorage.setItem("cizici", engine);
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
       localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", watch: false, pxmm: 96 / 25.4, ...ayarlar });
+      // ağaç ile katmanlar solda aynı yerde, özellikler sağda sabit: tuvalin yeri test boyunca oynamasın
+      localStorage.duzen ??= JSON.stringify({ left: [["explorer", "layers"]], right: [["terrain"], ["tool"], ["side"]], bottom: [["command"]], front: ["explorer"], hidden: [], windows: [] });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri

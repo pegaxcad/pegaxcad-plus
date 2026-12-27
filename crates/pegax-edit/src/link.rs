@@ -17,6 +17,8 @@ pub enum Shows {
     Area,
     /// kaçıncı kenarın boyu
     Length(usize),
+    /// kaçıncı köşenin kotu
+    Corner(usize),
     /// noktanın adı ve kotu
     Point,
     /// çizginin bütünü (boru), ortasında
@@ -182,6 +184,12 @@ pub(crate) fn derive(like: &Entity, l: &Link, source: &Entity, name: Option<&str
             let mut e = request::text([p[0] + d[0] * h, p[1] + d[1] * h, 0.0], h, 0.0, "", [ha, 0]);
             e.s = vec![Some(fill(l.form.as_deref().unwrap_or("{ad}"), &facts(None)))];
             e
+        }
+        Shows::Corner(k) => {
+            let t = t.as_ref()?;
+            let p = t.els.get(k).map(|e| e.at(0.0)).or_else(|| t.els.last().filter(|_| k == t.els.len()).map(|e| e.at(1.0)))?;
+            let z = t.z.get(k).copied().filter(|z| !z.is_nan())?;
+            request::text([p[0] + d[0] * h, p[1] + d[1] * h, 0.0], h, 0.0, &format!("{z:.*}", l.digits), [0, 0])
         }
         Shows::Line => {
             // ortadaki parçanın üstünde, okunur yönde

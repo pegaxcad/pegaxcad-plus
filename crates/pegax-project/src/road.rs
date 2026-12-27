@@ -78,6 +78,10 @@ pub enum Job {
     AsBuilt {
         from: AsBuilt,
     },
+    /// verilen yolun kazı ve dolgusu; çalışılan yol değişmez
+    Measure {
+        road: Box<Road>,
+    },
     /// çalışılmayan yolların planı
     Others,
     /// km'lere göre uygulanan şev kuralları
@@ -103,6 +107,7 @@ impl Work {
             Job::Types { road, layer, step, tolerance } => return self.route_types(&road, &layer, step, tolerance),
             Job::Expropriate { road, margin, parcels, draw } => return self.expropriate(road, margin, &parcels, draw.as_deref()),
             Job::AsBuilt { from } => return self.as_built(&from),
+            Job::Measure { road } => return self.route_measure(&road),
             Job::Others => return crate::task::value(t.other_roads()),
             Job::Slopes { road } => return crate::task::value(t.slope_strip(road).ok_or_else(none)?),
             job => job,

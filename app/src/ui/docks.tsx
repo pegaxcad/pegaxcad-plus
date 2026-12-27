@@ -3,8 +3,8 @@ import { createPortal } from "react-dom";
 import { t } from "../i18n";
 
 /** Taşınabilen paneller. `side`: özellikler, `tool`: açık modülün paneli. */
-export type PanelId = "explorer" | "terrain" | "tool" | "side" | "command";
-export const PANEL_IDS: readonly PanelId[] = ["explorer", "terrain", "tool", "side", "command"];
+export type PanelId = "explorer" | "terrain" | "tool" | "side" | "layers" | "command";
+export const PANEL_IDS: readonly PanelId[] = ["explorer", "terrain", "tool", "side", "layers", "command"];
 export type Side = "left" | "right" | "bottom";
 const SIDES: readonly Side[] = ["left", "right", "bottom"];
 
@@ -19,7 +19,7 @@ export interface Layout {
   /** ayrı pencerede duranlar; kenardaki yerleri korunur */
   windows: PanelId[];
 }
-export const DEFAULT_LAYOUT: Layout = { left: [["explorer"]], right: [["terrain"], ["tool"], ["side"]], bottom: [["command"]], front: [], hidden: [], windows: [] };
+export const DEFAULT_LAYOUT: Layout = { left: [["explorer"]], right: [["terrain"], ["tool"], ["side"], ["layers"]], bottom: [["command"]], front: [], hidden: ["side", "layers"], windows: [] };
 
 /** Kayıttan gelen düzen: bilinmeyen ve yinelenen panel atılır, eksik olan yerine konur. */
 export function normal(l: Partial<Layout> | null | undefined): Layout {
@@ -32,6 +32,9 @@ export function normal(l: Partial<Layout> | null | undefined): Layout {
   const out: Layout = { left: groups("left"), right: groups("right"), bottom: groups("bottom"), front: [], hidden: [], windows: [] };
   for (const side of SIDES) for (const [p] of DEFAULT_LAYOUT[side]) if (!seen.has(p)) out[side].push([p]);
   for (const k of ["front", "hidden", "windows"] as const) out[k] = (Array.isArray(l?.[k]) ? l[k] : []).filter(known);
+  if (!l) out.hidden = [...DEFAULT_LAYOUT.hidden];
+  // önceki sürümün düzeninde katman paneli yoktur: kenarda durur
+  else if (![l.left, l.right, l.bottom].some((g) => Array.isArray(g) && g.some((k) => Array.isArray(k) && k.includes("layers")))) out.hidden.push("layers");
   return out;
 }
 
@@ -65,15 +68,21 @@ export function hostOf(id: PanelId): HTMLDivElement {
 /** Panelin içeriği; nerede durduğu `Dock`'un işidir. */
 export const Panel = ({ id, children }: { id: PanelId; children: ReactNode }) => createPortal(children, hostOf(id));
 
-export const panelTitle = (id: PanelId) => t(({ explorer: "explorer", terrain: "terrain", tool: "panelTool", side: "properties", command: "command" } as const)[id]);
+export const panelTitle = (id: PanelId) => t(({ explorer: "explorer", terrain: "terrain", tool: "panelTool", side: "properties", layers: "layers", command: "command" } as const)[id]);
 
-function Slot({ id, hidden }: { id: PanelId; hidden: boolean }) {
+export function Slot({ id, hidden }: { id: PanelId; hidden: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
     // yeniden eklemek kaydırma yerini ve odağı bozar
     if (hostOf(id).parentNode !== ref.current) ref.current!.append(hostOf(id));
   });
   return <div ref={ref} className="slot" hidden={hidden} />;
+}
+
+/** Kenarda kapalı duran panellerin dik düğmeleri. */
+export function Rail({ side, items }: { side: "left" | "right"; items: { id: PanelId; on: boolean; run(): void }[] }) {
+  if (!items.length) return null;
+  return <div className={`rail ${side}`} role="toolbar" aria-label={t("panels")}>{items.map((i) => <button key={i.id} data-rail={i.id} aria-pressed={i.on} title={t(i.on ? "panelHide" : "panelShow", panelTitle(i.id))} onClick={i.run}>{panelTitle(i.id)}</button>)}</div>;
 }
 
 interface DockProps { side: Side; layout: Layout; /** şimdi gösterecek bir şeyi olanlar */ present: ReadonlySet<PanelId>; onLayout(l: Layout): void }

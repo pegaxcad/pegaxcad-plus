@@ -20,6 +20,8 @@ export interface Command {
   disabled?: boolean;
   /** tam ekran hesap ekranlarında da kısayoluyla çalışır */
   anywhere?: boolean;
+  /** aynı adlı işlerin sırası: 0 açık modülün işi, 1 genel iş, 2 başka modülün işi */
+  far?: number;
   /** boş Enter'la yinelenmez: geri alma, seçme, görünüm */
   silent?: boolean;
   /** şeritteki çizimi */
@@ -84,7 +86,7 @@ export function suggest(all: readonly Command[], text: string, uses: Readonly<Re
   const found = all.map((c) => ({ c, rank: rank(c, q) })).filter((f) => f.rank < Infinity && !f.c.disabled);
   // tam adla bulunan, menü sırasına göre ilki (`named` ile aynı) başta kalır
   const first = named(all, text);
-  found.sort((a, b) => Number(b.c === first) - Number(a.c === first) || a.rank - b.rank || (uses[b.c.id] ?? 0) - (uses[a.c.id] ?? 0));
+  found.sort((a, b) => Number(b.c === first) - Number(a.c === first) || a.rank - b.rank || (a.c.far ?? 1) - (b.c.far ?? 1) || (uses[b.c.id] ?? 0) - (uses[a.c.id] ?? 0));
   return { list: found.slice(0, most).map((f) => f.c), sure: !!found.length && found[0].rank <= 2 };
 }
 
@@ -92,5 +94,6 @@ export function suggest(all: readonly Command[], text: string, uses: Readonly<Re
 export function named(all: readonly Command[], text: string): Command | null {
   const q = bare(text.trim());
   if (!q) return null;
-  return all.find((c) => aliases(c).includes(q)) ?? all.find((c) => bare(c.title) === q) ?? all.find((c) => bare(c.other) === q) ?? all.find((c) => words(c).includes(q)) ?? null;
+  const near = all.toSorted((a, b) => (a.far ?? 1) - (b.far ?? 1));
+  return near.find((c) => aliases(c).includes(q)) ?? near.find((c) => bare(c.title) === q) ?? near.find((c) => bare(c.other) === q) ?? near.find((c) => words(c).includes(q)) ?? null;
 }

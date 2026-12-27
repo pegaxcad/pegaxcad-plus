@@ -74,12 +74,14 @@ interface Props {
   onRefs(): void;
   /** imleç koordinatı */
   place: ReactNode;
+  /** model ve pafta sekmeleri */
+  sheets: ReactNode;
   /** koordinat sistemi */
   children: ReactNode;
 }
 
-/** Durum çubuğu, soldan sağa: kipler, seçim ve çit kipi, geçerli katman, ölçek; sağda seçim sayısı, imleç, sistem, birimler. */
-export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, weights, picked, layer, onLayer, odd, onOdd, onSetting, batch, onStop, changedRefs, onRefs, place, children }: Props) {
+/** Alt satır, soldan sağa: model ve paftalar, seçim sayısı, imleç, yalnız simgeli kipler, seçim ve çit kipi, geçerli katman, ölçek, sistem, birimler. */
+export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, scaleBox, onScale, command, weights, picked, layer, onLayer, odd, onOdd, onSetting, batch, onStop, changedRefs, onRefs, place, sheets, children }: Props) {
   const s = useSettings();
   const mode = (k: "snap" | "ortho" | "polar" | "grid" | "track" | "tip") => {
     const c = command(k);
@@ -88,9 +90,14 @@ export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, sc
   const unit = (k: SettingName, text: string) => <button title={t(`set_${k}` as MessageKey)} onClick={() => onSetting(k)}>{text}</button>;
   return (
     <footer data-renderer={renderer}>
-      {(["snap", "ortho", "polar", "grid", "tip"] as const).map(mode)}
+      {sheets}
+      {picked > 0 && <span className="picked">{t("statusPicked", formatCount(picked))}</span>}
+      {place}
+      <span className="modes">
+      {(["grid", "ortho", "polar", "snap", "tip"] as const).map(mode)}
       <button className="sg" data-command={weights.id} aria-pressed={weights.on} disabled={weights.disabled} title={t("statusWeightsTitle")} onClick={weights.run}><Icon name={weights.icon!} />{t("statusWeights")}</button>
       {mode("track")}
+      </span>
       <span className="extras">
         <Snaps off={!modes.snap} />
         <Choice label={t("pickMode")} value={modes.pick} list={PICKS.map((k) => [k, t(`pick_${k}`)] as const)} onChange={(pick) => onModes({ pick })} />
@@ -113,8 +120,6 @@ export function StatusBar({ angles, fence, onFence, renderer, modes, onModes, sc
           }} />
         </form>
       </span>
-      {picked > 0 && <span className="picked">{t("statusPicked", formatCount(picked))}</span>}
-      {place}
       {children}
       <span className="units">{unit("units_length", unitName("length"))}·<button title={`${t("set_angle")}: ${t(angles.unit === "grad" ? "angleGrad" : "angleDegree")} · ${t(angles.geodetic ? "angleGeodetic" : "angleMath")}`} onClick={() => onSetting("angle")}>{angles.unit === "grad" ? t("angleGrad").toLowerCase() : "°"} {angles.geodetic ? "K↻" : "D↺"}</button>·{unit("digits", (10 ** -s.digits).toFixed(s.digits))}</span>
     </footer>

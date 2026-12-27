@@ -28,7 +28,7 @@ export const projectRestore = (project: Project) => invoke<Restored>("project_re
 /** `pegax_project::State` */
 export type WorkState = { crs: number; visible: boolean[]; terrainOpen: boolean; terrain: TerrainSettings | null; modules: Modules };
 /** `pegax_project::Modules`: dokunulmamış modülün ayarı yok */
-export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; /** 3B görünümde yükseltilen yapılar */ buildings?: Buildings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[]; /** kurulduğu paket */ package?: PackageStamp; /** gösterim birimleri */ units?: Units; /** işlem günlüğü */ journal?: Act[] };
+export type Modules = { plot?: PlotSettings; survey?: SurveySettings; cadastre?: CadastreSettings; utility?: UtilitySettings; junction?: JunctionSettings; /** 3B görünümde yükseltilen yapılar */ buildings?: Buildings; volume?: VolumeSettings; pit?: PitSettings; grading?: GradingSettings; /** kazı modülü */ dig?: DigSettings; views?: SavedView[]; queries?: SavedQuery[]; fences?: SavedFence[]; /** çizimde duran çit */ fence?: SavedFence; angles?: Angles; layerStates?: LayerSetup[]; layerFilters?: LayerFilter[]; layerGroups?: LayerGroup[]; /** çizimin uyacağı katman standardı */ standard?: Standard; /** ek veri alanları */ dataFields?: string[]; /** nokta kodunun sembolü; boş blok: sembolsüz */ codeRules?: { code: string; block: string }[]; /** seçilen datum parametreleri (EPSG işlem kodu) */ shifts?: number[]; references?: Attached[]; /** paftalar */ sheets?: Sheet[]; /** adla saklanan sayfa ayarları */ setups?: SheetSetup[]; /** kurulduğu paket */ package?: PackageStamp; /** gösterim birimleri */ units?: Units; /** işlem günlüğü */ journal?: Act[] };
 /** `pegax_project::Act`: günlüğün satırı */
 export interface Act { at: number; who: string; cmd: string; count?: number; name?: string }
 export interface PackageStamp { name: string; version: number }
@@ -112,6 +112,20 @@ export const openDrawing = async (path: string | null, tab: number): Promise<Dra
  * Biçimi uzantı belirler (`pegax_io::Format`). Öneri: NCZ çiziminde `<ad>-plus.ncz`, ötekilerde `<ad>-2000.dwg`; asıl
  * dosyanın üstüne yanlışlıkla yazılmasın. `suffix`: yol ya da yüzey; LandXML de olur.
  */
+/** `pegax_project::part`: yol, yüzey ve kazının kendi dosyası */
+export type PartKind = "road" | "surface" | "dig";
+export interface PartFile { kind: PartKind; name: string; epsg: number; differs: boolean; value: Record<string, unknown>; /** yüzeyin üçgenlerinin konduğu katman */ layer: number | null }
+const PARTS: Record<PartKind, string> = { road: "pegaxyol", surface: "pegaxyuzey", dig: "pegaxkazi" };
+export const isPart = (path: string) => Object.values(PARTS).some((e) => path.toLowerCase().endsWith(`.${e}`));
+export const pickPartPath = (kind: PartKind, name: string) =>
+  save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${PARTS[kind]}`, filters: [{ name: t(`part_${kind}`), extensions: [PARTS[kind]] }] });
+export const pickPart = () => open({ title: t("c_partAdd"), multiple: false, filters: [{ name: t("partFiles"), extensions: Object.values(PARTS) }] });
+export const partSave = (path: string, kind: PartKind, name: string, epsg: number, value: unknown, surface: number | null = null) => invoke<null>("task", { task: { module: "part", job: { do: "save", path, kind, name, epsg, value, surface } } });
+export const partRead = (path: string, epsg: number, convert: boolean, shifts: readonly number[]) => invoke<PartFile>("task", { task: { module: "part", job: { do: "read", path, epsg, convert, shifts } } });
+/** Çift tıklanıp bu pencereye bırakılan parça dosyaları. */
+export const partsWaiting = () => invoke<string[]>("parts_waiting");
+export const confirmConvert = (name: string, from: string, to: string) => confirm(t("partDiffers", name, from, to), { title: t("c_partAdd"), kind: "warning", okLabel: t("partConvert"), cancelLabel: t("unsavedKeep") });
+
 export const pickSavePath = (path: string, suffix?: string) => {
   const dwg = { name: t("dwg2000"), extensions: ["dwg"] };
   const ncz = { name: t("ncz"), extensions: ["ncz"] };
@@ -129,10 +143,22 @@ export type Place = { lat: number; lon: number; inside: boolean; undulation: num
 export const locate = (epsg: number, east: number, north: number) => invoke<Place | null>("locate", { epsg, east, north });
 
 /** `pegax_terrain::Source` */
-export type Source = { kind: "none" } | { kind: "triangles" | "points"; layer: number | null };
+export type Source = { kind: "named"; id: number } | { kind: "none" } | { kind: "triangles" | "points"; layer: number | null };
 export type Choice = { source: Source; layer: string; count: number; lines: number };
 /** Yüzeyin planda boyanışı. */
-export type Shade = "none" | "slope" | "aspect";
+export type Shade = "none" | "slope" | "aspect" | "level";
+export type P3 = [number, number, number];
+/** `pegax_terrain::Input`: adlı yüzeyin verisi */
+export type Input = { kind: "points" | "contours" | "triangles"; layer: number | null } | { kind: "group"; name: string } | { kind: "surface"; id: number };
+/** `pegax_terrain::Style`; renk ve kalınlık sırası ara, ana, yarım eğri */
+export interface SurfaceStyle {
+  interval: number | null; major: number; half: boolean; halfGap: number; smooth: number; labels: boolean; labelGap: number; labelHeight: number;
+  colors: [number | null, number | null, number | null]; weights: [number, number, number]; triangles: boolean; shade: Shade; vertexLevels: boolean;
+}
+export const PLAIN_STYLE: SurfaceStyle = { interval: null, major: 5, half: false, halfGap: 20, smooth: 0, labels: true, labelGap: 0, labelHeight: 0, colors: [null, null, null], weights: [0, 0, 0], triangles: false, shade: "none", vertexLevels: false };
+/** `pegax_terrain::Named` */
+export interface NamedSurface { id: number; name: string; inputs: Input[]; breaklines: boolean; breaks?: P3[][]; maxEdge: number; fit: boolean; outer?: P2[]; holes?: P2[][]; hide?: P2[][]; style?: SurfaceStyle }
+export interface NamedRoad { id: number; name: string; road: RoadSettings }
 /** `pegax_terrain::Settings` */
 export interface TerrainSettings {
   ground: Source;
@@ -145,11 +171,18 @@ export interface TerrainSettings {
   boundary: P2[];
   showTriangles: boolean;
   shade: Shade;
+  /** adsız zeminin eğrileri; adlı yüzeyinki kendisindedir */
+  style?: SurfaceStyle;
+  surfaces?: NamedSurface[];
   quality: boolean;
   edits: Edit[];
   /** boş hat: kesit yok; station null: en kesit yok */
   section: { path: [number, number][]; station: number | null; half: number };
   road: RoadSettings | null;
+  /** çalışılan yolun kimliği ve adı; öteki yollar */
+  roadId?: number;
+  roadName?: string;
+  roads?: NamedRoad[];
 }
 
 /** Yolun sayı ayarları; null: el kitabının önerisi (`RoadReport.used`). */
@@ -179,7 +212,7 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   start: number;
   /** istasyon eşitlikleri; `at` kesintisiz istasyon */
   equations: Equation[];
-  pvis: { s: number; z: number; l: number | null }[];
+  pvis: { s: number; z: number; l: number | null; /** kurp boyu yerine K; sonraki kolun kilitli eğimi, % */ k?: number; grade?: number }[];
   /** üstyapı tabakaları, üstten alta */
   layers: RoadLayer[];
   /** ek şerit ve cepler; genişlik [sol, sağ], istasyonlar `start`'a göre */
@@ -189,7 +222,22 @@ export type RoadSettings = Record<RoadNumber | "station", number | null> & {
   superelevation: boolean;
   widening: boolean;
   curveCorrection: boolean;
-};
+} & Partial<RoadMore>;
+/** `pegax_calc::road::Part`: banketten sonra eklenen parça */
+export interface RoadPart { kind: string; width: number; slope: number; height: number; depth: number }
+/** `pegax_calc::road::TypeRange` */
+export interface RoadType { name: string; s0: number; s1: number; transition: number; median: number | null; lanes: number | null; shoulder: number | null; parts: [RoadPart[], RoadPart[]] | null }
+/** `pegax_calc::slope::SlopeRule` */
+export interface SlopeRule { name: string; cut: boolean; layer: number | null; height: [number | null, number | null]; km: [number | null, number | null]; side: number | null; slope: number; step: number; benchHeight: number; benchWidth: number; benchSlope: number }
+export interface Stratum { name: string; depth: number; /** adlı yüzeyin kimliği */ surface: number | null }
+/** Şevin sınırı; `side` 0 sol, 1 sağ */
+export interface SlopeLimit { s0: number; s1: number; side: number; distance: number }
+/** Yolun arayüzde yazılı hale çevrilmeyen ayarları (`pegax_calc::road::Road`) */
+export interface RoadMore {
+  strata: Stratum[]; slopeRules: SlopeRule[]; limits: SlopeLimit[]; wallStep: number | null; wallMost: number | null;
+  parts: [RoadPart[], RoadPart[]]; types: RoadType[]; fixed: [s: number, z: number][];
+  links: { road: number; end: boolean; grade: number }[]; depots: { name: string; s: number; volume: number }[];
+}
 /** `pegax_terrain::road::RoadReport`; istasyonlar kesintisizdir (`Stations` yazar) */
 export interface RoadReport {
   used: Record<RoadNumber | "maxGrade", number>;
@@ -221,9 +269,9 @@ export interface RoadReport {
   tapers: number[];
 }
 /** `pegax_terrain::Tool` */
-export type EditTool = "flip" | "removeVertex" | "setZ" | "removeTriangle";
+export type EditTool = "flip" | "removeVertex" | "setZ" | "removeTriangle" | "addPoint" | "movePoint" | "addTriangle" | "raise" | "trim";
 /** `pegax_terrain::SourceEdit` */
-export interface Edit { source: Source; tool: EditTool; x: number; y: number; z: number | null }
+export interface Edit { source: Source; tool: EditTool; x: number; y: number; z: number | null; to?: P2[]; /** otomatik düzeltmeden */ auto?: boolean }
 /** `pegax_terrain::Pick`: aracın bulduğu köşe, kenar ya da üçgen */
 export interface Pick { x: number; y: number; z: number; shape: [number, number][] }
 /** `pegax_terrain::Report` */
@@ -239,8 +287,21 @@ export interface TerrainReport {
   sectionsChanged: boolean;
   crossArea: { cut: number; fill: number } | null;
   road: RoadReport | null;
+  /** bütün yollar, kimlik sırasıyla */
+  roads: RoadLine[];
   roadChanged: boolean;
+  surfaces: { id: number; info: { triangles: number; vertices: number; area: number } | null; cycle: boolean; skipped: number[] }[];
+  /** kot boyamasının bantları */
+  bands: { from: number; to: number; color: number; area: number }[];
 }
+/** `pegax_terrain::RoadLine` */
+export interface RoadLine { id: number; name: string; length: number; cut: number; fill: number; balance: number; errors: number; warnings: number; problems: { kind: string; at?: number }[]; cycle: boolean; grade: number; radius: number | null }
+/** `pegax_terrain::Problem` */
+export interface SurfaceProblem { kind: "long" | "thin" | "spike" | "steep" | "flat" | "doubt"; x: number; y: number; z: number; expected?: number; times?: number; place?: "inside" | "edge" | "breakline" }
+export interface Repair { long: number; trim: boolean; spikes: boolean; flat: boolean; ridge: boolean; thin: boolean; angle: number }
+export type SurfaceCount = Record<"triangles" | "vertices" | "area" | "long" | "thin" | "spikes" | "steep" | "flat", number>;
+export interface Proposal { edits: Omit<Edit, "source">[]; before: SurfaceCount; after: SurfaceCount; cut: number; fill: number; long: number }
+export interface Compared { count: number; outside: number; mean: number; rms: number; max: number; rows: [id: number, name: string, x: number, y: number, z: number, diff: number][] }
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 /** null: hesap yarıda bırakıldı (`terrainInterrupt` ya da çizim değişti). */
 export const terrainUpdate = (settings: TerrainSettings) => invoke<TerrainReport | null>("terrain_update", { settings });
@@ -360,6 +421,36 @@ export async function terrainCross(s: number): Promise<{ cross: Section; strippe
 
 /** `pegax_project::Task` */
 const task = <T>(module: string, rest: object) => invoke<T>("task", { task: { module, ...rest } });
+/** `pegax_project::surface::Job`; `id` null: zemin */
+export const surfaceJob = <T>(job: { do: "problems" | "propose" | "compare" | "water" | "rings" | "lines" | "grade" | "contours" | "legend" | "simplify" } & Record<string, unknown>) => task<T>("surface", { job });
+/** `pegax_project::points::Job` */
+export const pointJob = <T>(job: { do: "list" | "preview" | "apply" | "set" | "make" | "find" | "original" } & Record<string, unknown>) => task<T>("points", { job });
+/** `pegax_project::tags::Job` */
+export const tagJob = <T>(job: { do: "seen" | "write" } & Record<string, unknown>) => task<T>("tags", { job });
+/** `pegax_project::road::Job` */
+export const roadJob = <T>(job: { do: string } & Record<string, unknown>) => task<T>("road", { job });
+/** `pegax_calc::dig` */
+export type DigKind = "foundation" | "platform" | "trench";
+export interface DigEdge { edge: number; slope: number | null; benchHeight: number | null; benchWidth: number | null; shored: boolean; vertical: boolean }
+export interface DigArea {
+  name: string; kind: DigKind; ring: P2[]; level: number | null; fall: number; drain: number; lean: number; gap: number; path: [number, number, number | null][]; width: number; slope: number; fillSlope: number; benchHeight: number; benchWidth: number;
+  rules: SlopeRule[]; edges: DigEdge[]; steps: { ring: P2[]; level: number | null }[]; ramps: { edge: number; at: number; width: number; grade: number; turn: number }[];
+}
+export interface RoadBench { road: number | null; from: number | null; to: number | null; width: number | null; depth: number | null; cut: number; fill: number }
+export interface DigStage { name: string; backfill: boolean; areas: DigArea[]; roads: RoadBench[] }
+export interface DigSettings { stages: DigStage[]; parcel: Area; soils: Soil[]; strata: Stratum[]; surface: number | null; section: [P2, P2] | null; interval: number; layer: string; prefix: string; measured: number | null; applied: number | null }
+export interface DigPart {
+  cut: number; fill: number; baseArea: number; topArea: number; depth: P2; base: P2[]; mouth: P2[][]; hatch: [P2, P2][]; hatchFill: [P2, P2][]; shored: [edge: number, length: number, area: number][]; steep: [edge: number, depth: number][];
+  over: { edge: number; distance: number; ends: [P2, P2]; from: number | null }[]; clipped: boolean;
+}
+export interface DigResult {
+  stages: { cut: number; fill: number; common: number; soils: number[]; structure: number; parts: DigPart[] }[]; view: [number, number, number, number]; cell: number;
+  section: { ends: [P2, P2]; rows: (number | null)[][] };
+}
+export interface DigFound { prefix: string; prefixes: [string, number][]; repeated: number; areas: { id: number; name: string; area: number; ring: P2[]; level: number | null; levels: number[] }[] }
+export interface Interim { cutDone: number; cutLeft: number; cutOver: number; fillDone: number; fillLeft: number; fillOver: number; area: number; unknown: number }
+/** `pegax_project::dig::Job` */
+export const digJob = <T>(job: { do: string } & Record<string, unknown>) => task<T>("dig", { job });
 /** `pegax_project::package::Package`: proje şablonu ve standart paketi; içeriğini Rust yorumlar. */
 export interface Package { name: string; version: number; description: string; crs?: number; units?: Units; section?: Template; blocks?: { name: string }[]; standard?: { layers: unknown[] }; queries?: unknown[]; sheets?: unknown[] }
 export interface PackageRow { group: "ready" | TemplateGroup; package: Package }
@@ -700,7 +791,6 @@ export const siteSections = (settings: PitSettings, sheet: PlotSettings, words: 
   site<{ pages: number; sections: number; large: number }>({ do: "sections", settings, sheet, words, path });
 /** `pegax_plot::report::Report` */
 /** `pegax_project::road::Job` */
-const roadJob = <T>(job: object) => task<T>("road", { job });
 export const roadContours = () => roadJob<{ view: [number, number, number, number]; contours: { interval: number; lines: { z: number; points: P2[] }[] } }>({ do: "contours" });
 export const roadBalance = (pvi: number | null) => roadJob<{ by: number; pvis: { s: number; z: number; l: number | null }[] }>({ do: "balance", pvi });
 export const roadStakes = (step: number) => roadJob<{ s: number; name: string; p: P2; z: number; azimuth: number; edges: [number, number, number][] }[]>({ do: "stakes", step });
@@ -729,7 +819,7 @@ export function savedMessage(name: string, { written, dropped, outlined }: Saved
   return { kind: "done", title: t("saved", name), text: text.join(" ") };
 }
 
-const CODES = ["exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file", "ref_none", "ref_picture", "ref_system", "ref_pairs", "plot_busy", "plot_pixels", "plot_small", "package_file", "package_exists", "compare_drawing", "check_unreadable"];
+const CODES = ["point_clash", "point_original", "point_many", "water_none", "closed_line", "line_level", "nothing_drawn", "road_apart", "road_shape", "road_no_zero", "road_no_fit", "road_no_radius", "road_problem", "road_no_edge", "road_no_level", "road_split_end", "road_split_spiral", "road_join_apart", "road_join_bent", "road_join_level", "road_none", "dig_invalid", "dig_shape", "dig_stratum", "dig_no_line", "dig_no_pad", "dig_measured", "dig_mesh", "exchange", "exchange_crs", "exchange_empty", "measure_open", "measure_name", "in_place", "io", "binary_dxf", "not_drawing", "dwg_version", "dwg_corrupt", "save_io", "too_large", "ncz_truncated", "not_landxml", "landxml_truncated", "landxml_corrupt", "too_many_layers", "project_corrupt", "project_newer", "plot_empty", "plot_many", "plot_height", "plot_road", "invalid", "show", "survey_known", "survey_singular", "survey_diverged", "survey_large", "survey_route", "survey_start", "survey_angle", "survey_distance", "survey_pairs", "survey_points", "survey_crs", "cad_layer", "cad_empty", "cad_nothing", "cad_too_much", "cad_unseen", "cad_holes", "cad_apart", "cad_road", "cad_outside", "cad_large", "cad_over", "util_sizes", "util_rain", "util_many", "util_ground", "util_no_tank", "util_unsupplied", "util_diverged", "jun_lines", "jun_none", "jun_many", "jun_empty", "site_no_ground", "site_ground", "site_shape", "site_open", "site_reference", "site_pad", "site_many", "standard_exists", "standard_file", "library_exists", "library_file", "ref_none", "ref_picture", "ref_system", "ref_pairs", "plot_busy", "plot_pixels", "plot_small", "package_file", "package_exists", "compare_drawing", "check_unreadable"];
 
 /** Rust hatası {code, detail} olarak gelir. */
 export function errorText(e: unknown): string {

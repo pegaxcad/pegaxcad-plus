@@ -53,13 +53,13 @@ try {
   await page.getByRole("heading", { name: "Açık çizim yok" }).waitFor();
   await shot("bos");
   await page.keyboard.press("Control+o");
-  await layersOpen(page);
   await page.locator(".explorer").getByText("Koordinat sistemi", { exact: true }).click();
+  await layersOpen(page);
   await page.locator("aside li").first().waitFor();
   await drawn({ webgpu: "WebGPU", webgl2: "WebGL2" }[engine]);
   // WebGPU ilk karelerden sonra kopabilir: geçiş olacaksa bitmesi beklenir (olmazsa WebGPU ile sürer)
   if (engine === "otomatik") await drawn("WebGL2", { timeout: 5000 }).catch(() => {});
-  assert.equal(await page.locator("header .file").innerText(), `${basename(file)} (içe aktarıldı)`);
+  assert.equal(await page.locator(".files .file").innerText(), `${basename(file)} (içe aktarıldı)`);
   // okurken çıkan notlar
   if (file === "sentetik.xml") {
     const text = await page.getByRole("status").getByText(/Okunmayan bölümler/).innerText();
@@ -593,7 +593,7 @@ try {
       await page.getByRole("status").getByText(/^Çizim artık proje dosyasının içindedir/).waitFor();
       await page.getByRole("button", { name: "Kapat", exact: true }).click();
       assert.equal(await page.evaluate(() => window.onerilen), `C:\\Projeler\\${file.replace(/\.[^.]*$/, "")}.pegax`);
-      assert.equal(await page.locator("header .file").innerText(), "iş.pegax");
+      assert.equal(await page.locator(".files .file").innerText(), "iş.pegax");
       assert.equal(await mark.count(), 0);
       await shot("proje");
       // farklı adla: eski dosya kalır, sonraki kayıt yenisine gider
@@ -603,7 +603,7 @@ try {
       await page.getByRole("status").getByText(/^Çizim artık proje dosyasının içindedir/).waitFor();
       await page.getByRole("button", { name: "Kapat", exact: true }).click();
       assert.equal(await page.evaluate(() => window.onerilen), "C:\\x\\iş.pegax");
-      assert.equal(await page.locator("header .file").innerText(), "iş 2.pegax");
+      assert.equal(await page.locator(".files .file").innerText(), "iş 2.pegax");
       assert.equal(readFileSync(projectFile("iş.pegax"), "utf8"), first);
       // yalnız işlem günlüğüne bu kayıt eklenir
       const [older, newer] = [await readProject("iş.pegax"), await readProject("iş 2.pegax")];
@@ -770,11 +770,11 @@ try {
   {
     const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
     const open = () => choose("Aç…");
-    const header = page.locator("header .file");
+    const header = page.locator(".files .file");
     const first = page.locator("aside li input").first();
     await answer({ cevap: "Kaydetmeden devam et", sonraki: `C:\\Projeler\\${file}`, kayitYolu: "C:\\x\\genel.pegax" });
     await open();
-    await page.waitForFunction((n) => document.querySelector("header .file")?.innerText === n, `${basename(file)} (içe aktarıldı)`);
+    await page.waitForFunction((n) => document.querySelector(".files .file")?.innerText === n, `${basename(file)} (içe aktarıldı)`);
     const asked = await page.evaluate(() => window.soruldu ?? 0);
     const was = await first.isChecked();
     await first.click();
@@ -805,7 +805,7 @@ try {
     assert.equal(await header.innerText(), "tasinan.pegax");
     await answer({ sonraki: `C:\\Projeler\\${file}` });
     await open();
-    await page.waitForFunction((n) => document.querySelector("header .file")?.innerText === n, `${basename(file)} (içe aktarıldı)`);
+    await page.waitForFunction((n) => document.querySelector(".files .file")?.innerText === n, `${basename(file)} (içe aktarıldı)`);
   }
 
   // hata iletisi; açık çizim kaybolmaz
@@ -813,8 +813,8 @@ try {
   await choose("Aç…");
   await page.getByRole("alert").getByText(/^DWG R11\/R12 sürümü okunamıyor/).waitFor();
   // "okunuyor…" yazısı iletiden bir kare sonra kalkar
-  await page.waitForFunction(() => !document.querySelector("header .file").innerText.includes("okunuyor"));
-  assert.equal(await page.locator("header .file").innerText(), `${basename(file)} (içe aktarıldı)`);
+  await page.waitForFunction(() => !document.querySelector(".files .file").innerText.includes("okunuyor"));
+  assert.equal(await page.locator(".files .file").innerText(), `${basename(file)} (içe aktarıldı)`);
 
   // farklı kaydet: önerilen ad asıl dosyadan ayrı; sonuç, kayıp nesne ve hata iletileri
   const saveAs = async (path) => {
@@ -837,7 +837,7 @@ try {
   await status.getByText("1 234 nesne yazıldı. 7 taramanın deseni NCZ için çok sık; yalnız sınırları yazıldı.", { exact: true }).waitFor();
   await saveAs("dolu.dwg");
   await page.getByRole("alert").getByText("Dosya yazılamadı: disk dolu").waitFor();
-  assert.equal(await page.locator("header .file").innerText(), `${basename(file)} (içe aktarıldı)`);
+  assert.equal(await page.locator(".files .file").innerText(), `${basename(file)} (içe aktarıldı)`);
 
   const used = await drawn();
   // çizim ve düzenleme: boş çizimde araçlar, koordinat girişi, yakalama, seçim, geri alma, proje
@@ -869,7 +869,7 @@ try {
     };
     await answer({ cevap: "Kaydetmeden devam et" });
     await choose("Yeni");
-    await page.waitForFunction(() => document.querySelector("header .file")?.innerText === "adsız");
+    await page.waitForFunction(() => document.querySelector(".files .file")?.innerText === "adsız");
     await edit.waitFor();
     assert.equal(await ink(), 0);
     let n = 0;
@@ -1052,12 +1052,12 @@ try {
     await choose("Projeyi kaydet");
     await page.getByRole("button", { name: "Kapat", exact: true }).click();
     assert.equal(await mark.count(), 0);
-    assert.equal(await page.locator("header .file").innerText(), "yeni.pegax");
+    assert.equal(await page.locator(".files .file").innerText(), "yeni.pegax");
     const kept = await info(await all());
     // açık çizimi düzenleme: silinen ekrandan kalkar, geri gelir; projeyle saklanır
     await answer({ sonraki: `C:\\Projeler\\${file}` });
     await choose("Aç…");
-    await page.waitForFunction((n) => document.querySelector("header .file")?.innerText === n, `${basename(file)} (içe aktarıldı)`);
+    await page.waitForFunction((n) => document.querySelector(".files .file")?.innerText === n, `${basename(file)} (içe aktarıldı)`);
     await page.evaluate(() => (window.cizilenDuzen = 0));
     const whole = await ink();
     await page.keyboard.press("Control+a");
@@ -1075,7 +1075,7 @@ try {
     assert.equal(await inkOf((v) => v === whole), whole, "geri alınca aynı görüntü gelmeli");
     await answer({ sonraki: "C:\\x\\yeni.pegax" });
     await choose("Aç…");
-    await page.waitForFunction(() => document.querySelector("header .file")?.innerText === "yeni.pegax");
+    await page.waitForFunction(() => document.querySelector(".files .file")?.innerText === "yeni.pegax");
     await page.waitForTimeout(200);
     assert.deepEqual(await info(await all()), kept);
     assert.ok((await ink()) > 500, "açılan yeni çizim görünmüyor");
@@ -1088,7 +1088,7 @@ try {
     const first = page.locator("aside li input").first();
     const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
     const list = page.getByRole("region", { name: "Kurtarılabilir çalışma" });
-    const header = async (text) => page.waitForFunction((n) => document.querySelector("header .file")?.innerText.replace(/^•\s*/, "") === n, text);
+    const header = async (text) => page.waitForFunction((n) => document.querySelector(".files .file")?.innerText.replace(/^•\s*/, "") === n, text);
     // arkada kalan kaydedilmemiş sekmeler kapanınca kopyaları da gider
     await answer({ cevap: "Kaydetmeden devam et" });
     for (let k = 0; !(await page.locator(".empty").count()); k++) {

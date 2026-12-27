@@ -141,7 +141,7 @@ async function commandTests() {
           await page.keyboard.press("Escape");
         }
       };
-      await menus(page.locator(".ribbontabs")); await menus(page.locator(".explorer")); await menus(page.locator(".viewhead"));
+      await menus(page.locator(".ribbontabs")); await menus(page.locator(".explorer")); await menus(page.locator(".layers"));
       await collect("başlık", page.locator("header [data-command], header button:not([data-command]):not(.shut)"));
       const tabs = page.locator(".ribbontabs [role=tab]");
       for (let i = 0; i < (await tabs.count()); i++) { await tabs.nth(i).click(); await collect("şerit", page.locator(".ribbon button:not([aria-haspopup]):not([role=tab]):not([data-later])")); await menus(page.locator(".groups")); }
@@ -149,7 +149,7 @@ async function commandTests() {
       await click(E + 20, N);
       await collect("bağlam çubuğu", page.locator(".quick button"));
       await calm();
-      await collect("durum çubuğu", page.locator("footer button[aria-pressed]"));
+      await collect("durum çubuğu", page.locator("footer button[data-command]"));
       const both = async (where, x, y) => { const m = await menu(x, y); for (const id of m.commands) if (!known.has(id)) stray.push(`${where}: ${id}`); seen["sağ tık"] = (seen["sağ tık"] ?? 0) + m.commands.length; await page.keyboard.press("Escape"); };
       await both("boş", ...(await empty()));
       await click(E + 20, N);

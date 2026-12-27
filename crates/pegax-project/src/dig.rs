@@ -170,7 +170,8 @@ fn hatch(mouth: &[P2], base: &[P2], step: f64) -> Vec<[P2; 2]> {
             let p = [w[0][0] + (w[1][0] - w[0][0]) * s / l, w[0][1] + (w[1][1] - w[0][1]) * s / l];
             let q = nearest(base, p).0;
             let f = if long { 0.95 } else { 0.45 };
-            if dist(p, q) > step * 0.1 {
+            // zeminin platformu kestiği yerde şev yoktur
+            if dist(p, q) > step * 0.1 && !inside(base, p) {
                 out.push([p, [p[0] + (q[0] - p[0]) * f, p[1] + (q[1] - p[1]) * f]]);
             }
             (long, s) = (!long, s + step);
@@ -434,7 +435,7 @@ impl Work {
 
     /// Katmandaki kapalı çizgiler: ad, kot, birden çok kot yazılmışsa hepsi.
     fn collected(&self, layer: &str, prefix: Option<String>) -> Result<Value, TaskError> {
-        let list = self.levelled(layer, prefix);
+        let list = self.levelled(layer, prefix.clone());
         let e = self.editor();
         let mut land = Land { editor: &e, arcs: Arcs::default() };
         let texts: Vec<(P2, String)> = e.on_layers(&[]).into_iter().filter_map(|i| land.text(i)).map(|t| (t.1, t.2)).collect();
@@ -442,7 +443,11 @@ impl Work {
         for (n, (id, levels)) in list.shapes.iter().enumerate() {
             let Some(ring) = land.outline(*id).and_then(|r| pegax_calc::raster::ring(&r)) else { continue };
             // adı: içindeki, kot olmayan ilk yazı; köşesi de tabana en yakın olan
-            let name = texts.iter().filter(|t| inside(&ring, t.0)).find(|t| !crate::layers::is_level(&t.1)).map(|t| t.1.replace('_', " "));
+            let name = texts
+                .iter()
+                .filter(|t| inside(&ring, t.0))
+                .find(|t| !crate::layers::is_level(&t.1) && crate::layers::level_of(&t.1.replace('_', " "), prefix.as_deref()).is_none())
+                .map(|t| t.1.replace('_', " "));
             let level = (levels.len() == 1).then(|| levels[0]);
             out.push(json!({
                 "id": id, "name": name.unwrap_or_else(|| (n + 1).to_string()), "area": signed_area(&ring).abs(), "ring": ring, "level": level, "levels": levels,
@@ -469,14 +474,21 @@ fn answer(d: &Solved, s: &DigSettings) -> Value {
         .dig
         .stages
         .iter()
-        .map(|r| {
+        .enumerate()
+        .map(|(i, r)| {
             let parts: Vec<Value> = r
                 .parts
                 .iter()
                 .map(|p| {
                     let mut v = json!(p);
                     let h: Vec<_> = p.mouth.iter().flat_map(|l| if p.base.is_empty() { vec![] } else { hatch(l, &p.base, step) }).collect();
-                    v["hatch"] = json!(h);
+                    // dolgunun taraması ayrı renktedir
+                    let (up, down): (Vec<_>, Vec<_>) = h.into_iter().partition(|l| {
+                        let z = d.at([(l[0][0] + l[1][0]) / 2.0, (l[0][1] + l[1][1]) / 2.0]);
+                        z[i + 1] > z[i]
+                    });
+                    v["hatch"] = json!(down);
+                    v["hatchFill"] = json!(up);
                     v["mouth"] = json!(p.mouth.iter().map(|l| simplify(l, 0.01)).collect::<Vec<_>>());
                     v
                 })

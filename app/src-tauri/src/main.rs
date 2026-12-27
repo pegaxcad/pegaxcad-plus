@@ -113,6 +113,19 @@ fn startup_file(state: tauri::State<'_, Startup>) -> Option<PathBuf> {
     state.0.lock().unwrap_or_else(|e| e.into_inner()).take()
 }
 
+/// Bu pencereye bırakılan parça dosyaları (`pegax_project::Inbox`).
+struct Parts(Option<pegax_project::Inbox>);
+/// Pencere, parça gelince öne çıkar.
+#[tauri::command]
+fn parts_waiting(state: tauri::State<'_, Parts>, window: tauri::Window) -> Vec<PathBuf> {
+    let list = state.0.as_ref().map(pegax_project::Inbox::take).unwrap_or_default();
+    if !list.is_empty() {
+        // öne getirilemezse parça yine açılır
+        let _ = window.unminimize().and_then(|()| window.set_focus());
+    }
+    list
+}
+
 /// Çizimi okuyup sekmeye koyar (`path` yoksa boş çizim); ekran verisini ikili tampon olarak döndürür (`pegax_model::wire`).
 /// Okunamazsa geçerli sekme değişmez.
 #[tauri::command]
@@ -523,7 +536,15 @@ fn main() {
         .plugin(tauri_plugin_dialog::init())
         .manage(Startup(Mutex::new(file)))
         .setup(|app| {
-            let folder = app.path().app_local_data_dir()?.join("kurtarma");
+            let data = app.path().app_local_data_dir()?;
+            // çift tıklanan parça (yol, yüzey, kazı) açık pencereye gider; pencere yoksa burada açılır
+            let first = app.state::<Startup>().0.lock().unwrap_or_else(|e| e.into_inner()).clone();
+            let inbox = data.join("gelen");
+            if first.is_some_and(|p| pegax_project::part::is_part(&p) && pegax_project::Inbox::send(&inbox, &p)) {
+                std::process::exit(0);
+            }
+            app.manage(Parts(pegax_project::Inbox::open(inbox).ok()));
+            let folder = data.join("kurtarma");
             app.manage(Open(Arc::new(Mutex::new(Tabs::new(folder)))));
             // panellerin ayrı penceresi boş sayfadır, içini ana pencere doldurur; başka adres açılmaz
             tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
@@ -534,8 +555,15 @@ fn main() {
                 .build()?;
             Ok(())
         })
+        .on_window_event(|window, event| {
+            if let (tauri::WindowEvent::Focused(true), Some(Parts(Some(inbox)))) = (event, window.try_state::<Parts>().as_deref()) {
+                // yazılamazsa parça öteki pencerede açılır
+                let _ = inbox.focus();
+            }
+        })
         .invoke_handler(tauri::generate_handler![
             startup_file,
+            parts_waiting,
             open_drawing,
             drawing_glimpse,
             tab_select,

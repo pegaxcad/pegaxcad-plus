@@ -5,7 +5,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { layersOpen, menu, start } from "./ortam.mjs";
+import { layersOpen, menu, start, treeOpen } from "./ortam.mjs";
 
 const shots = process.env.EKRAN;
 const [X, Y] = [465000, 4204000];
@@ -112,7 +112,8 @@ const volume = async () => {
     await space.getByRole("button", { name: "Çizime dön" }).click();
     assert.equal(await space.count(), 0);
     await layersOpen(page);
-    await page.locator(".explorer li", { hasText: "KUBAJ_SIFIR" }).waitFor();
+    await page.locator(".layers li", { hasText: "KUBAJ_SIFIR" }).waitFor();
+    await treeOpen(page);
     assert.ok(await page.locator(".explorer").getByText("Kübaj", { exact: true }).isVisible());
   });
 };
