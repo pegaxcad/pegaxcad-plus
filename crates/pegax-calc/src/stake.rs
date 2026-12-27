@@ -63,7 +63,7 @@ pub fn stakes(d: &Design, step: f64) -> Vec<Stake> {
                 let edge = |i: usize| {
                     let w = d.half_width(&edges[i]);
                     let [x, y] = at.aside(if i == 0 { -w } else { w });
-                    [x, y, z + edges[i].slope * (w - d.used.median)]
+                    [x, y, z + edges[i].slope * (w - edges[i].median)]
                 };
                 let g = atan2(at.u[0], at.u[1]) * 200.0 / std::f64::consts::PI;
                 out.push(Stake {
@@ -93,7 +93,7 @@ mod tests {
         let pi = |x, y| Pi { x, y, r: Some(100.0), ls: Some(0.0), ..Default::default() };
         let r = Road {
             pis: vec![pi(0.0, 0.0), pi(200.0, 0.0), pi(200.0, 200.0)],
-            pvis: [(0.0, 10.0), (300.0, 13.0)].map(|p| Pvi { s: p.0, z: p.1, l: None }).into(),
+            pvis: [(0.0, 10.0), (300.0, 13.0)].map(|p| Pvi { s: p.0, z: p.1, l: None, ..Default::default() }).into(),
             lanes: Some(4.0),
             shoulder: Some(1.0),
             superelevation: false,

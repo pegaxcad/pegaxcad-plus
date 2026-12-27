@@ -52,6 +52,8 @@ pub enum Problem {
     SameStation { at: usize },
     /// düşey kurplar `at` ile `at + 1` arasına sığmıyor
     VerticalOverlap { at: usize, missing: f64 },
+    /// kırmızı çizgi sabitlenen kottan geçirilemiyor (sabit kotun sırası, kalan fark)
+    FixedLevel { at: usize, missing: f64 },
 }
 
 /// Kurp. İstasyonlar: `ts` klotoid başı, `sc` daire başı, `m1`–`m2` ara klotoid, `cs` daire sonu, `st` klotoid sonu. Tek

@@ -2,7 +2,8 @@
 
 use crate::alignment::Alignment;
 use crate::profile::Pvi;
-use crate::road::{Design, Road};
+use crate::road::{Design, Road, Top};
+use crate::slope::{self, Place};
 use crate::station;
 use pegax_tin::{analysis, Tin};
 use serde::Serialize;
@@ -32,6 +33,11 @@ pub struct CrossSection {
     pub benches: [Vec<Step>; 2],
     /// platformun altında yüzey eksik
     pub missing: bool,
+    /// iki yanda uygulanan şev kuralları (içten dışa) ve istinat duvarının yüksekliği
+    pub rules: [Vec<usize>; 2],
+    pub walls: [f64; 2],
+    /// kazının tabakalara göre alanı ve momenti, üstten alta; tabaka yoksa boş
+    pub classes: Vec<[f64; 2]>,
 }
 
 /// Palyenin platforma yakın ve uzak kenarı (eksenden uzaklık, kot). Şev palye bitmeden zeminle buluşuyorsa uzak kenar yoktur.
@@ -113,7 +119,7 @@ impl Area {
 }
 
 /// Zeminin `path`'i (dışarı doğru artan uzaklık) ilk kestiği yer. `above`: başta zemin üstte.
-fn meet(ground: &[[f64; 2]], path: &[[f64; 2]], above: bool) -> Option<[f64; 2]> {
+pub(crate) fn meet(ground: &[[f64; 2]], path: &[[f64; 2]], above: bool) -> Option<[f64; 2]> {
     let sign = if above { 1.0 } else { -1.0 };
     for w in path.windows(2) {
         let ([x0, y0], [x1, y1]) = (w[0], w[1]);
@@ -152,37 +158,46 @@ const REACH: f64 = 60.0;
 
 pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
     let (at, z, sides) = (d.alignment.at(s), d.profile.z(s), d.sides(s));
-    let widest = sides.iter().map(|q| d.half_width(q)).fold(0.0, f64::max);
+    let widest = [0, 1].map(|i| d.outer(s, i, &sides[i])).into_iter().fold(0.0, f64::max);
     let limit = widest + pegax_geom::math::hypot(t.max[0] - t.min[0], t.max[1] - t.min[1]);
     let mut reach = widest + REACH;
     loop {
         reach = reach.min(limit);
         let ground: Vec<[f64; 2]> =
             analysis::ground_line(t, at.aside(-reach), at.aside(reach)).into_iter().map(|p| [p[0] - reach, p[1]]).collect();
+        let line = |t: &Tin| analysis::ground_line(t, at.aside(-reach), at.aside(reach)).into_iter().map(|p| [p[0] - reach, p[1]]).collect();
+        // alttaki tabaka üsttekini aşamaz
+        let mut tops: Vec<Vec<[f64; 2]>> = vec![];
+        for top in &d.strata {
+            tops.push(match top {
+                Top::Depth(h) => ground.iter().map(|p| [p[0], p[1] - h]).collect(),
+                Top::Surface(t) => line(t),
+            });
+        }
+        let mirror_line = |l: &[[f64; 2]]| -> Vec<[f64; 2]> { l.iter().rev().map(|p| [-p[0], p[1]]).collect() };
         let mut halves = vec![];
         for (side, q) in sides.iter().enumerate() {
-            let mirrored: Vec<[f64; 2]>;
-            let g = if side == 1 {
-                &ground
+            let half = if side == 1 {
+                half(d, (s, side), q, z, &ground, &tops, reach)
             } else {
-                mirrored = ground.iter().rev().map(|p| [-p[0], p[1]]).collect();
-                &mirrored
+                let tops: Vec<_> = tops.iter().map(|t| mirror_line(t)).collect();
+                half(d, (s, side), q, z, &mirror_line(&ground), &tops, reach)
             };
-            halves.push(half(d, q, z, g, reach));
+            halves.push(half);
         }
-        let open = |h: &Half| h.1 == End::Open && h.2;
+        let open = |h: &Half| h.end == End::Open && h.far;
         if halves.iter().any(open) && reach < limit {
             reach *= 4.0;
             continue;
         }
         let (right, left) = (halves.pop().expect("iki yan"), halves.pop().expect("iki yan"));
-        let (ends, cuts) = ([left.1, right.1], [left.3, right.3]);
+        let (ends, cuts) = ([left.end, right.end], [left.cut, right.cut]);
         let mirror = |p: [f64; 2]| [-p[0], p[1]];
-        let benches = [left.4.iter().map(|b| Step { near: mirror(b.near), far: b.far.map(mirror), ..*b }).collect(), right.4];
-        let mut design: Vec<[f64; 2]> = left.0.iter().rev().map(|p| [-p[0], p[1]]).collect();
-        design.extend(&right.0);
+        let benches = [left.steps.iter().map(|b| Step { near: mirror(b.near), far: b.far.map(mirror), ..*b }).collect(), right.steps];
+        let mut design: Vec<[f64; 2]> = left.line.iter().rev().map(|p| [-p[0], p[1]]).collect();
+        design.extend(&right.line);
         design.dedup();
-        let edge = [-d.half_width(&sides[0]), d.half_width(&sides[1])];
+        let edge = [-d.outer(s, 0, &sides[0]), d.outer(s, 1, &sides[1])];
         let (area, stripped) = match d.used.topsoil {
             t if t > 0.0 => (stripped(&ground, &design, t, edge, cuts), stripped_line(&ground, &design, t, edge, cuts)),
             _ => (area(&ground, &design).0, vec![]),
@@ -192,7 +207,24 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
         let (a, b) = (design[0][0], design[design.len() - 1][0]);
         let margin = (b - a) * 0.15 + 2.0;
         let shown = clip(&ground, a - margin, b + margin);
-        return CrossSection { s, design, ground: shown, stripped, area, ends, benches, missing };
+        let mut classes = vec![];
+        if !tops.is_empty() {
+            // tabakanın altında kalan kazı; aradaki fark bir üsttekinin payıdır
+            let below = |l: &[[f64; 2]]| {
+                let a = self::area(l, &design).0;
+                [a.cut, a.cut_moment]
+            };
+            let mut last = [area.cut, area.cut_moment];
+            for t in &tops {
+                let b = below(t);
+                let b = if b[0] <= last[0] { b } else { last };
+                classes.push([last[0] - b[0], last[1] - b[1]]);
+                last = b;
+            }
+            classes.push(last);
+        }
+        let (rules, walls) = ([left.rules, right.rules], [left.wall, right.wall]);
+        return CrossSection { s, design, ground: shown, stripped, area, ends, benches, missing, rules, walls, classes };
     }
 }
 
@@ -277,61 +309,64 @@ fn clip(line: &[[f64; 2]], a: f64, b: f64) -> Vec<[f64; 2]> {
     out
 }
 
-/// Şevin `from`'dan `reach`'e kadarki noktaları; `up`: yükselen kazı şevi. Her `height`'ta `width` genişliğinde palye; dönen, palyelerin iç ve dış kenarları.
-fn slope(path: &mut Vec<[f64; 2]>, reach: f64, up: f64, m: f64, [height, width]: [f64; 2], tilt: f64) -> Vec<[[f64; 2]; 2]> {
-    let mut benches = vec![];
-    let [mut x, mut z] = path[path.len() - 1];
-    while height > 0.0 && x + height * m < reach {
-        (x, z) = (x + height * m, z + up * height);
-        let near = [x, z];
-        // eğim aşağıya: kazıda dışarı doğru yükselir, dolguda alçalır
-        (x, z) = (x + width, z + up * width * tilt / 100.0);
-        path.extend([near, [x, z]]);
-        benches.push([near, [x, z]]);
-    }
-    if x < reach {
-        path.push([reach, z + up * (reach - x) / m]);
-    }
-    benches
+/// Bir yan, eksenden dışarı.
+struct Half {
+    line: Vec<[f64; 2]>,
+    end: End,
+    /// (açıksa) zemin aranan genişliğin sonuna dek sürüyor
+    far: bool,
+    /// şev kazı
+    cut: bool,
+    steps: Vec<Step>,
+    rules: Vec<usize>,
+    wall: f64,
 }
-
-/// Bir yan, eksenden dışarı: noktalar, sonu, (açıksa) zeminin aranan genişliğin sonuna dek sürüp sürmediği, şevin kazı olup olmadığı, palyeleri.
-type Half = (Vec<[f64; 2]>, End, bool, bool, Vec<Step>);
-fn half(d: &Design, q: &crate::road::Side, z: f64, ground: &[[f64; 2]], reach: f64) -> Half {
+fn half(d: &Design, (s, side): (f64, usize), q: &crate::road::Side, z: f64, ground: &[[f64; 2]], tops: &[Vec<[f64; 2]>], reach: f64) -> Half {
     let u = &d.used;
-    let hinge = d.half_width(q);
-    let edge = z + q.slope * (hinge - u.median);
-    let mut out = vec![[0.0, z - u.pavement], [u.median, z - u.pavement], [hinge, edge - u.pavement]];
+    let mut hinge = d.half_width(q);
+    let mut edge = z + q.slope * (hinge - q.median);
+    let mut out = vec![[0.0, z - u.pavement], [q.median, z - u.pavement], [hinge, edge - u.pavement]];
+    for p in d.parts(s, side) {
+        // parçanın toprak işi kendi yapısının altındadır
+        edge += p.height;
+        out.push([hinge, edge - p.depth]);
+        (hinge, edge) = (hinge + p.width, edge + p.width * p.slope / 100.0);
+        out.push([hinge, edge - p.depth]);
+    }
     out.dedup();
     let g = read(ground, hinge, hinge);
     if g.is_nan() {
-        return (out, End::Open, false, false, vec![]);
+        return Half { line: out, end: End::Open, far: false, cut: false, steps: vec![], rules: vec![], wall: 0.0 };
     }
     let above = g > edge;
     let mut path = vec![[hinge, edge]];
-    let benches = if above {
-        if u.ditch_depth > 0.0 {
-            path.push([hinge + u.ditch_depth * u.ditch_slope, edge - u.ditch_depth]);
-            path.push([hinge + u.ditch_depth * u.ditch_slope + u.ditch_width, edge - u.ditch_depth]);
-        }
-        slope(&mut path, reach, 1.0, u.cut_slope, [u.cut_bench_height, u.cut_bench_width], u.bench_slope)
-    } else {
-        slope(&mut path, reach, -1.0, u.fill_slope, [u.fill_bench_height, u.fill_bench_width], u.bench_slope)
-    };
-    path.dedup();
+    if above && u.ditch_depth > 0.0 {
+        path.push([hinge + u.ditch_depth * u.ditch_slope, edge - u.ditch_depth]);
+        path.push([hinge + u.ditch_depth * u.ditch_slope + u.ditch_width, edge - u.ditch_depth]);
+    }
     let end = if above { End::Cut } else { End::Fill };
-    let toe = meet(ground, &path, above);
+    let from = path[path.len() - 1];
+    // hendek zeminin üstüne çıkabilir: şev, zemin hendekte bitmediyse sürer
+    let early = meet(ground, &path, above);
+    let place = Place { cut: above, side, s: s + d.start };
+    let w = match early {
+        Some(_) => slope::Walk { path: vec![from], toe: early, ..Default::default() },
+        None => slope::walled(&d.rules, place, ground, tops, from, reach, d.limit(s, side), d.walls),
+    };
+    path.extend(&w.path[1..]);
+    path.dedup();
+    let toe = w.toe;
     // buluşma yoksa zeminin kesintisiz sürdüğü yere kadar
     let known = || ground.iter().filter(|p| p[0] > hinge).take_while(|p| !p[1].is_nan()).last().map_or(hinge, |p| p[0]);
     let stop = toe.map_or_else(known, |t| t[0]);
-    out.extend(path.iter().filter(|p| p[0] < stop || p[0] == hinge));
+    let kept = |p: &&[f64; 2]| p[0] < stop || p[0] == hinge || (w.wall > 0.0 && p[0] == from[0]);
+    out.extend(path.iter().filter(kept));
     out.extend(toe.or_else(|| Some([stop, read(&path, stop.min(reach - 1e-9), stop)])).filter(|p| p[0] > hinge && !p[1].is_nan()));
-    let reached = benches.into_iter().take_while(|b| b[0][0] < stop);
+    out.dedup();
+    let reached = w.benches.into_iter().take_while(|b| b[0][0] < stop);
     let steps = reached.map(|[near, far]| Step { cut: above, near, far: Some(far).filter(|p| p[0] < stop) }).collect();
-    match toe {
-        Some(_) => (out, end, false, above, steps),
-        None => (out, End::Open, stop >= reach - 1e-6, above, steps),
-    }
+    let (end, far) = if toe.is_some() { (end, false) } else { (End::Open, stop >= reach - 1e-6) };
+    Half { line: out, end, far, cut: above, steps, rules: w.rules, wall: w.wall }
 }
 
 /// Kübaj tablosunun satırı.
@@ -356,10 +391,16 @@ pub struct Row {
     /// platform kenarlarının eksenden uzaklığı (sol eksi)
     pub edges: [f64; 2],
     pub ends: [End; 2],
+    /// istinat duvarları
+    pub walls: [f64; 2],
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Table {
+    /// her satırda iki yanda uygulanan şev kuralları
+    pub rules: Vec<[Vec<usize>; 2]>,
+    /// tabakalara göre kazı hacmi, üstten alta; tabaka yoksa boş
+    pub classes: Vec<f64>,
     pub rows: Vec<Row>,
     pub cut: f64,
     pub fill: f64,
@@ -394,14 +435,23 @@ pub fn stations(d: &Design) -> Vec<f64> {
 
 pub fn table(d: &Design, t: &Tin) -> Table {
     let mut out = Table::default();
-    let mut last: Option<(f64, Area)> = None;
+    let mut last: Option<(f64, Area, Vec<[f64; 2]>)> = None;
     let mut mass = 0.0;
     for s in stations(d) {
         let c = cross_section(d, t, s);
         out.open += c.ends.contains(&End::Open) as usize;
         out.missing += c.missing as usize;
         let (mut cut, mut fill, mut strip) = (0.0, 0.0, 0.0);
-        if let Some((s0, a)) = last {
+        if let Some((s0, a, classes)) = &last {
+            let s0 = *s0;
+            out.classes.resize(c.classes.len(), 0.0);
+            for ((sum, a), b) in out.classes.iter_mut().zip(classes).zip(&c.classes) {
+                *sum += (a[0] + b[0]) / 2.0 * (s - s0);
+                if d.curve_correction {
+                    let k = [s0 + (s - s0) * 1e-6, s - (s - s0) * 1e-6].map(|s| d.alignment.at(s).k);
+                    *sum += (k[0] * a[1] + k[1] * b[1]) / 2.0 * (s - s0);
+                }
+            }
             let (ds, b) = (s - s0, c.area);
             (cut, fill, strip) = ((a.cut + b.cut) / 2.0 * ds, (a.fill + b.fill) / 2.0 * ds, (a.strip + b.strip) / 2.0 * ds);
             if d.curve_correction {
@@ -412,11 +462,15 @@ pub fn table(d: &Design, t: &Tin) -> Table {
                 strip += (k[0] * a.strip_moment + k[1] * b.strip_moment) / 2.0 * ds;
             }
         }
-        last = Some((s, c.area));
+        last = Some((s, c.area, c.classes));
+        out.rules.push(c.rules);
         out.cut += cut;
         out.fill += fill;
         out.strip += strip;
         mass += cut - d.used.compaction * fill;
+        // bu satırla öncekinin arasındaki depo ve ariyet; ilk satır yolun başındakini de alır
+        let from = out.rows.last().map_or(f64::NEG_INFINITY, |r| r.s);
+        mass += d.depots.iter().filter(|p| p[0] > from && p[0] <= s).map(|p| p[1]).sum::<f64>();
         let (row, sides) = (out.rows.len(), d.sides(s));
         out.benches.extend(c.benches.iter().enumerate().flat_map(|(i, b)| b.iter().enumerate().map(move |(k, b)| (row, i, k, *b))));
         let p = d.alignment.at(s).p;
@@ -435,6 +489,7 @@ pub fn table(d: &Design, t: &Tin) -> Table {
             toes: [toe(0, c.design.first()), toe(1, c.design.last())],
             edges: [-d.half_width(&sides[0]), d.half_width(&sides[1])],
             ends: c.ends,
+            walls: c.walls,
         });
     }
     out
@@ -450,7 +505,7 @@ pub fn balance(r: &Road, t: &Tin, pvi: Option<usize>, ground: impl Fn(&Alignment
     let mut line = r.pvis.clone();
     line.sort_by(|a, b| a.s.total_cmp(&b.s));
     if line.len() < 2 {
-        line = first.profile.pvis.iter().map(|p| Pvi { s: p.s + first.start, z: p.z, l: None }).collect();
+        line = first.profile.pvis.iter().map(|p| Pvi { s: p.s + first.start, z: p.z, l: None, ..Default::default() }).collect();
     }
     if pvi.is_some_and(|i| i >= line.len()) {
         return None;

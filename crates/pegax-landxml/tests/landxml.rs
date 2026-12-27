@@ -166,7 +166,7 @@ fn unequal_vertical_curve() {
     }
     // dairesel kurp aynı boyda parabol
     let r = route(&all, "Dönüş rampası");
-    assert_eq!(r.pvis[1], Pvi { s: 1200.0, z: 819.0, l: Some(40.0) });
+    assert_eq!(r.pvis[1], Pvi { s: 1200.0, z: 819.0, l: Some(40.0), ..Default::default() });
 }
 
 /// Yazılıp yeniden okunan yol ve yüzey aynıdır.
@@ -177,7 +177,7 @@ fn write_and_read_back() {
     // kırmızı çizgisi olmayan güzergâha düz bir çizgi: yatayı da yazılıp okunsun
     for r in all.iter_mut().filter(|r| r.obstacle.is_none() && r.pvis.is_empty()) {
         let l = axis(r).length;
-        r.pvis = [0.0, l].map(|s| Pvi { s: r.start + s, z: 800.0, l: Some(0.0) }).into();
+        r.pvis = [0.0, l].map(|s| Pvi { s: r.start + s, z: 800.0, l: Some(0.0), ..Default::default() }).into();
     }
     let good: Vec<_> = all.iter().filter(|r| r.obstacle.is_none()).map(|r| (r, axis(r), grade(r))).collect();
     let tins: Vec<(&str, TinModel)> = x.surfaces[..2].iter().map(|s| (&s.name[..], tin(&surface_document(s)))).collect();

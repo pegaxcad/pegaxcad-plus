@@ -16,6 +16,7 @@
 
 mod edit;
 pub mod road;
+pub mod roads;
 mod save;
 pub mod scene;
 pub mod section;
@@ -41,6 +42,7 @@ use pegax_tin::repair::Fixed;
 use pegax_tin::surface::{self, Quality};
 use pegax_tin::{Tin, TinModel};
 use road::{RoadReport, Works};
+pub use roads::{NamedRoad, RoadLine};
 use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -116,7 +118,15 @@ pub struct Settings {
     pub edits: Vec<SourceEdit>,
     pub section: Section,
     /// yol; some noktası yoksa hesaplanmaz
+    /// üzerinde çalışılan yol
     pub road: Option<Road>,
+    /// çalışılan yolun kimliği ve adı; ad boşsa arayüz verir
+    pub road_id: u32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub road_name: String,
+    /// projedeki öteki yollar
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub roads: Vec<NamedRoad>,
 }
 
 impl Settings {
@@ -210,6 +220,8 @@ pub struct Report {
     /// en kesit alanı; karşılaştırma ya da ortak kısım yoksa `None`
     pub cross_area: Option<CrossArea>,
     pub road: Option<RoadReport>,
+    /// çalışılan dahil bütün yollar, kimlik sırasıyla
+    pub roads: Vec<RoadLine>,
     /// yol eskidi; [`Terrain::road`] yeniden alınmalı
     pub road_changed: bool,
     pub surfaces: Vec<NamedReport>,
@@ -481,6 +493,9 @@ struct Nodes {
     cross_area: NodeId,
     reference: NodeId,
     road: NodeId,
+    /// kaldırılmış yüzeyin ve yolun yeri
+    no_ground: NodeId,
+    no_design: NodeId,
     station: NodeId,
     design: NodeId,
     works: NodeId,
@@ -507,6 +522,10 @@ struct Own {
 
 struct Work {
     own: BTreeMap<u32, Own>,
+    /// çalışılmayan yollar
+    roads: BTreeMap<u32, roads::Own>,
+    /// çalışılan yolun bağlı olduğu yol zinciri kapanıyor
+    road_cycle: bool,
     graph: Graph<Value>,
     /// çizimin katman adları
     layers: Vec<String>,
@@ -593,14 +612,9 @@ impl Work {
         });
         let road = g.input(Value::Road(None));
         let station = g.input(Value::Level(None));
-        let design = g.computed(&[ground, road], |v| {
-            let (Some(g), Some(r)) = (get!(v[0], Ground), get!(v[1], Road)) else { return Value::Design(None) };
-            Value::Design(Some(Arc::new(RoadDesign::new(r, |a| road::ground(a, &g.tin)))))
-        });
-        let works = g.computed(&[ground, design], |v| {
-            let (Some(g), Some(Ok(d))) = (get!(v[0], Ground), get!(v[1], Design).as_deref()) else { return Value::Works(None) };
-            Value::Works(Some(Arc::new(Works::new(d, &g.tin))))
-        });
+        let [no_ground, no_design] = [Value::Ground(None), Value::Design(None)].map(|v| g.input(v));
+        let design = g.computed(&[ground, road], roads::design);
+        let works = g.computed(&[ground, design], roads::works);
         let road_cross = g.computed(&[ground, design, station], |v| {
             let (Some(g), Some(Ok(d)), Some(s)) = (get!(v[0], Ground), get!(v[1], Design).as_deref(), get!(v[2], Level)) else {
                 return Value::Cross(None);
@@ -649,6 +663,8 @@ impl Work {
             cross_area,
             reference,
             road,
+            no_ground,
+            no_design,
             station,
             design,
             works,
@@ -660,7 +676,7 @@ impl Work {
             volume,
             overlay,
         };
-        Work { graph: g, layers, n, made, cells, own: BTreeMap::new() }
+        Work { graph: g, layers, n, made, cells, own: BTreeMap::new(), roads: BTreeMap::new(), road_cycle: false }
     }
 
     /// Adlı yüzeylerin düğümlerini ayarlara uydurur: yenileri kurar, kalkanları boşaltır, bağları kurar.
@@ -724,6 +740,7 @@ impl Work {
             Reference::Surface { source } => (source, None),
         };
         self.settle(s, [s.ground, source]);
+        self.settle_roads(s);
         let edits = |of: Source| s.edits.iter().enumerate().filter(move |e| e.1.source == of)
             .map(|(i, e)| (i, e.edit.clone()));
         // adlı yüzey düzeltmesini kendi düğümünde almıştır
@@ -747,6 +764,7 @@ impl Work {
             g.set(id, v).expect("girdi düğümü");
         }
         let changed = g.update_while(go)?;
+        let g = &self.graph;
         let c = get!(g.get(n.contours), Contours);
         Some(Report {
             surface: get!(g.get(n.info), Info).clone(),
@@ -779,6 +797,7 @@ impl Work {
                 let cross = get!(g.get(n.road_cross), Cross).as_deref();
                 RoadReport::new(r, d, get!(g.get(n.works), Works).as_deref(), cross)
             }),
+            roads: self.road_lines(s),
             surfaces: s
                 .surfaces
                 .iter()
@@ -797,7 +816,7 @@ impl Work {
                 (Shade::Level, Some(t)) => view::bands(&t.tin),
                 _ => vec![],
             },
-            road_changed: [n.design, n.works, n.road_cross].iter().any(|i| changed.contains(i)),
+            road_changed: [n.design, n.works, n.road_cross].iter().chain(self.roads.values().map(|o| &o.works)).any(|i| changed.contains(i)),
         })
     }
 }
@@ -955,9 +974,17 @@ impl Terrain {
     }
     /// Kurulmuş yol: tasarım, kübaj ve zemin.
     pub fn works(&self) -> Option<RoadWorks> {
+        self.works_of(None)
+    }
+    /// Verilen yolun sonuçları; `None`: çalışılan.
+    pub fn works_of(&self, id: Option<u32>) -> Option<RoadWorks> {
         let w = lock(&self.work);
-        let design = get!(w.graph.get(w.n.design), Design).clone().filter(|d| d.is_ok())?;
-        let works = get!(w.graph.get(w.n.works), Works).clone()?;
+        let (design, works) = match id {
+            None => (w.n.design, w.n.works),
+            Some(id) => w.roads.get(&id).map(|o| (o.design, o.works))?,
+        };
+        let design = get!(w.graph.get(design), Design).clone().filter(|d| d.is_ok())?;
+        let works = get!(w.graph.get(works), Works).clone()?;
         let ground = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
         Some(RoadWorks { design, works, ground })
     }

@@ -26,7 +26,7 @@ fn terrain(size: [f64; 2], step: f64, f: impl Fn(f64, f64) -> f64) -> Tin {
 fn road(pis: &[[f64; 2]], z: &[(f64, f64)]) -> Road {
     Road {
         pis: pis.iter().map(|p| Pi { x: p[0], y: p[1], ..Default::default() }).collect(),
-        pvis: z.iter().map(|p| Pvi { s: p.0, z: p.1, l: None }).collect(),
+        pvis: z.iter().map(|p| Pvi { s: p.0, z: p.1, l: None, ..Default::default() }).collect(),
         lanes: Some(4.0),
         shoulder: Some(1.0),
         crossfall: Some(0.0),

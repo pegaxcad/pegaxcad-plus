@@ -457,7 +457,7 @@ mod tests {
     fn rules(pis: &[(f64, f64, Option<f64>, Option<f64>)], pvis: &[(f64, f64, Option<f64>)]) -> Vec<Rule> {
         let r = Road {
             pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None, ..Default::default() }).collect(),
-            pvis: pvis.iter().map(|p| Pvi { s: p.0, z: p.1, l: p.2 }).collect(),
+            pvis: pvis.iter().map(|p| Pvi { s: p.0, z: p.1, l: p.2, ..Default::default() }).collect(),
             speed: Some(70.0),
             ..Default::default()
         };
@@ -470,7 +470,7 @@ mod tests {
         let find = |r: f64, r2: f64| {
             let mut pis: Vec<Pi> = [(0.0, 0.0), (500.0, 0.0), (900.0, 300.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
             pis[1] = Pi { r: Some(r), r2: Some(r2), ls: Some(0.0), lm: Some(20.0), ..pis[1] };
-            let pvis = vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 900.0, z: 110.0, l: None }];
+            let pvis = vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 900.0, z: 110.0, l: None, ..Default::default() }];
             let v = check(&Design::new(&Road { pis, pvis, speed: Some(70.0), ..Default::default() }, |_| vec![]).unwrap());
             assert!(v.iter().all(|i| i.s0 <= i.s1), "{v:?}");
             assert!(v.iter().enumerate().all(|(k, i)| !v[..k].contains(i)), "{v:?}");
@@ -501,7 +501,7 @@ mod tests {
         let find = |r: f64, l: f64| {
             let mut pis: Vec<Pi> = [(0.0, 0.0), (500.0, 0.0), (900.0, 300.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
             pis[1] = Pi { r: Some(r), ls: Some(r.min(270.0) / 3.0), ..pis[1] };
-            let pvis = [(0.0, 100.0, None), (400.0, 108.0, Some(l)), (900.0, 103.0, None)].map(|p| Pvi { s: p.0, z: p.1, l: p.2 }).into();
+            let pvis = [(0.0, 100.0, None), (400.0, 108.0, Some(l)), (900.0, 103.0, None)].map(|p| Pvi { s: p.0, z: p.1, l: p.2, ..Default::default() }).into();
             let d = Design::new(&Road { pis, pvis, speed: Some(70.0), emax: Some(8.0), ..Default::default() }, |_| vec![]).unwrap();
             passed(&d, &check(&d))
         };

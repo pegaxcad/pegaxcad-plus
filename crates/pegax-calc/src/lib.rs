@@ -7,12 +7,14 @@
 //!
 //! - [`pavement`]: üstyapı metrajı; [`junction`]: eş düzey ve dönel kavşak
 //! - [`station`]: istasyon eşitliği; [`sight`]: arazide ve tasarlanan yüzeyde görüş mesafesi
+//! - [`slope`]: şev kuralları ve istinat duvarı; [`trace`]: sıfır çizgisi, ölçüden eksen, noktadan geçen kurp
 //! - [`pit`]: temel kazısı; [`grading`]: platformlu arazi düzenleme ve toprak taşıma; [`raster`]: ikisinin ızgarası
 //!
 //! Uzunluklar m, istasyonlar yatay eksen boyunca. En kesitte uzaklık eksenden: sol −, sağ +.
 
 pub mod alignment;
 pub mod check;
+pub mod dig;
 pub mod earthwork;
 pub mod grading;
 pub mod junction;
@@ -22,6 +24,8 @@ pub mod profile;
 pub mod raster;
 pub mod road;
 pub mod sight;
+pub mod slope;
 pub mod stake;
 pub mod standard;
 pub mod station;
+pub mod trace;

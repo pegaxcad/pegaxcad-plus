@@ -12,6 +12,12 @@ pub struct Pvi {
     pub z: f64,
     /// düşey kurp boyu; yoksa önerilen, 0: kurp yok
     pub l: Option<f64>,
+    /// kurp boyu yerine K (m/%); `l` verilmişse kullanılmaz
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub k: Option<f64>,
+    /// bu noktadan sonraki kolun kilitli eğimi, %
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub grade: Option<f64>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -38,6 +44,7 @@ impl Profile {
             .map(|i| match p[i].l {
                 _ if i == 0 || i == n - 1 => (0.0, false),
                 Some(l) => (l.max(0.0) / 2.0, false),
+                None if p[i].k.is_some_and(|k| k > 0.0) => (p[i].k.unwrap_or(0.0) * (grade(i) - grade(i - 1)).abs() * 50.0, false),
                 None => (auto(grade(i - 1), grade(i)) / 2.0, true),
             })
             .collect();
@@ -66,6 +73,60 @@ impl Profile {
             v.l = Some(2.0 * h);
         }
         Ok(Profile { pvis: p })
+    }
+
+    /// Kilitli eğimleri uygular ve çizgiyi `fixed` noktalarından (istasyon, kot) geçirir: her nokta en yakın kilitsiz some'yi oynatır.
+    /// Geçirilemeyen noktanın sırası ve kalan farkı hatadır.
+    pub fn held(pvis: &[Pvi], fixed: &[[f64; 2]], auto: impl Fn(f64, f64) -> f64) -> Result<Vec<Pvi>, Vec<Problem>> {
+        let mut p = pvis.to_vec();
+        p.sort_by(|a, b| a.s.total_cmp(&b.s));
+        let n = p.len();
+        let locked = |p: &[Pvi], i: usize| p[i].grade.is_some_and(f64::is_finite) && i + 1 < n;
+        // eğimi kilitli kolun ucu serbest değildir
+        let mut free: Vec<usize> = (0..n).filter(|i| *i == 0 || !locked(&p, i - 1)).collect();
+        let mut move_of = vec![];
+        for (at, f) in fixed.iter().enumerate() {
+            // kilitli kol bütünüyle başındaki some ile oynar
+            let near = |i: &usize| {
+                let mut end = *i;
+                while end + 1 < n && locked(&p, end) {
+                    end += 1;
+                }
+                (p[*i].s - f[0]).max(f[0] - p[end].s).max(0.0)
+            };
+            let best = (0..free.len()).min_by(|a, b| near(&free[*a]).total_cmp(&near(&free[*b])));
+            let Some(k) = best else { return Err(vec![Problem::FixedLevel { at, missing: f64::NAN }]) };
+            move_of.push(free.swap_remove(k));
+        }
+        let settle = |p: &mut Vec<Pvi>| {
+            for i in 0..n.saturating_sub(1) {
+                if let (true, Some(g)) = (locked(p, i), p[i].grade) {
+                    p[i + 1].z = p[i].z + g / 100.0 * (p[i + 1].s - p[i].s);
+                }
+            }
+        };
+        settle(&mut p);
+        for _ in 0..60 {
+            for (f, i) in fixed.iter().zip(&move_of) {
+                let miss = f[1] - Profile::new(&p, &auto)?.z(f[0]);
+                let mut q = p.clone();
+                q[*i].z += 0.01;
+                settle(&mut q);
+                let gain = (Profile::new(&q, &auto)?.z(f[0]) - (f[1] - miss)) / 0.01;
+                if gain.abs() > 0.05 {
+                    p[*i].z += miss / gain;
+                    settle(&mut p);
+                }
+            }
+        }
+        let line = Profile::new(&p, &auto)?;
+        let left = |(at, f): (usize, &[f64; 2])| Some(f[1] - line.z(f[0])).filter(|m| m.abs() > 5e-4).map(|missing| Problem::FixedLevel { at, missing });
+        let bad: Vec<Problem> = fixed.iter().enumerate().filter_map(left).collect();
+        if bad.is_empty() {
+            Ok(p)
+        } else {
+            Err(bad)
+        }
     }
 
     /// `i` ile `i + 1` arasındaki eğim (ondalık).
@@ -101,7 +162,7 @@ mod tests {
     use super::*;
 
     fn pvi(s: f64, z: f64, l: Option<f64>) -> Pvi {
-        Pvi { s, z, l }
+        Pvi { s, z, l, ..Default::default() }
     }
 
     /// Elle: %3 çıkış, %−2 iniş, L = 200 → kurp ortası sehimi A·L/8 = 1,25 m; tepe noktası baştan 120 m.

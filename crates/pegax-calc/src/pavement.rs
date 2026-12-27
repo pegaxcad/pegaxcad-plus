@@ -50,11 +50,11 @@ pub fn pavement(d: &Design) -> Pavement {
                 let mut at = [0.0; 3];
                 for (q, sign) in d.sides(s).iter().zip([-1.0, 1.0]) {
                     let edge = d.half_width(q);
-                    let first = edge - if layer.shoulder { 0.0 } else { u.shoulder } + extra;
+                    let first = edge - if layer.shoulder { 0.0 } else { q.shoulder } + extra;
                     // refüjden `x`'e kadar yüzey: ∫(1 + k·x)dx
                     let strip = |x: f64| {
-                        let x = x.max(u.median);
-                        x - u.median + sign * k * (x * x - u.median * u.median) / 2.0
+                        let x = x.max(q.median);
+                        x - q.median + sign * k * (x * x - q.median * q.median) / 2.0
                     };
                     let outer = |z: f64| first + u.layer_slope * z;
                     // tabakanın kenarı platformun dışına çıkarsa boşluk orada biter
@@ -94,7 +94,7 @@ mod tests {
     fn road(pis: &[(f64, f64, Option<f64>)]) -> Road {
         Road {
             pis: pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: Some(0.0), ..Default::default() }).collect(),
-            pvis: [0.0, 100.0].map(|s| Pvi { s, z: 0.0, l: None }).to_vec(),
+            pvis: [0.0, 100.0].map(|s| Pvi { s, z: 0.0, l: None, ..Default::default() }).to_vec(),
             lanes: Some(3.5),
             shoulder: Some(1.5),
             widening: false,
