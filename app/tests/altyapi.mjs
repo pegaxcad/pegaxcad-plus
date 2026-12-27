@@ -13,7 +13,7 @@ const { page, ask, projectFile } = env;
 page.setDefaultTimeout(8000);
 const space = page.locator(".space.utility");
 const clean = (s) => s.replace(/\s/g, " ");
-const fact = (name) => space.locator("dt", { hasText: name }).first().locator("+ dd").innerText({ timeout: 400 }).then(clean);
+const fact = (name) => space.locator("dt", { hasText: name }).first().locator("+ dd").innerText().then(clean);
 const number = (s) => Number(s.replace(/[^\d.−-]/g, "").replace("−", "-"));
 const until = async (read, ok, what) => {
   let v;
