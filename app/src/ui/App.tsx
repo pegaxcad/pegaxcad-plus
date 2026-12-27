@@ -2014,7 +2014,7 @@ export function App() {
     ...(editing && selected.kind === "parcel" ? [["parcel", t("wordParcel")] as const] : []),
     ...(tool === "points" || (editing && selected.kind === "point") ? [["point", t("ctxPoint", formatCount(tool === "points" ? pointCount : selected.count))] as const] : []),
   ]);
-  const shape = (k: (typeof CONTEXT)[number]): RibbonTab => ({ id: k.id, title: contexts.get(k.id) ?? t(k.title), context: k.context, groups: k.groups.map((g) => ({ title: t(g.title), items: g.items.flatMap(ribbonItem), rest: entries(g.rest ?? []), boxes: g.boxes })).filter((g) => g.items.length) });
+  const shape = (k: (typeof CONTEXT)[number]): RibbonTab => ({ id: k.id, title: contexts.get(k.id) ?? t(k.title), context: k.context, groups: k.groups.map((g) => ({ title: t(g.title), items: g.items.flatMap(ribbonItem), rest: entries(g.rest ?? []), boxes: g.boxes, icons: g.icons })).filter((g) => g.items.length) });
   const ready: RibbonTab[] = [...SPACES[bench], ...CONTEXT.filter((k) => contexts.has(k.id))].map(shape);
   const shownContexts = [...contexts.keys()].join();
   const hadContexts = useRef("");
@@ -2122,7 +2122,7 @@ export function App() {
   }, [work]);
 
   /** şimdi gösterecek bir şeyi olan paneller */
-  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", "layers", ...(terrain && tool !== "dig" ? ["terrain"] : []), ...(TOOL_PANELS.includes(tool) ? ["tool"] : []), ...(editing && tool !== "tags" && tool !== "cursor" ? ["side"] : [])] as PanelId[]) : [])]);
+  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", "layers", ...(terrain && !["dig", "points", "tags", "cursor"].includes(tool) ? ["terrain"] : []), ...(TOOL_PANELS.includes(tool) ? ["tool"] : []), ...(editing && tool !== "tags" && tool !== "cursor" ? ["side"] : [])] as PanelId[]) : [])]);
   const layoutNow = useRef(layout);
   layoutNow.current = layout;
   const layerNames = useMemo(() => layers.map((l) => (l.gone ? "" : l.name)), [layers]);
@@ -2258,7 +2258,7 @@ export function App() {
         <Panel id="command"><CommandLine log={log} input={commandInput} measure={measure} prompt={prompt} fault={fault} tall={tall} commands={registry.current} uses={() => ran.current.uses} onSubmit={runCommand} onOption={(l) => editPanel.current?.option(l)} onAgain={(a) => ("input" in a ? runCommand(a.input) : registry.current.find((c) => c.id === a.command)?.run())} /></Panel>
         </div>
         <Dock side="right" {...docking} />
-        {peeked && <div className="peek" data-panel={peeked}><Slot id={peeked} hidden={false} /></div>}
+        {peeked && <div className="peek" data-panel={peeked}>{peeked === "side" && <div className="ph"><strong>{t("properties")}</strong>{pinButtons("side")}</div>}<Slot id={peeked} hidden={false} /></div>}
         <Rail side="right" items={drawing ? (["side", "layers"] as const).filter((p) => layout.hidden.includes(p)).map((id) => ({ id, on: peeked === id, run: () => (id === "side" && !editing && setTool("edit"), setPeek(peeked === id ? null : id)) })) : []} />
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />

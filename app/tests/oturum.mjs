@@ -1,4 +1,5 @@
 /** Şartname testlerinin (Adım 3, Adım 4) ortak oturumu: açılmış çizim, tıklama ve yazma, sonuçlar. */
+import { screen } from "./ekran.mjs";
 import { frames, need, table, tools } from "./adim1-arac.mjs";
 import { start } from "./ortam.mjs";
 
@@ -102,6 +103,11 @@ export async function session(options, f) {
       for (let k = 0; k < 60 && (await edit({ cmd: "state" })).canUndo; k++) await page.keyboard.press("Control+z"), await page.waitForTimeout(40);
       await calm();
     },
+    /**
+     * Tasarımdaki ekranın karşılığı. 1366 × 768'de %100, %125 ve %150 ölçekte hiçbir şey taşmaz, kesilmez ya da üst üste binmez.
+     * `EKRANLAR` klasörüne tasarımla yan yana (1920 × 1080) ve küçük ekranda görüntüsü yazılır; `menus`: şeridin açılan menüleri de.
+     */
+    screen: (name, more) => screen(page, name, more),
     /** uzun sağ tık: modül menüsü */
     right: async (x, y) => { await o.move(x, y); await page.mouse.down({ button: "right" }); await page.waitForTimeout(260); await page.mouse.up({ button: "right" }); const m = page.locator(".menu.context"); await m.waitFor(); return m; },
     menu: async (x, y, more = {}) => { view = await t.glance(); await page.mouse.click(...view.screen(E + x, N + y), { button: "right", ...more }); const m = page.locator(".menu.context"); await m.waitFor(); return m; },

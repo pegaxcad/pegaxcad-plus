@@ -25,6 +25,8 @@ export interface Group {
   rest?: Entry[];
   /** katman ve özellik kutuları */
   boxes?: boolean;
+  /** her genişlikte yalnız simge (tasarım 14): modül düğmelerine yer kalır */
+  icons?: boolean;
 }
 export interface Tab { id: string; title: MessageKey; groups: Group[]; /** yalnız kendi nesnesi seçiliyken durur */ context?: boolean }
 
@@ -97,10 +99,10 @@ export const SPACES: Record<Space, Tab[]> = {
         big("utilityView", ["utility"], "ribbonNetwork"),
       ] },
       { title: "groupSections", items: [as("sectionCut", "ribbonCut"), { id: "roadCross", more: ["template"] }, { id: "taskVolume", label: "ribbonVolumeTable", more: ["roadVolume", "digTable"] }] },
-      PICK, DRAW,
-      { title: "menuChange", rest: ["editScale", "editAlign", "editArray", null, "editFillet", "editExtend", "editJoin", "editExplode"], items: ["editMove", "editCopy", "editRotate", "editMirror", as("editOffset", "ribbonOffset"), "editTrim"] },
-      LAYER, CLIP,
-      { title: "tabBuild", items: [WALL, FOOTING, CULVERT] },
+      { ...PICK, icons: true }, { ...DRAW, icons: true },
+      { title: "menuChange", icons: true, rest: ["editScale", "editAlign", "editArray", null, "editFillet", "editExtend", "editJoin", "editExplode"], items: ["editMove", "editCopy", "editRotate", "editMirror", as("editOffset", "ribbonOffset"), "editTrim"] },
+      LAYER, { ...CLIP, icons: true },
+      { title: "tabBuild", icons: true, items: [WALL, FOOTING, CULVERT] },
     ] },
     { id: "insert", title: "tabInsert", groups: [
       { title: "groupData", items: [big("taskImport", undefined, "ribbonImport"), as("coords", "ribbonCoords"), as("editTransform", "ribbonHelmert"), "pointGroup", "roadImport"] },

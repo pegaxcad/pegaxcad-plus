@@ -7,7 +7,7 @@ const read = (n) => JSON.parse(readFileSync(new URL(`../../tasarim/v3/referans/y
 const [want, fresh] = [read("beklenen"), read("yeni")];
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 
-await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, click, see, right }) => {
+await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, click, see, right, screen }) => {
   const panel = page.locator("aside.terrain");
   const path = "C:\\x\\dere.pegax";
   const ground = (await env.ask({ cmd: "choices" })).find((c) => c.layer === "ZEMIN").source;
@@ -27,6 +27,9 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
 
   await test("Y.01", "Dere kurbu: hata bantta, düzeltmesi tek tıkla", async () => {
     const [l] = await lines();
+    await page.locator(".surfacepage .crumb, .surfacepage .pagehead button").first().click();
+    await screen("17-yol");
+    await screen("19-yol-menuleri", { menus: true });
     near([l.cut, l.fill], [want.yeni.kazi, want.yeni.dolgu], 0.8, "yeni durum");
     const red = bands.getByRole("group", { name: "Düşey kurp" }).locator('[data-severity="error"]');
     same(await red.count(), 1, "hatalı parça");
@@ -54,7 +57,7 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     const strip = page.getByRole("region", { name: "Hangi km’de hangi şev" });
     await strip.waitFor();
     const rules = await until(async () => { const v = new Set(await strip.locator("[data-rule]").evaluateAll((l) => l.map((e) => e.dataset.rule))); return v.size > 1 && v; }, "şerit tek renk");
-    if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/yol-kurallar.png`, timeout: 20000 });
+    await screen("18-yol-sev-kurallari");
     const [l] = await lines();
     const k = want.sev_kurallari;
     near([l.cut, l.fill], [k.kazi, k.dolgu], 0.002 * k.kazi, "kurallı hacim");

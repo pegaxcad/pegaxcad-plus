@@ -212,7 +212,7 @@ export function SectionChart({ ref, title, section, labels, third, unit, extra, 
       </header>
       <header>
         <span className="key" style={{ "--key": "var(--ground)" } as React.CSSProperties}>{first}{value(d, z)}</span>
-        {reference.length > 0 && <span className="key" style={{ "--key": "var(--design)" } as React.CSSProperties}>{second}{value(rd, reference)}</span>}
+        {second && reference.length > 0 && <span className="key" style={{ "--key": "var(--design)" } as React.CSSProperties}>{second}{value(rd, reference)}</span>}
         {third && <span className="key dashed" style={{ "--key": "var(--third)" } as React.CSSProperties}>{third.label}{value(third.d, third.z)}</span>}
         {hover !== null && <span>{formatNumber(shown(hover), 2)} m</span>}
       </header>

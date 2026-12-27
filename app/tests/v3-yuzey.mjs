@@ -7,12 +7,20 @@ const want = JSON.parse(readFileSync(new URL("../../tasarim/v3/referans/yuzey/be
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 const shot = async (page, name) => process.env.EKRAN && page.screenshot({ path: `${process.env.EKRAN}/${name}.png`, timeout: 20000 });
 
-await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, see, right }) => {
+await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, see, right, screen, calm }) => {
   const panel = page.locator("aside.terrain");
   const until = async (f, what) => { let v; for (let k = 0; k < 100; k++) { if ((v = await f().catch(() => null))) return v; await page.waitForTimeout(80); } throw new Error(what); };
   const sent = () => page.evaluate(() => window.ayarlar.at(-1));
   /** otomatik düzeltmenin karşılaştırma satırı: [şimdi, sonra] */
   const rowOf = async (name) => (await panel.getByRole("table", { name: "Uygulanınca" }).locator("tr", { hasText: name }).locator("td").allInnerTexts()).map(num);
+
+  await test("S.00", "Ana ekran ve Giriş sekmesi", async () => {
+    // ilk açılıştaki düzen: Özellikler ve Katmanlar sağ kenarda kapalı
+    await type("Düzeni sıfırla");
+    await screen("13-ana-ekran");
+    await screen("14-serit-harita-insaat", { menus: true });
+    return { value: "küçük ekranda taşma yok" };
+  });
 
   await test("S.01", "Yeni yüzey: noktalar ve kırık hatlar", async () => {
     await type("Yeni yüzey");
@@ -33,7 +41,8 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     const last = want.adim4_ince;
     await until(async () => (await rowOf("Üçgen"))[1] === last.ucgen, "önizleme beklenen değil");
     near([(await rowOf("alan"))[1]], [last.alan], 0.6, "alan");
-    await shot(page, "yuzey-duzelt");
+    await screen("15-yuzey");
+    await screen("16-yuzey-menuleri", { menus: true });
     const before = (await sent()).edits.length;
     await panel.getByRole("button", { name: "Uygula", exact: true }).click();
     const s = await until(async () => { const s = await sent(); return s.edits.length > before && s; }, "uygulanmadı");
@@ -119,7 +128,7 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     near([await arm()], [medium], 1, "eski boy");
     await looks.getByRole("button", { name: "Büyük ekran", exact: true }).click();
     same(await page.locator("svg.cursor").evaluate((e) => e.style.strokeWidth), "2.5", "kalınlık");
-    await shot(page, "imlec");
+    await screen("26-imlec");
     await looks.getByRole("button", { name: "Varsayılana dön" }).click();
     return { value: `${medium.toFixed(0)} px → ${endless.toFixed(0)} px → ${medium.toFixed(0)} px` };
   });
@@ -134,7 +143,10 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     const state = await env.ask({ cmd: "edit", request: { cmd: "state" } });
     await looks.getByRole("button", { name: "Arazi", exact: true }).click();
     const full = await until(ink, "etiket çizilmedi");
-    await shot(page, "etiketler");
+    await page.getByRole("button", { name: "Kapat", exact: true }).first().click({ timeout: 500 }).catch(() => {});
+    await type("Tümünü göster");
+    await calm();
+    await screen("24-etiketler-kalinlik");
     same((await env.ask({ cmd: "edit", request: { cmd: "state" } })).canUndo, state.canUndo, "çizim değişti");
     await looks.getByRole("button", { name: "Sade", exact: true }).click();
     await until(async () => (await ink()) === 0, "etiket kalktı mı");

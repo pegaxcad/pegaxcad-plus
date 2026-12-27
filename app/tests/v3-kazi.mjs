@@ -7,7 +7,7 @@ import { all, near, problems, same, session } from "./oturum.mjs";
 const want = JSON.parse(readFileSync(new URL("../../tasarim/v3/referans/kazi/beklenen.json", import.meta.url), "utf8"));
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 
-await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, see, env, right }) => {
+await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, see, env, right, screen }) => {
   const panel = page.locator("aside.dig");
   const settled = async () => {
     await page.waitForTimeout(250);
@@ -30,6 +30,7 @@ await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, se
     await panel.locator('[data-page="collect"] tr[data-state]').nth(5).waitFor();
     const states = await panel.locator("tr[data-state]").evaluateAll((l) => l.map((r) => `${r.cells[0].innerText} ${r.dataset.state}`));
     same(states.sort(), ["Blok A ok", "Blok B ok", "Blok C ok", "Blok D none", "Blok E two", "Blok F ok"], "durumlar");
+    await screen("21-kazi-topluca-al");
     need((await panel.innerText()).includes("1 yinelenen yazı bir kez sayıldı"), "yinelenen yazı söylenmedi");
     need(await panel.getByRole("button", { name: "Hazır 4 temeli al" }).isEnabled(), "dört temel hazır olmalı");
     await panel.locator(".callbox").getByRole("button", { name: "96.00" }).click();
@@ -75,6 +76,8 @@ await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, se
     const text = await box.innerText();
     need(text.includes("Blok F") && text.includes("doğu") && /0\.5[0-9] m/.test(text), text);
     await page.waitForFunction(() => /azalır/.test(document.querySelector(".callbox.bad")?.textContent ?? ""));
+    await screen("20-kazi");
+    await screen("22-kazi-menuleri", { menus: true });
     await box.getByRole("button", { name: "Bu kenarı iksalı yap" }).click();
     await settled();
     const v = await amounts();

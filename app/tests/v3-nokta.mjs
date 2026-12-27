@@ -8,7 +8,7 @@ const csv = (n) => readFileSync(from(n), "utf8").trim().split(/\r?\n/).slice(1).
 const [raw, want] = [csv("ham.csv"), csv("beklenen.csv")];
 const MANY = 100_000;
 
-await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, calm }) => {
+await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, calm, screen }) => {
   const panel = page.locator("aside.points");
   const table = page.locator(".pointtable");
   const list = async () => (await env.ask({ cmd: "task", task: { module: "points", job: { do: "list", visible: Array(40).fill(true) } } }));
@@ -55,7 +55,9 @@ await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height:
     await step("Noktaları ötele", { "ΔY, doğuya (m)": "0.120", "ΔX, kuzeye (m)": "-0.085" });
     await step("Ekle, çıkar", { "Fark (m)": "1.250" });
     await step("Yeniden numarala", { "Önek": "P.", "Başlangıç": "101", "Sıra": "listedeki" });
-    if (process.env.EKRAN) await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.EKRAN}/nokta-toplu.png`, timeout: 20000 });
+    await page.waitForTimeout(500);
+    await screen("23-nokta-islemleri");
+    await screen("25-nokta-gorunum-menuleri", { menus: true });
     await panel.getByRole("button", { name: "56 noktaya uygula" }).click();
     const now = await until(async () => { const l = await list(); return l.some((r) => r[1] === "P.101") && l; }, "uygulanmadı");
     for (const w of want) {

@@ -23,6 +23,9 @@ for (const [path, svg] of Object.entries(NEW)) {
   (folder === "buyuk-32" ? LARGE : SMALL).set(`v3/${file.replace(/\.svg$/, "")}`, svg);
 }
 
+// tek noktanın küçüğü önceki sürümden, büyüğü 0.3'ün “Nokta koy” simgesidir
+LARGE.set("nokta", LARGE.get("v3/nkoy")!);
+
 export type IconName = string;
 export const hasLarge = (name: IconName) => LARGE.has(name);
 

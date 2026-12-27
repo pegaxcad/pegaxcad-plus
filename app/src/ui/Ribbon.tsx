@@ -24,7 +24,7 @@ export interface RibbonItem {
   more: Item[];
   later?: boolean;
 }
-export interface RibbonGroup { title: string; items: RibbonItem[]; rest: Item[]; boxes?: boolean }
+export interface RibbonGroup { title: string; items: RibbonItem[]; rest: Item[]; boxes?: boolean; /** her genişlikte yalnız simge */ icons?: boolean }
 /** `context` yalnız uygun nesne seçiliyken durur. */
 export interface RibbonTab { id: string; title: string; groups: RibbonGroup[]; context?: boolean }
 
@@ -77,10 +77,10 @@ export function Ribbon({ tabs, tab, onTab, file, disabled, layers, layer, onLaye
     const root = strip.current!;
     const fit = () => {
       const groups = [...root.children] as HTMLElement[];
-      for (const g of groups) g.dataset.level = "0";
+      for (const g of groups) g.dataset.level = g.dataset.icons ? "2" : "0";
       for (const level of ["1", "2"]) for (const g of [...groups].reverse()) {
         if (root.scrollWidth <= root.clientWidth) return;
-        g.dataset.level = level;
+        if (!g.dataset.icons) g.dataset.level = level;
       }
     };
     fit();
@@ -98,7 +98,7 @@ export function Ribbon({ tabs, tab, onTab, file, disabled, layers, layer, onLaye
       </div>
       <div className="groups" role="toolbar" aria-label={t("ribbon")} ref={strip} onWheel={(e) => (e.currentTarget.scrollLeft += e.deltaY)}>
         {open?.groups.map((g, n) => (
-          <div key={`${open.id}${n}`} className="group" role="group" aria-label={g.title}>
+          <div key={`${open.id}${n}`} className="group" data-icons={g.icons || undefined} role="group" aria-label={g.title}>
             <div className="items">
               {g.items.filter((i) => i.big).map((i) => <Button key={i.id || i.label} i={i} />)}
               {g.boxes && <Boxes disabled={disabled} layers={layers} layer={layer} onLayer={onLayer} onChangeLayer={onChangeLayer} look={look} onLook={onLook} linetypes={linetypes} />}
