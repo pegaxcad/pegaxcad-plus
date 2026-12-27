@@ -36,7 +36,8 @@ fn road(p: &[[f64; 2]], z: &[(f64, f64)]) -> Road {
     }
 }
 fn settings(t: &Terrain) -> Settings {
-    let named = |id, name: &str| Named { id, name: name.into(), inputs: vec![Input::Points { layer: layer(t, name) }], ..Default::default() };
+    let named =
+        |id, name: &str| Named { id, name: name.into(), inputs: vec![Input::Points { layer: layer(t, name) }], ..Default::default() };
     Settings {
         ground: Source::Named { id: 1 },
         surfaces: vec![named(1, "ZEMIN"), named(2, "KAYA")],
@@ -158,7 +159,8 @@ fn fixed_level_grade_and_section_types() {
     assert!(serde_json::to_string(&t.update(&s).road.unwrap().problems).unwrap().contains("fixedLevel"));
     // tip kesit: 200–400 arası şerit 7, 50 m'de geçiş; platform kenarı
     let r = s.road.as_mut().unwrap();
-    (r.fixed, r.types) = (vec![], vec![TypeRange { s0: 200.0, s1: 400.0, transition: 50.0, lanes: Some(7.0), shoulder: Some(2.0), ..Default::default() }]);
+    (r.fixed, r.types) =
+        (vec![], vec![TypeRange { s0: 200.0, s1: 400.0, transition: 50.0, lanes: Some(7.0), shoulder: Some(2.0), ..Default::default() }]);
     t.update(&s);
     let w = t.works().unwrap();
     let edge = |s: f64| w.design().half_width(&w.design().sides(s)[1]);

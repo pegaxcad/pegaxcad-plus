@@ -165,7 +165,8 @@ pub fn cross_section(d: &Design, t: &Tin, s: f64) -> CrossSection {
         reach = reach.min(limit);
         let ground: Vec<[f64; 2]> =
             analysis::ground_line(t, at.aside(-reach), at.aside(reach)).into_iter().map(|p| [p[0] - reach, p[1]]).collect();
-        let line = |t: &Tin| analysis::ground_line(t, at.aside(-reach), at.aside(reach)).into_iter().map(|p| [p[0] - reach, p[1]]).collect();
+        let line =
+            |t: &Tin| analysis::ground_line(t, at.aside(-reach), at.aside(reach)).into_iter().map(|p| [p[0] - reach, p[1]]).collect();
         // alttaki tabaka üsttekini aşamaz
         let mut tops: Vec<Vec<[f64; 2]>> = vec![];
         for top in &d.strata {
@@ -321,7 +322,15 @@ struct Half {
     rules: Vec<usize>,
     wall: f64,
 }
-fn half(d: &Design, (s, side): (f64, usize), q: &crate::road::Side, z: f64, ground: &[[f64; 2]], tops: &[Vec<[f64; 2]>], reach: f64) -> Half {
+fn half(
+    d: &Design,
+    (s, side): (f64, usize),
+    q: &crate::road::Side,
+    z: f64,
+    ground: &[[f64; 2]],
+    tops: &[Vec<[f64; 2]>],
+    reach: f64,
+) -> Half {
     let u = &d.used;
     let mut hinge = d.half_width(q);
     let mut edge = z + q.slope * (hinge - q.median);

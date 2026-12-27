@@ -16,7 +16,8 @@ fn close(a: f64, b: f64, by: f64, what: &str) {
 fn sample() -> (Surface, Fixed) {
     let d = json("girdi.json");
     let p: Vec<[f64; 3]> = d["noktalar"].as_array().unwrap().iter().map(|p| [0, 1, 2].map(|k| p[k].as_f64().unwrap())).collect();
-    let b: Vec<[usize; 2]> = d["kirik_hatlar"].as_array().unwrap().iter().map(|e| [0, 1].map(|k| e[k].as_u64().unwrap() as usize)).collect();
+    let b: Vec<[usize; 2]> =
+        d["kirik_hatlar"].as_array().unwrap().iter().map(|e| [0, 1].map(|k| e[k].as_u64().unwrap() as usize)).collect();
     let fixed = Fixed::new(b.iter().map(|e| e.map(|i| [p[i][0], p[i][1]])));
     (build(&p, &b, None, 0.0, "Zemin").surface.unwrap(), fixed)
 }
@@ -117,7 +118,10 @@ impl Random {
 /// Kenar en çok iki üçgenin; dış halka sayısı 1'den çoksa delik ya da kopuk parça vardır.
 fn sound(s: &Surface) {
     let mut n: HashMap<[u32; 2], u32> = HashMap::new();
-    s.tri.iter().flat_map(|t| (0..3).map(|j| [t[j].min(t[(j + 1) % 3]), t[j].max(t[(j + 1) % 3])])).for_each(|e| *n.entry(e).or_default() += 1);
+    s.tri
+        .iter()
+        .flat_map(|t| (0..3).map(|j| [t[j].min(t[(j + 1) % 3]), t[j].max(t[(j + 1) % 3])]))
+        .for_each(|e| *n.entry(e).or_default() += 1);
     assert!(n.values().all(|c| *c <= 2));
     assert!((0..s.tri.len()).all(|t| s.area2(t) > 0.0));
 }
@@ -125,7 +129,11 @@ fn sound(s: &Surface) {
 fn holes(s: &Surface) -> usize {
     let area = |r: &Vec<[f64; 2]>| {
         let o = r[0];
-        (0..r.len()).map(|i| [r[i], r[(i + 1) % r.len()]]).map(|[a, b]| (a[0] - o[0]) * (b[1] - o[1]) - (b[0] - o[0]) * (a[1] - o[1])).sum::<f64>() / 2.0
+        (0..r.len())
+            .map(|i| [r[i], r[(i + 1) % r.len()]])
+            .map(|[a, b]| (a[0] - o[0]) * (b[1] - o[1]) - (b[0] - o[0]) * (a[1] - o[1]))
+            .sum::<f64>()
+            / 2.0
     };
     let a: Vec<f64> = shape::outlines(s).iter().map(area).collect();
     close(a.iter().sum(), s.plan_area(), 1e-6 * s.plan_area(), "sınırın alanı");
@@ -283,7 +291,15 @@ fn flips_are_found_by_place() {
     assert_eq!(m.flip_at(&[at, [-50.0, 0.0]], 0.005), [true, false]);
     assert_eq!(m.flip_at(&[at], 0.005), [true], "geri çevirme aynı yerdedir");
     let sorted = |s: &Surface| {
-        let mut t: Vec<[u32; 3]> = s.tri.iter().map(|t| { let mut t = *t; t.sort_unstable(); t }).collect();
+        let mut t: Vec<[u32; 3]> = s
+            .tri
+            .iter()
+            .map(|t| {
+                let mut t = *t;
+                t.sort_unstable();
+                t
+            })
+            .collect();
         t.sort_unstable();
         t
     };

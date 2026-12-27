@@ -97,7 +97,8 @@ impl Work {
         self.current_terrain().update_latest(s)
     }
     fn gather(&self, s: &Settings) {
-        let names = s.surfaces.iter().flat_map(|n| &n.inputs).filter_map(|i| if let Input::Group { name } = i { Some(name.clone()) } else { None });
+        let names =
+            s.surfaces.iter().flat_map(|n| &n.inputs).filter_map(|i| if let Input::Group { name } = i { Some(name.clone()) } else { None });
         let mut e = self.editor();
         let mut groups = Groups::new();
         for n in names {
@@ -123,7 +124,10 @@ impl Work {
                     let e = self.editor();
                     let all = &e.doc().entities;
                     let good = points.iter().filter(|i| (**i as usize) < all.len()).map(|i| (*i, all.get(*i as usize)));
-                    good.filter(|(_, r)| r.kind() == Kind::Point && !r.is_deleted()).map(|(i, r)| (i, row(&r))).filter(|r| r.1.z.is_some()).collect()
+                    good.filter(|(_, r)| r.kind() == Kind::Point && !r.is_deleted())
+                        .map(|(i, r)| (i, row(&r)))
+                        .filter(|r| r.1.z.is_some())
+                        .collect()
                 };
                 if list.is_empty() {
                     return Err(TaskError::new("survey_points", ""));
@@ -170,7 +174,8 @@ impl Work {
                     let z = if p[2].is_nan() { ground.as_ref().map_or(f64::NAN, |g| g.z_at(p[0], p[1])) } else { p[2] };
                     [p[0], p[1], z]
                 };
-                let lines: Vec<Vec<P3>> = self.paths(&ids).iter().filter_map(|p| filled(&p.iter().map(level).collect::<Vec<_>>())).collect();
+                let lines: Vec<Vec<P3>> =
+                    self.paths(&ids).iter().filter_map(|p| filled(&p.iter().map(level).collect::<Vec<_>>())).collect();
                 if lines.is_empty() {
                     return Err(TaskError::new("line_level", ""));
                 }
@@ -240,7 +245,8 @@ impl Work {
                             .map_err(|e| TaskError::new("save_io", e))?;
                     }
                     Some(p) => {
-                        pegax_io::save(&p, &pegax_terrain::model_document(&tin, &layer)).map_err(|e| TaskError::new("save_io", format!("{e:?}")))?;
+                        pegax_io::save(&p, &pegax_terrain::model_document(&tin, &layer))
+                            .map_err(|e| TaskError::new("save_io", format!("{e:?}")))?;
                     }
                     None => drop(self.place_document(&pegax_terrain::model_document(&tin, &layer))?),
                 }

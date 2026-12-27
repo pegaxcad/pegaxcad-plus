@@ -113,7 +113,15 @@ fn split(s: &Surface, ring: &[P2]) -> Surface {
                 }
             }
             if hi > lo {
-                let at = |t: f64| if t <= 0.0 { a } else if t >= 1.0 { b } else { [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t] };
+                let at = |t: f64| {
+                    if t <= 0.0 {
+                        a
+                    } else if t >= 1.0 {
+                        b
+                    } else {
+                        [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]
+                    }
+                };
                 cuts.push([at(lo), at(hi)]);
             }
         }
@@ -260,7 +268,9 @@ pub fn insert(s: &Surface, p: P3, fixed: &Fixed, settle: bool) -> Option<Surface
         if fixed.edge(&out, a, b) {
             continue;
         }
-        let find = |has: bool| (0..out.tri.len()).find(|t| out.tri[*t].contains(&a) && out.tri[*t].contains(&b) && out.tri[*t].contains(&v) == has);
+        let find = |has: bool| {
+            (0..out.tri.len()).find(|t| out.tri[*t].contains(&a) && out.tri[*t].contains(&b) && out.tri[*t].contains(&v) == has)
+        };
         let (Some(t), Some(u)) = (find(true), find(false)) else { continue };
         let Some(d) = out.tri[u].iter().copied().find(|w| *w != a && *w != b) else { continue };
         let [pa, pb, pd] = [a, b, d].map(|w| xy(&out, w));

@@ -139,7 +139,14 @@ fn plain(slope: f64, bench: P2) -> Profile {
     if slope <= 0.0 {
         return vec![[0.0, 0.0], [0.0, WALL]];
     }
-    crate::slope::slope(&mut path, REACH, 1.0, slope, if bench[0] > 0.0 { [bench[0].max(0.1), bench[1].max(0.0)] } else { [0.0, 0.0] }, 0.0);
+    crate::slope::slope(
+        &mut path,
+        REACH,
+        1.0,
+        slope,
+        if bench[0] > 0.0 { [bench[0].max(0.1), bench[1].max(0.0)] } else { [0.0, 0.0] },
+        0.0,
+    );
     path
 }
 /// İki şevin arasındaki (`t`: 0 ilki, 1 ikincisi) şevin `d` uzaklıktaki yüksekliği: aynı yükseklikte uzaklıklar karıştırılır.
@@ -215,6 +222,7 @@ impl Edge {
     }
 }
 /// Taban ve çevresindeki şevler.
+type Fan = (P2, f64, f64, Profile, Profile);
 struct Bowl {
     ring: Vec<P2>,
     level: f64,
@@ -223,7 +231,7 @@ struct Bowl {
     tilt: P2,
     edges: Vec<Edge>,
     /// köşenin yelpazesi: köşe, iki dikin açısı ve dönüş; iki yanın şevi
-    fans: Vec<Option<(P2, f64, f64, Profile, Profile)>>,
+    fans: Vec<Option<Fan>>,
     up: bool,
 }
 impl Bowl {
@@ -303,7 +311,13 @@ impl Strip {
                 // dolguda en yakın parça geçerlidir; komşu parçanın kotu taşmaz
                 if d < best {
                     best = d;
-                    out[1] = z - if f > 0.0 { d / f } else if d > 0.0 { WALL } else { 0.0 };
+                    out[1] = z - if f > 0.0 {
+                        d / f
+                    } else if d > 0.0 {
+                        WALL
+                    } else {
+                        0.0
+                    };
                 }
             }
         }
@@ -468,7 +482,11 @@ fn bowl(a: &Area, base: &[P2], level: f64, cut: bool, z: &dyn Fn(P2) -> f64, ear
     let area = signed_area(base) * 6.0;
     let mid = [0, 1].map(|k| {
         let o = base[0][k];
-        o + (0..n).map(|i| (base[i], base[(i + 1) % n])).map(|(p, q)| (p[k] + q[k] - 2.0 * o) * ((p[0] - base[0][0]) * (q[1] - base[0][1]) - (q[0] - base[0][0]) * (p[1] - base[0][1]))).sum::<f64>() / area
+        o + (0..n)
+            .map(|i| (base[i], base[(i + 1) % n]))
+            .map(|(p, q)| (p[k] + q[k] - 2.0 * o) * ((p[0] - base[0][0]) * (q[1] - base[0][1]) - (q[0] - base[0][0]) * (p[1] - base[0][1])))
+            .sum::<f64>()
+            / area
     });
     let (g, way) = (if a.kind == Kind::Platform { a.drain / 100.0 } else { 0.0 }, a.fall.to_radians());
     Bowl { ring: base.to_vec(), level, mid, tilt: [-g * sin(way), -g * cos(way)], edges, fans, up: cut }
@@ -501,7 +519,11 @@ impl Area {
         let mut out = Ready { bowls: vec![], fills: vec![], strips: vec![], structure: None };
         let bench = [self.bench_height, self.bench_width];
         if self.kind == Kind::Trench {
-            let path: Vec<[f64; 3]> = self.path.iter().map(|p| [p[0], p[1], if p[2].is_nan() { self.level.unwrap_or(f64::NAN) } else { p[2] } - self.lean]).collect();
+            let path: Vec<[f64; 3]> = self
+                .path
+                .iter()
+                .map(|p| [p[0], p[1], if p[2].is_nan() { self.level.unwrap_or(f64::NAN) } else { p[2] } - self.lean])
+                .collect();
             if path.len() < 2 || !path.iter().flatten().all(|v| v.is_finite()) || self.width.is_nan() || self.width <= 0.0 {
                 return Err(Fault::Invalid);
             }
@@ -530,7 +552,10 @@ impl Area {
             // zemine varana dek; başı tabanın içinde kalır
             let far = REACH;
             let path = vec![[from[0], from[1], level], [from[0] + u[0] * far, from[1] + u[1] * far, level + far * r.grade / 100.0]];
-            out.strips.push((Strip { path, half: vec![r.width / 2.0; 2], cut: self.slope, bench: [0.0; 2], fill: None }, plain(self.slope, [0.0; 2])));
+            out.strips.push((
+                Strip { path, half: vec![r.width / 2.0; 2], cut: self.slope, bench: [0.0; 2], fill: None },
+                plain(self.slope, [0.0; 2]),
+            ));
         }
         Ok(out)
     }
@@ -538,7 +563,14 @@ impl Area {
 
 /// Aşamaları sırayla kurar. `strips[i]`: `i`. aşamaya giren yol terasmanları; `soils`: kazının derinlik sınıflarının altları (m).
 /// `cells`: sürüklerken kaba ağ. Hata, aşamanın ve alanın sırasıyla döner.
-pub fn solve(earth: &Earth, stages: &[Stage], strips: &[Vec<Strip>], parcel: Option<&[P2]>, soils: &[f64], cells: Option<f64>) -> Result<Dig, (usize, usize, Fault)> {
+pub fn solve(
+    earth: &Earth,
+    stages: &[Stage],
+    strips: &[Vec<Strip>],
+    parcel: Option<&[P2]>,
+    soils: &[f64],
+    cells: Option<f64>,
+) -> Result<Dig, (usize, usize, Fault)> {
     let ground = earth.ground;
     let mut ready: Vec<Vec<Ready>> = vec![];
     let backfill: Vec<bool> = stages.iter().map(|s| s.backfill).collect();
@@ -747,12 +779,14 @@ fn part(item: &Ready, area: Option<&Area>, before: &Raster, r: &Raster, parcel: 
                 (v.iter().sum::<f64>() / v.len() as f64, v.iter().copied().fold(0.0, f64::max))
             }
         };
-        for i in 0..b.edges.len() {
+        for (i, side) in b.edges.iter().enumerate() {
             let own = a.edges.iter().find(|e| e.edge == i);
-            let l = dist(b.edges[i].a, b.edges[i].b);
+            let l = dist(side.a, side.b);
             if own.is_some_and(|e| e.shored) {
                 out.shored.push((i, l, l * raise(i).0));
-            } else if (own.is_some_and(|e| e.vertical || e.slope == Some(0.0)) || (a.slope == 0.0 && a.rules.is_empty())) && raise(i).1 > SHORE_FROM {
+            } else if (own.is_some_and(|e| e.vertical || e.slope == Some(0.0)) || (a.slope == 0.0 && a.rules.is_empty()))
+                && raise(i).1 > SHORE_FROM
+            {
                 out.steep.push((i, raise(i).1));
             }
         }
@@ -764,7 +798,9 @@ fn part(item: &Ready, area: Option<&Area>, before: &Raster, r: &Raster, parcel: 
 }
 fn read_at(r: &Raster, p: P2) -> Option<f64> {
     let i = [0, 1].map(|k| ((p[k] - r.origin[k]) / r.cell).floor());
-    (i[0] >= 0.0 && i[1] >= 0.0 && (i[0] as usize) < r.nx && (i[1] as usize) < r.ny).then(|| r.v[i[1] as usize * r.nx + i[0] as usize]).filter(|z| !z.is_nan())
+    (i[0] >= 0.0 && i[1] >= 0.0 && (i[0] as usize) < r.nx && (i[1] as usize) < r.ny)
+        .then(|| r.v[i[1] as usize * r.nx + i[0] as usize])
+        .filter(|z| !z.is_nan())
 }
 fn over(mouth: &[Vec<P2>], parcel: &[P2], base: Option<&Bowl>) -> Vec<Over> {
     let mut far: Vec<Option<(f64, P2, P2, P2)>> = vec![None; parcel.len()];
@@ -917,7 +953,8 @@ mod tests {
     #[test]
     fn stages_follow_each_other() {
         let g = |p: P2| (p[0] - 10.0) * 0.1;
-        let pad = Area { kind: Kind::Platform, ring: square(0.0, 20.0), level: Some(0.0), slope: 0.0, fill_slope: 0.0, ..Default::default() };
+        let pad =
+            Area { kind: Kind::Platform, ring: square(0.0, 20.0), level: Some(0.0), slope: 0.0, fill_slope: 0.0, ..Default::default() };
         let hole = |a: f64, b: f64| Area { ring: square(a, b), level: Some(-2.0), gap: 1.0, slope: 0.0, ..Default::default() };
         let stages = [
             Stage { areas: vec![pad], ..Default::default() },
@@ -971,6 +1008,9 @@ mod tests {
         let o = &d.stages[0].parts[0].over;
         assert_eq!((o.len(), o[0].edge, o[0].from), (1, 1, Some(1)));
         near(o[0].distance, 1.0, 1e-2);
-        assert!(matches!(solve(&earth(&g), &[Stage { areas: vec![Area { level: None, ..pit(1.0) }], ..Default::default() }], &[], None, &[], None), Err((0, 0, Fault::Invalid))));
+        assert!(matches!(
+            solve(&earth(&g), &[Stage { areas: vec![Area { level: None, ..pit(1.0) }], ..Default::default() }], &[], None, &[], None),
+            Err((0, 0, Fault::Invalid))
+        ));
     }
 }

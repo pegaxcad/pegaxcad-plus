@@ -101,6 +101,18 @@ fn modules() -> Modules {
         "pads": pads, "parcel": area, "cut": 1.1, "fill": 1.7, "drain": 1.5, "gate": [1.0 / 3.0, 7.0], "section": 0.1, "excavators": 2.0, "rate": 85.0,
         "hours": 9.0, "capacity": 16.0, "swell": 1.3, "fixed": 7.0, "speed": 18.0, "alternatives": [{ "name": "A", "pads": pads }]
     });
+    let dug = json!({
+        "name": "128/4", "kind": "foundation", "ring": ring, "level": 919.1, "fall": 90.0, "drain": 0.5, "lean": 0.1, "gap": 0.5, "path": [[1.0, 2.0, 1.0 / 3.0]],
+        "width": 0.8, "slope": 0.5, "fillSlope": 1.5, "benchHeight": 3.0, "benchWidth": 1.5, "rules": [slope_rule()],
+        "edges": [{ "edge": 1, "slope": 0.25, "benchHeight": 2.0, "benchWidth": 1.0, "shored": true, "vertical": false }],
+        "steps": [{ "ring": ring, "level": 918.1 }], "ramps": [{ "edge": 2, "at": 0.5, "width": 4.0, "grade": 15.0, "turn": -30.0 }]
+    });
+    let dig = json!({
+        "stages": [{ "name": "Temeller", "backfill": false, "areas": [dug],
+            "roads": [{ "road": 2, "from": 100.0, "to": null, "width": 9.5, "depth": 0.6, "cut": 1.0, "fill": 1.5 }] }],
+        "parcel": area, "soils": [{ "name": "Kaya", "to": null, "swell": 1.45 }], "strata": [{ "name": "Kaya", "depth": 2.5, "surface": null }], "surface": 7,
+        "section": [[1.0 / 3.0, 2.0], [3.0, 4.0]], "interval": 7.5, "layer": "BLOK", "prefix": "TK", "measured": 3, "applied": 4
+    });
     let styles = json!({
         "texts": [{ "name": "YAZI", "font": "arial.ttf", "big_font": "", "height": 0.0, "width": 1.0 / 3.0, "oblique": 15.0, "flags": 0, "generation": 0 }],
         "dims": [{
@@ -114,7 +126,7 @@ fn modules() -> Modules {
     let setup = json!({ "name": "A1 siyah", "paper": "A1", "landscape": false, "tone": "black", "lineWidth": 0.18, "frame": false,
         "pens": [{ "color": "#ff0000", "layer": "YOL_*", "width": 0.5, "ink": "#000000" }] });
     let all = json!({
-        "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading,
+        "plot": plot, "survey": survey, "cadastre": cadastre, "utility": utility, "junction": junction, "volume": volume, "pit": pit, "grading": grading, "dig": dig,
         "buildings": { "layer": "BINA", "height": 7.5, "floor": 0.1 + 0.2 },
         "views": [{ "name": "Kavşak", "key": "3", "x": 465436.8261234567, "y": 4204429.105, "scale": 1.0 / 3.0, "turn": 0.1 + 0.2, "hidden": ["YOL"] }],
         "queries": [{ "name": "Uzunlar", "text": "uzunluk > 50", "live": true, "color": "#ff8800" }],
@@ -151,10 +163,16 @@ fn modules() -> Modules {
     assert_eq!(back, all);
     m
 }
+fn slope_rule() -> serde_json::Value {
+    json!({ "name": "Kaya", "cut": true, "layer": 1, "height": [3.0, null], "km": [null, 12500.0], "side": 1, "slope": 1.0 / 3.0, "step": 2.0,
+        "benchHeight": 8.0, "benchWidth": 3.0, "benchSlope": 2.5 })
+}
 /// Bütün alanları dolu ayarlar; sayılar kısa ondalıkla yazılamayanlar.
 fn full(layer: u32) -> serde_json::Value {
     let (x, z) = (465436.8261234567f64, 0.1 + 0.2);
     let source = json!({ "kind": "triangles", "layer": layer });
+    let part = json!({ "kind": "sidewalk", "width": 1.75, "slope": -1.5, "height": 0.15, "depth": 1.0 / 3.0 });
+    let side = serde_json::to_value(serde_json::from_value::<pegax_calc::road::Road>(json!({ "start": z })).unwrap()).unwrap();
     json!({
         "ground": source, "breaklines": false, "maxEdge": 1.0 / 3.0, "interval": 0.7, "showTriangles": true, "shade": "aspect", "quality": true,
         "reference": { "kind": "surface", "source": { "kind": "points", "layer": null } },
@@ -164,14 +182,21 @@ fn full(layer: u32) -> serde_json::Value {
         "road": {
             "start": 12345.678, "equations": [{ "at": 12400.1, "ahead": 1.0 / 3.0, "decreasing": true }],
             "pis": [{ "x": x, "y": 2.0, "r": null, "ls": null, "ls2": 35.5, "r2": 80.0 / 3.0, "lm": 12.5, "la": 30.1, "e": 6.25, "e2": 1.0 / 3.0 }, { "x": 3.0, "y": 4.0, "r": 100.0 / 7.0, "ls": 0.0, "ls2": null, "r2": null, "lm": null, "la": null, "e": null, "e2": null }],
-            "pvis": [{ "s": 0.0, "z": z, "l": null }], "class": "1", "topo": "mountain", "speed": 70.0, "emax": 6.0, "median": 0.0,
+            "pvis": [{ "s": 0.0, "z": z, "l": null, "k": 1.0 / 3.0, "grade": -2.5 }], "class": "1", "topo": "mountain", "speed": 70.0, "emax": 6.0, "median": 0.0,
             "lanes": 3.5, "shoulder": 1.1, "crossfall": 2.5, "pavement": 0.3, "layerSlope": 1.0 / 3.0,
             "layers": [{ "name": "Aşınma", "thickness": 0.05, "shoulder": true, "extra": 1.0 / 7.0, "density": 2.41 }],
             "laneChanges": [{ "width": [3.3, -0.1], "s0": 12400.0, "s1": 12450.5, "taper": [1.0 / 0.3, null] }], "superelevation": false, "widening": false,
             "ditchDepth": 0.4, "ditchWidth": 0.6, "ditchSlope": 2.0, "cutSlope": 0.75, "fillSlope": 1.75, "cutBenchHeight": 5.1,
             "cutBenchWidth": 3.3, "fillBenchHeight": 6.7, "fillBenchWidth": 4.1, "benchSlope": -2.3, "topsoil": 0.35, "interval": 10.0,
-            "compaction": 1.15, "curveCorrection": true, "station": 12.34
-        }
+            "compaction": 1.15, "curveCorrection": true, "station": 12.34,
+            "strata": [{ "name": "Kaya", "depth": 1.0 / 3.0, "surface": 7 }],
+            "slopeRules": [slope_rule()], "limits": [{ "s0": 12400.0, "s1": 12500.5, "side": 1, "distance": 1.0 / 0.07 }], "wallStep": 0.25, "wallMost": 6.0,
+            "parts": [[part], []], "types": [{ "name": "Dar", "s0": 12400.0, "s1": 12500.0, "transition": 20.5, "median": 0.1, "lanes": 3.1, "shoulder": 0.3, "parts": [[], [part]] }],
+            "fixed": [[12420.0, 1.0 / 3.0]], "links": [{ "road": 2, "end": true, "grade": 12.5 }], "depots": [{ "name": "D1", "s": 12410.0, "volume": -1500.5 }]
+        },
+        "roadId": 5, "roadName": "Ana yol", "roads": [{ "id": 2, "name": "Yan yol", "road": side }],
+        "surfaces": [{ "id": 7, "name": "Kaya üstü", "inputs": [{ "kind": "group", "name": "SONDAJ" }], "breaklines": false, "breaks": [[[1.0, 2.0, z], [3.0, 4.0, 5.0]]],
+            "maxEdge": 12.5, "fit": true, "outer": [[x, z], [x + 1.0, z], [x, 9.0]], "holes": [[[1.0, 1.0], [2.0, 1.0], [2.0, 2.0]]], "hide": [[[4.0, 1.0], [5.0, 1.0], [5.0, 2.0]]] }]
     })
 }
 

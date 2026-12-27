@@ -54,10 +54,7 @@ const MIN_BENCH: f64 = 0.5;
 
 impl SlopeRule {
     fn fits(&self, cut: bool, side: usize, s: f64) -> bool {
-        self.cut == cut
-            && self.side.is_none_or(|i| i == side)
-            && self.km[0].is_none_or(|k| s >= k)
-            && self.km[1].is_none_or(|k| s <= k)
+        self.cut == cut && self.side.is_none_or(|i| i == side) && self.km[0].is_none_or(|k| s >= k) && self.km[1].is_none_or(|k| s <= k)
     }
     fn high(&self, h: f64) -> bool {
         self.height[0].is_none_or(|a| h > a) && self.height[1].is_none_or(|b| h <= b)
@@ -175,7 +172,16 @@ fn one(rules: &[(usize, &SlopeRule)], cut: bool, ground: &[P], tops: &[Vec<P>], 
 
 /// [`walk`]; ucu `limit`'i aşarsa sığana kadar `step` adımla yükselen duvar (`most` yükseklikle sınırlı).
 #[allow(clippy::too_many_arguments)]
-pub fn walled(rules: &[SlopeRule], at: Place, ground: &[P], tops: &[Vec<P>], from: P, reach: f64, limit: Option<f64>, [step, most]: P) -> Walk {
+pub fn walled(
+    rules: &[SlopeRule],
+    at: Place,
+    ground: &[P],
+    tops: &[Vec<P>],
+    from: P,
+    reach: f64,
+    limit: Option<f64>,
+    [step, most]: P,
+) -> Walk {
     let out = walk(rules, at, ground, tops, from, reach, 0.0);
     let past = |w: &Walk| limit.is_some_and(|l| w.toe.is_none_or(|t| t[0] > l + 1e-9));
     if !past(&out) || step <= 0.0 {

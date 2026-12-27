@@ -25,9 +25,9 @@ mod view;
 
 pub use edit::{Edit, Pick, Tool};
 pub use save::model as model_document;
+pub use section::{CrossArea, Section};
 pub use surfaces::{Groups, Input, Named, NamedReport, Style};
 pub use view::{Band, Compared, Problem as SurfaceProblem, Proposal, Repair};
-pub use section::{CrossArea, Section};
 
 use edit::Replay;
 use pegax_calc::alignment::Problem;
@@ -583,7 +583,8 @@ impl Work {
             }))
         });
         // gizlenen yerler çizilmez, hesaba girer
-        let shown = g.computed(&[ground, hide], |v| Value::Ground(get!(v[0], Ground).as_ref().and_then(|g| view::shown(g, get!(v[1], Hide)))));
+        let shown =
+            g.computed(&[ground, hide], |v| Value::Ground(get!(v[0], Ground).as_ref().and_then(|g| view::shown(g, get!(v[1], Hide)))));
         let contours = g.computed(&[shown, style], |v| {
             Value::Contours(get!(v[0], Ground).as_deref().map(|g| Arc::new(view::contours(&g.tin, get!(v[1], Style)))))
         });
@@ -702,8 +703,11 @@ impl Work {
             self.own.insert(n.id, Own { named, raw, edits, ground, info, needs: vec![], cycle: false });
         }
         // bağlar önce boşaltılır: iki yüzeyin sırası değişince ara durumda sahte döngü olmasın
-        let wanted: Vec<(u32, Vec<u32>)> =
-            self.own.keys().map(|id| (*id, s.surface(*id).map_or(vec![], |n| n.needs().filter(|k| s.surface(*k).is_some()).collect()))).collect();
+        let wanted: Vec<(u32, Vec<u32>)> = self
+            .own
+            .keys()
+            .map(|id| (*id, s.surface(*id).map_or(vec![], |n| n.needs().filter(|k| s.surface(*k).is_some()).collect())))
+            .collect();
         let changed: Vec<&(u32, Vec<u32>)> = wanted.iter().filter(|(id, w)| self.own[id].needs != *w || self.own[id].cycle).collect();
         for (id, _) in &changed {
             let o = &self.own[id];
@@ -723,7 +727,9 @@ impl Work {
             let list = s.edits.iter().filter(|e| e.source == Source::Named { id: *id }).map(|e| e.edit.clone()).collect();
             g.set(o.edits, Value::Edits(list)).expect(INPUT);
         }
-        for (raw, spec, source) in [(self.n.raw_ground, self.n.ground_spec, used[0]), (self.n.raw_reference, self.n.reference_spec, used[1])] {
+        for (raw, spec, source) in
+            [(self.n.raw_ground, self.n.ground_spec, used[0]), (self.n.raw_reference, self.n.reference_spec, used[1])]
+        {
             let own = if let Source::Named { id } = source { self.own.get(&id).map(|o| o.ground) } else { None };
             let deps: Vec<NodeId> = [self.n.base, spec].into_iter().chain(own).collect();
             if g.deps(raw) != deps {
@@ -741,8 +747,7 @@ impl Work {
         };
         self.settle(s, [s.ground, source]);
         self.settle_roads(s);
-        let edits = |of: Source| s.edits.iter().enumerate().filter(move |e| e.1.source == of)
-            .map(|(i, e)| (i, e.edit.clone()));
+        let edits = |of: Source| s.edits.iter().enumerate().filter(move |e| e.1.source == of).map(|(i, e)| (i, e.edit.clone()));
         // adlı yüzey düzeltmesini kendi düğümünde almıştır
         let plain = |of: Source| if let Source::Named { .. } = of { vec![] } else { edits(of).map(|e| e.1).collect() };
         let (g, n) = (&mut self.graph, &self.n);
@@ -750,7 +755,10 @@ impl Work {
             (n.ground_spec, Value::Spec(Spec::new(s.ground, s))),
             (n.reference_spec, Value::Spec(Spec::new(source, s))),
             (n.style, Value::Style(s.style_of(s.ground))),
-            (n.hide, Value::Hide(if let Source::Named { id } = s.ground { s.surface(id).map_or(vec![], |n| n.hide.clone()) } else { vec![] })),
+            (
+                n.hide,
+                Value::Hide(if let Source::Named { id } = s.ground { s.surface(id).map_or(vec![], |n| n.hide.clone()) } else { vec![] }),
+            ),
             (n.level, Value::Level(level)),
             (n.check_quality, Value::Flag(s.quality)),
             (n.ground_edits, Value::Edits(plain(s.ground))),
@@ -816,7 +824,10 @@ impl Work {
                 (Shade::Level, Some(t)) => view::bands(&t.tin),
                 _ => vec![],
             },
-            road_changed: [n.design, n.works, n.road_cross].iter().chain(self.roads.values().map(|o| &o.works)).any(|i| changed.contains(i)),
+            road_changed: [n.design, n.works, n.road_cross]
+                .iter()
+                .chain(self.roads.values().map(|o| &o.works))
+                .any(|i| changed.contains(i)),
         })
     }
 }
@@ -976,8 +987,10 @@ impl Terrain {
     pub fn works(&self) -> Option<RoadWorks> {
         self.works_of(None)
     }
-    /// Verilen yolun sonuçları; `None`: çalışılan.
+    /// Verilen yolun sonuçları; `None` ya da kendi kimliği: çalışılan.
     pub fn works_of(&self, id: Option<u32>) -> Option<RoadWorks> {
+        let own = lock(&self.last).road_id;
+        let id = id.filter(|id| *id != own);
         let w = lock(&self.work);
         let (design, works) = match id {
             None => (w.n.design, w.n.works),
@@ -1136,7 +1149,13 @@ fn edited() -> impl Fn(&[&Value]) -> Value + Send {
         }
         Value::Ground(raw.as_ref().and_then(|g| {
             let e = replay.run(&g.tin, &g.fixed, edits)?;
-            Some(Arc::new(Ground { tin: e.tin, duplicates: g.duplicates, failed_breaklines: g.failed_breaklines, skipped: e.skipped, fixed: g.fixed.clone() }))
+            Some(Arc::new(Ground {
+                tin: e.tin,
+                duplicates: g.duplicates,
+                failed_breaklines: g.failed_breaklines,
+                skipped: e.skipped,
+                fixed: g.fixed.clone(),
+            }))
         }))
     }
 }

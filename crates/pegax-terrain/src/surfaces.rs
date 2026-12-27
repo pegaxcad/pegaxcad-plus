@@ -134,7 +134,13 @@ impl Settings {
     }
     /// Kullanılmayan en küçük kimlik.
     pub fn next_surface(&self) -> u32 {
-        self.surfaces.iter().map(|s| s.id).chain(self.edits.iter().filter_map(|e| if let Source::Named { id } = e.source { Some(id) } else { None })).max().unwrap_or(0) + 1
+        self.surfaces
+            .iter()
+            .map(|s| s.id)
+            .chain(self.edits.iter().filter_map(|e| if let Source::Named { id } = e.source { Some(id) } else { None }))
+            .max()
+            .unwrap_or(0)
+            + 1
     }
 }
 

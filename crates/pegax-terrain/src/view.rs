@@ -264,7 +264,10 @@ pub(crate) fn overlay(origin: P2, t: &Tin, shown: Option<&Tin>, c: &Contours, q:
     };
     let mut lines = vec![(MINOR, of(&c.lines, false)), (MAJOR, of(&c.lines, true)), (half, of(&c.half, false))];
     if style.triangles {
-        lines.insert(0, (TRIANGLE, shown.m.edges().iter().map(|[a, b]| segment(vertex(shown, *a as usize), vertex(shown, *b as usize))).collect()));
+        lines.insert(
+            0,
+            (TRIANGLE, shown.m.edges().iter().map(|[a, b]| segment(vertex(shown, *a as usize), vertex(shown, *b as usize))).collect()),
+        );
     }
     let mut d = Drawing::from_lines(origin, layers, lines);
     d.texts.clone_from(&c.labels);
@@ -514,7 +517,8 @@ impl Terrain {
 }
 fn median_edge(t: &Tin) -> f64 {
     let m = &t.m;
-    let mut l: Vec<f64> = m.edges().iter().map(|[a, b]| (*a as usize, *b as usize)).map(|(a, b)| hypot(m.x[a] - m.x[b], m.y[a] - m.y[b])).collect();
+    let mut l: Vec<f64> =
+        m.edges().iter().map(|[a, b]| (*a as usize, *b as usize)).map(|(a, b)| hypot(m.x[a] - m.x[b], m.y[a] - m.y[b])).collect();
     l.sort_unstable_by(f64::total_cmp);
     l.get(l.len() / 2).copied().unwrap_or(0.0)
 }

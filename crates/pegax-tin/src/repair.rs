@@ -170,7 +170,9 @@ impl Mesh {
 pub fn smallest(p: [P2; 3]) -> f64 {
     let l = |i: usize, j: usize| hypot(p[i][0] - p[j][0], p[i][1] - p[j][1]);
     let (a, b, c) = (l(1, 2), l(0, 2), l(0, 1));
-    let of = |o: f64, x: f64, y: f64| pegax_geom::math::to_degrees(pegax_geom::math::acos(((x * x + y * y - o * o) / (2.0 * x * y)).clamp(-1.0, 1.0)));
+    let of = |o: f64, x: f64, y: f64| {
+        pegax_geom::math::to_degrees(pegax_geom::math::acos(((x * x + y * y - o * o) / (2.0 * x * y)).clamp(-1.0, 1.0)))
+    };
     if a <= 0.0 || b <= 0.0 || c <= 0.0 {
         return 0.0;
     }
@@ -202,10 +204,16 @@ pub fn repair(s: &Surface, fixed: &Fixed, o: &Options) -> (Surface, Vec<Fix>) {
     }
     let mut m = Mesh::new(s);
     if o.flat {
-        flips(&mut m, fixed, &mut fixes, |m, t| m.is_flat(m.s.tri[t]), |m, old, new| {
-            let flat = |l: [[u32; 3]; 2]| l.iter().filter(|t| m.is_flat(**t)).count();
-            flat(new) < flat(old) && new.iter().all(|t| m.angle(*t) > o.angle)
-        });
+        flips(
+            &mut m,
+            fixed,
+            &mut fixes,
+            |m, t| m.is_flat(m.s.tri[t]),
+            |m, old, new| {
+                let flat = |l: [[u32; 3]; 2]| l.iter().filter(|t| m.is_flat(**t)).count();
+                flat(new) < flat(old) && new.iter().all(|t| m.angle(*t) > o.angle)
+            },
+        );
     }
     if o.flat && o.ridge {
         ridge(&mut m, &mut fixes);
@@ -341,7 +349,8 @@ struct Links {
 }
 impl Links {
     fn new(s: &Surface) -> Links {
-        let mut e: Vec<[u32; 2]> = s.tri.iter().flat_map(|t| (0..3).flat_map(|j| [[t[j], t[(j + 1) % 3]], [t[(j + 1) % 3], t[j]]])).collect();
+        let mut e: Vec<[u32; 2]> =
+            s.tri.iter().flat_map(|t| (0..3).flat_map(|j| [[t[j], t[(j + 1) % 3]], [t[(j + 1) % 3], t[j]]])).collect();
         e.sort_unstable();
         e.dedup();
         let mut start = vec![0u32; s.x.len() + 1];

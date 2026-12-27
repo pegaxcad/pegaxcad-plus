@@ -16,6 +16,7 @@ use pegax_model::{Document, Entity};
 use pegax_plot::pdf::Pdf;
 use pegax_plot::section::{self, Cross};
 use pegax_plot::{plan, Layered, Words};
+use pegax_tin::repair::Fixed;
 use pegax_tin::{prism, shape, surface, Tin};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -203,7 +204,8 @@ impl Work {
         }
         let n = upto.map_or(s.stages.len(), |k| (k + 1).min(s.stages.len()));
         let stages: Vec<Stage> = s.stages[..n].iter().map(|s| s.stage.clone()).collect();
-        let strips = s.stages[..n].iter().map(|s| s.roads.iter().map(|r| self.road_strip(r)).collect()).collect::<Result<Vec<Vec<Strip>>, _>>()?;
+        let strips =
+            s.stages[..n].iter().map(|s| s.roads.iter().map(|r| self.road_strip(r)).collect()).collect::<Result<Vec<Vec<Strip>>, _>>()?;
         let parcel = (!s.parcel.ring.is_empty()).then_some(&s.parcel.ring[..]);
         // son sınıfın altı açıktır
         let soils: Vec<f64> = s.soils.iter().filter_map(|s| s.to).collect();
@@ -231,7 +233,7 @@ impl Work {
         if to - from < 0.1 || !good(r.cut) || !good(r.fill) || r.width.is_some_and(|w| w.is_nan() || w <= 0.0) {
             return Err(fault("invalid"));
         }
-        let depth = r.depth.unwrap_or_else(|| d.used.pavement);
+        let depth = r.depth.unwrap_or(d.used.pavement);
         let n = ((to - from) / ALONG).ceil().max(1.0) as usize;
         let mut out = Strip { path: vec![], half: vec![], cut: r.cut, bench: [0.0; 2], fill: Some(r.fill) };
         for i in 0..=n {
@@ -275,7 +277,9 @@ impl Work {
                     };
                     let path: Vec<[f64; 3]> = path
                         .iter()
-                        .map(|p| [p[0], p[1], if p[2].is_nan() { g.as_ref().map_or(f64::NAN, |g| g.z_at(p[0], p[1]) - depth) } else { p[2] }])
+                        .map(|p| {
+                            [p[0], p[1], if p[2].is_nan() { g.as_ref().map_or(f64::NAN, |g| g.z_at(p[0], p[1]) - depth) } else { p[2] }]
+                        })
                         .collect();
                     if path.iter().any(|p| p[2].is_nan()) {
                         unknown += 1;
@@ -371,7 +375,7 @@ impl Work {
                     return Err(TaskError::new("invalid", most));
                 }
                 let d = self.dug(&settings, Some(stage), false)?;
-                let (tin, before) = model(&d, most).ok_or_else(|| fault("dig_mesh"))?;
+                let (tin, before, far) = model(&d, most).ok_or_else(|| fault("dig_mesh"))?;
                 let drawn = pegax_terrain::model_document(&tin, &layer);
                 let v = prism::volume(&d.ground, prism::Design::Surface(&tin), None);
                 match path {
@@ -384,7 +388,7 @@ impl Work {
                     Some(p) => drop(pegax_io::save(&p, &drawn).map_err(|e| TaskError::new("save_io", format!("{e:?}")))?),
                     None => drop(self.place_document(&drawn)?),
                 }
-                Ok(json!({ "before": before, "after": tin.m.triangle_count(), "cut": v.cut, "fill": v.fill }))
+                Ok(json!({ "before": before, "after": tin.m.triangle_count(), "deviation": far, "cut": v.cut, "fill": v.fill }))
             }
             Job::Sections { settings, sheet, words, path } => {
                 if !sheet.valid() {
@@ -558,7 +562,12 @@ fn stakes(d: &Solved, s: &DigSettings, step: f64) -> Vec<StakePoint> {
         for (a, p) in s.stages[i].stage.areas.iter().zip(&r.parts) {
             let mut put = |kind: &'static str, letter: char, points: Vec<[f64; 3]>| {
                 for (n, at) in points.into_iter().filter(|p| !p[2].is_nan()).enumerate() {
-                    out.push(StakePoint { name: format!("{}-{letter}{}", a.name.replace(' ', "_"), n + 1), area: a.name.clone(), kind, at });
+                    out.push(StakePoint {
+                        name: format!("{}-{letter}{}", a.name.replace(' ', "_"), n + 1),
+                        area: a.name.clone(),
+                        kind,
+                        at,
+                    });
                 }
             };
             if a.kind == Kind::Trench {
@@ -603,27 +612,38 @@ fn stakes(d: &Solved, s: &DigSettings, step: f64) -> Vec<StakePoint> {
     out
 }
 
-/// Zemin ve kazıdan tek yüzey, `most` düşey sapmayla sadeleştirilmiş; ikinci değer sadeleşmeden önceki üçgen sayısı.
-fn model(d: &Solved, most: f64) -> Option<(Tin, usize)> {
+/// Zemin ve kazıdan tek yüzey, `most` düşey sapmayla sadeleştirilmiş; sadeleşmeden önceki üçgen sayısı ve gerçek en büyük sapma.
+fn model(d: &Solved, most: f64) -> Option<(Tin, usize, f64)> {
     let last = |p: P2| *d.at(p).last().expect("zemin");
     let b = view(d.bounds());
     let mut p: Vec<[f64; 3]> = vec![];
     let mut breaks = vec![];
+    // çizgide yalnız yönü ya da eğimi değiştiren noktalar kalır
     let mut chain = |p: &mut Vec<[f64; 3]>, l: &[P2], closed: bool, z: &dyn Fn(P2) -> f64| {
-        let from = p.len();
-        p.extend(l.iter().map(|q| [q[0], q[1], z(*q)]));
-        let n = l.len();
-        breaks.extend((0..if closed { n } else { n - 1 }).map(|i| [from + i, from + (i + 1) % n]));
+        let mut l: Vec<[f64; 3]> = l.iter().map(|q| [q[0], q[1], z(*q)]).filter(|q| !q[2].is_nan()).collect();
+        if closed {
+            l.extend(l.first().copied());
+        }
+        let l = thinned(&l, most / 2.0);
+        breaks.extend((1..l.len()).map(|i| [p.len() + i - 1, p.len() + i]));
+        p.extend(l);
     };
     for part in d.dig.stages.iter().flat_map(|s| &s.parts) {
         let r = &part.base;
         // dik kenarda üst ve alt aynı yerde olamaz: üst 1 cm dışarıdadır
         for (by, grown) in [(-0.001, 0.0), (0.0, 0.01)] {
             if let Some(l) = pit::grow(r, grown).filter(|_| !r.is_empty()) {
-                let l: Vec<P2> = l.iter().zip(l.iter().cycle().skip(1)).flat_map(|(u, v)| {
-                    let n = (dist(*u, *v) / 1.0).ceil().max(1.0) as usize;
-                    (0..n).map(|i| i as f64 / n as f64).map(|t| [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t]).collect::<Vec<_>>()
-                }).collect();
+                let l: Vec<P2> = l
+                    .iter()
+                    .zip(l.iter().cycle().skip(1))
+                    .flat_map(|(u, v)| {
+                        let n = (dist(*u, *v) / 1.0).ceil().max(1.0) as usize;
+                        (0..n)
+                            .map(|i| i as f64 / n as f64)
+                            .map(|t| [u[0] + (v[0] - u[0]) * t, u[1] + (v[1] - u[1]) * t])
+                            .collect::<Vec<_>>()
+                    })
+                    .collect();
                 let c = l.iter().fold([0.0; 2], |s, q| [s[0] + q[0] / l.len() as f64, s[1] + q[1] / l.len() as f64]);
                 chain(&mut p, &l, true, &|q| {
                     let k = by / dist(q, c).max(1e-6);
@@ -661,11 +681,35 @@ fn model(d: &Solved, most: f64) -> Option<(Tin, usize)> {
         let q = [[b[0] + w * t, b[1]], [b[2], b[1] + h * t], [b[2] - w * t, b[3]], [b[0], b[3] - h * t]][k / 10];
         p.push([q[0], q[1], d.z(q)]);
     }
-    let known: Vec<bool> = p.iter().map(|q| !q[2].is_nan()).collect();
-    breaks.retain(|b: &[usize; 2]| known[b[0]] && known[b[1]]);
+    let flat = |i: usize| [p[i][0], p[i][1]];
+    let fixed = Fixed::new(breaks.iter().map(|b: &[usize; 2]| [flat(b[0]), flat(b[1])]));
     let s = surface::build(&p, &breaks, None, 0.0, "KAZI").surface?;
-    let (out, _) = shape::simplify(&s, most, &Default::default())?;
-    Some((Tin::new(out.to_tin()?), s.tri.len()))
+    let (out, far) = shape::simplify(&s, most, &fixed)?;
+    Some((Tin::new(out.to_tin()?), s.tri.len(), far))
+}
+
+/// Çizgiden (kotuyla) en çok `by` ayrılan sadeleşmiş çizgi; uçlar kalır.
+fn thinned(l: &[[f64; 3]], by: f64) -> Vec<[f64; 3]> {
+    if l.len() < 3 {
+        return l.to_vec();
+    }
+    let mut keep = vec![false; l.len()];
+    let mut todo = vec![(0, l.len().saturating_sub(1))];
+    while let Some((a, b)) = todo.pop() {
+        (keep[a], keep[b]) = (true, true);
+        let (p, q) = (l[a], l[b]);
+        let d = [0, 1, 2].map(|k| q[k] - p[k]);
+        let len = d[0] * d[0] + d[1] * d[1];
+        let off = |v: &[f64; 3]| {
+            let t = if len > 0.0 { ((v[0] - p[0]) * d[0] + (v[1] - p[1]) * d[1]) / len } else { 0.0 };
+            hypot(v[0] - p[0] - d[0] * t, v[1] - p[1] - d[1] * t).max((v[2] - p[2] - d[2] * t).abs())
+        };
+        let far = (a + 1..b).map(|i| (off(&l[i]), i)).max_by(|x, y| x.0.total_cmp(&y.0)).filter(|f| f.0 > by);
+        if let Some((_, i)) = far {
+            todo.extend([(a, i), (i, b)]);
+        }
+    }
+    l.iter().zip(keep).filter(|k| k.1).map(|k| *k.0).collect()
 }
 
 /// Eşit aralıklı kesitler: önce doğu–batı (A), sonra kuzey–güney (B).

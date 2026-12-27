@@ -112,7 +112,11 @@ pub fn zero_line(t: &Tin, a: P2, b: P2, grade: f64) -> Option<Vec<[f64; 3]>> {
             let parts = d[0].abs().max(d[1].abs());
             let mut last = z[n];
             let steep = (1..=parts).any(|k| {
-                let next = if k == parts { z[m] } else { between(i as f64 + (d[0] * k) as f64 / parts as f64, j as f64 + (d[1] * k) as f64 / parts as f64) };
+                let next = if k == parts {
+                    z[m]
+                } else {
+                    between(i as f64 + (d[0] * k) as f64 / parts as f64, j as f64 + (d[1] * k) as f64 / parts as f64)
+                };
                 let far = (next - std::mem::replace(&mut last, next)).abs();
                 far.is_nan() || far > grade * l * step / parts as f64 * (1.0 + 1e-9)
             });
@@ -437,7 +441,8 @@ mod tests {
     /// %20 düz yamaç, en çok %8: hiçbir parça %8'i aşmaz, boy en az kot farkı / 0,08.
     #[test]
     fn zero_line_keeps_the_grade() {
-        let p: Vec<[f64; 3]> = (0..441).map(|k| [(k % 21) as f64 * 50.0, (k / 21) as f64 * 50.0]).map(|p| [p[0], p[1], p[1] * 0.2]).collect();
+        let p: Vec<[f64; 3]> =
+            (0..441).map(|k| [(k % 21) as f64 * 50.0, (k / 21) as f64 * 50.0]).map(|p| [p[0], p[1], p[1] * 0.2]).collect();
         let t = Tin::new(surface::build(&p, &[], None, 0.0, "").surface.unwrap().to_tin().unwrap());
         let l = zero_line(&t, [500.0, 300.0], [500.0, 600.0], 0.08).unwrap();
         let length: f64 = l.windows(2).map(|w| hypot(w[1][0] - w[0][0], w[1][1] - w[0][1])).sum();

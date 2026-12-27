@@ -161,7 +161,9 @@ impl Work {
             self.roads.insert(r.id, Own { road, design, works, cycle: false });
         }
         let main = |id: u32| if s.road.is_some() && id == s.road_id { Some(n.design) } else { None };
-        let mains = |id: u32| main(id).or_else(|| Some(self.roads.get(&id).filter(|_| s.roads.iter().any(|r| r.id == id))?.design)).unwrap_or(n.no_design);
+        let mains = |id: u32| {
+            main(id).or_else(|| Some(self.roads.get(&id).filter(|_| s.roads.iter().any(|r| r.id == id))?.design)).unwrap_or(n.no_design)
+        };
         let deps = |road: NodeId, r: Option<&Road>| {
             let mut v = vec![n.ground, road];
             if let Some(r) = r {
@@ -185,7 +187,8 @@ impl Work {
                 if g.deps(*node) != *d && g.rewire(*node, d).is_err() {
                     // kapanan zincirdeki bağ uygulanmaz
                     let own: Vec<NodeId> = self.own.values().map(|o| o.ground).chain([n.ground, n.no_ground]).collect();
-                    let cut: Vec<NodeId> = d.iter().enumerate().map(|(i, k)| if i < 2 || own.contains(k) { *k } else { n.no_design }).collect();
+                    let cut: Vec<NodeId> =
+                        d.iter().enumerate().map(|(i, k)| if i < 2 || own.contains(k) { *k } else { n.no_design }).collect();
                     g.rewire(*node, &cut).expect("bağsız düğüm");
                     cycles.push(*id);
                 }
@@ -223,7 +226,8 @@ impl Work {
                 radius: ok.and_then(|d| d.alignment.curves.iter().map(|c| c.r.min(c.r2)).min_by(f64::total_cmp)),
             })
         };
-        let mut out: Vec<RoadLine> = s.roads.iter().filter_map(|r| self.roads.get(&r.id).and_then(|o| line(r.id, &r.name, o.design, o.works, o.cycle))).collect();
+        let mut out: Vec<RoadLine> =
+            s.roads.iter().filter_map(|r| self.roads.get(&r.id).and_then(|o| line(r.id, &r.name, o.design, o.works, o.cycle))).collect();
         if s.road.as_ref().is_some_and(|r| !r.pis.is_empty()) {
             out.extend(line(s.road_id, &s.road_name, self.n.design, self.n.works, self.road_cycle));
         }
@@ -264,7 +268,11 @@ impl Terrain {
             walls: row.walls,
             cut: row.ends.map(|e| e == End::Cut),
         };
-        Some(SlopeStrip { rows: t.rows.iter().zip(&t.rules).map(row).collect(), classes: t.classes.clone(), rules: r.design().rules().to_vec() })
+        Some(SlopeStrip {
+            rows: t.rows.iter().zip(&t.rules).map(row).collect(),
+            classes: t.classes.clone(),
+            rules: r.design().rules().to_vec(),
+        })
     }
 }
 #[derive(Clone, Debug, PartialEq, Serialize)]

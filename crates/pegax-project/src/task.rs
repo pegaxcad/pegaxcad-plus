@@ -3,7 +3,8 @@
 
 use crate::output::{Job, PlotError, View};
 use crate::{
-    cadastre, compare, dig, exchange, junction, layers, measure, notes, package, points, refs, road, sheets, site, surface, survey, template, utility, Work,
+    cadastre, compare, dig, exchange, junction, layers, measure, notes, package, points, refs, road, sheets, site, surface, survey,
+    template, utility, Work,
 };
 use pegax_edit::{Fence, FenceMode};
 use pegax_plot::Fault;

@@ -77,7 +77,15 @@ fn three_grade_lines() {
 }
 
 fn rules() -> Vec<SlopeRule> {
-    let r = |name: &str, cut, layer, height, slope, step| SlopeRule { name: name.into(), cut, layer, height, slope, step, ..Default::default() };
+    let r = |name: &str, cut, layer, height, slope, step| SlopeRule {
+        name: name.into(),
+        cut,
+        layer,
+        height,
+        slope,
+        step,
+        ..Default::default()
+    };
     vec![
         r("Kaya", true, Some(1), [None, None], 1.0 / 3.0, 2.0),
         r("Toprak", true, Some(0), [None, None], 1.0, 0.0),
@@ -130,7 +138,8 @@ fn staged_excavation() {
     };
     let p: Vec<[f64; 3]> = file("zemin.txt").lines().map(line).collect();
     let t = Tin::new(surface::build(&p, &[], None, 0.0, "Z").surface.unwrap().to_tin().unwrap());
-    let (input, want): (Value, Value) = (serde_json::from_str(&file("girdi.json")).unwrap(), serde_json::from_str(&file("beklenen.json")).unwrap());
+    let (input, want): (Value, Value) =
+        (serde_json::from_str(&file("girdi.json")).unwrap(), serde_json::from_str(&file("beklenen.json")).unwrap());
     let ring = |v: &Value| -> Vec<[f64; 2]> { serde_json::from_value(v.clone()).unwrap() };
     let n = |k: &str| want[k].as_f64().unwrap();
     let pads = input["platformlar"].as_object().unwrap().iter().map(|(name, v)| Area {
@@ -144,11 +153,22 @@ fn staged_excavation() {
         .as_object()
         .unwrap()
         .iter()
-        .map(|(name, v)| Area { name: name.clone(), ring: ring(&v["cizgi"]), level: v["taban_kotu"].as_f64(), gap: 0.5, slope: 0.5, ..Default::default() })
+        .map(|(name, v)| Area {
+            name: name.clone(),
+            ring: ring(&v["cizgi"]),
+            level: v["taban_kotu"].as_f64(),
+            gap: 0.5,
+            slope: 0.5,
+            ..Default::default()
+        })
         .collect();
     let ground = |p: [f64; 2]| t.z_at(p[0], p[1]);
     let parcel = ring(&input["parsel"]);
-    let stages = vec![Stage { areas: pads.collect(), ..Default::default() }, Stage { areas: pits.clone(), ..Default::default() }, Stage { backfill: true, ..Default::default() }];
+    let stages = vec![
+        Stage { areas: pads.collect(), ..Default::default() },
+        Stage { areas: pits.clone(), ..Default::default() },
+        Stage { backfill: true, ..Default::default() },
+    ];
     let run = |s: &[Stage]| -> Dig {
         solve(&Earth { ground: &ground, tops: vec![] }, s, &[], Some(&parcel), &[], None).map_err(|e| format!("{e:?}")).unwrap()
     };
@@ -190,9 +210,43 @@ fn staged_excavation() {
     // doğal zeminden tek tek: bugünkü motor aynı kalır, yeni hesap onunla uyuşur
     for (i, a) in pits.iter().enumerate() {
         let w = want["dogal_zeminden_tek_tek"]["motor"][i].as_f64().unwrap();
-        let one = pit::Input { foundation: &a.ring, bottom: a.level.unwrap(), gap: 0.5, slope: pit::Slope { slope: 0.5, berm: None }, soils: &[], parcel: None };
+        let one = pit::Input {
+            foundation: &a.ring,
+            bottom: a.level.unwrap(),
+            gap: 0.5,
+            slope: pit::Slope { slope: 0.5, berm: None },
+            soils: &[],
+            parcel: None,
+        };
         near(pit::solve(|x, y| t.z_at(x, y), &one).unwrap().volume, w, 0.01, &a.name);
         let alone = run(&[Stage { areas: vec![a.clone()], ..Default::default() }]);
         near(alone.stages[0].cut, w, 0.002 * w, &a.name);
     }
+}
+
+/// 0+270–0+360 dere kurbunun hatası düşey kurp bandındadır; öneri 100 m'dir ve uygulanınca hata kalkar.
+#[test]
+fn the_sag_curve_is_repaired_as_proposed() {
+    use pegax_calc::bands::{bands, Band, Fix};
+    use pegax_calc::check::{Rule, Severity};
+    let t = ground();
+    let mut r: Road = serde_json::from_str(&read("yeni.json")).unwrap();
+    let d = design(&r, &t);
+    let all = bands(&d, &issues(&d, &t));
+    let of = |b: Band| all.iter().find(|x| x.0 == b).unwrap().1.clone();
+    let bad: Vec<_> = of(Band::Vertical).into_iter().filter(|c| c.severity == Some(Severity::Error)).collect();
+    assert_eq!(bad.len(), 1);
+    near(bad[0].s0, 270.0, 1e-6, "başı");
+    near(bad[0].s1, 360.0, 1e-6, "sonu");
+    near(bad[0].value.unwrap(), 14.03, 0.005, "K");
+    let Some(Fix::Length { pvi, l }) = bad[0].fix else { panic!("{bad:?}") };
+    assert_eq!(l, 100.0);
+    // her bulgu tek bandda, bir kez
+    let count: usize = all.iter().flat_map(|b| &b.1).map(|c| c.issues.len()).sum();
+    assert_eq!(count, issues(&d, &t).len());
+    let s = d.profile.pvis[pvi].s + d.start;
+    let p = r.pvis.iter_mut().find(|p| (p.s - s).abs() < 1e-6).unwrap();
+    p.l = Some(l);
+    let d = design(&r, &t);
+    assert!(issues(&d, &t).iter().all(|i| i.rule != Rule::SagSharp));
 }

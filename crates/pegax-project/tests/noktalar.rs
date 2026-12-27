@@ -15,7 +15,10 @@ fn text(p: [f64; 2], s: &str) -> Entity {
 }
 fn poly(p: &[P3], closed: bool, layer: &str) -> Entity {
     let f = p.iter().flat_map(|p| [p[0], p[1], p[2], 0.0]).collect();
-    Entity { layer: Some(layer.into()), ..Entity::new(Kind::Polyline, f, [8 | closed as i32, 0, 0].into_iter().chain(p.iter().map(|_| 32)).collect()) }
+    Entity {
+        layer: Some(layer.into()),
+        ..Entity::new(Kind::Polyline, f, [8 | closed as i32, 0, 0].into_iter().chain(p.iter().map(|_| 32)).collect())
+    }
 }
 fn add(w: &Work, list: &[Entity]) -> Vec<u32> {
     w.editor().commit(vec![], list).unwrap()
@@ -35,7 +38,13 @@ fn close(a: f64, b: f64, by: f64, what: &str) {
 }
 fn csv(name: &str) -> Vec<Vec<String>> {
     let p = format!("{}/../../tasarim/v3/referans/nokta/{name}", env!("CARGO_MANIFEST_DIR"));
-    std::fs::read_to_string(p).unwrap().lines().skip(1).filter(|l| !l.is_empty()).map(|l| l.split(',').map(str::to_owned).collect()).collect()
+    std::fs::read_to_string(p)
+        .unwrap()
+        .lines()
+        .skip(1)
+        .filter(|l| !l.is_empty())
+        .map(|l| l.split(',').map(str::to_owned).collect())
+        .collect()
 }
 
 /// Referans: ters yazılmış liste düzeltilir, ötelenir, yuvarlanır, yeniden numaralanır; tek adımda geri alınır, özgüne dönülür.
@@ -73,14 +82,20 @@ fn the_reference_list_in_the_drawing() {
 #[test]
 fn levels_from_surface_text_and_the_table() {
     let w = Work::blank().0;
-    let ground: Vec<Entity> = (0..36).map(|k| [(k % 6) as f64 * 10.0, (k / 6) as f64 * 10.0]).map(|[x, y]| point("", [x, y, 100.0 + x / 10.0], "Z", "")).collect();
+    let ground: Vec<Entity> = (0..36)
+        .map(|k| [(k % 6) as f64 * 10.0, (k / 6) as f64 * 10.0])
+        .map(|[x, y]| point("", [x, y, 100.0 + x / 10.0], "Z", ""))
+        .collect();
     add(&w, &ground);
     let layer = w.current_terrain().choices().iter().find(|c| c.layer == "Z").unwrap().source;
     let layer = serde_json::to_value(layer).unwrap()["layer"].clone();
     let settings = json!({"surfaces": [{"id": 7, "name": "Arazi", "inputs": [{"kind": "points", "layer": layer}]}]});
     let r = w.update_terrain(&serde_json::from_value(settings).unwrap());
     close(r.surfaces[0].info.as_ref().unwrap().area, 2500.0, 1e-6, "alan");
-    let own = add(&w, &[point("1", [15.0, 15.0, f64::NAN], "N", ""), point("2", [900.0, 5.0, f64::NAN], "N", ""), point("3", [25.0, 22.0, 5.0], "N", "")]);
+    let own = add(
+        &w,
+        &[point("1", [15.0, 15.0, f64::NAN], "N", ""), point("2", [900.0, 5.0, f64::NAN], "N", ""), point("3", [25.0, 22.0, 5.0], "N", "")],
+    );
     // yüzeyden kot: dışarıdaki nokta sayılır, değişmez
     let r = run(&w, "points", json!({"do": "apply", "ids": own, "surface": 7, "steps": [{"op": "drape"}]})).unwrap();
     assert_eq!((r["steps"][0]["changed"].as_u64(), r["steps"][0]["skipped"].as_u64()), (Some(2), Some(1)));
@@ -131,7 +146,8 @@ fn surveyed_points_return_to_their_original() {
     let w = Work::blank().0;
     let p = std::env::temp_dir().join(format!("pegax-ozgun-{}.txt", std::process::id()));
     std::fs::write(&p, "A1 100.5 200.25 10.125\nA2 110 210 11\n").unwrap();
-    run(&w, "survey", json!({"do": "import", "path": p, "format": null, "crs": 5254, "geoid": false, "average": false, "layer": "OLCU"})).unwrap();
+    run(&w, "survey", json!({"do": "import", "path": p, "format": null, "crs": 5254, "geoid": false, "average": false, "layer": "OLCU"}))
+        .unwrap();
     let _ = std::fs::remove_file(p);
     let all: Vec<u32> = rows(&w).iter().map(|r| r[0].as_u64().unwrap() as u32).collect();
     assert_eq!(all.len(), 2);
@@ -147,7 +163,10 @@ fn surveyed_points_return_to_their_original() {
 #[test]
 fn surface_jobs_on_the_drawing() {
     let w = Work::blank().0;
-    let ground: Vec<Entity> = (0..121).map(|k| [(k % 11) as f64 * 10.0, (k / 11) as f64 * 10.0]).map(|[x, y]| point("", [x, y, 100.0 + x / 10.0], "Z", "")).collect();
+    let ground: Vec<Entity> = (0..121)
+        .map(|k| [(k % 11) as f64 * 10.0, (k / 11) as f64 * 10.0])
+        .map(|[x, y]| point("", [x, y, 100.0 + x / 10.0], "Z", ""))
+        .collect();
     add(&w, &ground);
     w.editor().set_group("ZEMİN", &(0..121).collect::<Vec<_>>()).unwrap();
     let mut s: pegax_terrain::Settings = serde_json::from_value(json!({
@@ -168,7 +187,14 @@ fn surface_jobs_on_the_drawing() {
     let r = run(&w, "surface", json!({"do": "grade", "ids": [lines[1]], "from": 50.0, "to": 57.0})).unwrap();
     assert_eq!(w.editor().doc().entities.get(ids(&r)[0] as usize).f().chunks(4).map(|p| p[2]).collect::<Vec<_>>(), [50.0, 53.0, 57.0]);
     // kontrol ölçüsü
-    let c = add(&w, &[point("K1", [55.0, 55.0, 105.6], "KONTROL", ""), point("K2", [15.0, 75.0, 101.45], "KONTROL", ""), point("K3", [30.0, 30.0, 1.0], "KONTROL", "")]);
+    let c = add(
+        &w,
+        &[
+            point("K1", [55.0, 55.0, 105.6], "KONTROL", ""),
+            point("K2", [15.0, 75.0, 101.45], "KONTROL", ""),
+            point("K3", [30.0, 30.0, 1.0], "KONTROL", ""),
+        ],
+    );
     let r = run(&w, "surface", json!({"do": "compare", "id": 1, "points": c})).unwrap();
     assert_eq!((r["count"].as_u64(), r["outside"].as_u64(), r["rows"][0][1].as_str()), (Some(3), Some(1), Some("K1")));
     close(r["max"].as_f64().unwrap(), 0.1, 1e-9, "en büyük");

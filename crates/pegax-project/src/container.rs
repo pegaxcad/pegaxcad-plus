@@ -161,7 +161,7 @@ mod tests {
 
     #[test]
     fn sections_come_back_and_damage_is_seen() {
-        let big: Vec<u8> = (0..3 * PIECE + 17).map(|i| (i * i >> 7) as u8).collect();
+        let big: Vec<u8> = (0..3 * PIECE + 17).map(|i| ((i * i) >> 7) as u8).collect();
         let list = [Section::new("BİR", &big), Section::new("BOŞ", &[]), Section::new("YARININ", b"tan\xC4\xB1nmayan")];
         let mut bytes = vec![];
         write(&list, &mut bytes).unwrap();

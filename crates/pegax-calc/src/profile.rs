@@ -120,7 +120,9 @@ impl Profile {
             }
         }
         let line = Profile::new(&p, &auto)?;
-        let left = |(at, f): (usize, &[f64; 2])| Some(f[1] - line.z(f[0])).filter(|m| m.abs() > 5e-4).map(|missing| Problem::FixedLevel { at, missing });
+        let left = |(at, f): (usize, &[f64; 2])| {
+            Some(f[1] - line.z(f[0])).filter(|m| m.abs() > 5e-4).map(|missing| Problem::FixedLevel { at, missing })
+        };
         let bad: Vec<Problem> = fixed.iter().enumerate().filter_map(left).collect();
         if bad.is_empty() {
             Ok(p)

@@ -76,9 +76,14 @@ fn from_the_drawing_to_the_table() {
     assert_eq!((&of("CIFT")["level"], &of("CIFT")["levels"]), (&json!(null), &json!([1.0, 2.0])));
 
     let known = areas.iter().filter(|a| !a["level"].is_null());
-    let pits: Vec<Value> = known.map(|a| json!({ "name": a["name"], "ring": a["ring"], "level": a["level"], "gap": 0.5, "slope": 0.5 })).collect();
-    let pads: Vec<Value> = input["platformlar"].as_object().unwrap().iter()
-        .map(|(n, v)| json!({ "name": n, "kind": "platform", "ring": v["cizgi"], "level": v["kot"], "slope": 1.0, "fillSlope": 1.5 })).collect();
+    let pits: Vec<Value> =
+        known.map(|a| json!({ "name": a["name"], "ring": a["ring"], "level": a["level"], "gap": 0.5, "slope": 0.5 })).collect();
+    let pads: Vec<Value> = input["platformlar"]
+        .as_object()
+        .unwrap()
+        .iter()
+        .map(|(n, v)| json!({ "name": n, "kind": "platform", "ring": v["cizgi"], "level": v["kot"], "slope": 1.0, "fillSlope": 1.5 }))
+        .collect();
     let mut s = json!({
         "stages": [{ "name": "1", "areas": pads }, { "name": "2", "areas": pits }, { "name": "3", "backfill": true }],
         "parcel": { "name": "", "ring": input["parsel"] }, "soils": [{ "name": "toprak", "to": 2.0, "swell": 1.2 }, { "name": "kaya", "to": null, "swell": 1.5 }],
@@ -103,7 +108,11 @@ fn from_the_drawing_to_the_table() {
     t["stages"][1]["areas"][0]["level"] = json!(z);
     let q = solve(&t).unwrap();
     assert!(q["stages"][1]["cut"].as_f64().unwrap() > r["stages"][1]["cut"].as_f64().unwrap() + 100.0);
-    assert!(q["new"][1] != r["new"][1] && q["new"][0] == r["new"][0] && q["stages"][1]["parts"][0]["mouth"] != r["stages"][1]["parts"][0]["mouth"]);
+    assert!(
+        q["new"][1] != r["new"][1]
+            && q["new"][0] == r["new"][0]
+            && q["stages"][1]["parts"][0]["mouth"] != r["stages"][1]["parts"][0]["mouth"]
+    );
 
     // kotsuz alan hesaba girmez, adıyla söylenir
     t["stages"][1]["areas"][0]["level"] = Value::Null;
@@ -136,7 +145,8 @@ fn from_the_drawing_to_the_table() {
     let dir = std::env::temp_dir().join(format!("pegax-kazi-{}", std::process::id()));
     std::fs::create_dir_all(&dir).unwrap();
     let words = words();
-    let r = run(&w, json!({ "do": "plan", "settings": s, "sheet": {}, "words": words, "draw": sheet, "path": dir.join("plan.pdf") })).unwrap();
+    let r =
+        run(&w, json!({ "do": "plan", "settings": s, "sheet": {}, "words": words, "draw": sheet, "path": dir.join("plan.pdf") })).unwrap();
     assert_eq!(r["pages"], 1);
     assert!(std::fs::read(dir.join("plan.pdf")).unwrap().starts_with(b"%PDF"));
     s["interval"] = json!(20.0);
@@ -149,7 +159,7 @@ fn from_the_drawing_to_the_table() {
     assert!(m["after"].as_u64().unwrap() < m["before"].as_u64().unwrap() / 2, "{m}");
     let net = m["cut"].as_f64().unwrap() - m["fill"].as_f64().unwrap();
     let whole = n("terasman_kazi") + n("temel_birlesik") - n("terasman_dolgu");
-    assert!((net - whole).abs() < 0.01 * whole, "{net} {whole} {m}");
+    assert!(m["deviation"].as_f64().unwrap() <= 0.02 + 1e-9 && (net - whole).abs() < 0.01 * whole, "{net} {whole} {m}");
     std::fs::remove_dir_all(&dir).unwrap();
 
     // aplikasyon: dört köşenin tabanı taban kotunda, üstü önceki yüzeyde
@@ -198,9 +208,66 @@ fn trenches_and_the_interim_survey() {
     near(&r["project"]["cutLeft"], v, 1e-6, "kalan");
 }
 
+/// Yol terasmanı: düz zeminde kırmızı çizgi zeminden 1 m aşağıda, üstyapı 0,5 m: taban 1,5 m derin.
+#[test]
+fn the_road_bench_follows_the_grade_line() {
+    let w = Work::blank().0;
+    let p = (0..41 * 21).map(|k| [(k % 41) as f64 * 5.0 - 50.0, (k / 41) as f64 * 5.0 - 50.0, 100.0]);
+    let list: Vec<Entity> = p.map(|p| Entity { layer: Some("ZEMIN".into()), ..Entity::new(Kind::Point, p.to_vec(), vec![]) }).collect();
+    w.editor().commit(vec![], &list).unwrap();
+    let road = |z: f64| json!({ "pis": [{"x":0,"y":0}, {"x":100,"y":0}], "pvis": [{"s":0,"z":z}, {"s":100,"z":z}], "lanes": 3.0, "shoulder": 1.0, "crossfall": 0.0, "pavement": 0.5 });
+    let set = |z: f64| {
+        let s = json!({ "ground": { "kind": "points", "layer": layer(&w) }, "road": road(z), "roadId": 4 });
+        w.update_terrain(&serde_json::from_value(s).unwrap());
+    };
+    set(99.0);
+    let s = |r: Value| json!({ "do": "solve", "settings": { "stages": [{ "roads": [r] }] } });
+    // 8 m taban, 1:1: orta kısım (8·h + h²)·100, uçlarda şevin devamı
+    let cut = |r: Value| run(&w, s(r)).unwrap()["stages"][0]["cut"].as_f64().unwrap();
+    let want = |h: f64, b: f64| (b * h + h * h) * 100.0 + b * h * h + std::f64::consts::PI * h * h * h / 3.0;
+    let one = json!({ "road": 4, "cut": 1.0, "fill": 1.5 });
+    let v = cut(one.clone());
+    assert!((v - want(1.5, 8.0)).abs() < 0.005 * v, "{v} {}", want(1.5, 8.0));
+    // elle genişlik ve kalınlık
+    let v = cut(json!({ "road": null, "width": 10.0, "depth": 1.0, "cut": 1.0, "fill": 1.5 }));
+    assert!((v - want(2.0, 10.0)).abs() < 0.005 * v, "{v}");
+    // kırmızı çizgi değişince terasman da değişir
+    set(98.0);
+    let v = cut(one);
+    assert!((v - want(2.5, 8.0)).abs() < 0.005 * v, "{v}");
+    assert_eq!(run(&w, s(json!({ "road": 9, "cut": 1.0, "fill": 1.5 }))).unwrap_err().code, "road_none");
+}
+
 fn words() -> Value {
-    let names = ["project", "title", "owner", "drawn", "checked", "approved", "date", "scale", "system", "sheet", "key", "north", "profile", "cross",
-        "horizontal", "vertical", "station", "ground", "design", "formation", "difference", "grade", "curves", "offset", "cut", "fill", "strip"];
+    let names = [
+        "project",
+        "title",
+        "owner",
+        "drawn",
+        "checked",
+        "approved",
+        "date",
+        "scale",
+        "system",
+        "sheet",
+        "key",
+        "north",
+        "profile",
+        "cross",
+        "horizontal",
+        "vertical",
+        "station",
+        "ground",
+        "design",
+        "formation",
+        "difference",
+        "grade",
+        "curves",
+        "offset",
+        "cut",
+        "fill",
+        "strip",
+    ];
     let mut v: serde_json::Map<String, Value> = names.iter().map(|n| ((*n).to_owned(), json!(n))).collect();
     v.insert("decimal".into(), json!("."));
     v.insert("systemName".into(), json!("-"));

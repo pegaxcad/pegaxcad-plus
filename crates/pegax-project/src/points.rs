@@ -5,8 +5,8 @@ use crate::task::TaskError;
 use crate::Work;
 use pegax_edit::prims::{self, Arc, Prim};
 use pegax_model::{EntRef, Entity, Kind};
-use pegax_survey::batch::{self, Context, Row, Step};
 pub(crate) use pegax_survey::batch::Row as PointRow;
+use pegax_survey::batch::{self, Context, Row, Step};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::collections::{HashMap, HashSet};
@@ -80,11 +80,7 @@ pub enum Job {
         surface: Option<u32>,
     },
     /// Tablonun bir hücresi
-    Set {
-        id: u32,
-        cell: Cell,
-        value: String,
-    },
+    Set { id: u32, cell: Cell, value: String },
     Make {
         make: Make,
         layer: String,
@@ -100,9 +96,7 @@ pub enum Job {
         visible: Vec<bool>,
     },
     /// Özgün yerine, kotuna ve adına döner
-    Original {
-        ids: Vec<u32>,
-    },
+    Original { ids: Vec<u32> },
 }
 
 pub(crate) fn row(e: &EntRef) -> Row {
@@ -138,10 +132,10 @@ pub(crate) fn line(e: &EntRef) -> Option<(Vec<P3>, Vec<P3>)> {
     let f = e.f();
     let known = |z: f64| if z == 0.0 { f64::NAN } else { z };
     let (v, closed): (Vec<[f64; 4]>, bool) = match e.kind() {
-        Kind::Line => (f.chunks_exact(3).take(2).map(|p| [p[0], p[1], known(p[2]), 0.0]).collect(), false),
-        Kind::LwPolyline => (f[1..].chunks_exact(3).map(|p| [p[0], p[1], known(f[0]), p[2]]).collect(), e.ints()[0] & 1 != 0),
+        Kind::Line => (f.as_chunks::<3>().0.iter().take(2).map(|p| [p[0], p[1], known(p[2]), 0.0]).collect(), false),
+        Kind::LwPolyline => (f[1..].as_chunks::<3>().0.iter().map(|p| [p[0], p[1], known(f[0]), p[2]]).collect(), e.ints()[0] & 1 != 0),
         Kind::Polyline if e.ints()[0] & (16 | 64) == 0 => {
-            (f.chunks_exact(4).map(|p| [p[0], p[1], known(p[2]), p[3]]).collect(), e.ints()[0] & 1 != 0)
+            (f.as_chunks::<4>().0.iter().map(|p| [p[0], p[1], known(p[2]), p[3]]).collect(), e.ints()[0] & 1 != 0)
         }
         _ => return None,
     };
@@ -190,16 +184,18 @@ impl Work {
     }
     /// Adımları noktalara uygular: eskisi, yenisi, sayımlar ve ad çakışmaları.
     #[allow(clippy::type_complexity)]
-    fn stepped(&self, ids: &[u32], steps: &[Step], surface: Option<u32>) -> Result<(Vec<u32>, Vec<Row>, Vec<Row>, Vec<batch::Count>, Vec<usize>), TaskError> {
+    fn stepped(
+        &self,
+        ids: &[u32],
+        steps: &[Step],
+        surface: Option<u32>,
+    ) -> Result<(Vec<u32>, Vec<Row>, Vec<Row>, Vec<batch::Count>, Vec<usize>), TaskError> {
         if !batch::valid(steps) {
             return Err(TaskError::new("invalid", ""));
         }
         let (ids, old): (Vec<u32>, Vec<Row>) = self.picked(ids)?.into_iter().unzip();
-        let ground = if steps.contains(&Step::Drape) {
-            Some(self.surface(surface).ok_or_else(|| TaskError::new("site_ground", ""))?)
-        } else {
-            None
-        };
+        let ground =
+            if steps.contains(&Step::Drape) { Some(self.surface(surface).ok_or_else(|| TaskError::new("site_ground", ""))?) } else { None };
         let texts = if steps.iter().any(|s| matches!(s, Step::LevelText { .. } | Step::NameText { .. })) { self.texts() } else { vec![] };
         let height = |p: [f64; 2]| ground.as_ref().map(|t| t.z_at(p[0], p[1])).filter(|z| !z.is_nan());
         let mut new = old.clone();
@@ -223,7 +219,13 @@ impl Work {
         let one = |i: u32| {
             let s = pegax_edit::plain_text(&doc.entities.get(i as usize)).filter(|s| !s.trim().is_empty())?;
             // yazının ortası; yerleştirme noktası uzakta kalabilir
-            let mid = prims::of(doc, i as usize).into_iter().find_map(|p| if let Prim::Area(b) = p { Some(pegax_edit::centroid(&b)) } else { None })?;
+            let mid = prims::of(doc, i as usize).into_iter().find_map(|p| {
+                if let Prim::Area(b) = p {
+                    Some(pegax_edit::centroid(&b))
+                } else {
+                    None
+                }
+            })?;
             Some((mid, s.trim().to_owned()))
         };
         let text = |i: &u32| matches!(doc.entities.get(*i as usize).kind(), Kind::Text | Kind::MText);
@@ -253,7 +255,9 @@ impl Work {
                 let rows: Vec<Value> = (0..ids.len().min(ROWS)).map(|i| json!([ids[i], show(&old[i]), show(&new[i])])).collect();
                 let changed = old.iter().zip(&new).filter(|(a, b)| a != b).count();
                 let names: Vec<&str> = clashes.iter().take(200).map(|i| &new[*i].name[..]).collect();
-                Ok(json!({ "count": ids.len(), "changed": changed, "rows": rows, "steps": counts, "clashes": names, "clashCount": clashes.len() }))
+                Ok(
+                    json!({ "count": ids.len(), "changed": changed, "rows": rows, "steps": counts, "clashes": names, "clashCount": clashes.len() }),
+                )
             }
             Job::Apply { ids, steps, surface } => {
                 let (ids, _, new, counts, clashes) = self.stepped(&ids, &steps, surface)?;

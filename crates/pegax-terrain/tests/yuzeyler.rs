@@ -71,7 +71,8 @@ fn the_reference_is_repaired_as_a_list_of_edits() {
     let mut sheet = Sheet::new();
     sheet.points("NOKTA", &p);
     let t = sheet.terrain();
-    let breaks = d["kirik_hatlar"].as_array().unwrap().iter().map(|e| [0, 1].map(|k| p[e[k].as_u64().unwrap() as usize]).to_vec()).collect();
+    let breaks =
+        d["kirik_hatlar"].as_array().unwrap().iter().map(|e| [0, 1].map(|k| p[e[k].as_u64().unwrap() as usize]).to_vec()).collect();
     let mut s = at(&[Named { breaks, ..named(1, vec![Input::Points { layer: None }]) }], 1);
     s.quality = true;
     let r = t.update(&s);
@@ -202,7 +203,8 @@ fn contours_make_no_flat_triangles() {
     let mut sheet = Sheet::new();
     // koni biçimli tepe: iç içe eğriler, içi boş tepe
     for (k, r) in [50.0, 40.0, 30.0, 20.0, 10.0].into_iter().enumerate() {
-        let ring: Vec<[f64; 2]> = (0..=24).map(|a| (a % 24) as f64 * std::f64::consts::PI / 12.0).map(|a| [100.0 + r * a.cos(), 100.0 + r * a.sin()]).collect();
+        let ring: Vec<[f64; 2]> =
+            (0..=24).map(|a| (a % 24) as f64 * std::f64::consts::PI / 12.0).map(|a| [100.0 + r * a.cos(), 100.0 + r * a.sin()]).collect();
         sheet.flat("EGRI", 100.0 + k as f64, &ring);
     }
     let t = sheet.terrain();

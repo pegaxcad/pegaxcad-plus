@@ -2,8 +2,8 @@
 
 use crate::alignment::{Alignment, Curve, Pi, Problem};
 use crate::profile::{Profile, Pvi};
-use crate::standard::{self, at, RoadClass, Super, Topo};
 use crate::slope::{Limit, SlopeRule, Stratum};
+use crate::standard::{self, at, RoadClass, Super, Topo};
 use crate::station::{self, Equation, Region};
 use serde::{Deserialize, Serialize};
 
@@ -387,8 +387,18 @@ impl Road {
         if !self.slope_rules.is_empty() {
             return self.slope_rules.clone();
         }
-        let rule = |cut, slope, bench_height, bench_width| SlopeRule { cut, slope, bench_height, bench_width, bench_slope: u.bench_slope, ..Default::default() };
-        vec![rule(true, u.cut_slope, u.cut_bench_height, u.cut_bench_width), rule(false, u.fill_slope, u.fill_bench_height, u.fill_bench_width)]
+        let rule = |cut, slope, bench_height, bench_width| SlopeRule {
+            cut,
+            slope,
+            bench_height,
+            bench_width,
+            bench_slope: u.bench_slope,
+            ..Default::default()
+        };
+        vec![
+            rule(true, u.cut_slope, u.cut_bench_height, u.cut_bench_width),
+            rule(false, u.fill_slope, u.fill_bench_height, u.fill_bench_width),
+        ]
     }
 }
 
@@ -455,7 +465,11 @@ impl Design {
             return self.parts[side].iter().filter(good).cloned().collect();
         }
         let [(a, fa), (b, fb)] = self.blend(s);
-        let mut out: Vec<Part> = of(b, &self.parts, side).iter().filter(good).map(|p| Part { width: p.width * fb, height: p.height * fb, ..p.clone() }).collect();
+        let mut out: Vec<Part> = of(b, &self.parts, side)
+            .iter()
+            .filter(good)
+            .map(|p| Part { width: p.width * fb, height: p.height * fb, ..p.clone() })
+            .collect();
         for (k, p) in of(a, &self.parts, side).iter().filter(good).enumerate().filter(|_| fa > 0.0) {
             match out.iter_mut().find(|q| q.kind == p.kind) {
                 Some(q) => (q.width, q.height) = (q.width + p.width * fa, q.height + p.height * fa),
@@ -565,7 +579,8 @@ impl Design {
         let i = c.partition_point(|n| n[0] <= s).clamp(1, c.len() - 1);
         let (a, b) = (&c[i - 1], &c[i]);
         let f = ((s - a[0]) / (b[0] - a[0]).max(1e-12)).clamp(0.0, 1.0);
-        let mut out = [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0, median: self.used.median, shoulder: self.used.shoulder });
+        let mut out =
+            [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0, median: self.used.median, shoulder: self.used.shoulder });
         for (i, b) in self.bends.iter().enumerate() {
             let [f0, f1] = b.full;
             let ramp = |d: f64, l: f64| if l > 0.0 { (1.0 - d / l).clamp(0.0, 1.0) } else { (d <= 0.0) as u8 as f64 };
@@ -625,11 +640,13 @@ impl Design {
     }
     /// Ek şeritlerin kamalarının uçları.
     pub(crate) fn taper_ends(&self) -> impl Iterator<Item = f64> + '_ {
-        self.lane_changes.iter().flat_map(|c| {
-            let [t0, t1] = c.taper.map(|t| t.unwrap_or(MIN_TAPER));
-            [c.s0 - t0, c.s0, c.s1, c.s1 + t1]
-        })
-        .chain(self.stretches.iter().skip(1).flat_map(|t| [t.0, t.0 + t.1]))
+        self.lane_changes
+            .iter()
+            .flat_map(|c| {
+                let [t0, t1] = c.taper.map(|t| t.unwrap_or(MIN_TAPER));
+                [c.s0 - t0, c.s0, c.s1, c.s1 + t1]
+            })
+            .chain(self.stretches.iter().skip(1).flat_map(|t| [t.0, t.0 + t.1]))
     }
 
     /// Deverli daireler; çatı eğiminde kalan kurp yoktur.
@@ -794,7 +811,11 @@ mod tests {
 
     pub(crate) fn design(pis: &[(f64, f64, Option<f64>, Option<f64>)], f: impl Fn(&mut Road)) -> Design {
         let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None, ..Default::default() }).collect();
-        let mut r = Road { pis, pvis: vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 1000.0, z: 110.0, l: None, ..Default::default() }], ..Default::default() };
+        let mut r = Road {
+            pis,
+            pvis: vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 1000.0, z: 110.0, l: None, ..Default::default() }],
+            ..Default::default()
+        };
         f(&mut r);
         Design::new(&r, |_| vec![]).unwrap()
     }
@@ -902,7 +923,8 @@ mod tests {
         for (r1, r2, lm) in [(250.0, 120.0, 50.0), (120.0, 250.0, 50.0), (250.0, 120.0, 0.0), (120.0, 250.0, 0.0), (120.0, 250.0, 5.0)] {
             let mut pis: Vec<Pi> = [(0.0, 0.0), (600.0, 0.0), (600.0, 700.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
             pis[1] = Pi { r: Some(r1), r2: Some(r2), ls: Some(50.0), lm: Some(lm), ..pis[1] };
-            let pvis = vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 1000.0, z: 110.0, l: None, ..Default::default() }];
+            let pvis =
+                vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 1000.0, z: 110.0, l: None, ..Default::default() }];
             let d = Design::new(&Road { pis, pvis, speed: Some(60.0), ..Default::default() }, |_| vec![]).unwrap();
             let c = d.alignment.curves[0];
             let e = |r: f64| standard::superelevation(60.0, r, 8.0, 2.0).0 / 100.0;
@@ -972,7 +994,9 @@ mod tests {
         let shift = |start: f64| {
             design(&pis, |r| {
                 r.start = start;
-                r.pvis = [(0.0, 100.0), (300.0, 104.0), (850.0, 101.0)].map(|p| Pvi { s: start + p.0, z: p.1, l: None, ..Default::default() }).into();
+                r.pvis = [(0.0, 100.0), (300.0, 104.0), (850.0, 101.0)]
+                    .map(|p| Pvi { s: start + p.0, z: p.1, l: None, ..Default::default() })
+                    .into();
             })
         };
         assert_eq!(shift(12_500.0), Design { start: 12_500.0, ..shift(0.0) });

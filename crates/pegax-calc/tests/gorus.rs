@@ -28,7 +28,9 @@ fn crest_curve_hides_the_road() {
     for (k, limit) in [(9.0, 60.0), (13.0, 75.0), (21.0, 95.0)] {
         let r = Road {
             pis: [0.0, 3000.0].map(|x| Pi { x, y: 0.0, ..Default::default() }).to_vec(),
-            pvis: [(0.0, 100.0, None), (1500.0, 220.0, Some(16.0 * k)), (3000.0, 100.0, None)].map(|(s, z, l)| Pvi { s, z, l, ..Default::default() }).to_vec(),
+            pvis: [(0.0, 100.0, None), (1500.0, 220.0, Some(16.0 * k)), (3000.0, 100.0, None)]
+                .map(|(s, z, l)| Pvi { s, z, l, ..Default::default() })
+                .to_vec(),
             speed: Some(limit), // yalnız aranan uzaklığı belirler
             ..Default::default()
         };
