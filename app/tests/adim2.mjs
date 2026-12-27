@@ -142,7 +142,7 @@ async function commandTests() {
         }
       };
       await menus(page.locator(".ribbontabs")); await menus(page.locator(".explorer")); await menus(page.locator(".layers"));
-      await collect("başlık", page.locator("header [data-command], header button:not([data-command]):not(.shut)"));
+      await collect("başlık", page.locator("header [data-command], header button:not([data-command]):not([aria-haspopup]):not(.shut)")); await menus(page.locator("header"));
       const tabs = page.locator(".ribbontabs [role=tab]");
       for (let i = 0; i < (await tabs.count()); i++) { await tabs.nth(i).click(); await collect("şerit", page.locator(".ribbon button:not([aria-haspopup]):not([role=tab]):not([data-later])")); await menus(page.locator(".groups")); }
       await tabs.first().click();

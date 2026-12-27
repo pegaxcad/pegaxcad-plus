@@ -183,7 +183,7 @@ export const CONTEXT: Tab[] = [
   ] },
   { id: "point", title: "wordPoint", context: true, groups: [
     { title: "wordPoint", rest: ["pointOriginal"], items: [big("editPoint", ["pointCorners", "pointAlong", "pointGrid"], "ribbonPut"), big("pointTable"), as("taskImport", "ribbonList"), { label: "ribbonFromLine", icon: "v3/mesafe", more: ["pointCorners", "pointAlong", "pointGrid"] }, as("taskExport", "ribbonPointSave")] },
-    { title: "groupCoordinates", items: [big("pointSwap"), { id: "pointShift", label: "pointShiftShort" }, { id: "editTransform", label: "ribbonHelmert", more: ["editRotate", "editScale", "coords"] }, "pointRound"] },
+    { title: "groupCoordinates", items: [big("pointSwap"), "pointShift", { id: "editTransform", label: "ribbonHelmert", more: ["editRotate", "editScale", "coords"] }, "pointRound"] },
     { title: "groupLevel", rest: ["pointTimes", "pointNoLevelSet"], items: [big("pointRaise"), "pointDrape", "pointSame", "pointLevelText"] },
     { title: "groupNames", rest: ["pointNameText"], items: [big("pointNumber"), "pointAffix", "pointReplace", "pointCode"] },
     { title: "groupPickCheck", items: [big("pointCheck"), "pointTwins", "pointNoLevel", { id: "pointGroup", more: ["pointSameName", "pointOdd"] }] },

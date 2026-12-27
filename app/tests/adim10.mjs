@@ -21,7 +21,7 @@ const med = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
 
 async function session(file, terrain, f, { modules = {}, settings } = {}) {
   // tuval 587 × 663 pikseldir: ölçüler bu boyda yapılır, panellerin ölçüsünden bağımsızdır
-  const env = await start({ file, port: PORT, viewport: { width: 1420, height: 916 } });
+  const env = await start({ file, port: PORT, viewport: { width: 1441, height: 917 } });
   const { page, ask, projectFile } = env;
   page.setDefaultTimeout(15000);
   const path = "C:\\x\\uc.pegax";
@@ -41,6 +41,7 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
     await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   };
   await settled();
+  if (process.env.OLCU) console.log("tuval", await canvas.boundingBox());
   const o = {
     env, page, ask, panel, canvas, settled,
     box: () => canvas.boundingBox(),

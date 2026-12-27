@@ -347,17 +347,19 @@ async function calculation() {
     await page.evaluate((p) => (window.sonraki = p), path);
     await page.keyboard.press("Control+o");
     const net = page.locator(".explorer button", { hasText: /m³/ }).first();
+    // satır sonu tarayıcının yerleşimine bağlıdır, değer değil
+    const amount = async () => (await net.innerText()).replace(/\s+/g, "").replace("+", " +");
     await net.waitFor({ timeout: 15000 }); await calm();
     await test("T8.02", "Kapalı ve donuk katman", async () => {
-      const [was, box, w] = [await net.innerText(), (n) => page.locator(`.layers [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
+      const [was, box, w] = [await amount(), (n) => page.locator(`.layers [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
       if (!(await box("HAT").isVisible())) await layersOpen(page);
       // hesapta olmayan katman sorulmaz
       await box("HAT").uncheck(); await page.waitForTimeout(250); same(await w.count(), 0, "gereksiz soru"); await box("HAT").check();
       await box("ZEMIN").uncheck(); await w.getByText("ZEMIN").first().waitFor(); await w.getByRole("button", { name: "Hesapta kalsın" }).click(); await w.waitFor({ state: "detached" }); await page.waitForTimeout(300);
-      same([await net.innerText(), (await layer("ZEMIN")).frozen], [was, false], "hesapta kalmadı");
+      same([await amount(), (await layer("ZEMIN")).frozen], [was, false], "hesapta kalmadı");
       await box("ZEMIN").check(); await page.waitForTimeout(100); await box("ZEMIN").uncheck(); await w.getByRole("button", { name: "Hesaptan da çıkar" }).click(); await until(async () => (await layer("ZEMIN")).frozen, "donmadı");
       await net.waitFor({ state: "detached" }); same((await edit({ cmd: "all", visible: [true, true, true] })).length, 1, "donuk seçilir");
-      await box("ZEMIN").click(); await until(async () => !(await layer("ZEMIN")).frozen, "çözülmedi"); await net.waitFor(); await until(async () => (await net.innerText()) === was, "aynen dönmedi"); need(await box("ZEMIN").isChecked(), "görünmüyor");
+      await box("ZEMIN").click(); await until(async () => !(await layer("ZEMIN")).frozen, "çözülmedi"); await net.waitFor(); await until(async () => (await amount()) === was, "aynen dönmedi"); need(await box("ZEMIN").isChecked(), "görünmüyor");
       return { value: `kübaj ${was.replace(/\s+/g, " ").trim()}: kapalıyken aynı, donukken yok, çözülünce aynı` };
     });
   });

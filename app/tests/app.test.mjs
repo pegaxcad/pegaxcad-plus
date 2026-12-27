@@ -129,7 +129,7 @@ try {
   // dar pencerede uzun durum çubuğu çizim alanını taşırmaz
   await page.setViewportSize({ width: 800, height: 800 });
   const edges = await page.evaluate(() => [".stage", ".dockgroup.right:not([hidden])"].map((q) => (({ left, right }) => ({ left, right }))(document.querySelector(q).getBoundingClientRect())));
-  assert.ok(edges[1].right === 800 && edges[0].right === edges[1].left && edges[0].left < edges[0].right, JSON.stringify(edges));
+  assert.ok(edges[1].right === 800 && edges[0].right <= edges[1].left && edges[1].left - edges[0].right <= 2 /* aradaki çizgi */ && edges[0].left < edges[0].right, JSON.stringify(edges));
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // tümünü göster: başlangıç görünümüne döner

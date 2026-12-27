@@ -141,7 +141,8 @@ export function DockDrag({ layout, onLayout, area }: { layout: Layout; onLayout(
       const el = e.target as HTMLElement;
       if (e.button || !(el instanceof Element)) return;
       const tab = el.closest<HTMLElement>("[data-drag]")?.dataset.drag as PanelId | undefined;
-      const host = el.closest<HTMLElement>(".host");
+      // sekme şeridinin boşluğu öndeki paneli taşır
+      const host = el.closest<HTMLElement>(".host") ?? (el.classList.contains("docktabs") ? el.parentElement!.querySelector<HTMLElement>(".slot:not([hidden]) .host") : null);
       if (!tab && (!host || el.closest("button, input, select, textarea, a"))) return;
       const id = tab ?? (host!.dataset.panel as PanelId);
       if (!tab && e.clientY - host!.getBoundingClientRect().top > (id === "command" ? EDGE : HEAD)) return;

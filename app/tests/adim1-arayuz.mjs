@@ -148,7 +148,7 @@ async function interfaceTests() {
     await test("T1.04", "Paneller", async () => {
       const was = await shape();
       const b = await page.locator('.host[data-panel="explorer"]').boundingBox();
-      await drag([b.x + 200, b.y + 20], [1465, 600]);
+      await drag([b.x + 100, b.y + 20], [1465, 600]);
       const now = await shape();
       need(JSON.stringify(now) !== JSON.stringify(was), "panel taşınmadı");
       await page.reload();
@@ -182,7 +182,7 @@ async function interfaceTests() {
         const css = (sel, k) => page.locator(sel).first().evaluate((e, k) => { const c = getComputedStyle(e)[k].match(/[\d.]+/g).map(Number); return `#${c.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("")}`; }, k);
         return {
           serit: await at("header", 700, 3), panel: await at('.host[data-panel="explorer"]', 3, -3), cizim: await at(".canvas", 5, 300),
-          metin: await css("body", "color"), ikincil: await css(".explorer small", "color"), kenar: await css(".ribbon", "borderBottomColor"),
+          metin: await css("body", "color"), ikincil: await css(".explorer .tr output, .explorer .none", "color"), kenar: await css(".ribbon", "borderBottomColor"),
         };
       };
       const dark = await sample();

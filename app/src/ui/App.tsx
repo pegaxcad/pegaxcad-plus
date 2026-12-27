@@ -955,6 +955,13 @@ export function App() {
     return () => void (live = false);
   }, [opened, edit.revision]);
 
+  // eski dilde yazılmış iletiler kalmaz
+  const spoken = useRef(locale);
+  useEffect(() => {
+    if (spoken.current === locale) return;
+    spoken.current = locale;
+    setLog([]);
+  });
   const addLog = useCallback((text: string, kind?: Line["kind"], again?: Again) => setLog((l) => [...l, { text, kind, again }].slice(-LOG)), []);
   const showHeight = useCallback((z: number | null) => {
     height.current!.value = z === null ? "–" : formatNumber(z, 2);
@@ -1736,7 +1743,7 @@ export function App() {
   const looked = settings();
   const tagCommands = [
     own("tags", () => setTool(tool === "tags" ? "edit" : "tags"), "etiket label tag", { on: tool === "tags" }),
-    ...TAG_SETS.map((k) => command([`tagSet:${k.name}`, () => t(k.name)], () => setSettings({ tags: k.show }), { silent: true, on: tagSetOn(looked, k.show) })),
+    ...TAG_SETS.map((k) => command([`tagSet:${k.name}`, () => t("tagSetNamed", t(k.name))], () => setSettings({ tags: k.show }), { silent: true, on: tagSetOn(looked, k.show) })),
     ...looked.tagSets.map((k) => command([`tagSet:=${k.name}`, () => k.name], () => setSettings({ tags: k.show }), { silent: true, on: tagSetOn(looked, k.show) })),
     ...TAGS.map((k) => command(`tag_${k}`, () => setSettings({ tags: { ...settings().tags, [k]: !settings().tags[k] } }), { silent: true, names: "etiket tag", on: looked.tags[k] })),
     own("tagsDraw", () => {
@@ -1957,7 +1964,7 @@ export function App() {
     const c = i.id ? known(i.id)[0] : undefined;
     // 3B bakışları görünüm açılınca kayda girer; boş menü açan düğme durmaz
     if ((i.id && !c) || (!i.id && !i.later && !entries(i.more ?? []).length)) return [];
-    return [{ id: i.id ?? "", label: i.label ? t(i.label) : (c?.title ?? "").replace(/…$/, ""), icon: i.icon ?? c?.icon, big: i.big, later: i.later, more: entries(i.more ?? []), command: c && { ...c, on: c.on ?? (c.id === underway || undefined) } }];
+    return [{ id: i.id ?? "", label: i.label ? t(i.label) : c && isMessage(`s_${c.id}`) ? t(`s_${c.id}` as MessageKey) : (c?.title ?? "").replace(/…$/, ""), icon: i.icon ?? c?.icon, big: i.big, later: i.later, more: entries(i.more ?? []), command: c && { ...c, on: c.on ?? (c.id === underway || undefined) } }];
   };
   /** Seçili olanın sekmeleri ve adları. */
   const contexts = new Map<string, string>([

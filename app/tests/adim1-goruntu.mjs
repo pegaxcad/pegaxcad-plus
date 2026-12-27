@@ -237,7 +237,8 @@ try {
     const grip = async () => {
       const [gx, gy] = l.screen(E + 80, y).map(Math.round);
       const p = await pixels(page, { x: gx - 8, y: gy - 8, width: 16, height: 16 }, CLEAN);
-      const row = Array.from({ length: p.w }, (_, i) => p.get(i, 13));
+      // ortadan 2 piksel yukarısı: tutamacın içi, çizginin dışı
+      const row = Array.from({ length: p.w }, (_, i) => p.get(i, 11));
       return { in: p.get(13, 13), edge: p.at(gx - 3.75, gy - 2.25), size: ((l) => (l.length ? l.at(-1) - l[0] + 1 : 0) / p.k)(row.flatMap((c, i) => (far(c, ground) > 40 ? [i] : []))) };
     };
     const g = await grip();

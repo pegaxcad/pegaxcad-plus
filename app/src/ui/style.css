@@ -201,7 +201,7 @@ body.docking, body.docking * { cursor: grabbing; }
 .ribbon .b2 .arrow, .ribbon [data-level="1"] .b1 .arrow, .ribbon [data-level="2"] .b1 .arrow { flex: none; justify-content: center; width: 18px; height: 22px; padding: 0; }
 .ribbon [data-level="1"] .b1 .ico:nth-child(2), .ribbon [data-level="2"] .b1 .ico:nth-child(2) { display: inline-grid; }
 .ribbon :is([data-level="1"], [data-level="2"]) .b1 button > span:not(.ico) { margin: 0; }
-.ribbon [data-level="2"] :is(.b1, .b2) button > span:not(.ico) { display: none; }
+.ribbon [data-level="2"] :is(.b1, .b2) button:not(.menu *) > span:not(.ico) { display: none; }
 .ribbon [data-level="2"] :is(.b1, .b2) button { gap: 0; }
 .ribbon [data-level="2"] :is(.b1, .b2) button:not(.arrow) { padding: 0 4px; }
 .ribbon [data-level="2"] :is(.b1, .b2) .arrow { width: 13px; }
@@ -1278,7 +1278,7 @@ footer .oddcount { color: var(--accent); }
 .printdialog .exportdialog { align-content: start; max-height: 74vh; }
 .printpages { display: none; }
 @media print {
-  body:has(.printpages) > :not(.printpages) { display: none; }
+  body:has(.printpages) > :not(.printpages) { display: none !important; }
   body:has(.printpages) { margin: 0; overflow: visible; background: none; }
   .printpages { display: block; }
   .printpages img { display: block; break-after: page; }
