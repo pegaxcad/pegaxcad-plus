@@ -69,7 +69,7 @@ function desk(o) {
       await page.keyboard.press("Control+Alt+s");
       await d.until(() => existsSync(to), `${f} kaydedilmedi`);
       await page.waitForTimeout(120);
-      return JSON.parse(readFileSync(env.projectFile(path(f)), "utf8"));
+      return env.readProject(path(f));
     },
     ready: async () => { await page.locator(".paperview[data-ready]").waitFor({ timeout: 15000 }); await page.waitForTimeout(60); },
     /** Kâğıttaki yer (mm, sol alttan) ekranda. */
@@ -318,7 +318,7 @@ async function layouts() {
       const saved = await d.save("Ayar.pegax");
       same([saved.modules.sheets.slice(0, 2).map((s) => s.setup.tone), saved.modules.setups.map((s) => [s.name, s.tone])], [["gray", "gray"], [["Belediye", "gray"]]], "ortak ayar");
       // başka proje: adı değiştirilmiş kopya
-      writeFileSync(d.file("Oteki.pegax"), JSON.stringify(saved).replaceAll('"Belediye"', '"Büyükşehir"'));
+      o.env.writeProject(path("Oteki.pegax"), JSON.parse(JSON.stringify(saved).replaceAll('"Belediye"', '"Büyükşehir"')));
       await page.evaluate((p) => (window.cizimYeri = p), path("Oteki.pegax"));
       await d.press("Başka projeden al…", d.sheet); await page.getByText("1 ayar geldi").waitFor();
       need((await d.sheet.locator("select").first().locator("option").allInnerTexts()).includes("Büyükşehir"), "gelen ayar listede yok");

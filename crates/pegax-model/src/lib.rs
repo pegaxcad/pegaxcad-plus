@@ -7,6 +7,7 @@
 //!
 //! Davranış şartnamesi: `kaynak/kotlin/DxfParser.kt`.
 
+pub mod codec;
 pub mod color;
 pub mod document;
 pub mod drawing;

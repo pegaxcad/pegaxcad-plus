@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { menu } from "./ortam.mjs";
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 
-export async function modules({ page, file, projectFile, shot }) {
+export async function modules({ page, file, projectFile, readProject, writeProject, shot }) {
   const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
   const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
   const dismiss = () => page.getByRole("button", { name: "Kapat", exact: true }).click();
@@ -62,15 +62,15 @@ export async function modules({ page, file, projectFile, shot }) {
       // yolun boy ve en kesiti
       await answer({ sonraki: `C:\\Projeler\\${file}`, kayitYolu: "C:\\x\\yol.pegax" });
       await button("Aç");
-      await title(file);
+      await title(`${file} (içe aktarıldı)`);
       await button("Projeyi kaydet");
-      await title(`yol.pegax — ${file}`);
-      const saved = JSON.parse(readFileSync(projectFile("yol.pegax"), "utf8"));
+      await title("yol.pegax");
+      const saved = await readProject("C:\\x\\yol.pegax");
       const pi = (x, y, r = null) => ({ x, y, r, ls: null });
       const road = { pis: [pi(465040, 4204060), pi(465162, 4204077, 150), pi(465300, 4204200)], class: "4", topo: "mountain", start: 1200 };
       saved.terrain = { layers: { 1: "Arazi & _halihazır_" }, settings: { ground: { kind: "triangles", layer: 1 }, road } };
       saved.terrainOpen = true;
-      writeFileSync(projectFile("yol.pegax"), JSON.stringify(saved));
+      writeProject("C:\\x\\yol.pegax", saved);
       await answer({ sonraki: "C:\\x\\yol.pegax", kayitYolu: "C:\\x\\boy.pdf" });
       await button("Aç");
       await page.waitForTimeout(500);

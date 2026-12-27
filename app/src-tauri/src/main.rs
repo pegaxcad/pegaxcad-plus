@@ -59,6 +59,7 @@ impl From<pegax_io::Error> for CommandError {
 impl From<pegax_project::Error> for CommandError {
     fn from(e: pegax_project::Error) -> Self {
         let (code, detail) = match e {
+            pegax_project::Error::Drawing(e) => return e.into(),
             pegax_project::Error::Io(e) => ("io", e.to_string()),
             pegax_project::Error::Corrupt(e) => ("project_corrupt", e),
             pegax_project::Error::Newer(v) => ("project_newer", v.to_string()),
@@ -250,7 +251,13 @@ async fn project_restore(project: Project, state: tauri::State<'_, Open>) -> Res
 #[tauri::command]
 async fn project_save(path: PathBuf, work: State, state: tauri::State<'_, Open>) -> Result<PathBuf, CommandError> {
     let open = state.get()?;
-    blocking(move || pegax_project::save(&path, &open.origin(), work).map_err(|e| pegax_io::SaveError::Io(e).into())).await
+    blocking(move || {
+        open.save_project(&path, work).map_err(|e| match e {
+            pegax_project::Error::Io(e) => write_error(e),
+            e => e.into(),
+        })
+    })
+    .await
 }
 
 /// Sekmenin kurtarma yuvasında çalışır; istekler sırayla, arayüzü durdurmadan.

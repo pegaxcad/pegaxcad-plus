@@ -1,7 +1,7 @@
 /** Test ortamı: derlenmiş arayüz Chromium'da, çekirdek yan süreçte (`arazi` örneği); yalnız Tauri IPC'si taklit edilir. */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
@@ -34,7 +34,8 @@ export const menu = (page) => async (item) => {
     return page.locator(`.ribbon .items [data-command="${id}"]`).click();
   }
   await page.getByRole("button", { name: "Dosya", exact: true }).click();
-  await page.getByRole("menu", { name: "Dosya" }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
+  if (item === "Çizimi farklı kaydet…") await page.getByRole("menu", { name: "Dosya" }).getByText("Dışa aktar", { exact: true }).click();
+  await page.locator(".menu.fixed").locator("button", { has: page.getByText(item, { exact: true }) }).click();
 };
 
 export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {}, flags = [] }) {
@@ -76,10 +77,21 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   await page.exposeFunction("landxmlYaz", (args) => ask({ ...args, cmd: "save", path: projectFile(args.path) }));
   // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
   const projectFile = (path) => join(dirname(bin), path.split(/[\\/]/).pop());
+  await page.exposeFunction("projeYeri", projectFile);
   await page.exposeFunction("proje", async (cmd, args) => {
     const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
     return cmd === "projectSave" ? args.path : r;
   });
+  /** Kaydedilen projenin içeriği, 0.2'nin JSON'u gibi; `writeProject` onu eski biçimde yeni bir dosyaya yazar. */
+  const readProject = (path) => ask({ cmd: "projectJson", path: projectFile(path) });
+  const writeProject = (path, v) => {
+    const file = projectFile(path);
+    if (v.drawing.path === file) {
+      renameSync(file, `${file}.cizim.pegax`);
+      v = { ...v, drawing: { ...v.drawing, path: `${file}.cizim.pegax` } };
+    }
+    writeFileSync(file, JSON.stringify(v));
+  };
   // modüllerin yazdığı dosyalar da geçici klasöre gider
   const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : /paketler/.test(job.folder) ? "paketler" : "sablonlar") }), ...(Array.isArray(job.list) && job.do === "set" && { list: job.list.map((r) => ({ ...r, path: projectFile(r.path) })), base: job.base && projectFile(job.base) }), ...(job.job && { job: place(job.job) }) };
   await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job && typeof q.job === "object" && { job: place(q.job) }) } }));
@@ -220,6 +232,8 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
           if (window.acmaGecikme) await new Promise((r) => setTimeout(r, window.acmaGecikme));
+          // proje dosyası çizimini içinde taşır: gerçekten okunur
+          if (args.path.endsWith(".pegax")) return buffer("openFile", { tab: args.tab, drawing: await window.projeYeri(args.path) });
           await window.arazi({ cmd: "open", tab: args.tab });
           return (await fetch("/__cizim")).arrayBuffer();
         },
@@ -229,5 +243,5 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   );
   if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
   await page.goto(`http://localhost:${port}`);
-  return { page, problems, ask, bin, copies, until, projectFile, stop };
+  return { page, problems, ask, bin, copies, until, projectFile, readProject, writeProject, stop };
 }

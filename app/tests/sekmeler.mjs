@@ -34,7 +34,7 @@ const middle = async () => {
 try {
   await page.locator(".empty").waitFor();
   await page.keyboard.press("Control+o");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   const all = await count();
   // yakınlaştırılan yer sekmeyle kalır
   const b = await page.locator(".stage").boundingBox();
@@ -44,7 +44,7 @@ try {
 
   await page.keyboard.press("Control+n");
   await active("adsız");
-  assert.deepEqual(await others(), ["baglanti.dxf"]);
+  assert.deepEqual(await others(), ["baglanti.dxf (içe aktarıldı)"]);
   assert.equal(await count(), 0);
   await type("çizgi", "0,0", "10,0", "10,10");
   await page.keyboard.press("Escape");
@@ -56,7 +56,7 @@ try {
 
   // sekme değişince bekleyen kurtarma kopyası beklemeden yazılır
   await page.keyboard.press("Control+Tab");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.equal(copies().length, 1);
   assert.equal(await count(), all);
   assert.equal(await middle(), place);
@@ -79,7 +79,7 @@ try {
   await page.keyboard.press("Control+y");
   await settle(drawn);
   await page.keyboard.press("Control+Tab");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.equal(await count(), less);
   await page.keyboard.press("Control+z");
   await settle(all);
@@ -94,7 +94,7 @@ try {
   await active("adsız");
   await answer({ sonraki: "C:\\Projeler\\yol/baglanti.dxf" });
   await page.keyboard.press("Control+o");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.equal((await others()).length, 1);
 
   // tam ekran işteyken kısayol sekme değiştirmez
@@ -114,7 +114,7 @@ try {
   assert.equal(await count(), drawn);
   await answer({ cevap: "Kaydetmeden devam et" });
   await page.keyboard.press("Control+w");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.deepEqual(await others(), []);
   assert.equal(await count(), all);
   await until((c) => !c.length, "kapanan sekmenin kopyası");

@@ -2635,6 +2635,7 @@ version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "image",
+ "miniz_oxide 0.9.1",
  "pegax-cadastre",
  "pegax-calc",
  "pegax-crs",
@@ -2709,6 +2710,7 @@ name = "pegax-tin"
 version = "0.2.0"
 dependencies = [
  "pegax-geom",
+ "serde_json",
 ]
 
 [[package]]

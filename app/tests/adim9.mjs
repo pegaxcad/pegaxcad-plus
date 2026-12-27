@@ -41,7 +41,7 @@ function desk(o) {
       await page.keyboard.press("Control+Alt+s");
       await d.until(() => existsSync(to), `${f} kaydedilmedi`);
       await page.waitForTimeout(120);
-      return JSON.parse(readFileSync(to, "utf8"));
+      return env.readProject(path(f));
     },
     open: async (f) => { await page.evaluate((p) => (window.sonraki = p), path(f)); await page.keyboard.press("Control+o"); await page.locator(".top .file .name").getByText(f).first().waitFor(); await page.waitForTimeout(150); },
     message: async (s) => { const m = page.locator(".message", { hasText: s }).first(); await m.waitFor(); return (await m.innerText()).replace(/\s+/g, " "); },

@@ -401,7 +401,7 @@ export function App() {
   const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || JSON.stringify(modules) !== saved.modules || (!!project && state !== saved.state));
   /** tam ekran hesap ekranı açık */
   const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "coords" || tool === "road" || tool === "sewer" || tool === "template";
-  const title = !drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path);
+  const title = !drawing ? "" : project ? fileName(project) : path && !isProject(path) ? t("imported", fileName(path)) : fileName(path);
   const lastWork = useRef("");
   if (work !== null) lastWork.current = work;
   const now = { sheetAt, dirty, path, project, epsg, panes, active, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space, modes, who: chosen.who.trim() || user };
@@ -698,7 +698,7 @@ export function App() {
       remember(written);
       setProject(written);
       setSaved({ work, state: JSON.stringify([epsg, panes[0].visible]), edit: revision, modules: JSON.stringify(modules) });
-      if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
+      if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t(path && !isProject(path) ? "projectSavedImport" : "projectSavedText") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {
@@ -1096,7 +1096,6 @@ export function App() {
     command("taskImport", () => setTool("import"), { names: "gnss csv txt import" }),
     command("taskArea", () => setTool("cadastre"), { names: "parsel alan listesi" }),
     command("taskVolume", () => setTool("volume"), { names: "volume kazi dolgu" }),
-    command("taskExport", () => setDialog("export"), { hint: t("exportHint"), names: "koordinat ozet export disa aktar csv xlsx kml geojson shapefile" }),
     command("stakeList", () => setDialog("stakeout"), { hint: t("stakeHint"), names: "aplikasyon listesi stakeout" }),
     command("coords", () => setTool("coords"), { hint: t("coordHint"), on: tool === "coords", names: "koordinat donusum datum geoit dilim epsg transform" }),
     command("pointGroup", () => setDialog("pointGroup"), { hint: t("pointGroupHint"), names: "nokta grubu kod kot" }),
@@ -1590,7 +1589,7 @@ export function App() {
       command("projectSave", () => void saveProject(), { anywhere: true, silent: true, hint: t("projectSaveTitle"), names: "kaydet save" }),
       command("projectSaveAs", () => void saveProject(true), { anywhere: true, silent: true, hint: t("projectSaveAsTitle"), }),
       command("packages", () => setDialog("packages"), { hint: t("packagesHint"), names: "sablon template standart paket dwt" }),
-      command("save", () => void saveFile(), { anywhere: true, silent: true, hint: t("saveTitle"), names: "saveas dwg dxf ncz" }),
+      { title: t("menuExport"), sub: [command("save", () => void saveFile(), { anywhere: true, silent: true, hint: t("saveTitle"), names: "saveas dwg dxf ncz landxml disa aktar" }), command("taskExport", () => setDialog("export"), { hint: t("exportHint"), names: "koordinat ozet export disa aktar csv xlsx kml geojson shapefile" })] },
       null,
       ...outputCommands,
       null,

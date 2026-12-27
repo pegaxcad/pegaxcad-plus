@@ -1,4 +1,7 @@
-//! Proje dosyası (`.pegax`, JSON): çizimin kendisini değil yerini ve özetini, onun üstünde yapılan çalışmayı tutar.
+//! Proje dosyası (`.pegax`): çizimi ve onun üstünde yapılan çalışmayı bir arada tutan kap ([`container`], [`file`]).
+//!
+//! 0.2 ve öncesinin dosyası çıplak JSON'dur ve çizimin yalnız yerini tutar; okunur, ilk kayıtta yeni biçime geçer. Kurtarma kopyası
+//! hâlâ öyle yazılır: çizimi yinelemez.
 //!
 //! Yüzey kaynakları çalışırken katman sırasıyla, dosyada katman adıyla bağlanır: çizim başka bir programda değişince katmanların
 //! sırası kayar, adı kalır.
@@ -6,7 +9,9 @@
 mod aim;
 mod cadastre;
 pub mod compare;
+pub mod container;
 pub mod exchange;
+pub mod file;
 mod junction;
 mod layers;
 pub mod measure;
@@ -57,6 +62,8 @@ const VERSION: u32 = 2;
 #[derive(Debug)]
 pub enum Error {
     Io(std::io::Error),
+    /// Çizim okunamadı.
+    Drawing(pegax_io::Error),
     /// Proje dosyası değil ya da bozuk; ayrıntı.
     Corrupt(String),
     /// Daha yeni bir program sürümünün dosyası.
@@ -66,6 +73,7 @@ impl std::fmt::Display for Error {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Error::Io(e) => e.fmt(f),
+            Error::Drawing(e) => e.fmt(f),
             Error::Corrupt(e) => write!(f, "proje dosyası bozuk: {e}"),
             Error::Newer(v) => write!(f, "proje dosyası daha yeni bir sürümün: {v}"),
         }
@@ -75,6 +83,11 @@ impl std::error::Error for Error {}
 impl From<std::io::Error> for Error {
     fn from(e: std::io::Error) -> Self {
         Error::Io(e)
+    }
+}
+impl From<pegax_io::Error> for Error {
+    fn from(e: pegax_io::Error) -> Self {
+        Error::Drawing(e)
     }
 }
 
@@ -242,6 +255,9 @@ pub struct Modules {
     /// işlem günlüğü, eskiden yeniye
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub journal: Vec<Act>,
+    /// daha yeni bir sürümün ayarları: anlaşılmaz ama kayıtta korunur
+    #[serde(flatten)]
+    pub more: serde_json::Map<String, serde_json::Value>,
 }
 
 /// Uzunluk, alan ve hacmin gösterim birimi ve basamakları.
@@ -363,6 +379,9 @@ pub struct Project {
     /// çizimin düzenlemeleri
     #[serde(default, skip_serializing_if = "Changes::is_empty")]
     edits: Changes,
+    /// çizim ve düzenlemeleri bu dosyanın içinde: düzenlemeleri açılan çalışma zaten tutar
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    embedded: bool,
 }
 
 /// Arayüzün kaydedilecek durumu.
@@ -455,6 +474,7 @@ impl Project {
             terrain,
             modules,
             edits: origin.changes.clone(),
+            embedded: false,
         }
     }
     fn is_blank(&self) -> bool {
@@ -523,20 +543,29 @@ fn find(project: &Project, file: &Path) -> Option<PathBuf> {
     near.into_iter().chain([PathBuf::from(&project.drawing.path)]).find(|p| p.is_file())
 }
 
-/// Projeyi okur ve çizimini arar.
+/// Projeyi okur ve çizimini arar; çizimi içindeyse dosyanın kendisidir.
 pub fn open(file: &Path) -> Result<Opened, Error> {
-    let project = pegax_io::with_bytes(file, Project::parse)??;
+    let project = pegax_io::with_bytes(file, |b| if container::is_container(b) { file::project(b) } else { Project::parse(b) })??;
+    if project.embedded {
+        let wanted = file.to_string_lossy().into_owned();
+        return Ok(Opened { drawing: Some(file.to_owned()), wanted, blank: false, project });
+    }
     Ok(Opened { drawing: find(&project, file), wanted: project.drawing.path.clone(), blank: project.is_blank(), project })
 }
 
-/// Projeyi kaydeder; uzantı eksikse eklenir. Yazılan yolu verir.
-pub fn save(file: &Path, origin: &Origin, state: State) -> std::io::Result<PathBuf> {
-    let mut file = file.to_owned();
-    if !file.extension().is_some_and(|e| e.eq_ignore_ascii_case(EXTENSION)) {
-        let mut name = file.into_os_string();
-        name.push(format!(".{EXTENSION}"));
-        file = name.into();
+/// Uzantı eksikse eklenir.
+fn with_extension(file: &Path, extension: &str) -> PathBuf {
+    if file.extension().is_some_and(|e| e.eq_ignore_ascii_case(extension)) {
+        return file.to_owned();
     }
+    let mut name = file.as_os_str().to_owned();
+    name.push(format!(".{extension}"));
+    name.into()
+}
+
+/// 0.2'nin proje dosyası (JSON; çizimin yalnız yeri): eski dosyaların açıldığını sınamak için. Program [`Work::save_project`] ile yazar.
+pub fn save(file: &Path, origin: &Origin, state: State) -> std::io::Result<PathBuf> {
+    let file = with_extension(file, EXTENSION);
     let project = Project::new(&file, origin, state);
     pegax_io::replace(&file, |out| -> std::io::Result<()> {
         serde_json::to_writer_pretty(&mut *out, &project)?;

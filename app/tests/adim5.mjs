@@ -43,7 +43,7 @@ function desk(o) {
       await page.evaluate((p) => (window.kayitYolu = p), path);
       await page.keyboard.press("Control+Alt+s");
       await page.getByText("kaydedildi").first().waitFor();
-      return JSON.parse(readFileSync(env.projectFile(path), "utf8"));
+      return env.readProject(path);
     },
     pick: async (...list) => { await o.calm(); for (const [x, y] of list) await o.click(x, y); },
     prop: (name) => aside.getByLabel(name, { exact: true }).first(),
@@ -208,7 +208,7 @@ async function standard() {
     });
     await test("T8.11", "Standart denetimi", async () => {
       const rule = { name: "Deneme", description: "", byLayer: true, layers: [{ name: "PARSEL", color: 0xff00ff, lineweight: 50 }, { name: "YOL_EKSEN_YENI", aliases: ["YOL_EKSEN"], linetype: "CENTER" }, { name: "YOL_KENAR" }, { name: "KILIT" }, { name: "HAT" }, { name: "BOS" }, { name: "COK_*" }] };
-      const path = "C:\\x\\Uyum.pegax"; const file = env.projectFile("C:\\x\\Standart.pegax"); const p = JSON.parse(readFileSync(file, "utf8")); p.modules.standard = rule; writeFileSync(env.projectFile(path), JSON.stringify(p));
+      const path = "C:\\x\\Uyum.pegax"; const p = await env.readProject("C:\\x\\Standart.pegax"); p.modules.standard = rule; env.writeProject(path, p);
       await page.evaluate((x) => (window.sonraki = x), path); await page.keyboard.press("Control+o");
       const badge = page.locator("footer .oddcount"); await badge.waitFor(); same(await badge.innerText(), "Standart: 2", "sayı");
       // nesneye özel renk anında işaretlenir
