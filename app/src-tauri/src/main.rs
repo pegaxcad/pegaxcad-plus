@@ -372,7 +372,7 @@ async fn terrain_choices(state: tauri::State<'_, Open>) -> Result<Vec<Choice>, C
 #[tauri::command]
 async fn terrain_update(settings: Settings, state: tauri::State<'_, Open>) -> Result<Option<Report>, CommandError> {
     let work = state.get()?;
-    blocking(move || Ok(work.current_terrain().update_latest(&settings))).await
+    blocking(move || Ok(work.update_terrain_latest(&settings))).await
 }
 
 /// Süren arazi hesabını bıraktırır: ayar değişti, yenisi gelecek.

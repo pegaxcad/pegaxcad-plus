@@ -8,7 +8,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let read = |p: &std::ffi::OsString| -> std::io::Result<Vec<u8>> { std::fs::read(p) };
     let w = Work::open(drawing.into())?.0;
     if let Some(t) = a.get(3) {
-        w.current_terrain().update(&serde_json::from_slice(&read(t)?)?);
+        w.update_terrain(&serde_json::from_slice(&read(t)?)?);
     }
     let t = std::time::Instant::now();
     let r = w.plot_to(&serde_json::from_slice(&read(job)?)?, out.as_ref()).map_err(|e| format!("{e:?}"))?;

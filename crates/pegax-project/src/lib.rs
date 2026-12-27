@@ -20,11 +20,13 @@ mod objects;
 mod output;
 pub mod package;
 pub mod recovery;
+mod points;
 pub mod refs;
 mod road;
 pub mod sheets;
 mod site;
 mod standard;
+mod surface;
 mod survey;
 mod symbols;
 pub mod tabs;
@@ -424,7 +426,7 @@ pub struct Opened {
 
 fn layer_of(s: &mut Source) -> Option<&mut u32> {
     match s {
-        Source::None => None,
+        Source::None | Source::Named { .. } => None,
         Source::Triangles { layer } | Source::Points { layer } => layer.as_mut(),
     }
 }
@@ -452,7 +454,8 @@ impl Project {
         let mut modules = state.modules;
         let (file, drawing) = (full(file), if blank { PathBuf::new() } else { full(&origin.path) });
         let terrain = state.terrain.map(|mut settings| {
-            let used: BTreeSet<u32> = settings.sources_mut().filter_map(|s| layer_of(s).copied()).collect();
+            let mut used: BTreeSet<u32> = settings.sources_mut().filter_map(|s| layer_of(s).copied()).collect();
+            used.extend(settings.surfaces.iter_mut().flat_map(|n| &mut n.inputs).filter_map(|i| i.layer_mut().copied()));
             let name = |l: u32| origin.layers.get(l as usize).map(|n| (l, n.0.clone()));
             Terrain { layers: used.into_iter().filter_map(name).collect(), settings }
         });
@@ -502,6 +505,18 @@ impl Project {
     pub fn restore(&self, origin: &Origin) -> Restored {
         let mut missing = BTreeSet::new();
         let terrain = self.terrain.clone().map(|Terrain { mut settings, layers }| {
+            for n in &mut settings.surfaces {
+                n.inputs.retain_mut(|i| {
+                    let Some(l) = i.layer_mut() else { return true };
+                    let name = layers.get(l);
+                    let at = name.and_then(|n| origin.layers.iter().position(|o| o.0 == *n));
+                    match at {
+                        Some(i) => *l = i as u32,
+                        None => drop(missing.insert(name.cloned().unwrap_or_else(|| l.to_string()))),
+                    }
+                    at.is_some()
+                });
+            }
             for s in settings.sources_mut() {
                 let Some(l) = layer_of(s) else { continue };
                 let name = layers.get(l);

@@ -485,6 +485,8 @@ impl Work {
                 let level = (p.ellipsoidal && p.z.is_some()).then(|| LEVEL[1].to_owned());
                 let data = [(NOTE, some(&p.note)), (SOURCE, some(&p.source)), (LEVEL[0], level)];
                 e.data = data.into_iter().filter_map(|(k, v)| Some((k.to_owned(), v?))).collect();
+                let row = crate::points::PointRow { name: p.name.trim().to_owned(), at: p.at, z: p.z, code: String::new() };
+                e.data.push(crate::points::original(&row));
                 e
             })
             .collect();

@@ -105,7 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(e) => json!({ "code": e.code, "detail": e.detail }),
             },
             Some("choices") => serde_json::to_value(w.current_terrain().choices())?,
-            Some("update") => serde_json::to_value(w.current_terrain().update(&serde_json::from_value(q["settings"].take())?))?,
+            Some("update") => serde_json::to_value(w.update_terrain(&serde_json::from_value(q["settings"].take())?))?,
             Some("overlay") => {
                 std::fs::write(q["path"].as_str().ok_or("path")?, pegax_model::wire::encode(&w.terrain().overlay()))?;
                 json!(true)

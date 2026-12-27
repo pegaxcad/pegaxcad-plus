@@ -93,6 +93,9 @@ impl<V: PartialEq> Graph<V> {
         &self.nodes[id.0 as usize].value
     }
 
+    pub fn deps(&self, id: NodeId) -> &[NodeId] {
+        &self.nodes[id.0 as usize].deps
+    }
     /// Girdi değerini değiştirir ve bağımlıları işaretler. Değer aynıysa hiçbir şey olmaz.
     pub fn set(&mut self, id: NodeId, value: V) -> Result<(), GraphError> {
         let n = self.at_mut(id);

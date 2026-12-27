@@ -3,7 +3,7 @@
 
 use crate::output::{Job, PlotError, View};
 use crate::{
-    cadastre, compare, exchange, junction, layers, measure, notes, package, refs, road, sheets, site, survey, template, utility, Work,
+    cadastre, compare, exchange, junction, layers, measure, notes, package, points, refs, road, sheets, site, surface, survey, template, utility, Work,
 };
 use pegax_edit::{Fence, FenceMode};
 use pegax_plot::Fault;
@@ -18,6 +18,10 @@ pub enum Task {
     Plot { job: Box<Job>, path: Option<PathBuf> },
     /// en kesit şablonları
     Template { job: Box<template::Job> },
+    /// noktaların toplu işleri
+    Points { job: Box<points::Job> },
+    /// adlı yüzeyler
+    Surface { job: Box<surface::Job> },
     /// ölçü ve nokta işleri
     Survey { job: Box<survey::Job> },
     /// kadastro ve imar
@@ -92,6 +96,8 @@ impl Work {
                 PlotError::Plot(f) => fault(f),
                 PlotError::Io(e) => TaskError { code: "save_io", detail: e.to_string() },
             })?),
+            Task::Points { job } => self.points(*job),
+            Task::Surface { job } => self.surfaces(*job),
             Task::Survey { job } => self.survey(*job),
             Task::Cadastre { job } => self.cadastre(*job),
             Task::Utility { job } => self.utility(*job),

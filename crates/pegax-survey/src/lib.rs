@@ -1,6 +1,7 @@
 //! Ölçü ve nokta işleri: nokta listeleri, ölçü defteri ve Leica GSI, kutupsal hesap, poligon, en küçük kareler ağ dengelemesi,
 //! iki boyutlu dönüşüm. Koordinat [sağa (doğu), yukarı (kuzey)] m; açı radyan, kuzeyden saat yönünde.
 
+pub mod batch;
 pub mod book;
 pub mod gsi;
 pub mod lsq;
