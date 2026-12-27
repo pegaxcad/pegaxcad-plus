@@ -74,6 +74,9 @@ pub struct Area {
     pub ring: Vec<P2>,
     /// temelin alt kotu, platformun kotu; hendekte köşe kotu olmayan yerler
     pub level: Option<f64>,
+    /// platformun akış yönü (kuzeyden saat yönünde derece) ve eğimi (%); `level` ortasındaki kottur
+    pub fall: f64,
+    pub drain: f64,
     /// grobeton kalınlığı: taban bu kadar daha iner
     pub lean: f64,
     /// çalışma payı
@@ -99,6 +102,8 @@ impl Default for Area {
             kind: Kind::Foundation,
             ring: vec![],
             level: None,
+            fall: 0.0,
+            drain: 0.0,
             lean: 0.0,
             gap: 0.0,
             path: vec![],
@@ -213,18 +218,27 @@ impl Edge {
 struct Bowl {
     ring: Vec<P2>,
     level: f64,
+    /// tabanın ortası ve eğimi
+    mid: P2,
+    tilt: P2,
     edges: Vec<Edge>,
     /// köşenin yelpazesi: köşe, iki dikin açısı ve dönüş; iki yanın şevi
     fans: Vec<Option<(P2, f64, f64, Profile, Profile)>>,
     up: bool,
 }
 impl Bowl {
-    /// Tabanın kotundan yüksekliği (dolguda alçaklığı); tabanda 0, duvarın ardında [`WALL`].
-    fn rise(&self, p: P2) -> f64 {
+    fn floor(&self, p: P2) -> f64 {
+        self.level + self.tilt[0] * (p[0] - self.mid[0]) + self.tilt[1] * (p[1] - self.mid[1])
+    }
+    /// Kazıda şevlerin en altı, dolguda en üstü; duvarın ardında ±[`WALL`].
+    fn z(&self, p: P2) -> f64 {
         if inside(&self.ring, p) {
-            return 0.0;
+            return self.floor(p);
         }
+        let sign = if self.up { 1.0 } else { -1.0 };
         let mut best = WALL;
+        // `foot`: şevin başladığı taban noktası
+        let mut take = |foot: P2, h: f64| best = best.min(h + sign * self.floor(foot));
         for e in &self.edges {
             let off = (p[0] - e.a[0]) * e.n[0] + (p[1] - e.a[1]) * e.n[1];
             if off <= 0.0 {
@@ -237,24 +251,16 @@ impl Bowl {
             }
             let k = e.samples.partition_point(|s| s.0 <= t).clamp(1, e.samples.len() - 1);
             let (a, b) = (&e.samples[k - 1], &e.samples[k]);
-            best = best.min(mixed(&a.1, &b.1, (t - a.0) / (b.0 - a.0), off));
+            take([e.a[0] + (e.b[0] - e.a[0]) * t, e.a[1] + (e.b[1] - e.a[1]) * t], mixed(&a.1, &b.1, (t - a.0) / (b.0 - a.0), off));
         }
         for (c, from, turn, a, b) in self.fans.iter().flatten() {
             let d = [p[0] - c[0], p[1] - c[1]];
             let w = (atan2(d[1], d[0]) - from + PI * 1e-9).rem_euclid(TAU);
             if w <= turn + PI * 2e-9 {
-                best = best.min(mixed(a, b, (w / turn).clamp(0.0, 1.0), hypot(d[0], d[1])));
+                take(*c, mixed(a, b, (w / turn).clamp(0.0, 1.0), hypot(d[0], d[1])));
             }
         }
-        best
-    }
-    fn z(&self, p: P2) -> f64 {
-        let r = self.rise(p);
-        if self.up {
-            self.level + r
-        } else {
-            self.level - r
-        }
+        sign * best
     }
 }
 
@@ -459,13 +465,21 @@ fn bowl(a: &Area, base: &[P2], level: f64, cut: bool, z: &dyn Fn(P2) -> f64, ear
                 .then(|| (base[i], from, turn, e.samples[e.samples.len() - 1].1.clone(), f.samples[0].1.clone()))
         })
         .collect();
-    Bowl { ring: base.to_vec(), level, edges, fans, up: cut }
+    let area = signed_area(base) * 6.0;
+    let mid = [0, 1].map(|k| {
+        let o = base[0][k];
+        o + (0..n).map(|i| (base[i], base[(i + 1) % n])).map(|(p, q)| (p[k] + q[k] - 2.0 * o) * ((p[0] - base[0][0]) * (q[1] - base[0][1]) - (q[0] - base[0][0]) * (p[1] - base[0][1]))).sum::<f64>() / area
+    });
+    let (g, way) = (if a.kind == Kind::Platform { a.drain / 100.0 } else { 0.0 }, a.fall.to_radians());
+    Bowl { ring: base.to_vec(), level, mid, tilt: [-g * sin(way), -g * cos(way)], edges, fans, up: cut }
 }
 
 impl Area {
     pub fn valid(&self) -> bool {
         let good = |v: f64, hi: f64| (0.0..=hi).contains(&v);
         good(self.lean, 10.0)
+            && good(self.drain, 100.0)
+            && self.fall.is_finite()
             && good(self.gap, 100.0)
             && good(self.slope, 20.0)
             && good(self.fill_slope, 20.0)
@@ -523,8 +537,8 @@ impl Area {
 }
 
 /// Aşamaları sırayla kurar. `strips[i]`: `i`. aşamaya giren yol terasmanları; `soils`: kazının derinlik sınıflarının altları (m).
-/// Hata, aşamanın ve alanın sırasıyla döner.
-pub fn solve(earth: &Earth, stages: &[Stage], strips: &[Vec<Strip>], parcel: Option<&[P2]>, soils: &[f64]) -> Result<Dig, (usize, usize, Fault)> {
+/// `cells`: sürüklerken kaba ağ. Hata, aşamanın ve alanın sırasıyla döner.
+pub fn solve(earth: &Earth, stages: &[Stage], strips: &[Vec<Strip>], parcel: Option<&[P2]>, soils: &[f64], cells: Option<f64>) -> Result<Dig, (usize, usize, Fault)> {
     let ground = earth.ground;
     let mut ready: Vec<Vec<Ready>> = vec![];
     let backfill: Vec<bool> = stages.iter().map(|s| s.backfill).collect();
@@ -562,7 +576,7 @@ pub fn solve(earth: &Earth, stages: &[Stage], strips: &[Vec<Strip>], parcel: Opt
         }
         sum
     };
-    let r = Raster::settle(box_of(&points), FINE, CELLS, change, |v| v > 1e-9).ok_or((0, 0, Fault::Open))?;
+    let r = Raster::settle(box_of(&points), FINE, cells.unwrap_or(CELLS), change, |v| v > 1e-9).ok_or((0, 0, Fault::Open))?;
     let one = r.cell * r.cell;
     let base = r.map(|k| ground(r.center(k)));
     if base.v.iter().all(|z| z.is_nan()) {
@@ -845,7 +859,7 @@ mod tests {
     }
     fn one(area: Area, z: f64) -> StageResult {
         let g = move |_: P2| z;
-        let mut d = solve(&earth(&g), &[Stage { areas: vec![area], ..Default::default() }], &[], None, &[]).unwrap();
+        let mut d = solve(&earth(&g), &[Stage { areas: vec![area], ..Default::default() }], &[], None, &[], None).unwrap();
         d.stages.remove(0)
     }
     fn near(a: f64, b: f64, by: f64) {
@@ -910,7 +924,7 @@ mod tests {
             Stage { areas: vec![hole(4.0, 8.0), hole(9.0, 13.0)], ..Default::default() },
             Stage { backfill: true, ..Default::default() },
         ];
-        let d = solve(&earth(&g), &stages, &[], None, &[1.0]).unwrap();
+        let d = solve(&earth(&g), &stages, &[], None, &[1.0], None).unwrap();
         near(d.stages[0].cut, 100.0, 1e-2);
         near(d.stages[0].fill, 100.0, 1e-2);
         // iki 6×6 çukur, x ve y'de 8–9 ortak (1×1)
@@ -918,6 +932,11 @@ mod tests {
         near(d.stages[1].common, 2.0, 5e-2);
         near(d.stages[2].structure, 64.0, 1e-3);
         near(d.stages[2].fill, 142.0 - 64.0, 2e-2);
+        // drenaj eğimi: doğuya %10 alçalan platform zemine diktir, hacim ∫|0,2·(x−10)|
+        let tilted = Area { fall: 90.0, drain: 10.0, ..stages[0].areas[0].clone() };
+        let t = solve(&earth(&g), &[Stage { areas: vec![tilted], ..Default::default() }], &[], None, &[], None).unwrap();
+        near(t.stages[0].cut, 200.0, 1e-2);
+        near(t.stages[0].fill, 200.0, 1e-2);
         // sonda yüzey platformdur
         let z = d.at(g, [6.0, 6.0]);
         assert_eq!(z[1..], [0.0, -2.0, 0.0]);
@@ -936,7 +955,7 @@ mod tests {
         let e = Earth { ground: &g, tops: vec![Box::new(|_| -2.0)] };
         let r = |layer, slope, step| SlopeRule { cut: true, layer: Some(layer), slope, step, ..Default::default() };
         let a = Area { rules: vec![r(1, 0.5, 1.0), r(0, 1.0, 0.0)], ..pit(9.0) };
-        let d = solve(&e, &[Stage { areas: vec![a], ..Default::default() }], &[], None, &[]).unwrap();
+        let d = solve(&e, &[Stage { areas: vec![a], ..Default::default() }], &[], None, &[], None).unwrap();
         let area = |x: f64| 400.0 + 80.0 * x + PI * x * x;
         let at = |h: f64| if h < 2.0 { h * 0.5 } else { h };
         let n = 4000;
@@ -948,10 +967,10 @@ mod tests {
     fn past_the_parcel() {
         let g = |_: P2| 0.0;
         let parcel = [[-5.0, -5.0], [23.0, -5.0], [23.0, 25.0], [-5.0, 25.0]];
-        let d = solve(&earth(&g), &[Stage { areas: vec![pit(1.0)], ..Default::default() }], &[], Some(&parcel), &[]).unwrap();
+        let d = solve(&earth(&g), &[Stage { areas: vec![pit(1.0)], ..Default::default() }], &[], Some(&parcel), &[], None).unwrap();
         let o = &d.stages[0].parts[0].over;
         assert_eq!((o.len(), o[0].edge, o[0].from), (1, 1, Some(1)));
         near(o[0].distance, 1.0, 1e-2);
-        assert!(matches!(solve(&earth(&g), &[Stage { areas: vec![Area { level: None, ..pit(1.0) }], ..Default::default() }], &[], None, &[]), Err((0, 0, Fault::Invalid))));
+        assert!(matches!(solve(&earth(&g), &[Stage { areas: vec![Area { level: None, ..pit(1.0) }], ..Default::default() }], &[], None, &[], None), Err((0, 0, Fault::Invalid))));
     }
 }

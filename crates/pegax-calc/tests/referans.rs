@@ -150,7 +150,7 @@ fn staged_excavation() {
     let parcel = ring(&input["parsel"]);
     let stages = vec![Stage { areas: pads.collect(), ..Default::default() }, Stage { areas: pits.clone(), ..Default::default() }, Stage { backfill: true, ..Default::default() }];
     let run = |s: &[Stage]| -> Dig {
-        solve(&Earth { ground: &ground, tops: vec![] }, s, &[], Some(&parcel), &[]).map_err(|e| format!("{e:?}")).unwrap()
+        solve(&Earth { ground: &ground, tops: vec![] }, s, &[], Some(&parcel), &[], None).map_err(|e| format!("{e:?}")).unwrap()
     };
     let d = run(&stages);
     let close = |a: f64, k: &str| near(a, n(k), 0.002 * n(k), k);

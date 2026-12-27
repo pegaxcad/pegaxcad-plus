@@ -95,6 +95,17 @@ fn has_level(e: &Entity) -> bool {
     }
 }
 
+/// Kapalı çizgiler ve içlerindeki kotlar (farklı değerler ayrı ayrı).
+pub(crate) struct Levelled {
+    pub prefix: String,
+    pub prefixes: Vec<(String, usize)>,
+    pub repeated: usize,
+    pub shapes: Vec<(u32, Vec<f64>)>,
+}
+pub(crate) fn is_level(s: &str) -> bool {
+    level(&s.replace('_', " ")).is_some()
+}
+
 struct Matched {
     prefix: String,
     /// bütün ön adlar ve eşleştikleri çizgi sayısı
@@ -104,6 +115,8 @@ struct Matched {
     items: Vec<(usize, f64)>,
     /// farklı kotlar yazılmış çizgiler
     conflicts: Vec<usize>,
+    /// onların kotları
+    values: Vec<Vec<f64>>,
     /// yinelenen, aynı değerli yazı sayısı
     repeated: usize,
 }
@@ -189,6 +202,21 @@ impl Work {
         };
         (0..doc.entities.len()).filter_map(of).collect()
     }
+    pub(crate) fn levelled(&self, layer: &str, prefix: Option<String>) -> Levelled {
+        let shapes = self.closed(Some(layer));
+        let m = self.matched(&shapes, prefix.clone());
+        let of = |i: usize| {
+            let m = m.as_ref()?;
+            let one = m.items.iter().find(|x| x.0 == i).map(|x| vec![x.1]);
+            one.or_else(|| m.conflicts.iter().position(|c| *c == i).map(|k| m.values[k].clone()))
+        };
+        Levelled {
+            shapes: shapes.iter().enumerate().map(|(i, s)| (s.id, of(i).unwrap_or_default())).collect(),
+            prefix: m.as_ref().map_or(prefix.unwrap_or_default(), |m| m.prefix.clone()),
+            prefixes: m.as_ref().map_or(vec![], |m| m.prefixes.clone()),
+            repeated: m.as_ref().map_or(0, |m| m.repeated),
+        }
+    }
     fn notes(&self) -> Vec<Note> {
         let e = self.editor();
         let doc = e.doc();
@@ -231,10 +259,14 @@ impl Work {
         let mut prefixes: Vec<(String, usize)> = hits.iter().map(|(p, m)| ((*p).to_owned(), m.len())).collect();
         prefixes.sort_by_key(|p| std::cmp::Reverse(p.1));
         let prefix = prefix.map(|p| p.trim().trim_end_matches([':', '=']).to_uppercase()).or_else(|| Some(prefixes.first()?.0.clone()))?;
-        let (mut items, mut conflicts, mut repeated) = (vec![], vec![], 0);
+        let (mut items, mut conflicts, mut values, mut repeated) = (vec![], vec![], vec![], 0);
         for (i, list) in hits.get(&prefix[..]).into_iter().flatten() {
             if list.iter().any(|n| (n.z - list[0].z).abs() > SAME) {
                 conflicts.push(*i);
+                let mut z: Vec<f64> = list.iter().map(|n| n.z).collect();
+                z.sort_by(f64::total_cmp);
+                z.dedup_by(|a, b| (*a - *b).abs() <= SAME);
+                values.push(z);
             } else {
                 repeated += list.len() - 1;
                 items.push((*i, list[0].z));
@@ -248,6 +280,7 @@ impl Work {
             prefixes,
             items,
             conflicts,
+            values,
             repeated,
         })
     }

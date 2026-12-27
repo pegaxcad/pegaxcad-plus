@@ -9,6 +9,7 @@
 mod aim;
 mod cadastre;
 pub mod compare;
+mod dig;
 pub mod container;
 pub mod exchange;
 pub mod file;
@@ -41,6 +42,7 @@ pub use objects::Buildings;
 pub use output::{Job, Output, View};
 pub use package::Package;
 pub use pegax_edit::{Changes, LayerStyle};
+pub use dig::{DigSettings, DigStage, RoadBench};
 pub use site::{GradingSettings, PitSettings, VolumeSettings};
 pub use standard::{Rule, Standard};
 pub use symbols::{symbols, Symbol};
@@ -200,6 +202,9 @@ pub struct Modules {
     /// platformlu arazi düzenleme
     #[serde(skip_serializing_if = "Option::is_none")]
     pub grading: Option<GradingSettings>,
+    /// aşamalı kazı
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub dig: Option<DigSettings>,
     /// üç boyutlu görünümde yükseltilen yapılar
     #[serde(skip_serializing_if = "Option::is_none")]
     pub buildings: Option<Buildings>,

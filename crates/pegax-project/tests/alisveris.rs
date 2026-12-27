@@ -134,7 +134,8 @@ fn tables_and_receiver_logs_go_through_the_wizard() {
     let note = |w: &Work| {
         let e = w.editor();
         let x = e.entity(e.on_layers(&[])[0]).unwrap();
-        x.data
+        // ilk değerler (`OZGUN`) ayrıca saklanır
+        x.data.into_iter().filter(|d| d.0 != "OZGUN").collect::<Vec<_>>()
     };
     assert_eq!(note(&w), [("ACIKLAMA".to_owned(), "ĞÜŞİÖÇ ğüşıöç".to_owned())]);
     // T15.08: geoitsiz alınan kot işaretli kalır, geoitle alınan işaretsiz ve düzeltilmiştir
