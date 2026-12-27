@@ -1979,11 +1979,18 @@ export function App() {
   const ready: RibbonTab[] = [...SPACES[bench], ...CONTEXT.filter((k) => contexts.has(k.id))].map(shape);
   const shownContexts = [...contexts.keys()].join();
   const hadContexts = useRef("");
+  /** son basış ve son sekme seçimi: kullanıcı sekme seçip beklerken gelen sonuç o sekmeyi değiştirmez */
+  const pressed = useRef({ any: 0, tab: 0 });
+  useEffect(() => {
+    const note = () => void (pressed.current.any = performance.now());
+    for (const k of ["pointerdown", "keydown"]) addEventListener(k, note, true);
+    return () => { for (const k of ["pointerdown", "keydown"]) removeEventListener(k, note, true); };
+  }, []);
   // yeni seçilenin sekmesi öne gelir
   useEffect(() => {
     const fresh = shownContexts.split(",").find((k) => k && !hadContexts.current.split(",").includes(k));
     hadContexts.current = shownContexts;
-    if (fresh) setContextTab(fresh);
+    if (fresh && pressed.current.any >= pressed.current.tab) setContextTab(fresh);
   }, [shownContexts]);
   // kullanıcının düzenlediği şerit: komut kimlikleri kayıttan çözülür, hazır sekmedeki düğme menüsüyle birlikte gelir
   const drawn = (k: (typeof ownParts.tabs)[number]) => k.groups.map((g) => {
@@ -1999,6 +2006,7 @@ export function App() {
   ], ownParts.order).filter((k) => k.id === "home" || !ownParts.hidden.includes(k.id));
   const onTab = (id: string) => {
     const own = CONTEXT.some((k) => k.id === id);
+    pressed.current.tab = performance.now();
     setContextTab(own ? id : "");
     if (!own) setRibbonTab(id);
   };

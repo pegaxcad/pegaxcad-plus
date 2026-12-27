@@ -559,7 +559,7 @@ try {
       await sight.getByText("Gereken").waitFor();
       assert.equal(await sight.locator("svg path").count(), 3);
       await shot("gorus");
-      await page.getByRole("button", { name: "Boy kesit" }).click();
+      await sight.getByRole("button", { name: "Boy kesit" }).click();
       // some noktası taşıma
       await panel.getByRole("button", { name: "Some noktası taşı" }).click();
       const p0 = (await sent()).pis[1];
@@ -631,7 +631,9 @@ try {
       // otomatik kayıt: kopyada son çalışma var, proje dosyası olduğu gibi
       const project = readFileSync(projectFile("iş.pegax"), "utf8");
       await until((c) => c[0]?.terrain.settings.road.pis[1].r === 2, "kurtarma kopyası");
-      assert.deepEqual(copies()[0].terrain.settings, await page.evaluate(() => window.ayarlar.at(-1)));
+      // dosyaya yolun boş listeleri yazılmaz, tek yolun sırası (0) yazılır
+      const bare = ({ roadId, road, ...rest }) => ({ ...rest, roadId: roadId ?? 0, road: Object.fromEntries(Object.entries(road).filter(([k, v]) => !(["depots", "fixed", "limits", "links", "slopeRules", "strata", "types"].includes(k) && !v?.length))) });
+      assert.deepEqual(bare(copies()[0].terrain.settings), bare(await page.evaluate(() => window.ayarlar.at(-1))));
       assert.equal(copies()[0].recovery.file, "C:\\x\\iş.pegax");
       assert.equal(readFileSync(projectFile("iş.pegax"), "utf8"), project);
       await page.evaluate(() => ((window.cevap = "Vazgeç"), (window.sonraki = "C:\\x\\iş.pegax")));

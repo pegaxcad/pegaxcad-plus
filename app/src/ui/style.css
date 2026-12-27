@@ -520,7 +520,7 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 /* yolda boy kesit bütün genişliği alır, bantlar altındadır; en kesit yanda */
 .roadmain { flex: 1; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--gap); }
 .roadmain .section { flex: none; border: 0; }
-.roadmain .section svg { height: clamp(130px, 21vh, 260px); }
+.roadmain .section svg { height: clamp(92px, calc(34vh - 180px), 300px); }
 .roadmain + .section { flex: 0 0 clamp(240px, 24%, 380px); border-left: 1px solid var(--line); }
 .bottom[data-tall]:has(.roadmain) { grid-template-columns: minmax(0, 1fr); }
 .bottom:has(.roadmain) > .quantity { display: none; }
