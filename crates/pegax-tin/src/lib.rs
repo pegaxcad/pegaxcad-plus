@@ -10,6 +10,8 @@
 pub mod analysis;
 pub mod delaunay;
 pub mod prism;
+pub mod repair;
+pub mod shape;
 pub mod surface;
 
 use pegax_geom::math::{atan2, to_degrees};
@@ -103,7 +105,7 @@ impl Builder {
 }
 
 /// Arama ızgarası kurulmuş model. Koordinat alan işlevler dünya değeri ister.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Tin {
     pub m: TinModel,
     /// kutu (dünya): x, y, kot
