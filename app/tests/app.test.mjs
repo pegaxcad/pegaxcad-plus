@@ -307,6 +307,8 @@ try {
     // yol: some noktaları, tablo, boy kesitte sürükleme, en kesit, kütle, denetim, kopyalama, kayıt
     {
       await panel.getByRole("tab", { name: "Yol" }).click();
+      // adımların hepsi tek sayfada
+      await panel.locator('.roadsteps [data-step="all"]').click();
       await panel.getByRole("button", { name: "Güzergâh çiz" }).click();
       for (const [x, y] of [[-40, -8], [0, 8], [40, -4]]) await page.mouse.click(near[0] + x, near[1] + y);
       await page.keyboard.press("Enter");
