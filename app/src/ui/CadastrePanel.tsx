@@ -5,7 +5,7 @@ import {
   cadastre, errorText, fileName, pickOutput, writeText, type Arrangement, type CadastreSettings, type Message, type P2, type ParcelList, type ParcelMerge, type ParcelSplit, type ParcelTaking, type SplitBy, type SplitWay,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Check, Choice, csv, Field, Num, Table, Text, PanelHead } from "./form";
+import { Check, Choice, csv, Field, Num, Table, Text, PanelHead, useHold, type OnHold } from "./form";
 
 /** `pegax_project::CadastreSettings::default` */
 export const CADASTRE_DEFAULTS: CadastreSettings = {
@@ -35,6 +35,7 @@ interface Props {
   ref: Ref<CadastreHandle>;
   open: boolean;
   onClose(): void;
+  onHold: OnHold;
   canvas: RefObject<CanvasHandle | null>;
   /** açık dosya; çıktının adı ondan önerilir */
   path: string;
@@ -47,7 +48,7 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revision, settings: given, onChange, onDrawn, onMessage }: Props) {
+export function CadastrePanel({ ref, open, onClose, onHold, canvas, path, layers, revision, settings: given, onChange, onDrawn, onMessage }: Props) {
   const s = { ...CADASTRE_DEFAULTS, ...given };
   const [tab, setTab] = useState<Tab>("list");
   const [list, setList] = useState<ParcelList | null>(null);
@@ -62,6 +63,9 @@ export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revisi
   /** ifraz edilecek parselde tıklanan yer ve o anki köşe tutma uzaklığı */
   const [at, setAt] = useState<{ p: P2; near: number } | null>(null);
   const [picks, setPicks] = useState<{ name: string; at: P2 }[]>([]);
+  /** parselin planda gösterilmesi bekleniyor */
+  const [pointing, setPointing] = useState(true);
+  useHold(open && tab === "split" && pointing && !!s.parcels, () => setPointing(false), onHold);
   const [target, setTarget] = useState("");
   const [fault, setFault] = useState("");
   const [busy, setBusy] = useState(false);
@@ -119,7 +123,7 @@ export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revisi
   useImperativeHandle(ref, () => ({
     click: ({ x, y }) => {
       if (tab !== "split" || !s.parcels) return;
-      if (splitting) return setAt({ p: [x, y], near: SNAP * (canvas.current?.pixel() ?? 0) });
+      if (splitting) return setPointing(false), setAt({ p: [x, y], near: SNAP * (canvas.current?.pixel() ?? 0) });
       // yeniden tıklanan parsel seçimden çıkar
       void (async () => {
         try {
@@ -134,6 +138,7 @@ export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revisi
       if (layer && layer !== s.parcels) set({ parcels: layer });
       setTab("split");
       setMode("split");
+      setPointing(false);
       setAt({ p, near: SNAP * (canvas.current?.pixel() ?? 0) });
     },
   }));
@@ -220,7 +225,8 @@ export function CadastrePanel({ ref, open, onClose, canvas, path, layers, revisi
 
       {tab === "split" && (
         <>
-          <Choice label={t("cadMode")} value={mode} options={[["split", t("cadModeSplit")], ["merge", t("cadModeMerge")]]} onChange={(v) => setMode(v)} />
+          <Choice label={t("cadMode")} value={mode} options={[["split", t("cadModeSplit")], ["merge", t("cadModeMerge")]]} onChange={(v) => (setMode(v), setPointing(true))} />
+          <div className="tools"><button aria-pressed={pointing} onClick={() => setPointing(!pointing)}>{t("cadPoint")}</button></div>
           {splitting && (
             <>
               <Choice label={t("cadWay")} value={way} options={(["across", "parallel", "point"] as const).map((v) => [v, t(`cadWay${capital(v)}` as MessageKey)] as const)}

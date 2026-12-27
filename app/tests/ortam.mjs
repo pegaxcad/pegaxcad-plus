@@ -69,7 +69,12 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   const terrain = spawn(join(root, "target/release/examples/arazi"), [resolve(root, "testdata", file), join(dirname(bin), "kurtarma")], { stdio: ["pipe", "pipe", "inherit"] });
   const replies = createInterface({ input: terrain.stdout })[Symbol.asyncIterator]();
   let queue = Promise.resolve();
-  const ask = (q) => (queue = queue.then(async () => (terrain.stdin.write(`${JSON.stringify(q)}\n`), JSON.parse((await replies.next()).value))));
+  const ask = (q) => (queue = queue.then(async () => {
+    terrain.stdin.write(`${JSON.stringify(q)}\n`);
+    const { value } = await replies.next();
+    if (value === undefined) throw new Error(`arazi süreci kapandı: ${JSON.stringify(q).slice(0, 600)}`);
+    return JSON.parse(value);
+  }));
 
   const drawing = {
     name: "cizim",
@@ -139,7 +144,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
       localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", watch: false, pxmm: 96 / 25.4, ...ayarlar });
       // ağaç ile katmanlar solda aynı yerde, özellikler sağda sabit: tuvalin yeri test boyunca oynamasın
-      localStorage.duzen ??= JSON.stringify({ left: [["explorer", "layers"]], right: [["terrain"], ["tool"], ["side"]], bottom: [["command"]], front: ["explorer"], hidden: [], windows: [] });
+      localStorage.duzen ??= JSON.stringify({ left: [["explorer", "layers"]], right: [["terrain"], ["tool"], ["side"]], bottom: [["command"]], front: ["explorer"], hidden: [], windows: [], rev: 2 });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri

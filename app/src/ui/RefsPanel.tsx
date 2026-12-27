@@ -4,7 +4,7 @@ import { formatCoord, formatCount, formatNumber, parseNumber, t, type MessageKey
 import { confirmRemove, editSnaps, errorText, fileName, pickReference, refsJob, type Attached, type Crs, type Message, type P2, type RefFit, type RefRow } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
-import { Cell, Check, Choice, PanelHead } from "./form";
+import { Cell, Check, Choice, PanelHead, useHold, type OnHold } from "./form";
 import { Icon } from "./icons";
 import { Checks } from "./rows";
 
@@ -28,6 +28,7 @@ interface Props {
   ref: Ref<RefsHandle>;
   open: boolean;
   onClose(): void;
+  onHold: OnHold;
   canvas: RefObject<CanvasHandle | null>;
   epsg: number;
   systems: Crs[];
@@ -42,7 +43,7 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function RefsPanel({ ref, open, onClose, canvas, epsg, systems, visible, list, onChange, rows, changed, onReload, onBound, onMessage }: Props) {
+export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, visible, list, onChange, rows, changed, onReload, onBound, onMessage }: Props) {
   const [picked, setPicked] = useState<number | null>(null);
   const [doing, setDoing] = useState<Doing>({ kind: "" });
   const [fit, setFit] = useState<RefFit | null>(null);
@@ -122,6 +123,7 @@ export function RefsPanel({ ref, open, onClose, canvas, epsg, systems, visible, 
     if (doing.kind === "ring" && doing.points.length > 2) clipped(doing.points);
     else setDoing({ kind: "" });
   };
+  useHold(open && doing.kind !== "", () => setDoing({ kind: "" }), onHold);
   useImperativeHandle(ref, () => ({
     attach: () => void attach(),
     finish,

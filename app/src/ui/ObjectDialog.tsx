@@ -4,17 +4,17 @@ import type { Info } from "./api";
 import { Dialog } from "./Dialog";
 import { withUnit } from "./units";
 
-/** Yazının, bloğun ya da parselin değişen metinleri; `id` null: yeni ad yazısı. */
+/** Yazının, bloğun değişen metinleri. */
 export type Texts = { id: number | null; text: string }[];
 
-/** Çift tıklanan nesnenin düzenleyicisi: yazıda metin, blokta öznitelikler, kapalı alanda adı ve ölçüleri, ötekilerde ölçüler. */
+/** Çift tıklanan nesnenin düzenleyicisi: yazıda metin, blokta öznitelikler, ötekilerde ölçüler. */
 export function ObjectDialog({ id, info, onSave, onClose }: { id: number; info: Info; onSave(list: Texts): void; onClose(): void }) {
   const s = info.single!;
-  const kind = s.text !== null ? "text" : s.attributes?.length ? "block" : s.closed ? "parcel" : "other";
+  const kind = s.text !== null ? "text" : s.attributes?.length ? "block" : "other";
   const rows: { id: number | null; label: string; text: string }[] =
-    kind === "text" ? [{ id, label: t("editText"), text: s.text! }] : kind === "block" ? s.attributes!.map(([id, tag, value]) => ({ id, label: tag, text: value })) : kind === "parcel" ? [{ id: s.title_id, label: t("parcelName"), text: s.title ?? "" }] : [];
+    kind === "text" ? [{ id, label: t("editText"), text: s.text! }] : kind === "block" ? s.attributes!.map(([id, tag, value]) => ({ id, label: tag, text: value })) : [];
   const [texts, setTexts] = useState(rows.map((r) => r.text));
-  const title = kind === "text" ? t("objectText") : kind === "block" ? t("objectBlock", s.name ?? "") : kind === "parcel" ? t("objectParcel") : t(`kind_${s.kind}` as MessageKey);
+  const title = kind === "text" ? t("objectText") : kind === "block" ? t("objectBlock", s.name ?? "") : t(`kind_${s.kind}` as MessageKey);
   const facts: [string, string][] = [
     [t("editLayerOf"), info.layer ?? ""],
     ...(info.area !== null ? [[t("editArea"), withUnit("area", info.area, 2)] as [string, string]] : []),

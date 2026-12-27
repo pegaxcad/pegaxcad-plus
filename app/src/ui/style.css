@@ -1529,3 +1529,21 @@ footer .oddcount { color: var(--accent); }
 .digchart .legend { display: flex; flex-wrap: wrap; gap: 2px 18px; padding: 2px 14px 6px; font-size: 11px; color: var(--text-menu); }
 .digchart .legend i { display: inline-block; width: 12px; height: 12px; margin-right: 6px; border-radius: 2px; vertical-align: -2px; } .digchart .legend i.line { height: 2px; vertical-align: 3px; background: var(--earth-line); }
 .peek .ph strong { flex: 1; }
+/* kazı ve şev: köşe kotları, şev tanımı */
+.dig .tools.take { display: flex; flex-wrap: wrap; } .dig .tools.take button { flex: 1 1 auto; }
+.digedit { border-top: 1px solid var(--rule); margin-top: 8px; padding-top: 8px; }
+.digcorners .grid { max-height: 232px; overflow: auto; } .digcorners .digareas .cell { width: 82px; } .digcorners td.dim { color: var(--muted); }
+.digcorners .digareas td:first-child { font-family: var(--mono); font-weight: 400; }
+.slopeedit { margin-top: 10px; } .slopeedit .digareas .cell { width: 58px; } .slopeedit .digareas td:nth-child(2) { white-space: nowrap; }
+.slopeedit .seg { display: flex; margin: 0 0 6px; } .slopeedit .seg button { flex: 1; height: 26px; } .slopeedit .seg button[aria-checked="true"] { background: var(--on); color: var(--on-text); }
+.slopeedit .presets { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 6px; } .slopeedit .presets button { flex: 1 1 auto; height: 24px; padding: 0 6px; font: 11.5px var(--mono); } .slopeedit .presets button[aria-pressed="true"] { background: var(--on); color: var(--on-text); }
+.slopepic { display: block; width: 100%; height: 96px; margin: 6px 0 2px; background: var(--canvas); border-radius: 4px; }
+.slopepic path { fill: none; } .slopepic .ground { stroke: var(--earth-line); stroke-width: 1.4; stroke-dasharray: 5 4; } .slopepic .design { stroke: var(--accent); stroke-width: 1.8; } .slopepic.fill .design { stroke: var(--fill-bright); } .slopepic text { font: 10px var(--mono); fill: var(--muted); }
+/* yolun adımları */
+.roadsteps { display: grid; grid-template-columns: 1fr 1fr; gap: 2px 6px; padding: 6px 12px 8px; border-bottom: 1px solid var(--rule); }
+.roadsteps button { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 6px; border-color: transparent; background: none; text-align: left; font-size: 12px; white-space: nowrap; overflow: hidden; }
+.roadsteps button i { flex: none; width: 17px; height: 17px; border-radius: 50%; background: var(--rule); font: 600 10px/17px var(--mono); text-align: center; } .roadsteps button[data-done] i { background: var(--good); color: var(--canvas); }
+.roadsteps button[aria-current] { background: var(--on); color: var(--on-text); }
+.terrain .stationtable { max-height: 260px; overflow: auto; } .stationtable th { position: sticky; top: 0; background: var(--panel); }
+.pis .cell { width: 96px; } .steprow { justify-content: space-between; margin-top: 10px; }
+.digcorners td.yx { font-size: 10.5px; line-height: 1.25; }

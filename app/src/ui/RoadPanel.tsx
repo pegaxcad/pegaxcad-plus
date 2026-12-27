@@ -1,3 +1,5 @@
+import { Cell } from "./form";
+import { useRows } from "./rows";
 import { useState, type ReactNode } from "react";
 import { formatCount, formatExact, formatNumber, formatPlain, formatSheet, sheet, parseNumber, t, type MessageKey } from "../i18n";
 import { ROAD_NUMBERS, type Road, type RoadMore, type RoadNumber, type RoadReport, type RoadSettings, type Route, type RouteNote, type SlopeRule } from "./api";
@@ -152,6 +154,8 @@ const TEMPLATE: [RoadNumber, MessageKey, MessageKey?][] = [
   ["cutSlope", "roadCutSlope"], ["fillSlope", "roadFillSlope"], ["ditchDepth", "roadDitchDepth"], ["ditchWidth", "roadDitchWidth"],
   ["ditchSlope", "roadDitchSlope"], ["pavement", "roadPavement", "roadPavementTitle"], ["topsoil", "roadTopsoil", "roadTopsoilTitle"],
 ];
+/** Platformun değil şevin ve hendeğin ölçüleri. */
+const SLOPES: readonly RoadNumber[] = ["cutSlope", "fillSlope", "ditchDepth", "ditchWidth", "ditchSlope"];
 const BENCHES: [RoadNumber, MessageKey, MessageKey?][] = [
   ["cutBenchHeight", "roadCutBench", "roadCutBenchTitle"], ["cutBenchWidth", "roadCutBenchWidth"], ["fillBenchHeight", "roadFillBench", "roadFillBenchTitle"],
   ["fillBenchWidth", "roadFillBenchWidth"], ["benchSlope", "roadBenchSlope", "roadBenchSlopeTitle"],
@@ -218,6 +222,34 @@ export const Routes = ({ routes, use, close }: RoutesProps) => (
   </section>
 );
 
+/** Yolun iş sırası (Netpro'nun menü sırası). `all` hepsini alt alta gösterir. */
+export const ROAD_STEPS = ["project", "route", "curve", "profile", "platform", "super", "slope", "cross", "volume", "mass", "check"] as const;
+export type RoadStep = (typeof ROAD_STEPS)[number] | "all";
+/** Panelin `data-part` bölümü hangi adımdadır. */
+export const STEP_OF: Record<string, RoadStep> = { stations: "route", curve: "curve", grade: "profile", template: "platform", layers: "platform", lanes: "platform", super: "super", slope: "slope", volume: "volume", mass: "mass", check: "check", cross: "cross" };
+const stepName = (s: RoadStep) => t(s === "all" ? "roadStepAll" : (`roadStep${s[0].toUpperCase()}${s.slice(1)}` as MessageKey));
+
+/** Kesit kesit alan ve hacim tablosu; satır, gösterilen kesiti değiştirir. */
+function StationTable({ road, st, station, volumes, onPick }: { road: Road; st: Stations; station: number; volumes: boolean; onPick(s: number): void }) {
+  const ROW = 24;
+  const rows = useRows(road.rows.length, ROW);
+  const f = (v: number) => (v === v ? formatNumber(v, 2) : "–");
+  return (
+    <div className="grid stationtable" ref={rows.ref}>
+      <table className="digareas">
+        <thead><tr><th>{t("roadStation")}</th><th>{t("terrainGround")}</th><th>{t("roadRed")}</th><th>{t(volumes ? "terrainCut" : "terrainCutArea")}</th><th>{t(volumes ? "terrainFill" : "terrainFillArea")}</th></tr></thead>
+        <tbody>
+          {rows.before > 0 && <tr style={{ height: rows.before }} />}
+          {road.rows.slice(rows.first, rows.last).map(([s, g, z, ca, fa, cv, fv]) => (
+            <tr key={s} className={Math.abs(s - station) < 0.006 ? "pick sel" : "pick"} style={{ height: ROW }} onClick={() => onPick(s)}><td>{km(st.shown(s))}</td><td>{f(g)}</td><td>{f(z)}</td><td>{f(volumes ? cv : ca)}</td><td>{f(volumes ? fv : fa)}</td></tr>
+          ))}
+          {rows.after > 0 && <tr style={{ height: rows.after }} />}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
 interface Props {
   form: RoadForm;
   report: RoadReport | null;
@@ -229,12 +261,16 @@ interface Props {
   onSave(): void;
   /** LandXML'den güzergâh al */
   onImport(): void;
+  step: RoadStep;
+  onStep(s: RoadStep): void;
+  /** Yol komutu (`road…`): ayrıntısı kendi sayfasında olan işler. */
+  act(id: string): void;
   /** tam ekran yol ekranı */
   onView(): void;
   table(rows: [string, ReactNode][]): ReactNode;
 }
 
-export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, onView, table }: Props) {
+export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, onView, step: at, onStep, act, table }: Props) {
   const used = report?.used;
   /** ikinci yarıçap alanları açılmış, henüz doldurulmamış some noktası */
   const [opened, setSecond] = useState<number | null>(null);
@@ -322,17 +358,41 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
   };
   const m3 = (v: number) => withUnit("volume", v, 1);
   const m2 = (v: number) => withUnit("area", v, 2);
+  const on = (s: RoadStep) => at === "all" || at === s;
+  /** Kendi sayfası olan işlerin düğmeleri. */
+  const more = (...ids: string[]) => ids.map((id) => <button key={id} onClick={() => act(id)}>{t(`c_${id}` as MessageKey)}</button>);
+  /** Kullanıcının değer girdiği adım işaretlenir; önerilen değerler de geçerlidir. */
+  const done = (s: RoadStep) =>
+    s === "route" ? form.pis.length > 1 : s === "curve" ? form.pis.some((p) => p.r) : s === "profile" ? form.pvis.length > 0 : s === "platform" ? form.layers.length > 0 || !!form.numbers.lanes : (["cross", "volume", "mass"] as RoadStep[]).includes(s) && !!road;
 
   return (
     <>
-      <h2>{t("road")}</h2>
-      <div className="tools">
+      <nav className="roadsteps" aria-label={t("roadSteps")}>
+        {ROAD_STEPS.map((s, i) => <button key={s} data-step={s} aria-current={at === s ? "step" : undefined} data-done={done(s) || undefined} onClick={() => onStep(s)}><i>{i + 1}</i>{stepName(s)}</button>)}
+        <button data-step="all" aria-current={at === "all" ? "step" : undefined} onClick={() => onStep("all")}>{stepName("all")}</button>
+      </nav>
+      {at !== "all" && <h2>{ROAD_STEPS.indexOf(at) + 1}. {stepName(at)}</h2>}
+      {on("route") && <><div className="tools">
         <button aria-pressed={tool === "road"} onClick={() => choose(tool === "road" ? null : "road")}>{t("roadDraw")}</button>
         <button disabled={!form.pis.length} aria-pressed={tool === "movePi"} onClick={() => choose(tool === "movePi" ? null : "movePi")}>{t("roadMove")}</button>
         <button onClick={onImport} title={t("roadImportTitle")}>{t("roadImport")}</button>
-        <button disabled={!form.pis.length} onClick={onView} title={t("roadViewTitle")}>{t("roadViewOpen")}</button>
+        {more("roadFromLines", "roadZero")}
       </div>
       {(tool === "road" || tool === "movePi") && <p className="hint">{t(tool === "road" ? "roadDrawHint" : "roadMoveHint")}</p>}
+      {form.pis.length > 0 ? (
+        <div className="grid">
+          <table className="digareas pis" aria-label={t("roadPiTable")}>
+            <thead><tr><th>{t("roadPiNo")}</th><th>Y</th><th>X</th><th>{t("roadRadius")}</th></tr></thead>
+            <tbody>{form.pis.map((p, i) => (
+              <tr key={i}><td>S{i + 1}</td>
+                {(["x", "y"] as const).map((k) => <td key={k}><Cell label={`S${i + 1} ${k === "x" ? "Y" : "X"}`} value={formatNumber(p[k], 3)} ok={(v) => parseNumber(v) !== null && Number.isFinite(parseNumber(v))} onChange={(v) => setPi(i, { [k]: parseNumber(v)! })} /></td>)}
+                <td>{i && i < form.pis.length - 1 ? p.r || (report?.curves.find((c) => c.at === i) ? `(${formatNumber(report.curves.find((c) => c.at === i)!.r, 0)})` : "–") : "–"}</td></tr>
+            ))}</tbody>
+          </table>
+        </div>
+      ) : <p className="hint">{t("roadRouteHint")}</p>}</>}
+      {on("project") && <>
+      <div className="tools">{more("roadNew")}<button disabled={!form.pis.length} onClick={onView} title={t("roadViewTitle")}>{t("roadViewOpen")}</button></div>
       <label className="field">
         {t("roadClass")}
         <select value={form.class} onChange={(e) => set({ class: e.target.value })}>
@@ -349,8 +409,8 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
       <label className="field" title={t("roadStartTitle")}>
         {t("roadStart")}
         {input(form.start, t("roadStart"), okValue(parseNumber(form.start) ?? 0), "0", (start) => set(moveStart(form, start)))}
-      </label>
-      {form.pis.length > 0 && (
+      </label></>}
+      {on("route") && form.pis.length > 0 && (
         <details open={form.equations.length > 0 || undefined}>
           <summary data-part="stations">{t("roadEquations")}</summary>
           {form.equations.length > 0 && (
@@ -379,9 +439,11 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
       )}
       {report?.problems.map((p, i) => <p key={i} className="warn" role="alert">{problemText(p)}</p>)}
 
-      {form.pis.length > 2 && (
+      {on("curve") && form.pis.length < 3 && <p className="hint">{t("roadCurveNeeds")}</p>}
+      {on("curve") && form.pis.length > 2 && (
         <>
           <h2 data-part="curve">{t("roadPis")}</h2>
+          {at !== "all" && <div className="tools">{more("roadThrough")}</div>}
           {form.pis.slice(1, -1).map((p, i) => {
             const c = report?.curves.find((c) => c.at === i + 1);
             const name = c ? t("roadPi", String(i + 2), formatNumber((c.delta * 180) / Math.PI, 2), c.t === c.t2 ? formatNumber(c.t, 2) : `${formatNumber(c.t, 2)} / ${formatNumber(c.t2, 2)}`) : t("roadPiPlain", String(i + 2));
@@ -417,7 +479,7 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         </>
       )}
 
-      {form.pis.length > 0 && (
+      {on("profile") && form.pis.length > 0 && (
         <>
           <h2 data-part="grade">{t("roadProfile")}</h2>
           <div className="points">
@@ -437,20 +499,35 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
             <button disabled={!road || pvis.length < 2} onClick={insertPvi}>{t("roadAddPvi")}</button>
             <button disabled={!form.pvis.length} onClick={() => set({ pvis: [] })}>{t("roadResetPvi")}</button>
           </div>
+          {at !== "all" && <div className="tools">{more("roadVertical", "roadFixLevel", "roadBalance")}</div>}
           <p className="hint">{t("roadProfileHint")}</p>
         </>
       )}
 
-      <details data-part="template">
+      {on("platform") && <details data-part="template" open={at !== "all" || undefined}>
         <summary>{t("roadTemplate")}</summary>
-        <div className="pair">{TEMPLATE.map(([k, label, title]) => number(k, label, title))}</div>
-        <h3>{t("roadBenches")}</h3>
-        <div className="pair">{BENCHES.map(([k, label, title]) => number(k, label, title))}</div>
+        <div className="pair">{TEMPLATE.filter(([k]) => !SLOPES.includes(k)).map(([k, label, title]) => number(k, label, title))}</div>
+        {at !== "all" && <div className="tools">{more("roadParts", "roadTypes")}</div>}
+      </details>}
+      {on("super") && <section data-part="super" aria-label={t("roadStepSuper")}>
+        {at === "all" && <h2>{t("roadStepSuper")}</h2>}
         {check("superelevation", "roadSuper")}
         {check("widening", "roadWiden")}
-      </details>
+        {!!report?.curves.length && at !== "all" && <div className="grid"><table className="digareas">
+          <thead><tr><th>{t("roadPiNo")}</th><th>R (m)</th><th>{t("roadBankPercent")}</th></tr></thead>
+          <tbody>{report.curves.map((c, i) => <tr key={i}><td>S{c.at + 1}</td><td>{formatNumber(c.r, 0)}</td><td><Cell none={report.rates[i] ? `(${formatNumber(report.rates[i][0], 1)})` : "–"} label={`S${c.at + 1} ${t("roadBankPercent")}`} value={form.pis[c.at]?.e || null} ok={(v) => okBank(parseNumber(v))} onChange={(e) => setPi(c.at, { e })} /></td></tr>)}</tbody>
+        </table></div>}
+        {at !== "all" && <p className="hint">{t("roadBankTitle")}</p>}
+      </section>}
+      {on("slope") && <section data-part="slope" aria-label={t("roadStepSlope")}>
+        {at === "all" && <h2>{t("roadStepSlope")}</h2>}
+        <div className="pair">{TEMPLATE.filter(([k]) => SLOPES.includes(k)).map(([k, label, title]) => number(k, label, title))}</div>
+        <h3>{t("roadBenches")}</h3>
+        <div className="pair">{BENCHES.map(([k, label, title]) => number(k, label, title))}</div>
+        {at !== "all" && <><p className="hint">{t("roadSlopeHint")}</p><div className="tools">{more("roadSlopes")}</div></>}
+      </section>}
 
-      <details data-part="layers" open={form.layers.length > 0 || undefined}>
+      {on("platform") && <details data-part="layers" open={form.layers.length > 0 || undefined}>
         <summary>{t("roadLayers")}</summary>
         {form.layers.map((l, i) => {
           const label = (k: MessageKey) => `${i + 1}. ${t(k)}`;
@@ -474,8 +551,8 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         {form.layers.length > 0 && <div className="pair">{number("layerSlope", "roadLayerSlope", "roadLayerSlopeTitle")}</div>}
         {report && report.pavement.rest > 0.05 && <p className="hint">{t("roadLayersRest")}: {m3(report.pavement.rest)}</p>}
         <div className="tools"><button onClick={addLayer}>{t("roadLayerAdd")}</button></div>
-      </details>
-      {form.pis.length > 0 && (
+      </details>}
+      {on("platform") && form.pis.length > 0 && (
         <details data-part="lanes" open={form.laneChanges.length > 0 || undefined}>
           <summary>{t("roadLanesExtra")}</summary>
           {form.laneChanges.map((c, i) => {
@@ -502,7 +579,24 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         </details>
       )}
 
-      {road && report && (
+      {!road && (["cross", "volume", "mass", "check"] as RoadStep[]).includes(at) && <p className="hint">{t("roadNotYet")}</p>}
+      {road && report && at === "cross" && (
+        <section data-part="cross" aria-label={t("roadStepCross")}>
+          <label className="field">{t("roadKm")}{stationInput(form.station, t("roadKm"), true, (v) => set({ station: v }))}</label>
+          <div className="tools"><button onClick={() => step(-1)}>{t("roadPrev")}</button><button onClick={() => step(1)}>{t("roadNext")}</button>{more("roadCross")}</div>
+          {report.cross && table([[t("terrainCutArea"), m2(report.cross.cut)], [t("terrainFillArea"), m2(report.cross.fill)]])}
+          <StationTable road={road} st={st} station={station} volumes={false} onPick={(s) => set({ station: formatPlain(s, 2) })} />
+        </section>
+      )}
+      {road && report && at === "mass" && (
+        <section data-part="mass" aria-label={t("roadStepMass")}>
+          <p className="hint">{t("roadMassHint")}</p>
+          <div className="pair">{number("compaction", "roadCompaction", "roadCompactionTitle")}</div>
+          {table([[t("terrainCut"), m3(report.cut)], [t("terrainFill"), m3(report.fill)], [t(report.balance >= 0 ? "roadSurplus" : "roadShortage"), m3(Math.abs(report.balance))]])}
+          <div className="tools">{more("roadDepots", "roadBalance")}</div>
+        </section>
+      )}
+      {road && report && on("volume") && (
         <>
           <h2 data-part="volume">{t("roadEarthwork")}</h2>
           <div className="pair">{number("interval", "roadInterval")}{number("compaction", "roadCompaction", "roadCompactionTitle")}</div>
@@ -525,11 +619,16 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
           </div>
           {report.cross && table([[t("terrainCutArea"), m2(report.cross.cut)], [t("terrainFillArea"), m2(report.cross.fill)],
             ...(report.used.topsoil > 0 ? [[t("roadStripArea"), m2(report.cross.strip)] as [string, ReactNode]] : [])])}
+          {at !== "all" && <StationTable road={road} st={st} station={station} volumes onPick={(s) => set({ station: formatPlain(s, 2) })} />}
           <div className="tools">
             <button onClick={copy}>{t("roadCopyTable")}</button>
             <button disabled={working} onClick={onSave} title={t("roadSaveTitle")}>{t("roadSave")}</button>
             <button onClick={() => set(EMPTY_ROAD)}>{t("roadDelete")}</button>
           </div>
+        </>
+      )}
+      {road && report && on("check") && (
+        <>
           <h2 data-part="check">{t("roadIssues")} {report.issues.length > 0 && <small>{formatCount(report.issues.length)}</small>}</h2>
           {!report.issues.length && <p>{t("roadNoIssues")}</p>}
           <ul className="issues">
@@ -545,6 +644,13 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         </>
       )}
       {!road && form.pis.length > 0 && <div className="tools"><button onClick={() => set(EMPTY_ROAD)}>{t("roadDelete")}</button></div>}
+      {at !== "all" && (() => {
+        const i = ROAD_STEPS.indexOf(at);
+        return <div className="tools steprow">
+          <button disabled={!i} onClick={() => onStep(ROAD_STEPS[i - 1])}>← {i ? stepName(ROAD_STEPS[i - 1]) : ""}</button>
+          <button className="primary" disabled={i === ROAD_STEPS.length - 1} onClick={() => onStep(ROAD_STEPS[i + 1])}>{i < ROAD_STEPS.length - 1 ? stepName(ROAD_STEPS[i + 1]) : ""} →</button>
+        </div>;
+      })()}
     </>
   );
 }

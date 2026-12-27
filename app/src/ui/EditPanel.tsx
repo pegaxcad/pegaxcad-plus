@@ -111,7 +111,7 @@ export type Fence = "auto" | "inside" | "crossing";
 /** Seçimin işleri: bağlam çubuğunda ve şeridin seçime bağlı sekmesinde. */
 export type Quick = "offset" | "split" | "area" | "lengths" | "volume" | "extend" | "move" | "copy" | "rotate" | "delete" | "stakeout" | "addVertex";
 /** Seçimin türü. */
-export type Selected = "" | "parcel" | "line" | "point" | "other";
+export type Selected = "" | "closed" | "line" | "point" | "other";
 interface Props {
   ref: Ref<EditHandle>;
   open: boolean;
@@ -201,30 +201,27 @@ const GRIP = 8;
 const ROWS = 200;
 /** Listele komutunun yazdığı en çok köşe. */
 const LISTED = 10;
-/** Boyu yazılan en çok kenar; yazının sığdığı en kısa kenar, piksel. */
+/** Boyu yazılan en çok kenar. */
 const EDGES = 200;
-const EDGE_GAP = 70;
 
-/** Türü katmanından anlaşılan alanların adı. */
-const word = (layer: string | null) => (/parsel|parcel/i.test(layer ?? "") ? t("wordParcel") : /yap[ıi]|b[iİ]na|building/i.test(layer ?? "") ? t("wordBuilding") : "");
-const titleOf = (s: NonNullable<Info["single"]>, layer: string | null) => {
+/** Nesnenin türü, AutoCAD ve Netcad'deki gibi: çizgi, polyline, yay, nokta. Katmanından ya da içindeki yazıdan anlam çıkarılmaz. */
+const titleOf = (s: NonNullable<Info["single"]>) => {
   if (s.note && s.note.shape.kind !== "pin" && s.note.shape.kind !== "field") return t(`note_${s.note.shape.kind}`);
-  const name = s.title ?? s.name ?? "";
-  return [word(layer) || (name && s.title ? "" : t(`kind_${s.kind}` as MessageKey)), name].filter(Boolean).join(" ");
+  return [t(s.closed && /Polyline$/.test(s.kind) ? "kindClosed" : (`kind_${s.kind}` as MessageKey)), s.name ?? ""].filter(Boolean).join(" ");
 };
 /** "214 nesne: 180 nokta, 30 çizgi" */
 const summaryOf = (info: Info) => `${t("selectedMany", formatCount(info.count))}: ${Object.entries(info.kinds).sort((a, b) => b[1] - a[1]).map(([k, n]) => `${formatCount(n)} ${t(`kind_${k}` as MessageKey).toLocaleLowerCase(locale)}`).join(", ")}`;
 export const PICKS: readonly PickMode[] = ["new", "add", "remove", "toggle"];
 const PICK_SIGNS: Record<PickMode, string> = { new: "=", add: "+", remove: "−", toggle: "±" };
-/** Seçimin türü: kapalı çizgi parsel, açık çizgi, nokta. */
+/** Seçimin türü: kapalı çizgi, açık çizgi, nokta. */
 export const kindOf = (info: Info | null): Selected => {
   const s = info?.single;
   if (!info?.count) return "";
-  return !s ? "other" : s.kind === "Point" ? "point" : s.closed ? "parcel" : info.length !== null ? "line" : "other";
+  return !s ? "other" : s.kind === "Point" ? "point" : s.closed ? "closed" : info.length !== null ? "line" : "other";
 };
 /** Bağlam çubuğunda ve seçime bağlı sekmede türün işleri. */
 const QUICK: Record<Exclude<Selected, "">, readonly Quick[]> = {
-  parcel: ["offset", "split", "area", "volume"],
+  closed: ["offset", "area", "volume", "lengths"],
   line: ["offset", "split", "extend", "addVertex", "lengths"],
   point: ["move", "copy", "stakeout", "delete"],
   other: ["move", "copy", "rotate", "delete"],
@@ -715,24 +712,6 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     return e ? Math.atan2(e[1][1] - e[0][1], e[1][0] - e[0][0]) : null;
   };
 
-  /** Seçili çizginin kenar boyları (sığanlar) ve alanı. */
-  const labels = (s: Sketch) => {
-    const { vertices: v, closed, curved, title_at } = c.single!;
-    const light = theme("select-light");
-    const px = canvas.current!.pixel();
-    if (!curved)
-      v.slice(0, EDGES).forEach((a, i) => {
-        const b = v[i + 1] ?? (closed ? v[0] : null);
-        const length = b ? distance([a[0], a[1]], [b[0], b[1]]) : 0;
-        if (!b || length < EDGE_GAP * px) return;
-        let turn = Math.atan2(b[1] - a[1], b[0] - a[0]);
-        if (Math.abs(turn) > Math.PI / 2) turn -= Math.sign(turn) * Math.PI;
-        s.marks.push({ at: [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2], color: light, plain: true, mono: true, turn, down: -7, label: formatNumber(length, 2) });
-      });
-    if (!closed || c.area === null || Math.sqrt(c.area) < EDGE_GAP * px) return;
-    // adın altında
-    s.marks.push({ at: title_at ?? insideOf(c.outline[0]), color: light, plain: true, mono: true, start: !!title_at, down: title_at ? 16 : 4, label: withUnit("area", c.area, 2) });
-  };
   const paint = useCallback(() => {
     const [SELECTED, DRAFT, SNAP] = [theme("select"), theme("change"), theme("snap")];
     const s: Sketch = { shapes: [], marks: [] };
@@ -763,7 +742,6 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       if (c.tool === "select") c.grips.slice(0, GRIPS).forEach((g, i) => s.marks.push({ at: [g.p[0], g.p[1]], color: i === c.grip ? DRAFT : g.locked ? theme("faint") : g.kind === "vertex" ? SELECTED : theme("select-light"), square: true, hot: i === c.hot }));
       // tutamacın üstünde
       if (c.mark !== null && corners[c.mark]) s.marks.push({ at: [corners[c.mark][0], corners[c.mark][1]], color: SNAP, square: true, hot: true });
-      if (c.tool === "select" && c.single && c.single.vertices.length > 1) labels(s);
       const v = c.points;
       // yarı saydam: imlece bağlı, henüz kesin olmayan kısım
       const LOOSE = `${DRAFT}80`;
@@ -1405,8 +1383,8 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
     onSelected(kindOf(info), info?.count ?? 0, info);
     setHeights({ own: true, z: [] });
     if (info?.count) {
-      const title = info.single ? titleOf(info.single, info.layer) : t("selectedMany", formatCount(info.count));
-      onLog(`${t(info.single?.closed ? "editArea" : "editSelection").toLocaleUpperCase(locale)} › ${t("selectedLog", info.single ? title : summaryOf(info))}`);
+      const title = info.single ? titleOf(info.single) : t("selectedMany", formatCount(info.count));
+      onLog(`${t("editSelection").toLocaleUpperCase(locale)} › ${t("selectedLog", info.single ? title : summaryOf(info))}`);
       report(info);
     }
     paint();
@@ -2401,7 +2379,7 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
       const i = c.info;
       if (!i?.count) return setNote(t("editSelectFirst"));
       void listed(c.ids);
-      onLog([i.single ? titleOf(i.single, i.layer) : Object.entries(i.kinds).map(([k, n]) => `${t(`kind_${k}` as MessageKey)}: ${formatCount(n)}`).join(", "), `${t("editLayerOf")}: ${i.layer ?? t("editMixed")}`].join(" · "), "result");
+      onLog([i.single ? titleOf(i.single) : Object.entries(i.kinds).map(([k, n]) => `${t(`kind_${k}` as MessageKey)}: ${formatCount(n)}`).join(", "), `${t("editLayerOf")}: ${i.layer ?? t("editMixed")}`].join(" · "), "result");
       report(i);
       const d = settings().digits;
       i.single?.vertices.slice(0, LISTED).forEach((v, k) => onLog(`${k + 1}: ${v.map((x) => formatNumber(x, d)).join("  ")}`, "result"));
@@ -2596,13 +2574,13 @@ export function EditPanel({ ref, open, canvas, layers, fields, onFields, linetyp
   };
 
   const closed = !!s?.closed;
-  const title = !info?.count ? "" : s ? titleOf(s, info.layer) : t("selectedMany", formatCount(info.count));
+  const title = !info?.count ? "" : s ? titleOf(s) : t("selectedMany", formatCount(info.count));
   const kind = s ? (closed && /Polyline$/.test(s.kind) ? t("kindClosed") : t(`kind_${s.kind}` as MessageKey)) : "";
   /** Bağlam çubuğu: seçilenin adı ve türünün işleri. */
   const selectionBar = (
     <div className="quick" role="toolbar" aria-label={t("editSelection")}>
       <span className="picks" role="group" aria-label={t("pickMode")}>{PICKS.map((k) => <button key={k} data-command={`pick:${k}`} aria-pressed={modes.pick === k} title={t(`pick_${k}`)} aria-label={t(`pick_${k}`)} onClick={() => onModes({ pick: k })}>{PICK_SIGNS[k]}</button>)}</span>
-      <strong title={info && !s ? summaryOf(info) : undefined}>{title}{closed && ` · ${t("kindClosedShort")}`}</strong>
+      <strong title={info && !s ? summaryOf(info) : undefined}>{title}</strong>
       {QUICK[kindOf(info) || "other"].map((k) => <button key={k} data-command={quickId(k)} onClick={() => doQuick(k)}>{quickTitle(k)}</button>)}
     </div>
   );

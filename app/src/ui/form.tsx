@@ -89,6 +89,18 @@ export function Num({ label, title, value, min = -Infinity, max = Infinity, hint
   );
 }
 
+/** Panelin fareyi beklediğini bildirir; beklemeyen panel açıkken plan seçim ve çizimindir. */
+export type OnHold = (cancel: (() => void) | null) => void;
+export function useHold(on: boolean, cancel: () => void, onHold: OnHold) {
+  const latest = useRef(cancel);
+  latest.current = cancel;
+  useEffect(() => {
+    if (!on) return;
+    onHold(() => latest.current());
+    return () => onHold(null);
+  }, [on]);
+}
+
 /** `onPick`: satır tıklanabilir. */
 export function Table({ head, rows, warn, onPick }: { head: string[]; rows: ReactNode[][]; warn?(i: number): boolean; onPick?(i: number): void }) {
   return (

@@ -1,14 +1,15 @@
-/** Kazı modülü: aşamalar, alanlar, kenarlar, toplu alım, denetim ve çıktılar. Plan çizimin üstünde, kesit altındadır; hesap Rust'tadır. */
+/** Kazı ve şev: çizgi ya da kapalı çizgi seçilir, köşe kotları ve şevi girilir, kazılır. Aşama, kenar, denetim ve çıktılar öteki sayfalardadır. Plan çizimin üstünde, kesit altındadır; hesap Rust'tadır. */
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
 import { createPortal } from "react-dom";
-import { formatExact, formatNumber, formatSheet, parseNumber, t, type MessageKey } from "../i18n";
+import { formatExact, formatNumber, formatSheet, t, type MessageKey } from "../i18n";
 import {
-  digJob, fileName, partSave, pickOutput, pickPartPath, pickPdfPath, pickSavePath, showOutput, writeText,
-  type Area, type DigArea, type DigEdge, type DigFound, type DigPart, type DigResult, type DigSettings, type DigStage, type GradingSettings, type Interim, type Message, type P2, type PitSettings, type PlotSettings, type RoadBench,
+  digJob, editAround, editPick, fileName, partSave, pickOutput, pickPartPath, pickPdfPath, pickSavePath, showOutput, writeText,
+  type Area, type DigArea, type DigEdge, type DigPart, type DigResult, type DigSettings, type DigStage, type GradingSettings, type Interim, type Message, type P2, type PitSettings, type PlotSettings, type RoadBench,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { areas as between } from "./CutChart";
-import { Cell, Check, Choice, csv, Num, PanelHead, Table, Text } from "./form";
+import { Check, Choice, csv, Num, PanelHead, Table, Text, useHold, type OnHold } from "./form";
+import { cornersOf, Corners, isRun, levelsOf, relevel, shapeOf, SlopeEditor, withShape } from "./DigParts";
 import { PLOT_DEFAULTS, plotWords, today } from "./PlotPanel";
 import { niceStep } from "../render/decor";
 import { RuleEditor, RulePresets, StrataEditor } from "./RoadPages";
@@ -16,14 +17,13 @@ import { theme } from "./theme";
 import { withUnit } from "./units";
 import { middle, shapeAt, useActs, useLatest, useShapes } from "./Workspace";
 
-const AREA: DigArea = { name: "", kind: "foundation", ring: [], level: null, fall: 0, drain: 0, lean: 0, gap: 0.5, path: [], width: 0, slope: 0.5, fillSlope: 1.5, benchHeight: 0, benchWidth: 0, rules: [], edges: [], steps: [], ramps: [] };
+const AREA: DigArea = { name: "", kind: "foundation", ring: [], level: null, fall: 0, drain: 0, lean: 0, gap: 0.5, path: [], width: 0, slope: 0.5, fillSlope: 1.5, benchHeight: 0, benchWidth: 0, rules: [], edges: [], steps: [], ramps: [], levels: [], widths: null, cutShape: null, fillShape: null, right: { cut: null, fill: null } };
 const EDGE: DigEdge = { edge: 0, slope: null, benchHeight: null, benchWidth: null, shored: false, vertical: false };
 const BENCH: RoadBench = { road: null, from: null, to: null, width: null, depth: null, cut: 1, fill: 1.5 };
 const NONE: Area = { name: "", ring: [] };
 const stage = (name: string, backfill = false): DigStage => ({ name, backfill, areas: [], roads: [] });
-/** Hazır aşamalar: terasman, temeller, geri dolgu. */
 export const newDig = (): DigSettings => ({
-  stages: [stage(t("digTerrace")), stage(t("digFoundations")), stage(t("digBackfillName"), true)], parcel: NONE, soils: [], strata: [], surface: null, section: null, interval: 5, layer: "TEMEL_ALAN", prefix: "KK", measured: null, applied: null,
+  stages: [stage(t("c_dig"))], parcel: NONE, soils: [], strata: [], surface: null, section: null, interval: 5, layer: "TEMEL_ALAN", prefix: "KK", measured: null, applied: null,
 });
 /** Eksik alanları doldurur; dosyadan gelen ayar kısmî olabilir. */
 const whole = (s: Partial<DigSettings> | undefined): DigSettings => {
@@ -42,7 +42,7 @@ export function joinDig(now: DigSettings | undefined, read: Partial<DigSettings>
 export function digOf(pit: PitSettings | undefined, grading: GradingSettings | undefined): DigSettings | null {
   const pads = grading?.pads ?? [];
   if (!pads.length && !pit?.foundation.ring.length) return null;
-  const s = newDig();
+  const s = { ...newDig(), stages: [stage(t("digTerrace")), stage(t("digFoundations")), stage(t("digBackfillName"), true)] };
   s.stages[0].areas = pads.map((p) => ({ ...AREA, name: p.name, kind: "platform", ring: p.ring, level: p.z, fall: p.fall, gap: 0, drain: grading!.drain, slope: grading!.cut, fillSlope: grading!.fill }));
   if (pit?.foundation.ring.length) {
     const { lean, gap, slope, berm, bermHeight, bermWidth } = pit;
@@ -51,25 +51,26 @@ export function digOf(pit: PitSettings | undefined, grading: GradingSettings | u
   }
   return { ...s, parcel: pit?.parcel.ring.length ? pit.parcel : (grading?.parcel ?? NONE) };
 }
+const mean = (l: (number | null)[]) => (l.every((z) => z !== null) && l.length ? l.reduce<number>((a, z) => a + z!, 0) / l.length : null);
 /** Terasman platformlarını taşıma ve simülasyon ekranının ayarına çevirir. */
 export function gradingOf(s: DigSettings, old: GradingSettings): GradingSettings {
   const pads = s.stages.find((k) => !k.backfill && k.areas.some((a) => a.kind === "platform"))?.areas.filter((a) => a.kind === "platform") ?? [];
   if (!pads.length) return old;
-  return { ...old, pads: pads.map((a) => ({ name: a.name, ring: a.ring, z: a.level, fall: a.fall })), parcel: s.parcel.ring.length ? s.parcel : old.parcel, cut: pads[0].slope, fill: pads[0].fillSlope, drain: pads[0].drain };
+  return { ...old, pads: pads.map((a) => ({ name: a.name, ring: a.ring, z: a.level ?? mean(levelsOf(a)), fall: a.fall })), parcel: s.parcel.ring.length ? s.parcel : old.parcel, cut: pads[0].slope, fill: pads[0].fillSlope, drain: pads[0].drain };
 }
 
-type Page = "" | "collect" | "area" | "edges" | "rules" | "raise" | "road" | "trench" | "stages" | "interim" | "soils" | "check" | "table" | "output";
-type Tool = null | "area" | "platform" | "parcel" | "step" | "edge" | "section" | "move";
+type Page = "" | "area" | "edges" | "rules" | "raise" | "road" | "trench" | "stages" | "interim" | "soils" | "check" | "table" | "output";
+type Tool = null | "pick" | "parcel" | "step" | "edge" | "section" | "move";
 /** Komut → sayfa ve planda beklenen araç. */
 const ACTS: Record<string, [Page, Tool?]> = {
-  dig: [""], digPick: ["", "area"], digCollect: ["collect"], digLevel: ["raise"], digPay: ["area"], digTrench: ["trench"], digPlatform: ["", "platform"], digRaise: ["raise"], digRoad: ["road"], digSlope: ["area"], digRules: ["rules"],
-  digEdge: ["edges", "edge"], digBench: ["area"], digShored: ["edges", "edge"], digRamp: ["edges", "edge"], digStages: ["stages"], digBackfill: ["stages"], digCommon: [""], digInterim: ["interim"], digCheck: ["check"], digTable: ["table"],
+  dig: [""], digPick: ["", "pick"], digCorners: [""], digTrench: ["trench"], digRaise: ["raise"], digRoad: ["road"], digSlope: [""], digRules: ["rules"],
+  digEdge: ["edges", "edge"], digBench: [""], digShored: ["edges", "edge"], digRamp: ["edges", "edge"], digStages: ["stages"], digBackfill: ["stages"], digCommon: [""], digInterim: ["interim"], digCheck: ["check"], digTable: ["table"],
   digSection: ["", "section"], digSoils: ["soils"], digSheets: ["output"], digPlan: ["output"], digStakes: ["output"], digMesh: ["output"], digStep: ["area", "step"], digParcel: ["", "parcel"], digMove: ["", "move"],
 };
 /** Şeritteki ve aramadaki kazı işleri; öteki programlardaki adlarıyla. */
 export const DIG_ACTS: readonly (readonly [string, string])[] = [
-  ["digPick", "excavation kazi alani temel"], ["digCollect", "topluca al kk"], ["digLevel", "taban kotu kk"], ["digPay", "calisma payi grobeton"], ["digTrench", "trench hendek boru duvar"], ["digStep", "kademeli temel"], ["digParcel", "parsel siniri"],
-  ["digPlatform", "platform grading pad"], ["digMove", "platform tasi"], ["digRaise", "yukselt alcalt"], ["digBalance", "denge balance"], ["digRoad", "yol terasmani"], ["digSlope", "sev slope"], ["digRules", "sev kurallari daylight"], ["digEdge", "kenar edge"], ["digBench", "palye bench"], ["digShored", "iksa shoring"], ["digRamp", "rampa ramp"],
+  ["digPick", "excavation kazi alani cizgiden kapali polyline platform grading"], ["digCorners", "kose kotu kot gir taban"], ["digTrench", "trench hendek boru duvar"], ["digStep", "kademeli temel"], ["digParcel", "parsel siniri"],
+  ["digMove", "platform tasi"], ["digRaise", "yukselt alcalt"], ["digBalance", "denge balance"], ["digRoad", "yol terasmani"], ["digSlope", "sev slope"], ["digRules", "sev kurallari daylight"], ["digEdge", "kenar edge"], ["digBench", "palye bench"], ["digShored", "iksa shoring"], ["digRamp", "rampa ramp"],
   ["digStages", "asama stage"], ["digBackfill", "geri dolgu backfill"], ["digCommon", "kesisen ortak"], ["digInterim", "ara alim hakedis"], ["digCheck", "denetle check"], ["digTable", "kubaj cetveli"], ["digSection", "kesit section"], ["digSoils", "zemin sinifi kabarma swell"],
   ["digSheets", "kesit paftasi"], ["digPlan", "kazi plani paftasi"], ["digStakes", "aplikasyon stakeout"], ["digMesh", "ucgen model sade"], ["digSave", "pegaxkazi"],
 ];
@@ -78,7 +79,9 @@ const n2 = (v: number) => formatNumber(v, 2);
 const m3 = (v: number) => withUnit("volume", v, 0);
 /** DXF yazısındaki alt çizgi boşluktur. */
 const label = (s: string) => s.replaceAll("_", " ");
-const isFlat = (a: DigArea) => a.kind !== "trench";
+const isFlat = (a: DigArea) => !isRun(a);
+/** Dolgu da yapılan alan ya da hat. */
+const fills = (a: DigArea) => a.kind === "platform" || a.kind === "line";
 /** Yönün adı; açı kuzeyden saat yönünde, derece. */
 const facing = (deg: number) => t(`digWay${Math.round((((deg % 360) + 360) % 360) / 45) % 8}` as MessageKey);
 /** Kenarın dışa bakan yönü. */
@@ -98,7 +101,8 @@ const gapTo = (p: P2, a: P2, b: P2) => {
 export interface DigHandle {
   /** Komutun işi; `stage` verilirse o aşamada. */
   act(id: string, stage?: number): void;
-  click(p: { x: number; y: number }): void;
+  /** alan bulunduysa ya da araç sürüyorsa doğru */
+  click(p: { x: number; y: number }): boolean;
   /** Sağ tıklanan yerdeki alan ya da kenar; seçilir. Süren araç bırakılır ve boş döner. */
   what(p: { x: number; y: number }): "edge" | "area" | "none" | "";
   cursor(p: { x: number; y: number } | null): void;
@@ -111,6 +115,12 @@ interface Props {
   /** kesitin yeri: planın altı */
   dock: HTMLElement | null;
   picked(): number[];
+  /** plandaki seçim değiştikçe artar */
+  picks: number;
+  onHold: OnHold;
+  /** çoklu çizgi aracını açar */
+  onDraw(): void;
+  visible: readonly boolean[];
   settings: DigSettings | undefined;
   onChange(s: DigSettings): void;
   /** çizim ya da arazi hesabı değişince değişir */
@@ -118,7 +128,6 @@ interface Props {
   ground: boolean;
   surfaces: readonly { id: number; name: string }[];
   roads: readonly { id: number; name: string }[];
-  layers: readonly string[];
   plot: PlotSettings | undefined;
   system: string;
   epsg: number;
@@ -128,14 +137,16 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, onChange, revision, ground, surfaces, roads, layers, plot, system, epsg, path, onDrawn, onTerrain, onMessage }: Props) {
+export function DigPanel({ ref, open, onClose, canvas, dock, picked, picks, onHold, onDraw, visible, settings, onChange, revision, ground, surfaces, roads, plot, system, epsg, path, onDrawn, onTerrain, onMessage }: Props) {
   const s = useMemo(() => whole(settings), [settings]);
   const set = (c: Partial<DigSettings>) => onChange({ ...s, ...c });
-  const [at, setAt] = useState(1);
+  const [at, setAt] = useState(0);
   const [chosen, setChosen] = useState(-1);
   const [page, setPage] = useState<Page>("");
   const [tool, setTool] = useState<Tool>(null);
   const [edge, setEdge] = useState(-1);
+  const [corner, setCorner] = useState(-1);
+  useHold(open && !!tool, () => (setTool(null), setDraft(null)), onHold);
   const [busy, act] = useActs(t("c_dig"), onMessage);
   const [draft, setDraft] = useState<P2 | null>(null);
   const [cursor, setCursor] = useState<P2 | null>(null);
@@ -147,7 +158,7 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
   const { shapes } = useShapes(revision);
 
   // kotsuz alan hesaba girmez; sonuçtaki sırası `row` ile bulunur
-  const counted = useMemo(() => s.stages.map((q) => q.areas.flatMap((a, i) => (a.kind === "trench" || a.level !== null) && a.steps.every((p) => p.level !== null) ? [i] : [])), [s.stages]);
+  const counted = useMemo(() => s.stages.map((q) => q.areas.flatMap((a, i) => levelsOf(a).some((z) => z !== null) && a.steps.every((p) => p.level !== null) ? [i] : [])), [s.stages]);
   const sound = useMemo((): DigSettings => ({ ...s, stages: s.stages.map((q, i) => ({ ...q, areas: counted[i].map((n) => q.areas[n]) })) }), [s, counted]);
   const some = sound.stages.some((q) => q.areas.length || q.roads.length);
   const { result, fault, busy: solving } = useLatest(open && ground && some ? JSON.stringify([revision, sound]) : null, () => digJob<DigResult>({ do: "solve", settings: sound }));
@@ -179,44 +190,33 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     return () => void (live = false);
   }, [crossing]);
 
-  /* topluca al */
-  const [found, setFound] = useState<DigFound | null>(null);
-  const [levels, setLevels] = useState<Record<number, number>>({});
-  const [ask, setAsk] = useState(0);
-  const [apply, setApply] = useState({ gap: 0.5, slope: 0.5, stage: 1 });
+  // projedeki alanlar ilk açılışta ekrana sığdırılır; sonra eklenen, kullanıcının baktığı yeri değiştirmez
   useEffect(() => {
-    if (!open || page !== "collect") return;
-    let live = true;
-    digJob<DigFound>({ do: "collect", layer: s.layer, prefix: s.prefix || null }).then((f) => live && setFound(f), () => live && setFound(null));
-    return () => void (live = false);
-  }, [open, page, s.layer, s.prefix, revision]);
-  // ilk açılışta alanlar, toplu alımda bulunanlar ekrana sığdırılır
-  const framed = useRef("");
-  useEffect(() => {
-    const list = page === "collect" ? (found?.areas.map((a) => a.ring) ?? []) : s.stages.flatMap((q) => q.areas.map((a) => a.ring));
-    const key = page === "collect" ? "collect" : "areas";
-    if (!open || !list.flat().length || framed.current === key || (key === "areas" && framed.current)) return;
-    framed.current = key;
+    const list = s.stages.flatMap((q) => q.areas.flatMap(cornersOf));
+    if (!open || !list.length) return;
     // alttaki kesit yerini aldıktan sonra
-    const timer = setTimeout(() => canvas.current?.frame([...list.flat(), ...s.parcel.ring]), 120);
+    const timer = setTimeout(() => canvas.current?.frame([...list, ...s.parcel.ring]), 120);
     return () => clearTimeout(timer);
-  }, [open, page, found, s]);
-  const levelOf = (a: DigFound["areas"][number]) => levels[a.id] ?? a.level;
-  const take = () => {
-    const ready = found!.areas.filter((a) => levelOf(a) !== null);
-    const i = Math.min(apply.stage, s.stages.length - 1);
-    const key = (r: P2[]) => JSON.stringify(r);
-    const old = s.stages[i].areas;
-    const made = ready.map((a): DigArea => {
-      const was = old.find((o) => key(o.ring) === key(a.ring));
-      return { ...(was ?? { ...AREA, gap: apply.gap, slope: apply.slope }), name: a.name, ring: a.ring, level: levelOf(a) };
+  }, []);
+  /** Çizgilerden alan ve hat; köşe kotu çizgide varsa oradandır. */
+  const take = (ids: readonly number[], stageAt = k) => act(async () => {
+    const q = await digJob<{ areas: Partial<DigArea>[]; other: number }>({ do: "objects", ids });
+    const list = s.stages[stageAt].areas;
+    const same = (a: Partial<DigArea>, b: DigArea) => JSON.stringify((a.kind === "line" ? a.path : a.ring)?.map((p) => [p[0], p[1]])) === JSON.stringify(cornersOf(b));
+    const fresh = q.areas.filter((a) => !list.some((b) => same(a, b)));
+    const count = (line: boolean) => list.filter((a) => isRun(a) === line).length;
+    const made = fresh.map((a, i): DigArea => {
+      const line = a.kind === "line";
+      const n = count(line) + fresh.slice(0, i).filter((b) => (b.kind === "line") === line).length + 1;
+      return { ...AREA, gap: 0, slope: 1, ...a, level: null, path: (a.path ?? []).map(([x, y]) => [x, y, 0]), widths: line ? [3.5, 3.5] : null, width: line ? 7 : 0, name: t(line ? "digLineN" : "digAreaN", String(n)) };
     });
-    setStage(i, { areas: [...old.filter((o) => !made.some((m) => key(m.ring) === key(o.ring))), ...made] });
-    setAt(i);
-    setChosen(-1);
-    if (ready.length === found!.areas.length) setPage("");
-    onMessage({ kind: "done", title: t("digTaken", String(ready.length)), text: ready.length < found!.areas.length ? t("digWaiting", String(found!.areas.length - ready.length)) : "" });
-  };
+    setTool(null);
+    setPage("");
+    setAt(stageAt);
+    if (made.length) setStage(stageAt, { areas: [...list, ...made] });
+    setChosen(made.length ? list.length : list.findIndex((b) => q.areas.some((a) => same(a, b))));
+    return q.other ? { kind: "done", title: t("c_dig"), text: t("digOther", String(q.other)) } : null;
+  });
 
   /* hendek, çıktı ve ara alım alanları */
   const [trench, setTrench] = useState({ depth: 2, width: 1, slope: 0 });
@@ -236,7 +236,6 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     setDraft(null);
     const index = i ?? k;
     const list = s.stages[index]?.areas ?? [];
-    if (id === "digPlatform" || id === "digBalance" || id === "digRoad" || id === "digMove") setAt(0);
     if (id === "digBackfill" && !s.stages.some((q) => q.backfill)) set({ stages: [...s.stages, stage(t("digBackfillName"), true)] });
     if ((to === "area" || to === "edges") && !list[chosen]) {
       // alan seçilmemişse alanı olan ilk aşamanın ilk alanı
@@ -244,14 +243,22 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
       if (own >= 0) setAt(own), setChosen(0);
       else setPage(""), onMessage({ kind: "error", title: t("c_dig"), text: t("digNoArea") });
     }
-    if (id === "digTrench" && picked().length) return makeTrench();
+    const ids = picked();
+    if (id === "digTrench" && ids.length) return makeTrench();
+    // seçili çizgi varken “Kazı ve şev” onu alır
+    if (ids.length && (id === "digPick" || (id === "dig" && !list.length))) return setTool(null), take(ids, index);
+    if (id === "digCorners" || id === "digSlope" || id === "digBench") {
+      if (!list[chosen] && list.length) setChosen(0);
+      if (!list.length) return setTool("pick");
+      window.setTimeout(() => document.querySelector(id === "digCorners" ? ".digcorners" : ".slopeedit")?.scrollIntoView({ block: "start" }), 60);
+    }
   };
   const balance = () => {
-    const i = sound.stages.findIndex((q) => q.areas.some((a) => a.kind === "platform"));
+    const i = sound.stages.findIndex((q) => q.areas.some(fills));
     act(async () => {
       if (i < 0) return { kind: "error", title: t("c_digBalance"), text: t("error_dig_no_pad") };
       const { by } = await digJob<{ by: number }>({ do: "balance", settings: sound, stage: i });
-      setStage(i, { areas: s.stages[i].areas.map((a) => (a.kind === "platform" && a.level !== null ? { ...a, level: Math.round((a.level + by) * 1000) / 1000 } : a)) });
+      setStage(i, { areas: s.stages[i].areas.map((a) => (fills(a) ? { ...a, ...relevel(a, (z) => z + by) } : a)) });
       setAt(i);
       return { kind: "done", title: t("c_digBalance"), text: t("digBalanced", formatNumber(by, 3)) };
     });
@@ -272,34 +279,45 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     return q.unknown ? { kind: "done", title: t("c_digTrench"), text: t("digTrenchUnknown", String(q.unknown)) } : null;
   });
 
-  const click = (q: { x: number; y: number }) => {
+  const click = (q: { x: number; y: number }): boolean => {
     const p: P2 = [q.x, q.y];
+    const reach = 8 * (canvas.current?.pixel() ?? 1);
+    if (tool) return use(p, reach), true;
+    // araç yokken tıklama alanı ya da hattı seçer
+    const areas = now?.areas ?? [];
+    const line = areas.findIndex((a) => isRun(a) && a.path.some((v, i) => i > 0 && gapTo(p, [a.path[i - 1][0], a.path[i - 1][1]], [v[0], v[1]]) <= reach));
+    const hit = line >= 0 ? areas[line] : shapeAt(areas.filter(isFlat), p);
+    if (!hit) return false;
+    const i = areas.indexOf(hit);
+    setChosen(i);
+    const near = cornersOf(hit).findIndex((v) => Math.hypot(v[0] - p[0], v[1] - p[1]) <= reach);
+    // alan değişince köşe seçimi silinir
+    if (near >= 0) window.setTimeout(() => setCorner(near), 0);
+    return true;
+  };
+  const use = (p: P2, reach: number) => {
     if (tool === "section") {
       if (!draft) return setDraft(p);
       setDraft(null), setTool(null);
       return set({ section: [draft, p] });
     }
-    if (tool === "area" || tool === "platform" || tool === "parcel" || tool === "step") {
+    if (tool === "pick") return void editPick(p[0], p[1], reach, visible).then(async (id) => {
+      // çizginin üstü değilse içine tıklanan kapalı çizgi
+      const found = id ?? (await editAround(p[0], p[1]));
+      if (found === null) return onMessage({ kind: "error", title: t("c_dig"), text: t("digNoLine") });
+      take([found]);
+    }, () => {});
+    if (tool === "parcel" || tool === "step") {
       const shape = shapeAt(shapes, p);
       if (!shape) return onMessage({ kind: "error", title: t("c_dig"), text: t("digNoRing") });
       if (tool === "parcel") return setTool(null), set({ parcel: { name: label(shape.name), ring: shape.ring } });
-      if (tool === "step") return area && setArea(chosen, { steps: [...area.steps, { ring: shape.ring, level: null }] }), setTool(null);
-      const pad = tool === "platform";
-      const i = pad ? 0 : k;
-      const list = s.stages[i].areas;
-      const there = list.findIndex((a) => JSON.stringify(a.ring) === JSON.stringify(shape.ring));
-      setAt(i);
-      if (there >= 0) return setChosen(there), setPage("area");
-      setStage(i, { areas: [...list, { ...AREA, name: label(shape.name) || t(pad ? "digPadN" : "digAreaN", String(list.length + 1)), ring: shape.ring, ...(pad ? { kind: "platform", gap: 0, slope: 1, drain: 0 } : {}), level: null }] });
-      setChosen(list.length);
-      setTool(null);
-      return setPage("area");
+      return area && setArea(chosen, { steps: [...area.steps, { ring: shape.ring, level: null }] }), setTool(null);
     }
     if (tool === "move") {
       if (draft) {
         const by: P2 = [p[0] - draft[0], p[1] - draft[1]];
         const move = (l: P2[]) => l.map(([x, y]): P2 => [x + by[0], y + by[1]]);
-        if (area) setArea(chosen, { ring: move(area.ring), steps: area.steps.map((q) => ({ ...q, ring: move(q.ring) })) });
+        if (area) setArea(chosen, { ring: move(area.ring), path: area.path.map(([x, y, z]) => [x + by[0], y + by[1], z]), steps: area.steps.map((q) => ({ ...q, ring: move(q.ring) })) });
         return setDraft(null), setTool(null);
       }
       const hit = shapeAt(now?.areas.filter(isFlat) ?? [], p);
@@ -311,9 +329,6 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
       const list = area.ring.map((a, i) => [gapTo(p, a, area.ring[(i + 1) % area.ring.length]), i]);
       return setEdge(list.reduce((a, b) => (b[0] < a[0] ? b : a))[1]);
     }
-    // araç yokken tıklama alanı seçer
-    const hit = shapeAt(now?.areas.filter(isFlat) ?? [], p);
-    if (hit) setChosen(now!.areas.indexOf(hit));
   };
   const what = (q: { x: number; y: number }) => {
     if (tool) return setTool(null), setDraft(null), "";
@@ -333,7 +348,7 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
   useImperativeHandle(ref, () => ({ act: begin, what, click, cursor: (p) => (tool === "section" || tool === "move") && setCursor(p && [p.x, p.y]) }));
 
   // seçilen kenar o alanındır
-  useEffect(() => setEdge(-1), [chosen, k]);
+  useEffect(() => (setEdge(-1), setCorner(-1)), [chosen, k]);
   useEffect(() => {
     if (!open || !tool) return;
     const key = (e: KeyboardEvent) => e.key === "Escape" && !(e.target as HTMLElement).closest("input, select") && (setTool(null), setDraft(null));
@@ -343,18 +358,10 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
 
   const sketch = useMemo((): Sketch => {
     if (!open) return { shapes: [], marks: [] };
-    const [cut, line, pad, blue, bad, good, care] = ["accent", "select", "road-edge", "fill-bright", "bad", "good", "accent"].map(theme);
+    const [cut, line, pad, blue, bad] = ["accent", "select", "road-edge", "fill-bright", "bad"].map(theme);
     const out: Sketch = { shapes: [], marks: [] };
     const note = (at: P2, text: string, color: string) => text.split("\n").forEach((label, i, all) => out.marks.push({ at, color, label, plain: true, down: 4 + 15 * (i - (all.length - 1) / 2) }));
     if (s.parcel.ring.length) out.shapes.push({ points: s.parcel.ring, closed: true, color: bad, width: 1.5, dashed: true });
-    if (page === "collect" && found) {
-      for (const a of found.areas) {
-        const c = levelOf(a) !== null ? good : a.levels.length > 1 ? care : bad;
-        out.shapes.push({ points: a.ring, closed: true, color: c, width: 1.6, fill: `${c}22` });
-        note(middle(a.ring), `${a.name}\n${levelOf(a) !== null ? `${s.prefix} ${n2(levelOf(a)!)}` : a.levels.length ? a.levels.map((z) => `${s.prefix} ${n2(z)}`).join("\n") : t("digNoText")}`, c);
-      }
-      return out;
-    }
     s.stages.forEach((q, i) => {
       if (i > k) return;
       q.areas.forEach((a, n) => {
@@ -363,19 +370,30 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
         for (const l of p?.hatch ?? []) out.shapes.push({ points: l, color: cut, width: 0.7 });
         for (const l of p?.hatchFill ?? []) out.shapes.push({ points: l, color: blue, width: 0.7 });
         for (const l of p?.mouth ?? []) out.shapes.push({ points: l, color: own ? cut : pad, width: 1, dashed: a.kind === "platform" });
-        if (a.kind === "trench") return void out.shapes.push({ points: a.path.map((v): P2 => [v[0], v[1]]), color: line, width: own && n === chosen ? 3 : 1.6 });
+        if (isRun(a)) {
+          if (p?.base.length) out.shapes.push({ points: p.base, closed: true, color: pad, width: 1.4 });
+          return void out.shapes.push({ points: cornersOf(a), color: line, width: own && n === chosen ? 3 : 1.6 });
+        }
         if (p?.base.length) out.shapes.push({ points: p.base, closed: true, color: line, width: own && n === chosen ? 3 : 1.4, fill: a.kind === "platform" ? undefined : `${cut}1f` });
         out.shapes.push({ points: a.ring, closed: true, color: a.kind === "platform" ? pad : theme("text"), width: a.kind === "platform" ? 1.6 : 0.9, dashed: a.kind !== "platform" });
         a.steps.forEach((v) => out.shapes.push({ points: v.ring, closed: true, color: line, width: 1, dashed: true }));
         for (const e of a.edges.filter((e) => e.shored)) out.shapes.push({ points: [a.ring[e.edge], a.ring[(e.edge + 1) % a.ring.length]], color: bad, width: 3 });
-        const z = a.level === null ? t("digNoLevel") : `${a.kind === "platform" ? "" : `${s.prefix} `}${n2(a.level)}`;
+        const known = levelsOf(a).filter((z) => z !== null);
+        const [low, high] = [Math.min(...known), Math.max(...known)];
+        const z = !known.length ? t("digNoLevel") : high - low < 0.005 ? n2(low) : `${n2(low)} – ${n2(high)}`;
         if (a.kind === "platform") {
-          const low = Math.min(...a.ring.map((q) => q[1]));
-          return void out.marks.push({ at: [middle(a.ring)[0], low], color: a.level === null ? bad : theme("text"), label: `${a.name} ${z}`, plain: true, down: -8 });
+          const south = Math.min(...a.ring.map((q) => q[1]));
+          return void out.marks.push({ at: [middle(a.ring)[0], south], color: !known.length ? bad : theme("text"), label: `${a.name} ${z}`, plain: true, down: -8 });
         }
-        note(middle(a.ring), [a.name, z, ...(p ? [`${t("digDepth")} ${n2(p.depth[1])}`] : [])].join("\n"), a.level === null ? bad : theme("text"));
+        note(middle(a.ring), [a.name, z, ...(p ? [`${t("digDepth")} ${n2(p.depth[1])}`] : [])].join("\n"), !known.length ? bad : theme("text"));
       });
     });
+    if (!page && area) {
+      // seçilenin köşe numaraları ve kotları
+      const z = levelsOf(area);
+      const at = cornersOf(area);
+      if (at.length <= 200) at.forEach((p, i) => out.marks.push({ at: p, color: i === corner ? theme("snap") : line, label: z[i] === null ? String(i + 1) : `${i + 1}: ${n2(z[i]!)}`, hot: i === corner }));
+    }
     if (page === "edges" && area && isFlat(area)) area.ring.forEach((a, i) => {
       const b = area.ring[(i + 1) % area.ring.length];
       if (i === edge) out.shapes.push({ points: [a, b], color: theme("snap"), width: 4 });
@@ -392,12 +410,18 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     if (tool === "section" && draft && cursor) out.shapes.push({ points: [draft, cursor], color: line, width: 1.2, dashed: true });
     if (tool === "move" && draft && cursor && area) out.shapes.push({ points: area.ring.map(([x, y]): P2 => [x + cursor[0] - draft[0], y + cursor[1] - draft[1]]), closed: true, color: line, width: 1.4, dashed: true });
     return out;
-  }, [open, page, found, levels, s, r, k, chosen, edge, tool, draft, cursor]);
+  }, [open, page, s, r, k, chosen, edge, corner, tool, draft, cursor]);
   useEffect(() => {
     canvas.current?.sketch(sketch, 2);
     return () => canvas.current?.sketch({ shapes: [], marks: [] }, 2);
   }, [sketch]);
 
+  /** en alçak – en yüksek proje kotu */
+  const levelText = (a: DigArea, f: (v: number, d: number) => string) => {
+    const l = levelsOf(a).filter((z) => z !== null);
+    const [low, high] = [Math.min(...l), Math.max(...l)];
+    return !l.length ? "–" : high - low < 0.005 ? f(low, 2) : `${f(low, 2)} – ${f(high, 2)}`;
+  };
   /* kübaj cetveli */
   const head = [t("digArea"), t("digBottom"), t("digBaseArea"), t("digTopArea"), t("digDepth"), t("digCutM3"), t("digFillM3")];
   const rows = (f: (v: number, d: number) => string) => !r ? [] : s.stages.flatMap((q, i) => {
@@ -406,7 +430,7 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
       [`${i + 1}. ${q.name}`, "", "", "", "", "", ""],
       ...q.areas.map((a, n) => {
         const p = partOf(i, n);
-        return [a.name, a.level === null ? (a.kind === "trench" ? "" : "–") : f(a.level, 2), ...(p ? [f(p.baseArea, 1), f(p.topArea, 1), `${f(p.depth[0], 2)} – ${f(p.depth[1], 2)}`, f(p.cut, 1), f(p.fill, 1)] : ["", "", "", "", ""])];
+        return [a.name, levelText(a, f), ...(p ? [f(p.baseArea, 1), f(p.topArea, 1), `${f(p.depth[0], 2)} – ${f(p.depth[1], 2)}`, f(p.cut, 1), f(p.fill, 1)] : ["", "", "", "", ""])];
       }),
       ...(Math.abs(g.common) > 0.05 ? [[t("digCommonRow"), "", "", "", "", f(-g.common, 1), ""]] : []),
       ...(g.structure > 0 ? [[t("digStructure"), "", "", "", "", "", f(-g.structure, 1)]] : []),
@@ -475,61 +499,90 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
   const every = (keys: (keyof DigArea)[]) => now && area && setStage(k, { areas: now.areas.map((a) => (a.kind === area.kind ? { ...a, ...Object.fromEntries(keys.map((q) => [q, area[q]])) } : a)) });
   const roadNames = roads.map((q) => [String(q.id), q.name || t("roadUnnamed", String(q.id + 1))] as const);
   const surfaceNames = (none: string) => [["", none], ...surfaces.map((q) => [String(q.id), q.name] as const)] as const;
-  const title = page ? t(({ collect: "c_digCollect", area: "digAreaPage", edges: "c_digEdge", rules: "c_digRules", raise: "c_digRaise", road: "c_digRoad", trench: "c_digTrench", stages: "c_digStages", interim: "c_digInterim", soils: "c_digSoils", check: "c_digCheck", table: "digTablePage", output: "groupOutput" } as Record<Page, MessageKey>)[page]) : (now?.name ?? t("c_dig"));
+  const title = page ? t(({ area: "digAreaPage", edges: "c_digEdge", rules: "c_digRules", raise: "c_digRaise", road: "c_digRoad", trench: "c_digTrench", stages: "c_digStages", interim: "c_digInterim", soils: "c_digSoils", check: "c_digCheck", table: "digTablePage", output: "groupOutput" } as Record<Page, MessageKey>)[page]) : s.stages.length > 1 ? now!.name : t("tabDig");
   const pickList = (
     <Choice label={t("digArea")} value={String(chosen)} options={[...(area ? [] : [["-1", "–"] as const]), ...(now?.areas ?? []).map((a, i) => [String(i), a.name] as const)]} onChange={(v) => setChosen(Number(v))} />
   );
-  const stageTabs = (
+  const stageTabs = s.stages.length > 1 && (
     <div className="seg stagetabs" role="tablist" aria-label={t("c_digStages")}>
       {s.stages.map((q, i) => <button key={i} role="tab" aria-selected={i === k} onClick={() => (setAt(i), setChosen(-1))}>{i + 1}. {q.name}</button>)}
     </div>
   );
   const box = (kind: "bad" | "care", title: string, text: ReactNode, buttons?: ReactNode) => <div className={`callbox ${kind}`} role="alert"><b>{title}</b><p>{text}</p>{buttons && <div className="tools">{buttons}</div>}</div>;
 
+  const count = picks >= 0 ? picked().length : 0;
+  /** Seçilen alanın ya da hattın köşe kotları ve şevi. */
+  const editor = (a: DigArea) => {
+    const run = isRun(a);
+    const put = (c: Partial<DigArea>) => setArea(chosen, c);
+    const p = partOf(k, chosen);
+    const [deep, high] = [Math.max(0, p?.depth[1] ?? 0), Math.max(0, -(p?.depth[0] ?? 0))];
+    const fill = fills(a);
+    const apart = !!(a.right.cut || a.right.fill);
+    const [left, right] = a.widths ?? [a.width / 2, a.width / 2];
+    return (
+      <section className="digedit" aria-label={a.name}>
+        <Text label={t("ruleName")} value={a.name} onChange={(name) => put({ name })} />
+        {run && <div className="pair"><Num label={t("digLeft_width")} value={left} min={0} max={500} onChange={(v) => v !== null && put({ widths: [v, right], width: v + right })} /><Num label={t("digRight_width")} value={right} min={0} max={500} onChange={(v) => v !== null && put({ widths: [left, v], width: left + v })} /></div>}
+        <Check label={t("digFillToo")} value={fill} onChange={(on) => put({ kind: run ? (on ? "line" : "trench") : on ? "platform" : "foundation" })} />
+        <Corners area={a} surface={s.surface} revision={revision} corner={corner} onCorner={(i) => (setCorner(i), canvas.current?.reveal(cornersOf(a)[i]))} onChange={put} />
+        <SlopeEditor title={t(apart ? "digCutLeft" : "digCutSlope")} cut shape={shapeOf(a, true)} height={deep} onChange={(v) => put(withShape(true, v))} />
+        {fill && <SlopeEditor title={t(apart ? "digFillLeft" : "digFillSlope")} cut={false} shape={shapeOf(a, false)} height={high} onChange={(v) => put(withShape(false, v))} />}
+        {run && <Check label={t("digRightApart")} value={apart} onChange={(on) => put({ right: on ? { cut: shapeOf(a, true), fill: shapeOf(a, false) } : { cut: null, fill: null } })} />}
+        {apart && <SlopeEditor title={t("digCutRight")} cut shape={a.right.cut ?? shapeOf(a, true)} height={deep} onChange={(cut) => put({ right: { ...a.right, cut } })} />}
+        {apart && fill && <SlopeEditor title={t("digFillRight")} cut={false} shape={a.right.fill ?? shapeOf(a, false)} height={high} onChange={(v) => put({ right: { ...a.right, fill: v } })} />}
+        {p && <dl className="stagesum">
+          <div><dt>{t("digBaseArea")}</dt><dd>{withUnit("area", p.baseArea, 1)}</dd></div>
+          {p.slopes[0] > 0.05 && <div><dt>{t("digCutSlopeArea")}</dt><dd>{withUnit("area", p.slopes[0], 1)}</dd></div>}
+          {p.slopes[1] > 0.05 && <div><dt>{t("digFillSlopeArea")}</dt><dd>{withUnit("area", p.slopes[1], 1)}</dd></div>}
+        </dl>}
+        <div className="tools">
+          {!run && <button onClick={() => (setPage("edges"), setTool("edge"))}>{t("c_digEdge")}</button>}
+          <button onClick={() => setPage("area")}>{t("digMore")}</button>
+          <button onClick={() => (setStage(k, { areas: now!.areas.filter((_, i) => i !== chosen) }), setChosen(-1))}>{t("digDropArea")}</button>
+        </div>
+      </section>
+    );
+  };
   const body: Record<Page, () => ReactNode> = {
     "": () => (
       <>
         {stageTabs}
-        {now && (
+        {!now?.backfill && <div className="tools take">
+          <button className={count ? "primary" : undefined} disabled={!count || busy} onClick={() => take(picked())}>{count ? t("digTakePicked", String(count)) : t("digTakeNone")}</button>
+          <button aria-pressed={tool === "pick"} onClick={() => setTool(tool === "pick" ? null : "pick")}>{t("digPickShow")}</button>
+          <button onClick={onDraw}>{t("digDrawLine")}</button>
+        </div>}
+        {now && !now.areas.length && !now.roads.length && !now.backfill && <p className="hint">{t("digEmpty")}</p>}
+        {now && (now.areas.length > 0 || now.roads.length > 0 || now.backfill) && (
           <div className="grid">
-            <table className="digareas">
-              <thead><tr><th>{t("digArea")}</th><th>{t("digBottom")}</th><th>{t("digDepth")}</th><th>{now.backfill ? t("digFillM3") : t("digCutM3")}</th></tr></thead>
+            <table className="digareas list">
+              <thead><tr><th>{t("digAreaOrLine")}</th><th>{t("digDepth")}</th><th>{t("digCutM3")}</th><th>{t("digFillM3")}</th></tr></thead>
               <tbody>
                 {now.areas.map((a, i) => {
                   const p = partOf(k, i);
                   return (
-                    <tr key={i} className={["pick", i === chosen && "sel"].filter(Boolean).join(" ")} aria-selected={i === chosen} onClick={() => setChosen(i)} onDoubleClick={() => (setChosen(i), setPage("area"))}>
-                      <td>{a.name}</td>
-                      <td>{a.kind === "trench" ? "–" : <Cell none="–" label={`${a.name} ${t("digBottom")}`} value={a.level === null ? null : n2(a.level)} ok={(v) => parseNumber(v) !== null} onChange={(v) => setArea(i, { level: parseNumber(v) })} />}</td>
-                      <td>{p ? n2(p.depth[1]) : "–"}</td>
-                      <td>{p ? n0(now.backfill || (a.kind === "platform" && p.fill > p.cut) ? p.fill : p.cut) : "–"}</td>
+                    <tr key={i} className={["pick", i === chosen && "sel"].filter(Boolean).join(" ")} aria-selected={i === chosen} onClick={() => setChosen(i)}>
+                      <td>{a.name}</td><td>{p ? n2(p.depth[1]) : "–"}</td><td>{p ? n0(p.cut) : counted[k].includes(i) ? "–" : t("digNoLevel")}</td><td>{p ? n0(p.fill) : "–"}</td>
                     </tr>
                   );
                 })}
                 {now.roads.map((q, i) => <tr key={`y${i}`} className="pick" onClick={() => setPage("road")}><td>{t("digRoadRow", roadNames.find((n) => n[0] === String(q.road))?.[1] ?? "")}</td><td>–</td><td>–</td><td>–</td></tr>)}
-                {r && Math.abs(r.stages[k].common) > 0.05 && <tr className="muted" data-row="common"><td colSpan={3}>{t("digCommonRow")}</td><td>{n0(-r.stages[k].common)}</td></tr>}
+                {r && Math.abs(r.stages[k].common) > 0.05 && <tr className="muted" data-row="common"><td colSpan={2}>{t("digCommonRow")}</td><td>{n0(-r.stages[k].common)}</td><td /></tr>}
                 {r && now.backfill && <tr className="muted"><td colSpan={3}>{t("digStructure")}</td><td>{n0(r.stages[k].structure)}</td></tr>}
               </tbody>
             </table>
           </div>
         )}
-        {now && !now.areas.length && !now.roads.length && !now.backfill && (
-          <p className="hint">{t("digEmpty")}</p>
-        )}
-        {!now?.backfill && <div className="tools">
-          <button aria-pressed={tool === "area" || tool === "platform"} onClick={() => setTool(tool ? null : k === 0 ? "platform" : "area")}>{t(k === 0 ? "c_digPlatform" : "c_digPick")}</button>
-          <button onClick={() => setPage("collect")}>{t("c_digCollect")}</button>
-          {area && <button onClick={() => setPage("area")}>{t("digOpenArea")}</button>}
-          {area && <button onClick={() => (setStage(k, { areas: now!.areas.filter((_, i) => i !== chosen) }), setChosen(-1))}>{t("digDropArea")}</button>}
-        </div>}
-        <h3>{t("digStagesInPlace")}</h3>
-        <dl className="stagesum">
-          {r?.stages.flatMap((q, i) => [
+        {r && <dl className="stagesum">
+          {s.stages.length < 2 ? <>
+            <div><dt>{t("spaceCut")}</dt><dd>{m3(total[0])}</dd></div><div><dt>{t("spaceFill")}</dt><dd>{m3(total[1])}</dd></div>
+          </> : r.stages.flatMap((q, i) => [
             ...(q.cut > 0.05 || (!s.stages[i].backfill && !(q.fill > 0.05)) ? [<div key={`c${i}`}><dt>{i + 1}. {t("digStageCut", s.stages[i].name)}</dt><dd>{m3(q.cut)}</dd></div>] : []),
             ...(q.fill > 0.05 ? [<div key={`f${i}`}><dt>{i + 1}. {s.stages[i].backfill ? s.stages[i].name : t("digStageFill", s.stages[i].name)}</dt><dd>{m3(q.fill)}</dd></div>] : []),
           ])}
-          {r && <div><dt>{t(total[0] >= total[1] ? "digLeaves" : "digNeeds")}</dt><dd>{m3(Math.abs(total[0] - total[1]))}</dd></div>}
-        </dl>
+          <div><dt>{t(total[0] >= total[1] ? "digLeaves" : "digNeeds")}</dt><dd>{m3(Math.abs(total[0] - total[1]))}</dd></div>
+        </dl>}
         {!ground && box("bad", t("digNoGround"), t("digNoGroundText"), <button className="primary" onClick={onTerrain}>{t("terrain")}</button>)}
         {fault && some && box("bad", t("digFault"), fault)}
         {crossing && (() => {
@@ -539,61 +592,20 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
             from !== null && <button className="primary" onClick={() => onChange(shore(s, crossing.stage, crossing.area, from, { shored: true }))}>{t("digMakeShored")}</button>);
         })()}
         {problems.filter((p) => !p.text || p.kind === "care" || !crossing).slice(0, 3).map((p, i) => <p key={i} className="warn">{p.text}</p>)}
-        <p className="hint">{t("digSlopeNote")}</p>
+        {area && editor(area)}
+        {some && <div className="tools">
+          <button disabled={!r || busy} onClick={drawPlan}>{t("spaceDraw")}</button><button disabled={!r || busy} onClick={() => mesh(false)}>{t("digAsSurface")}</button>
+          <button onClick={() => setPage("table")}>{t("digTablePage")}</button><button aria-pressed={tool === "section"} onClick={() => setTool(tool === "section" ? null : "section")}>{t("c_digSection")}</button>
+        </div>}
       </>
     ),
-    collect: () => {
-      const two = found?.areas.filter((a) => a.levels.length > 1 && levels[a.id] === undefined) ?? [];
-      const shown = found?.areas.find((a) => a.id === ask) ?? two[0];
-      const ready = found?.areas.filter((a) => levelOf(a) !== null).length ?? 0;
-      return (
-        <>
-          <h3>{t("digWhat")}</h3>
-          <Choice label={t("digLine")} value={s.layer} options={[...new Set([s.layer, ...layers])].map((l) => [l, l] as const)} onChange={(layer) => set({ layer })} />
-          <Text label={t("digText")} value={s.prefix} onChange={(prefix) => set({ prefix })} />
-          <p className="hint">{t("digMatch")}</p>
-          <h3>{t("digFound", String(found?.areas.length ?? 0))}</h3>
-          <div className="grid">
-            <table className="digareas">
-              <thead><tr><th>{t("digArea")}</th><th>m²</th><th>{t("digBottom")}</th><th>{t("digState")}</th></tr></thead>
-              <tbody>{found?.areas.map((a) => {
-                const z = levelOf(a);
-                const state = z !== null ? "ok" : a.levels.length > 1 ? "two" : "none";
-                return (
-                  <tr key={a.id} data-state={state} className={shown === a && state !== "ok" ? "pick sel" : "pick"} onClick={() => (setAsk(a.id), canvas.current?.reveal(middle(a.ring)))}>
-                    <td>{a.name}</td><td>{n0(a.area)}</td>
-                    <td><Cell none="–" label={`${a.name} ${t("digBottom")}`} value={z === null ? null : n2(z)} ok={(v) => parseNumber(v) !== null} onChange={(v) => setLevels({ ...levels, [a.id]: parseNumber(v)! })} /></td>
-                    <td className={state === "ok" ? "good" : state === "two" ? "care" : "bad"}>{state === "ok" ? "✓" : t(state === "two" ? "digTwoTexts" : "digNoText")}</td>
-                  </tr>
-                );
-              })}</tbody>
-            </table>
-          </div>
-          {!!found?.repeated && <p className="hint">{t("digRepeated", String(found.repeated))}</p>}
-          {shown && shown.levels.length > 1 && box("care", t("digTwoTitle", shown.name), t("digWhich"), shown.levels.map((z) => <button key={z} className={levels[shown.id] === z ? "primary" : undefined} aria-pressed={levels[shown.id] === z} onClick={() => setLevels({ ...levels, [shown.id]: z })}>{n2(z)}</button>))}
-          <h3>{t("digApplyAll")}</h3>
-          <div className="pair"><Num label={t("digGap")} value={apply.gap} min={0} max={20} onChange={(gap) => gap !== null && setApply({ ...apply, gap })} /><Num label={t("digSlopeRatio")} value={apply.slope} min={0} max={20} onChange={(slope) => slope !== null && setApply({ ...apply, slope })} /></div>
-          <Choice label={t("digIntoStage")} value={String(Math.min(apply.stage, s.stages.length - 1))} options={s.stages.flatMap((q, i) => (q.backfill ? [] : [[String(i), `${i + 1}. ${q.name}`] as const]))} onChange={(v) => setApply({ ...apply, stage: Number(v) })} />
-          <div className="applyrow"><button className="primary" disabled={!ready} onClick={take}>{t("digTake", String(ready))}</button><button onClick={() => setPage("")}>{t("dialogCancel")}</button></div>
-          <p className="hint">{t("digWaitNote")}</p>
-        </>
-      );
-    },
     area: () => area ? (
       <>
         {pickList}
         <Text label={t("ruleName")} value={area.name} onChange={(name) => setArea(chosen, { name })} />
-        {area.kind === "trench" ? <>
-          <div className="pair">{num("digWidth", "width", 0.01, 100)}{num("digSlopeRatio", "slope", 0, 20)}</div>
-          <Table head={["Y", "X", t("digBottom")]} rows={area.path.map((p, i) => [n2(p[0]), n2(p[1]), <Cell none="–" key={i} label={`${i + 1} ${t("digBottom")}`} value={p[2] === null ? null : n2(p[2])} ok={(v) => parseNumber(v) !== null} onChange={(v) => setArea(chosen, { path: area.path.map((q, n) => (n === i ? [q[0], q[1], parseNumber(v)] : q)) })} />])} />
-        </> : <>
-          <div className="pair">{num(area.kind === "platform" ? "digPadLevel" : "digBottom", "level", -1000, 9000, true)}{area.kind === "foundation" ? num("digLean", "lean", 0, 5) : num("digDrain", "drain", 0, 20)}</div>
-          <div className="pair">{area.kind === "foundation" ? num("digGap", "gap", 0, 20) : num("digFall", "fall", 0, 360)}{num("digSlopeRatio", "slope", 0, 20)}</div>
-          {area.kind === "platform" && num("digFillRatio", "fillSlope", 0, 20)}
-        </>}
-        <h3>{t("c_digBench")}</h3>
-        <div className="pair">{num("ruleBench", "benchHeight", 0, 100)}{num("ruleBenchWidth", "benchWidth", 0, 100)}</div>
-        <p className="hint">{t("digBenchHint")}</p>
+        <div className="pair">{num("digLean", "lean", 0, 5)}{area.kind !== "platform" && num("digGap", "gap", 0, 20)}</div>
+        {/* tek kotlu platformun yağmur suyu eğimi */}
+        {area.kind === "platform" && area.levels.every((z) => z === null) && <div className="pair">{num("digDrain", "drain", 0, 20)}{num("digFall", "fall", 0, 360)}</div>}
         {area.kind === "foundation" && <>
           <h3>{t("c_digStep")}</h3>
           {area.steps.map((q, i) => (
@@ -607,9 +619,9 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
           {tool === "step" && <p className="hint">{t("digStepHint")}</p>}
         </>}
         <div className="tools">
-          <button onClick={() => every(["lean", "gap", "slope", "fillSlope", "benchHeight", "benchWidth"])}>{t("digSameAll")}</button>
+          <button onClick={() => every(["lean", "gap", "slope", "fillSlope", "benchHeight", "benchWidth", "cutShape", "fillShape", "right", "widths", "width"])}>{t("digSameAll")}</button>
           {isFlat(area) && <button onClick={() => (setPage("edges"), setTool("edge"))}>{t("c_digEdge")}</button>}
-          {area.kind === "platform" && <button aria-pressed={tool === "move"} onClick={() => setTool(tool === "move" ? null : "move")}>{t("c_digMove")}</button>}
+          <button aria-pressed={tool === "move"} onClick={() => setTool(tool === "move" ? null : "move")}>{t("c_digMove")}</button>
         </div>
         {partOf(k, chosen) && (() => {
           const p = partOf(k, chosen)!;
@@ -676,13 +688,13 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     },
     raise: () => {
       const list = now?.areas ?? [];
-      const on = marked.filter((i) => i < list.length && list[i].level !== null);
-      const change = (f: (z: number) => number) => setStage(k, { areas: list.map((a, i) => (on.includes(i) ? { ...a, level: Math.round(f(a.level!) * 1000) / 1000 } : a)) });
+      const on = marked.filter((i) => i < list.length && counted[k].includes(i));
+      const change = (f: (z: number) => number) => setStage(k, { areas: list.map((a, i) => (on.includes(i) ? { ...a, ...relevel(a, f) } : a)) });
       return <>
         {stageTabs}
         <Table head={["", t("digArea"), t("digBottom")]} rows={list.map((a, i) => [
           <input key="c" type="checkbox" aria-label={a.name} checked={marked.includes(i)} onChange={(e) => setMarked(e.target.checked ? [...marked, i] : marked.filter((q) => q !== i))} />, a.name,
-          a.kind === "trench" ? "–" : <Cell none="–" key="z" label={`${a.name} ${t("digBottom")}`} value={a.level === null ? null : n2(a.level)} ok={(v) => parseNumber(v) !== null} onChange={(v) => setArea(i, { level: parseNumber(v) })} />,
+          levelText(a, formatNumber),
         ])} />
         <div className="tools"><button onClick={() => setMarked(on.length === list.length ? [] : list.map((_, i) => i))}>{t("digAll")}</button></div>
         <Num label={t("digBy")} value={by} min={-100} max={9000} onChange={(v) => v !== null && setBy(v)} />
@@ -806,7 +818,7 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     </>,
   };
 
-  const hint = tool && ({ area: "digToolArea", platform: "digToolArea", parcel: "digToolParcel", step: "digStepHint", edge: "digEdgeHint", section: "digToolSection", move: "digToolMove" } as const)[tool];
+  const hint = tool && ({ pick: "digToolPick", parcel: "digToolParcel", step: "digStepHint", edge: "digEdgeHint", section: "digToolSection", move: "digToolMove" } as const)[tool];
   return (
     <>
       <aside className="terrain dig" aria-label={t("c_dig")}>
@@ -851,12 +863,12 @@ function DigChart({ r, s, upto }: { r: DigResult; s: DigSettings; upto: number }
   const [a, b] = r.section.ends;
   const inUse = s.stages.slice(0, last).map((q, i) => ({ q, i })).filter(({ i }) => r.stages[i].cut > 0.05 || r.stages[i].fill > 0.05);
   // hattın kestiği alanın adı ve kotu, tabanının altında
-  const labels = (s.stages[upto]?.areas ?? []).filter((q) => q.kind === "foundation" && q.level !== null).flatMap((q) => {
+  const labels = (s.stages[upto]?.areas ?? []).filter((q) => isFlat(q) && levelsOf(q).some((z) => z !== null)).flatMap((q) => {
     const on = rows.filter((v) => {
       const f = v[0] / (length || 1);
       return !!shapeAt([q], [a[0] + (b[0] - a[0]) * f, a[1] + (b[1] - a[1]) * f]);
     });
-    return on.length ? [{ d: (on[0][0] + on.at(-1)![0]) / 2, z: q.level! - q.lean, text: `${q.name}, ${n2(q.level!)}` }] : [];
+    return on.length ? [{ d: (on[0][0] + on.at(-1)![0]) / 2, z: Math.min(...levelsOf(q).filter((z) => z !== null)) - q.lean, text: q.name }] : [];
   });
   return (
     <section className="digchart" aria-label={t("digSectionTitle")}>

@@ -2,7 +2,7 @@ import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObj
 import { formatCount, formatNumber, locale, t, type MessageKey } from "../i18n";
 import { errorText, fileName, pickOutput, pickPdfPath, plot, showOutput, type LayerRow, type Message, type Paper, type PlotJob, type PlotOutput, type PlotSettings, type Template, type UtilitySettings } from "./api";
 import type { CanvasHandle } from "./Canvas";
-import { Check, Choice, Num, Text, PanelHead } from "./form";
+import { Check, Choice, Num, Text, PanelHead, useHold, type OnHold } from "./form";
 import { Checks } from "./rows";
 import { ready, useLibrary } from "./TemplateView";
 import { VIEW } from "../drawing/view";
@@ -43,6 +43,7 @@ interface Props {
   ref: Ref<PlotHandle>;
   open: boolean;
   onClose(): void;
+  onHold: OnHold;
   canvas: RefObject<CanvasHandle | null>;
   /** açık dosya; çıktının adı ondan önerilir */
   path: string;
@@ -65,7 +66,7 @@ interface Props {
   onTemplate(): void;
 }
 
-export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, layers, settings: given, onChange, revision, results, onMessage, map, convert, utility, onTemplate }: Props) {
+export function PlotPanel({ ref, open, onClose, onHold, canvas, path, system, visible, layers, settings: given, onChange, revision, results, onMessage, map, convert, utility, onTemplate }: Props) {
   const [library] = useLibrary(open);
   const s = given ?? PLOT_DEFAULTS;
   const [view, setView] = useState<PlotJob["view"]>("plan");
@@ -109,8 +110,11 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, l
     }
   }, [open, found]);
 
+  /** paftanın ortası planda gösterilecek */
+  const [aiming, setAiming] = useState(false);
+  useHold(open && aiming, () => setAiming(false), onHold);
   useImperativeHandle(ref, () => ({
-    click: (p) => view === "plan" && s.split === "one" && set({ center: [p.x, p.y] }),
+    click: (p) => (setAiming(false), view === "plan" && s.split === "one" && set({ center: [p.x, p.y] })),
     show: setView,
   }));
 
@@ -185,6 +189,7 @@ export function PlotPanel({ ref, open, onClose, canvas, path, system, visible, l
               if (s.scale === found!.fit && !s.center) setFound({ ...found! });
               set({ scale: found!.fit!, center: null });
             }}>{t("plotFit")}</button>
+            {s.split === "one" && <button aria-pressed={aiming} onClick={() => setAiming(!aiming)}>{t("plotAim")}</button>}
             {s.split === "one" && <button disabled={!s.center} onClick={() => set({ center: null })}>{t("plotCenter")}</button>}
           </div>
           <Check label={t("plotGrid")} value={s.grid} onChange={(grid) => set({ grid })} />

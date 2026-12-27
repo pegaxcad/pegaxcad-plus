@@ -65,6 +65,8 @@ interface Props {
   onCount(n: number): void;
   /** seçilen noktalar çizimde de seçilir */
   onPick(ids: number[]): void;
+  /** plandaki seçim değiştikçe artar */
+  picks: number;
   visible: readonly boolean[];
   surfaces: readonly { id: number; name: string }[];
   layer: string;
@@ -75,7 +77,9 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount, onPick, visible, surfaces, layer, layers, revision, run, onDrawn, onMessage }: Props) {
+const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount, onPick, picks, visible, surfaces, layer, layers, revision, run, onDrawn, onMessage }: Props) {
   const [cards, setCards] = useState<Card[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   /** null: bütün noktalar */
@@ -126,6 +130,16 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount,
     }, (e) => live && setFault(errorText(e)));
     return () => void (live = false);
   }, [open, revision, visible]);
+
+  // plandaki seçim tabloya da geçer
+  useEffect(() => {
+    if (!open || !rows.length) return;
+    const now = picked();
+    const have = now.length ? new Set(rows.map((r) => r[0])) : null;
+    const next = have ? now.filter((i) => have.has(i)) : [];
+    if (now.length && !next.length) return;
+    setIds((l) => (same(l ?? [], next) ? l : next.length ? next : null));
+  }, [open, picks]);
 
   const target = useMemo(() => ids ?? rows.map((r) => r[0]), [ids, rows]);
   useEffect(() => onCount(target.length), [target]);

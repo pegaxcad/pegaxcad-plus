@@ -25,7 +25,8 @@ const gap = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const turn = (a: number, b: number) => Math.abs(((((a - b) % 360) + 540) % 360) - 180);
 
 export interface JunctionHandle {
-  click(p: { x: number; y: number }): void;
+  /** kavşak bulunduysa doğru */
+  click(p: { x: number; y: number }): boolean;
 }
 interface Props {
   ref: Ref<JunctionHandle>;
@@ -94,6 +95,7 @@ export function JunctionPanel({ ref, open, onClose, canvas, path, layers, revisi
       const most = REACH * (canvas.current?.pixel() ?? 0);
       const near = r?.junctions.reduce<Junction | null>((b, v) => (gap(v.at, [x, y]) < (b ? gap(b.at, [x, y]) : most) ? v : b), null);
       setPicked(near?.at ?? null);
+      return !!near;
     },
   }));
 

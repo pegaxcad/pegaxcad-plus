@@ -8,10 +8,10 @@ import {
   editPick, type RoadReport,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
+import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, STEP_OF, type RoadStep, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
 import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
-import { hex, PanelHead } from "./form";
+import { hex, PanelHead, useHold, type OnHold } from "./form";
 import { RoadView } from "./RoadView";
 import { applyFix, BandRows, MoveDiff, RoadPages, RuleStrip, SlopeView, type Bands, type RoadPage, type Strip } from "./RoadPages";
 import { SectionChart, valueAt, type ChartHandle } from "./SectionChart";
@@ -22,7 +22,10 @@ import { withUnit } from "./units";
 type Point = { x: number; y: number };
 export interface TerrainHandle {
   cursor(p: Point | null): void;
-  click(p: Point): void;
+  /** araç sürüyorsa ya da yolda yer gösterildiyse doğru */
+  click(p: Point): boolean;
+  /** Sonuncusu yüzey düzeltmesiyse onu geri alır. */
+  undo(): boolean;
   /** Sağ tık: süren çizimi bitirir ya da aracı bırakır. */
   finish(): void;
   /** Kazı ve dolgunun sınırı. */
@@ -65,6 +68,7 @@ interface Props {
   passive: boolean;
   /** bir araç seçildi: tıklamalar bu panele gelmeli */
   onArm(): void;
+  onHold: OnHold;
   /** kesit hattı ve boyunca kotlar değişti */
   onSection(s: SectionLine | null): void;
   /** kesit penceresinde gezen imlecin yeri ve zemindeki kotu */
@@ -274,7 +278,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVertical, passive, onArm, onSection, onSpot, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork, layers, groups, picked, onTab }: Props) {
+export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVertical, passive, onArm, onHold, onSection, onSpot, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork, layers, groups, picked, onTab }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -287,6 +291,14 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const [page, setPage] = useState<SurfacePage>("");
   /** yol sekmesinde açık iş; uygunluk bantları ve şev şeridi */
   const [roadPage, setRoadPage] = useState<RoadPage>("");
+  const [roadStep, showRoadStep] = useState<RoadStep>(() => (localStorage.getItem("yolAdim") as RoadStep | null) ?? "project");
+  /** Adımın alttaki bölmesi de gelir: profilde boy kesit, Brükner'de kütle eğrisi. */
+  const setRoadStep = (s: RoadStep) => {
+    showRoadStep(s);
+    localStorage.setItem("yolAdim", s);
+    if (s === "profile") setChart("profile");
+    if (s === "mass") setChart("mass");
+  };
   /** bantlar, hesaplandıkları raporla: sorunları onun sırasıyla gösterirler */
   const [banded, setBanded] = useState<{ bands: Bands; of: RoadReport } | null>(null);
   const bands = banded?.bands ?? [];
@@ -329,7 +341,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const z = useRef<HTMLOutputElement>(null);
   const slope = useRef<HTMLOutputElement>(null);
   const aspect = useRef<HTMLOutputElement>(null);
-  const work = useRef({ live: true, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
+  const work = useRef({ live: true, /** son yüzey düzeltmesi sırasındaki çizim adımı: Ctrl+Z önce onu alır */ edited: -1, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
     /** eklenen, henüz sonucu görülmeyen düzeltme */
     fresh: -1,
     revision,
@@ -489,6 +501,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   /** Zemine sıradaki düzeltmeler. */
   const addEdits = (list: readonly Omit<Edit, "source">[]) => {
     setNote("");
+    work.current.edited = work.current.revision;
     setForm((f) => ({ ...f, edits: [...f.edits, ...list.map((e) => ({ ...e, source: parseSource(f.ground) }))] }));
   };
   /** Zemin adlı değilse önce adlı yüzey yapar; düzeltmeleri de ona geçer. */
@@ -556,6 +569,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   /** Panelin bir bölümünü açıp gösterir. */
   const showPart = (key: string) => {
     setRoadPage("");
+    if (roadStep !== "all") setRoadStep(STEP_OF[key] ?? roadStep);
     // sayfa kapanınca panel yeniden kurulur
     setTimeout(() => {
       const e = document.querySelector<HTMLElement>(`[data-part~="${key}"]`);
@@ -569,10 +583,10 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
     const c = work.current;
     const page = ({ roadVertical: "vertical", roadFixLevel: "fixed", roadParts: "parts", roadSlopes: "slopes", roadTypes: "types", roadLink: "link", roadSplit: "split", roadJoin: "join", roadOptions: "options", roadDepots: "depots", roadAsBuilt: "asBuilt", roadExpropriate: "expropriate", roadZero: "zero", roadFit: "fit", roadThrough: "through" } as Record<string, RoadPage>)[id];
     if (page) return choose(null), page === "vertical" && setChart("profile"), setRoadPage(page);
-    const part = ({ roadCurve: "curve", roadCurve2: "curve", roadSuper: "template", roadWidening: "template", roadGrade: "grade", roadSection: "template", roadDitch: "template", roadLanes: "lanes", roadStations: "stations", roadCheck: "check", roadVolume: "volume", roadPavement: "layers" } as Record<string, string>)[id];
+    const part = ({ roadCurve: "curve", roadCurve2: "curve", roadSuper: "super", roadWidening: "super", roadGrade: "grade", roadSection: "template", roadDitch: "slope", roadLanes: "lanes", roadStations: "stations", roadCheck: "check", roadVolume: "volume", roadPavement: "layers" } as Record<string, string>)[id];
     if (id === "roadGrade" || id === "roadProfile") setChart("profile");
     if (id === "roadSight") return setChart("sight"), showPart("check");
-    if (id === "roadMass") return setChart("mass"), showPart("volume");
+    if (id === "roadMass") return setChart("mass"), showPart(roadStep === "all" ? "volume" : "mass");
     if (part) return choose(null), showPart(part);
     if (id === "roadSave") return void savePart(true);
     switch (id) {
@@ -665,6 +679,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       case "surfaceDraw": return surfaceJob<{ count: number }>({ do: "contours" }).then(async (r) => (await onDrawn(), say(t("surfDrawn", formatCount(r.count)))), (e) => say(errorText(e), true));
     }
   };
+  useHold(open && !passive && !!tool, () => choose(null), onHold);
   const click = async (p: Point) => {
     const c = work.current;
     const { tool } = c;
@@ -795,9 +810,6 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       else if (e.key === "Backspace" && drawing(c.tool)) {
         c.draft.pop();
         paint();
-      } else if (e.ctrlKey && !e.shiftKey && c.tab === "surface" && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        actions.current.undo();
       }
     };
     addEventListener("keydown", key);
@@ -851,7 +863,17 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       if (drawing(c.tool) || c.moving >= 0) paint();
       else if (editTool(c.tool)) void seek();
     },
-    click: (p) => void click(p),
+    click(p) {
+      const c = work.current;
+      void click(p);
+      return !!c.tool || (chosen().follow && c.tab === "road" && !!c.road);
+    },
+    undo() {
+      const c = work.current;
+      if (!c.open || c.passive || c.tab !== "surface" || !c.form.edits.length || (!c.tool && c.edited !== c.revision)) return false;
+      undo();
+      return true;
+    },
     finish,
     boundary: (boundary) => {
       setTab("surface");
@@ -1201,7 +1223,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       )}
       {tab === "road" && s && !roadPage && (
         <RoadPanel form={form.road} report={report.road} road={road} working={working} tool={tool} choose={choose} table={table} onSave={() => save(true)}
-          onImport={importRoute} onView={() => onRoadView(true)} set={setRoadForm} />
+          onImport={importRoute} onView={() => onRoadView(true)} set={setRoadForm} step={roadStep} onStep={setRoadStep} act={(id) => (id === "roadCross" ? onSheets() : void roadAct(id))} />
       )}
       {tab === "road" && s && road && report.road && <MoveDiff report={report.road} busy={working} key={form.roadId} />}
       {tab === "road" && note && <p className="warn" role="status">{note}</p>}

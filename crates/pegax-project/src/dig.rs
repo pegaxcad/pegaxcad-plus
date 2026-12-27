@@ -510,10 +510,14 @@ fn course(e: &Editor, i: u32) -> Option<(Vec<[f64; 3]>, bool)> {
             l.extend(thinned(&path[from..=k], SAG));
             from = k;
         }
-    } else if matches!(item.kind(), pegax_model::Kind::Circle | pegax_model::Kind::Arc | pegax_model::Kind::Ellipse | pegax_model::Kind::Spline) {
+    } else if matches!(
+        item.kind(),
+        pegax_model::Kind::Circle | pegax_model::Kind::Arc | pegax_model::Kind::Ellipse | pegax_model::Kind::Spline
+    ) {
         for p in prims::of(doc, i as usize) {
             let Prim::Curve { el, .. } = p else { continue };
-            let part: Vec<[f64; 3]> = (0..=count(&el)).map(|k| el.at(f64::from(k) / f64::from(count(&el)))).map(|p| [p[0], p[1], f64::NAN]).collect();
+            let part: Vec<[f64; 3]> =
+                (0..=count(&el)).map(|k| el.at(f64::from(k) / f64::from(count(&el)))).map(|p| [p[0], p[1], f64::NAN]).collect();
             l.pop();
             l.extend(part);
         }

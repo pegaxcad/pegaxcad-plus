@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spaceOf, start } from "./ortam.mjs";
-import { CONTEXT } from "../src/ui/ribbonTabs.ts";
 
 /** 0.1 sürümünün komutları: kimliği, adı, menüdeki yeri (menüde durmayanlarda boş). */
 const before = JSON.parse(readFileSync(join(import.meta.dirname, "komutlar.json"), "utf8"));
@@ -60,6 +59,7 @@ try {
   // bağlam sekmeleri: yüzey ve yol
   await bar.locator('[data-tab="home"]').click();
   await page.locator('.ribbon .items [data-command="terrain"]').click();
+  for (const kind of ["surface", "road", "dig"]) assert.equal(await bar.locator(`[data-tab="${kind}"]`).count(), 1, `${kind} sekmesi hep durur, bir kez`);
   for (const kind of ["surface", "road"]) {
     if (kind === "road") await page.getByRole("complementary", { name: "Arazi" }).getByRole("tab", { name: "Yol", exact: true }).click();
     await bar.locator(`[data-tab="${kind}"]`).click();
@@ -68,7 +68,7 @@ try {
   }
   await page.getByRole("button", { name: "Arazi panelini kapat" }).click();
   // kazı ve nokta sekmeleri kendi panelleriyle açılır
-  for (const [kind, title] of [["dig", "Kazı"], ["point", "Toplu nokta işlemi"]]) {
+  for (const [kind, title] of [["dig", "Kazı ve şev"], ["point", "Toplu nokta işlemi"]]) {
     await box.fill(title); await box.press("Enter");
     await bar.locator(`[data-tab="${kind}"]`).click();
     const name = `Harita › ${await bar.locator(`[data-tab="${kind}"]`).innerText()}`;
@@ -76,9 +76,6 @@ try {
     await page.keyboard.press("Escape");
   }
   await box.fill("Seç"); await box.press("Enter");
-  // parsel sekmesi seçimle açılır: içeriği aynı düzen dosyasından
-  const flat = (l) => l.flatMap((e) => (!e ? [] : typeof e === "string" ? [e] : [...(e.id ? [e.id] : []), ...flat(e.sub ?? []), ...flat(e.more ?? []), ...flat(e.items ?? []), ...flat(e.rest ?? [])]));
-  for (const id of flat(CONTEXT.find((q) => q.id === "parcel").groups)) places.set(id, (places.get(id) ?? new Set()).add("Harita › Parsel (alan seçilince)"));
   /** Düğmesi olmayanların çalıştığı yer; hepsi ayrıca Ctrl+K'dadır. */
   const ELSEWHERE = [[/^option:/, "Süren komutun seçeneği: komut satırı, sağ tık"], [/^pick:/, "Seçim çubuğu"], [/^snap:/, "Durum çubuğu; Shift + sağ tık"], [/^grip_/, "Tutamağa sağ tık"], [/^narrow:/, "Seçime sağ tık › Seçimi daralt"], [/^setting:/, "Yönet › Ayarlar"], [/^command(Finish|Back|Cancel)$/, "Süren komuta sağ tık"]];
   const place = (id) => (places.has(id) ? [...places.get(id)].map((p) => p.replace(/^header$/, "Başlık").replace(/^footer$/, "Durum çubuğu").replace(/^\.files$/, "Dosya sekmeleri")).join(" · ") : ELSEWHERE.find(([p]) => p.test(id))?.[1]);
@@ -106,12 +103,14 @@ try {
   assert.equal(hex((await look("editMove"))[0]), "#15171a", "basılı");
   await page.mouse.move(960, 600); await page.mouse.up();
   assert.deepEqual((await look("editSelect")).map(hex), ["#1d3641", "#2f6377"], "seçili");
+  await bar.locator('[data-tab="analyze"]').click();
   const wall = page.locator(".ribbon [data-later]").first();
   assert.equal(await wall.evaluate((e) => getComputedStyle(e).opacity), "0.45");
   await wall.locator("..").hover();
   await page.locator(".tip", { hasText: "Hazırlanıyor" }).waitFor();
   await wall.click({ force: true });
   assert.equal(await page.locator(".dialog, .space").count(), 0, "hazır olmayan düğme iş yaptı");
+  await bar.locator('[data-tab="home"]').click();
   await bar.getByRole("button", { name: "Dosya" }).focus(); await page.keyboard.press("Tab");
   assert.match(await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`; }), /^solid 2px rgb\(76, 201, 240\)/, "odak");
 

@@ -56,10 +56,10 @@ const SHAPE: (string | Item)[] = [as("editOffset", "ribbonOffset"), "editTrim", 
 const FIX: Entry[] = ["editLock", "editUnlock", null, "editTransform", "cleanDrawing"];
 const ORDER: Group = { title: "groupOrder", items: [as("orderFront", "ribbonFront"), as("orderBack", "ribbonBack"), as("editAbove", "ribbonAbove"), as("orderHatches", "ribbonHatches"), as("orderTexts", "ribbonTexts")] };
 const WRITING: Group = { title: "groupWriting", rest: ["drawingScale", "paperOn", "paperOff"], items: [big("editText"), as("editMtext", "ribbonMtext"), "editTable", as("textFind", "ribbonFind"), as("textSpell", "ribbonSpell"), as("styles", "ribbonStyles"), as("editSymbol", "ribbonSymbol")] };
-const NOTES: Group = { title: "groupNotes", rest: ["editPin", "noteUnpin", null, "notesBroken", "noteReconnect"], items: [big("editDim", [{ title: "dimKinds", sub: ["dim:*"] }]), as("dimEdges", "ribbonEdges"), as("editLeader", "ribbonLeader"), "editLeg", as("labelAll", "ribbonLabel"), as("labelAreas", "ribbonAreas"), as("labelLevels", "ribbonLevels"), "declutter"] };
+const NOTES: Group = { title: "groupNotes", rest: ["editLabelLengths", null, "editPin", "noteUnpin", null, "notesBroken", "noteReconnect"], items: [big("editDim", [{ title: "dimKinds", sub: ["dim:*"] }]), as("dimEdges", "ribbonEdges"), as("editLeader", "ribbonLeader"), "editLeg", as("labelAll", "ribbonLabel"), as("labelAreas", "ribbonAreas"), as("labelLevels", "ribbonLevels"), "declutter"] };
 const BLOCK: Group = { title: "menuBlock", rest: ["blockOpen", "blockClose", "blockDiscard", null, "attributeTable"], items: [big("editInsert", ["blocks", "blockOpen"]), as("editDefine", "ribbonMake"), "editAttribute", as("blocks", "ribbonLibrary")] };
 const REFS: Group = { title: "refs", items: [big("refs"), "refAttach", as("refReloadAll", "ribbonReload")] };
-const MEASURE: Group = { title: "groupMeasuring", items: [big("editMeasure"), "editArea", "editAzimuth", "editAngle", "editAround", "editIdentify", "editList", "calculator"] };
+const MEASURE: Group = { title: "groupMeasuring", rest: ["quickArea", "quickVolume"], items: [big("editMeasure"), "editArea", "editAzimuth", "editAngle", "editAround", "editIdentify", "editList", "calculator"] };
 const COMPARE: Group = { title: "groupDifference", items: [big("compare", undefined, "ribbonCompare"), "taskExport"] };
 const VIEW: Tab = { id: "view", title: "menuView", groups: [
   { title: "groupCursor", items: [big("cursor", ["cursorSet:*"]), "cursorEndless", "modeSnap", "modeTip"] },
@@ -86,24 +86,64 @@ const OUTPUT: Tab = { id: "output", title: "tabOutput", groups: [
   { title: "groupSend", items: [big("taskExport"), "save"] },
 ] };
 
+const PART_FILES: Entry[] = ["save", "taskExport"];
+/** Yüzey, kazı ve yol: “Harita ve inşaat” alanında hep durur. Yolun sırası Netpro'daki iş sırasıdır: proje, güzergâh, profil, platform, dever, şev, enkesit, kübaj, Brükner. */
+const MODULES: Tab[] = [
+  { id: "surface", title: "ribbonSurfaces", groups: [
+    { title: "groupCreate", rest: ["surfaceDelete", "surfaceEdge", "surfaceFit"], items: [big("surfaceNew"), big("surfaceAdd"), { id: "surfaceBreak", more: ["surfaceBreakClear"] }, { id: "surfaceOuter", more: ["surfaceEdge", "surfaceOuterClear"] }, { id: "surfaceHole", more: ["surfaceHide", "surfaceHoleClear"] }] },
+    { title: "groupTriangles", rest: ["surfaceEdits"], items: [big("surfaceFlip"), "surfaceTriangleAdd", "surfaceTriangleRemove", "surfaceSimplify"] },
+    { title: "groupLevels", items: [big("surfaceSetZ"), "surfacePointAdd", "surfacePointRemove", "surfacePointMove", "surfaceRaise", "surfaceGrade", "surfaceMerge"] },
+    { title: "groupCheck", items: [big("surfaceRepair"), big("surfaceCheck", ["surfaceSuspect", "surfaceCompare", "surfaceEdits"])] },
+    { title: "groupContours", rest: ["surfaceStyle"], items: [big("surfaceContours", ["surfaceHalf", "surfaceStyle"]), { id: "surfaceLabels", more: ["surfaceStyle"] }, "surfaceSmooth", "surfaceDraw"] },
+    { title: "tabAnalyze", items: [big("surfaceSlope"), { id: "surfaceLevels", more: ["surfaceLegend"] }, "surfaceAspect", "surfaceWater"] },
+    { title: "groupCompute", items: [big("taskVolume", undefined, "explorerVolume"), as("sectionCut", "ribbonSection"), "surfaceStats", as("solid", "ribbonSolid")] },
+    { title: "groupOutput", items: [big("surfaceSave", PART_FILES)] },
+  ] },
+  { id: "dig", title: "tabDig", groups: [
+    { title: "groupDigArea", items: [big("dig", ["digTrench", "digParcel"]), big("digPick"), as("editLine", "digDrawLine"), as("editRect", "editRect"), "digMove"] },
+    { title: "groupLevel", items: [big("digCorners"), "digRaise", "digBalance"] },
+    { title: "groupSlope", rest: ["digRules", "digStep"], items: [big("digSlope", ["digRules"]), "digBench", big("digEdge"), "digShored", "digRamp"] },
+    { title: "groupCheck", items: [big("digTable", ["digOne"], "explorerVolume"), big("digSection"), "digCheck", as("solid", "ribbonSolid"), "digSoils"] },
+    { title: "groupStage", items: ["digStages", "digBackfill", "digCommon", "digInterim", "digRoad", "digHaul"] },
+    { title: "groupOutput", items: [big("digSheets", ["digPlan"]), "digStakes", "digMesh", { id: "digSave", more: ["partAdd", ...PART_FILES] }] },
+  ] },
+  { id: "road", title: "ribbonRoad", groups: [
+    { title: "roadStepProject", items: [big("roadMenu", undefined, "roadPanelOpen"), "roadNew", "roadImport", { id: "roadSave", more: PART_FILES }, "roadDelete"] },
+    { title: "roadStepRoute", items: [big("roadDraw"), "roadIp", { id: "roadFromLines", more: ["roadFit"] }, "roadZero", "roadStations"] },
+    { title: "roadStepCurve", items: [big("roadCurve"), "roadCurve2", "roadThrough"] },
+    { title: "roadStepProfile", items: [big("roadProfile"), big("roadGrade", ["roadBalance"], "roadVerticalGeometry"), "roadVertical", "roadFixLevel", "roadBalance"] },
+    { title: "roadStepPlatform", items: [big("roadSection"), "roadParts", "roadTypes", "roadLanes", "roadPavement"] },
+    { title: "roadStepSuper", items: [big("roadSuper"), "roadWidening"] },
+    { title: "roadStepSlope", items: [big("roadSlopes"), "roadDitch"] },
+    { title: "roadStepCross", items: [big("roadCross", ["template"]), "template"] },
+    { title: "roadStepVolume", items: [big("roadVolume")] },
+    { title: "roadStepMass", items: [big("roadMass"), "roadDepots"] },
+    { title: "junction", items: ["junction", "roadLink", { id: "roadSplit", more: ["roadJoin"] }] },
+    { title: "groupCheck", items: ["roadCheck", "roadSight", { id: "roadOptions", more: ["roadAsBuilt"] }] },
+    { title: "groupOutput", items: [big("roadSheets"), "stakeList", as("solid", "ribbonSolid"), "roadExpropriate"] },
+  ] },
+];
+
 export type Space = "site" | "draw";
 /** Çalışma alanlarının sekmeleri: harita ve inşaat, çizim. */
 export const SPACES: Record<Space, Tab[]> = {
   site: [
     { id: "home", title: "tabHome", groups: [
-      { title: "groupPalettes", items: [big("panel:explorer", undefined, "panelExplorer"), as("panel:side", "properties"), as("panel:layers", "layers"), "pointTable"] },
-      { title: "groupGround", rest: ["coords", "editTransform", "survey", "stakeList"], items: [big("points", ["editPoint", "pointTable", "pointGroup", null, "pointCorners", "pointAlong", "pointGrid"], "ribbonPoints"), big("terrain", ["surfaceNew", "surfaceAdd", null, "surfaceRepair", "surfaceCheck"], "ribbonSurfaces"), as("taskImport", "ribbonImport"), "pointGroup", as("points", "ribbonGiveLevel", ["pointDrape", "pointLevelText", "pointSame", "pointRaise"])] },
-      { title: "groupDesign", rest: ["utility", "roadMenu", "template"], items: [
-        as("cadastre", "wordParcel"), { id: "roadDraw", label: "ribbonAxis", more: ["roadFromLines", "roadZero", "roadFit", "roadImport"] }, as("roadProfile", "ribbonProfile"),
-        big("roadMenu", ["roadDraw", "roadSection", "roadSlopes", null, "junction", "roadCheck"], "ribbonRoad"), "roadSection", { id: "dig", label: "ribbonDig", more: ["digPick", "digCollect", "digTrench", "digPlatform", null, "pit", "grading"] }, "junction",
-        big("utilityView", ["utility"], "ribbonNetwork"),
+      { title: "groupWorks", items: [
+        big("terrain", ["surfaceNew", "surfaceAdd", null, "surfaceContours", "surfaceRepair", "surfaceCheck"], "ribbonSurfaces"),
+        big("taskVolume", ["taskVolume", "surfaceStats", "digTable", "roadVolume", "pit", "grading"], "explorerVolume"),
+        big("dig", ["digPick", "digCorners", "digSlope", "digTable"], "tabDig"),
+        big("roadMenu", ["roadDraw", "roadFromLines", "roadProfile", "roadSection", "roadSlopes", "roadVolume", null, "junction"], "ribbonRoad"),
+        big("sectionCut", undefined, "ribbonCut"),
+        big("points", ["editPoint", "pointTable", "pointGroup", null, "pointCorners", "pointAlong", "pointGrid"], "ribbonPoints"),
       ] },
-      { title: "groupSections", items: [as("sectionCut", "ribbonCut"), { id: "roadCross", more: ["template"] }, { id: "taskVolume", label: "ribbonVolumeTable", more: ["roadVolume", "digTable"] }] },
+      { title: "groupData", rest: ["coords", "survey", "stakeList"], items: [as("taskImport", "ribbonImport"), "pointTable", as("solid", "ribbonSolid"), { id: "utilityView", label: "ribbonNetwork", more: ["utility"] }] },
       { ...PICK, icons: true }, { ...DRAW, icons: true },
       { title: "menuChange", icons: true, rest: ["editScale", "editAlign", "editArray", null, "editFillet", "editExtend", "editJoin", "editExplode"], items: ["editMove", "editCopy", "editRotate", "editMirror", as("editOffset", "ribbonOffset"), "editTrim"] },
       LAYER, { ...CLIP, icons: true },
-      { title: "tabBuild", icons: true, items: [WALL, FOOTING, CULVERT] },
+      { title: "groupMeasuring", icons: true, items: ["editMeasure", "editArea", "panel:side"] },
     ] },
+    ...MODULES,
     { id: "insert", title: "tabInsert", groups: [
       { title: "groupData", items: [big("taskImport", undefined, "ribbonImport"), as("coords", "ribbonCoords"), as("editTransform", "ribbonHelmert"), "pointGroup", "roadImport"] },
       REFS, BLOCK,
@@ -113,8 +153,8 @@ export const SPACES: Record<Space, Tab[]> = {
     { id: "analyze", title: "tabAnalyze", groups: [
       { title: "explorerVolume", items: [big("taskVolume", undefined, "explorerVolume"), as("pit", "ribbonPit"), as("grading", "ribbonGrading"), as("dig", "ribbonDig"), "roadVolume", as("utilityView", "ribbonNetwork")] },
       { title: "terrain", items: [big("surfaceSlope", ["surfaceAspect", "surfaceLevels"]), "surfaceWater", "surfaceStats", as("sectionCut", "ribbonSection"), as("editSymbol", "ribbonLevel"), as("show_heights", "show_heights")] },
-      { title: "cadastre", items: [big("cadastre"), as("taskArea", "ribbonParcelArea"), as("labelAreas", "ribbonAreas"), as("quickSplit", "quickSplit")] },
       COMPARE,
+      { title: "tabBuild", items: [WALL, FOOTING, CULVERT] },
       { title: "groupClaim", items: [later("laterItems", "poz"), later("laterClaim", "hakedis"), "digInterim"] },
     ] },
     VIEW,
@@ -147,42 +187,9 @@ export const SPACES: Record<Space, Tab[]> = {
     OUTPUT,
   ],
 };
-const PART_FILES: Entry[] = ["save", "taskExport"];
-/** Bağlam sekmeleri: yüzey, yol, kazı, nokta ya da parsel seçiliyken en sağda. */
+/** Bağlam sekmeleri: çalışma alanında hep durmayanlar yüzey, yol, kazı ya da nokta seçiliyken en sağda açılır. */
 export const CONTEXT: Tab[] = [
-  { id: "surface", title: "terrain", context: true, groups: [
-    { title: "groupCreate", rest: ["surfaceDelete", "surfaceEdge", "surfaceFit"], items: [big("surfaceNew"), big("surfaceAdd"), { id: "surfaceBreak", more: ["surfaceBreakClear"] }, { id: "surfaceOuter", more: ["surfaceEdge", "surfaceOuterClear"] }, { id: "surfaceHole", more: ["surfaceHide", "surfaceHoleClear"] }] },
-    { title: "groupTriangles", rest: ["surfaceEdits"], items: [big("surfaceFlip"), "surfaceTriangleAdd", "surfaceTriangleRemove", "surfaceSimplify"] },
-    { title: "groupLevels", items: [big("surfaceSetZ"), "surfacePointAdd", "surfacePointRemove", "surfacePointMove", "surfaceRaise", "surfaceGrade", "surfaceMerge"] },
-    { title: "groupCheck", items: [big("surfaceRepair"), big("surfaceCheck", ["surfaceSuspect", "surfaceCompare", "surfaceEdits"])] },
-    { title: "groupContours", rest: ["surfaceStyle"], items: [big("surfaceContours", ["surfaceHalf", "surfaceStyle"]), { id: "surfaceLabels", more: ["surfaceStyle"] }, "surfaceSmooth", "surfaceDraw"] },
-    { title: "tabAnalyze", items: [big("surfaceSlope"), { id: "surfaceLevels", more: ["surfaceLegend"] }, "surfaceAspect", "surfaceWater"] },
-    { title: "groupCompute", items: [big("taskVolume", undefined, "explorerVolume"), as("sectionCut", "ribbonSection"), "surfaceStats", as("solid", "ribbonSolid")] },
-    { title: "groupOutput", items: [big("surfaceSave", PART_FILES)] },
-  ] },
-  { id: "road", title: "roadMenu", context: true, groups: [
-    { title: "groupRoute", rest: ["roadNew", "roadFit", "roadImport", "roadDelete"], items: [big("roadDraw", ["roadNew", "roadImport"]), "roadIp", { id: "roadFromLines", more: ["roadFit", "roadImport"] }, "roadZero"] },
-    { title: "groupCurve", items: [big("roadCurve", ["roadThrough"]), { id: "roadCurve2", more: ["roadThrough"] }, { id: "roadSuper", more: ["roadWidening"] }] },
-    { title: "groupProfile", items: [big("roadGrade", ["roadBalance"]), "roadVertical", "roadProfile", "roadFixLevel"] },
-    { title: "groupCross", items: [big("roadSection", ["roadParts"]), big("roadSlopes"), "roadLanes", "roadDitch", "roadTypes"] },
-    { title: "junction", items: [big("junction"), "roadLink", { id: "roadSplit", more: ["roadJoin"] }, "roadStations"] },
-    { title: "groupCheck", items: [big("roadCheck"), "roadSight", "roadOptions", "roadAsBuilt"] },
-    { title: "groupCompute", items: [big("roadVolume", ["roadDepots"]), "roadMass", "roadBalance", "roadPavement"] },
-    { title: "groupOutput", items: [big("roadSheets", ["roadCross", "template"]), "stakeList", as("solid", "ribbonSolid"), { id: "roadSave", more: ["roadExpropriate", ...PART_FILES] }] },
-  ] },
-  { id: "dig", title: "tabDig", context: true, groups: [
-    { title: "groupDigArea", items: [big("digPick", ["digStep", "digParcel"]), big("digCollect"), "digLevel", "digPay", "digTrench"] },
-    { title: "groupPlatform", items: [big("digPlatform", ["digMove"]), "digRaise", "digBalance", "digRoad"] },
-    { title: "groupSlope", items: [big("digSlope", ["digRules"]), big("digEdge"), "digBench", "digShored", "digRamp"] },
-    { title: "groupStage", items: [big("digStages"), "digBackfill", "digCommon", "digInterim"] },
-    { title: "groupCheck", items: [big("digCheck"), big("digTable", ["digOne"]), "digSection", "digSoils", "digHaul"] },
-    { title: "groupOutput", items: [big("digSheets", ["digPlan"]), "digStakes", as("solid", "ribbonSolid"), { id: "digSave", more: ["digMesh", "partAdd", ...PART_FILES] }] },
-  ] },
-  { id: "parcel", title: "wordParcel", context: true, groups: [
-    { title: "wordParcel", items: [big("cadastre"), as("quickSplit", "quickSplit"), as("quickArea", "quickArea"), "editLabelLengths", as("editOffset", "ribbonOffset"), as("quickVolume", "quickVolume")] },
-    { title: "groupTransform", items: [big("editMove"), "editCopy", "editRotate", "editDelete"] },
-    { title: "menuView", items: [as("zoomSelected", "ribbonSelected"), as("veilOnly", "menuIsolate")] },
-  ] },
+  ...MODULES.map((k) => ({ ...k, context: true })),
   { id: "point", title: "wordPoint", context: true, groups: [
     { title: "wordPoint", rest: ["pointOriginal"], items: [big("editPoint", ["pointCorners", "pointAlong", "pointGrid"], "ribbonPut"), big("pointTable"), as("taskImport", "ribbonList"), { label: "ribbonFromLine", icon: "v3/mesafe", more: ["pointCorners", "pointAlong", "pointGrid"] }, as("taskExport", "ribbonPointSave")] },
     { title: "groupCoordinates", items: [big("pointSwap"), "pointShift", { id: "editTransform", label: "ribbonHelmert", more: ["editRotate", "editScale", "coords"] }, "pointRound"] },

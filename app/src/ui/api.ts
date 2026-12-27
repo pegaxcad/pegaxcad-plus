@@ -430,17 +430,22 @@ export const tagJob = <T>(job: { do: "seen" | "write" } & Record<string, unknown
 /** `pegax_project::road::Job` */
 export const roadJob = <T>(job: { do: string } & Record<string, unknown>) => task<T>("road", { job });
 /** `pegax_calc::dig` */
-export type DigKind = "foundation" | "platform" | "trench";
+export type DigKind = "foundation" | "platform" | "trench" | "line";
+/** `width` 0: şev; değilse palye, `grade` %, artı içe */
+export interface SlopeRow { slope: number; height: number; width: number; grade: number }
+export interface SlopeShape { slope: number; benchHeight: number; benchWidth: number; benchGrade: number; rows: SlopeRow[] }
 export interface DigEdge { edge: number; slope: number | null; benchHeight: number | null; benchWidth: number | null; shored: boolean; vertical: boolean }
 export interface DigArea {
   name: string; kind: DigKind; ring: P2[]; level: number | null; fall: number; drain: number; lean: number; gap: number; path: [number, number, number | null][]; width: number; slope: number; fillSlope: number; benchHeight: number; benchWidth: number;
   rules: SlopeRule[]; edges: DigEdge[]; steps: { ring: P2[]; level: number | null }[]; ramps: { edge: number; at: number; width: number; grade: number; turn: number }[];
+  /** köşe kotları; boş köşe komşuları arasında doğrusaldır */
+  levels: (number | null)[]; /** hattın sola ve sağa genişliği */ widths: P2 | null; cutShape: SlopeShape | null; fillShape: SlopeShape | null; /** hattın sağ yanı ayrıysa */ right: { cut: SlopeShape | null; fill: SlopeShape | null };
 }
 export interface RoadBench { road: number | null; from: number | null; to: number | null; width: number | null; depth: number | null; cut: number; fill: number }
 export interface DigStage { name: string; backfill: boolean; areas: DigArea[]; roads: RoadBench[] }
 export interface DigSettings { stages: DigStage[]; parcel: Area; soils: Soil[]; strata: Stratum[]; surface: number | null; section: [P2, P2] | null; interval: number; layer: string; prefix: string; measured: number | null; applied: number | null }
 export interface DigPart {
-  cut: number; fill: number; baseArea: number; topArea: number; depth: P2; base: P2[]; mouth: P2[][]; hatch: [P2, P2][]; hatchFill: [P2, P2][]; shored: [edge: number, length: number, area: number][]; steep: [edge: number, depth: number][];
+  cut: number; fill: number; baseArea: number; topArea: number; /** kazı ve dolgu şevlerinin plan alanı */ slopes: P2; depth: P2; base: P2[]; mouth: P2[][]; hatch: [P2, P2][]; hatchFill: [P2, P2][]; shored: [edge: number, length: number, area: number][]; steep: [edge: number, depth: number][];
   over: { edge: number; distance: number; ends: [P2, P2]; from: number | null }[]; clipped: boolean;
 }
 export interface DigResult {

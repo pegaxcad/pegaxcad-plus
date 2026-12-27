@@ -18,8 +18,10 @@ export interface Layout {
   hidden: PanelId[];
   /** ayrı pencerede duranlar; kenardaki yerleri korunur */
   windows: PanelId[];
+  /** düzenin sürümü; 2: proje ağacı kendiliğinden açık durmaz */
+  rev?: number;
 }
-export const DEFAULT_LAYOUT: Layout = { left: [["explorer"]], right: [["terrain"], ["tool"], ["side"], ["layers"]], bottom: [["command"]], front: [], hidden: ["side", "layers"], windows: [] };
+export const DEFAULT_LAYOUT: Layout = { left: [["explorer"]], right: [["terrain"], ["tool"], ["side"], ["layers"]], bottom: [["command"]], front: [], hidden: ["explorer", "side", "layers"], windows: [], rev: 2 };
 
 /** Kayıttan gelen düzen: bilinmeyen ve yinelenen panel atılır, eksik olan yerine konur. */
 export function normal(l: Partial<Layout> | null | undefined): Layout {
@@ -29,12 +31,16 @@ export function normal(l: Partial<Layout> | null | undefined): Layout {
     const g = Array.isArray(l?.[side]) ? l[side] : [];
     return g.map((g) => (Array.isArray(g) ? g.filter((p) => known(p) && !seen.has(p) && seen.add(p)) : [])).filter((g) => g.length);
   };
-  const out: Layout = { left: groups("left"), right: groups("right"), bottom: groups("bottom"), front: [], hidden: [], windows: [] };
+  const out: Layout = { left: groups("left"), right: groups("right"), bottom: groups("bottom"), front: [], hidden: [], windows: [], rev: 2 };
   for (const side of SIDES) for (const [p] of DEFAULT_LAYOUT[side]) if (!seen.has(p)) out[side].push([p]);
   for (const k of ["front", "hidden", "windows"] as const) out[k] = (Array.isArray(l?.[k]) ? l[k] : []).filter(known);
-  if (!l) out.hidden = [...DEFAULT_LAYOUT.hidden];
+  if (!l) {
+    out.hidden = [...DEFAULT_LAYOUT.hidden];
+    return out;
+  }
+  if ((l.rev ?? 0) < 2 && !out.hidden.includes("explorer")) out.hidden.push("explorer");
   // önceki sürümün düzeninde katman paneli yoktur: kenarda durur
-  else if (![l.left, l.right, l.bottom].some((g) => Array.isArray(g) && g.some((k) => Array.isArray(k) && k.includes("layers")))) out.hidden.push("layers");
+  if (![l.left, l.right, l.bottom].some((g) => Array.isArray(g) && g.some((k) => Array.isArray(k) && k.includes("layers")))) out.hidden.push("layers");
   return out;
 }
 

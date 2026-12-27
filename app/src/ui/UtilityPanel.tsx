@@ -54,7 +54,8 @@ export function withNode(list: readonly UtilityNodeEdit[], at: P2, c: Partial<Ut
 }
 
 export interface UtilityHandle {
-  click(p: { x: number; y: number }): void;
+  /** baca ya da boru bulunduysa doğru */
+  click(p: { x: number; y: number }): boolean;
 }
 interface Props {
   ref: Ref<UtilityHandle>;
@@ -146,13 +147,14 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
 
   useImperativeHandle(ref, () => ({
     click: ({ x, y }) => {
-      if (!r) return;
+      if (!r) return false;
       const most = REACH * (canvas.current?.pixel() ?? 0);
       const p: P2 = [x, y];
       const best = <T,>(list: readonly T[], away: (v: T) => number) => list.reduce<[T | null, number]>((b, v) => (away(v) < b[1] ? [v, away(v)] : b), [null, most])[0];
       const n = best(r.nodes, (v) => gap(v.at, p));
       const q = n ? null : best(r.pipes, (v) => toLine(v.line, p));
       setPicked(n ? { node: true, at: n.at } : q ? { node: false, at: q.at } : null);
+      return !!(n || q);
     },
   }));
 

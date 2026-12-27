@@ -261,7 +261,8 @@ fn along_ring(ring: &[P2], z: &[f64], p: P2) -> f64 {
 /// Köşe kotlu tabanın içi: köşelerden kurulan, kenarları Delaunay'a çevrilmiş üçgenler.
 fn facets(ring: &[P2], z: &[f64]) -> Vec<[[f64; 3]; 3]> {
     let flat: Vec<f64> = ring.iter().flatten().copied().collect();
-    let mut t: Vec<[usize; 3]> = pegax_geom::triangulate::ear_clip(&flat).as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
+    let mut t: Vec<[usize; 3]> =
+        pegax_geom::triangulate::ear_clip(&flat).as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
     let turn = |a: usize, b: usize, c: usize| {
         let (a, b, c) = (ring[a], ring[b], ring[c]);
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
@@ -841,7 +842,11 @@ impl Area {
         if self.kind.runs() {
             let path: Vec<[f64; 3]> = self.axis().iter().map(|p| [p[0], p[1], p[2] - self.lean]).collect();
             let half = self.widths.unwrap_or([self.width / 2.0; 2]).map(|w| w + self.gap);
-            if path.len() < 2 || !path.iter().flatten().all(|v| v.is_finite()) || !(half[0] + half[1]).is_finite() || half[0] + half[1] <= 0.0 {
+            if path.len() < 2
+                || !path.iter().flatten().all(|v| v.is_finite())
+                || !(half[0] + half[1]).is_finite()
+                || half[0] + half[1] <= 0.0
+            {
                 return Err(Fault::Invalid);
             }
             let sides = |cut: bool| [self.shape(cut, 0), self.shape(cut, 1)];
@@ -934,7 +939,8 @@ pub fn solve(
     }
     let parcel = parcel.and_then(ring);
     let fine = if cells.is_some() { Fine { split: 1 } } else { Fine::new(&ready, r.cell) };
-    let mut out = Dig { stages: vec![], ground: base, surfaces: vec![], ready: vec![], backfill: backfill.clone(), fine: Fine { split: 1 } };
+    let mut out =
+        Dig { stages: vec![], ground: base, surfaces: vec![], ready: vec![], backfill: backfill.clone(), fine: Fine { split: 1 } };
     for (i, list) in ready.iter().enumerate() {
         let before = if i == 0 { out.ground.clone() } else { out.surfaces[i - 1].clone() };
         let mut stage = StageResult { soils: vec![0.0; soils.len() + usize::from(!soils.is_empty())], ..Default::default() };
@@ -970,29 +976,34 @@ pub fn solve(
             stage.parts.push(part(item, areas.get(k), &before, &was, &r, &fine, parcel.as_deref()));
         }
         let next = r.map(|k| after(list, before.v[k], r.center(k)));
-        fine.each(&r, &list.iter().collect::<Vec<_>>(), |k| before.v[k] != next.v[k], |p, k, one| {
-            let (g, z, new) = match k {
-                Some(k) => (out.ground.v[k], before.v[k], next.v[k]),
-                None => {
-                    let z = level(&ready[..i], &backfill, ground, p);
-                    (ground(p), z, after(list, z, p))
+        fine.each(
+            &r,
+            &list.iter().collect::<Vec<_>>(),
+            |k| before.v[k] != next.v[k],
+            |p, k, one| {
+                let (g, z, new) = match k {
+                    Some(k) => (out.ground.v[k], before.v[k], next.v[k]),
+                    None => {
+                        let z = level(&ready[..i], &backfill, ground, p);
+                        (ground(p), z, after(list, z, p))
+                    }
+                };
+                let d = z - new;
+                if d > 0.0 {
+                    stage.cut += d * one;
+                    let deep = g - z;
+                    // doğal zeminin üstündeki dolgu ilk sınıftandır
+                    let mut from = f64::NEG_INFINITY;
+                    for (v, to) in stage.soils.iter_mut().zip(soils.iter().copied().chain([f64::INFINITY])) {
+                        // sınıf, doğal zeminden derinliğe göredir
+                        *v += ((deep + d).min(to) - deep.max(from)).max(0.0) * one;
+                        from = to;
+                    }
+                } else if d < 0.0 {
+                    stage.fill -= d * one;
                 }
-            };
-            let d = z - new;
-            if d > 0.0 {
-                stage.cut += d * one;
-                let deep = g - z;
-                // doğal zeminin üstündeki dolgu ilk sınıftandır
-                let mut from = f64::NEG_INFINITY;
-                for (v, to) in stage.soils.iter_mut().zip(soils.iter().copied().chain([f64::INFINITY])) {
-                    // sınıf, doğal zeminden derinliğe göredir
-                    *v += ((deep + d).min(to) - deep.max(from)).max(0.0) * one;
-                    from = to;
-                }
-            } else if d < 0.0 {
-                stage.fill -= d * one;
-            }
-        });
+            },
+        );
         stage.common = stage.parts.iter().map(|p| p.cut).sum::<f64>() - stage.cut;
         out.surfaces.push(next);
         out.stages.push(stage);
@@ -1016,7 +1027,9 @@ struct Fine {
 }
 impl Fine {
     fn new(ready: &[Vec<Ready>], cell: f64) -> Fine {
-        let least = ready.iter().flatten().flat_map(|r| &r.strips).map(Band::narrow).fold(f64::INFINITY, f64::min);
+        // rampa sayılmaz: ağın hücresini onun indiği taban belirler, zaten sıktır
+        let least =
+            ready.iter().flatten().filter(|r| r.bowls.is_empty()).flat_map(|r| &r.strips).map(Band::narrow).fold(f64::INFINITY, f64::min);
         Fine { split: ((cell * 160.0 / least).ceil() as usize).clamp(1, 24) }
     }
     /// Her yerin kotu, varsa hücrenin sırası ve alanı.
@@ -1025,7 +1038,7 @@ impl Fine {
         let m = self.split;
         for k in 0..r.v.len() {
             let c = r.center(k);
-            if m == 1 || !(moved(k) || list.iter().flat_map(|l| &l.strips).any(|s| s.near(c, r.cell))) {
+            if m == 1 || !(moved(k) || list.iter().filter(|l| l.bowls.is_empty()).flat_map(|l| &l.strips).any(|s| s.near(c, r.cell))) {
                 f(c, Some(k), one);
                 continue;
             }
@@ -1090,22 +1103,27 @@ fn part(
     } else if let Some(b) = item.bowls.first() {
         out.base = b.ring.clone();
     }
-    fine.each(r, &[item], |k| diff.v[k].abs() > 0.0, |p, k, one| {
-        let d = k.map_or_else(
-            || {
-                let z = was(p);
-                z - after(list, z, p)
-            },
-            |k| diff.v[k],
-        );
-        if d.abs() > 0.0 {
-            *(if d > 0.0 { &mut out.cut } else { &mut out.fill }) += d.abs() * one;
-            out.top_area += one;
-            if d.abs() > 1e-9 && !out.base.is_empty() && !inside(&out.base, p) {
-                out.slopes[usize::from(d < 0.0)] += one;
+    fine.each(
+        r,
+        &[item],
+        |k| diff.v[k].abs() > 0.0,
+        |p, k, one| {
+            let d = k.map_or_else(
+                || {
+                    let z = was(p);
+                    z - after(list, z, p)
+                },
+                |k| diff.v[k],
+            );
+            if d.abs() > 0.0 {
+                *(if d > 0.0 { &mut out.cut } else { &mut out.fill }) += d.abs() * one;
+                out.top_area += one;
+                if d.abs() > 1e-9 && !out.base.is_empty() && !inside(&out.base, p) {
+                    out.slopes[usize::from(d < 0.0)] += one;
+                }
             }
-        }
-    });
+        },
+    );
     let base = item.bowls.first();
     if let Some(b) = base {
         out.base_area = signed_area(&b.ring);
@@ -1164,7 +1182,8 @@ fn part(
             let l = dist(side.a, side.b);
             if own.is_some_and(|e| e.shored) {
                 out.shored.push((i, l, l * raise(i).0));
-            } else if (own.is_some_and(|e| e.vertical || e.slope == Some(0.0)) || (a.shape(true, 0).profile().get(1).is_some_and(|p| p[0] == 0.0) && a.rules.is_empty()))
+            } else if (own.is_some_and(|e| e.vertical || e.slope == Some(0.0))
+                || (a.shape(true, 0).profile().get(1).is_some_and(|p| p[0] == 0.0) && a.rules.is_empty()))
                 && raise(i).1 > SHORE_FROM
             {
                 out.steep.push((i, raise(i).1));
@@ -1241,32 +1260,37 @@ impl Dig {
         let mut o = Interim::default();
         let Some(last) = self.surfaces.last() else { return o };
         let list: Vec<&Ready> = self.ready.iter().flatten().collect();
-        self.fine.each(&self.ground, &list, |k| self.ground.v[k] != last.v[k], |p, k, one| {
-            let (g, z) = match k {
-                Some(k) => (self.ground.v[k], last.v[k]),
-                None => (ground(p), self.at(&ground, p)[self.surfaces.len()]),
-            };
-            let z = design(p, z);
-            if (g + z).is_nan() || (g - z).abs() < 1e-9 {
-                return;
-            }
-            let m = now(p);
-            if m.is_nan() {
-                o.unknown += one;
-                return;
-            }
-            o.area += one;
-            if z < g {
-                // projeye kadar inen kısım yapılan, altı fazla
-                o.cut_done += (g - m.max(z)).max(0.0) * one;
-                o.cut_left += (m.min(g) - z).max(0.0) * one;
-                o.cut_over += (z - m).max(0.0) * one;
-            } else {
-                o.fill_done += (m.min(z) - g).max(0.0) * one;
-                o.fill_left += (z - m.max(g)).max(0.0) * one;
-                o.fill_over += (m - z).max(0.0) * one;
-            }
-        });
+        self.fine.each(
+            &self.ground,
+            &list,
+            |k| self.ground.v[k] != last.v[k],
+            |p, k, one| {
+                let (g, z) = match k {
+                    Some(k) => (self.ground.v[k], last.v[k]),
+                    None => (ground(p), self.at(&ground, p)[self.surfaces.len()]),
+                };
+                let z = design(p, z);
+                if (g + z).is_nan() || (g - z).abs() < 1e-9 {
+                    return;
+                }
+                let m = now(p);
+                if m.is_nan() {
+                    o.unknown += one;
+                    return;
+                }
+                o.area += one;
+                if z < g {
+                    // projeye kadar inen kısım yapılan, altı fazla
+                    o.cut_done += (g - m.max(z)).max(0.0) * one;
+                    o.cut_left += (m.min(g) - z).max(0.0) * one;
+                    o.cut_over += (z - m).max(0.0) * one;
+                } else {
+                    o.fill_done += (m.min(z) - g).max(0.0) * one;
+                    o.fill_left += (z - m.max(g)).max(0.0) * one;
+                    o.fill_over += (m - z).max(0.0) * one;
+                }
+            },
+        );
         o
     }
 }
@@ -1449,7 +1473,14 @@ mod tests {
     /// Bir kilometrelik dar hatta hücre metrelerce olsa da hacim tutar.
     #[test]
     fn a_long_narrow_line() {
-        let line = |path: Vec<[f64; 3]>| Area { kind: Kind::Line, path, widths: Some([1.5, 1.5]), slope: 0.5, ..Default::default() };
+        let line = |path: Vec<[f64; 3]>| Area {
+            kind: Kind::Line,
+            levels: path.iter().map(|p| Some(p[2])).collect(),
+            path,
+            widths: Some([1.5, 1.5]),
+            slope: 0.5,
+            ..Default::default()
+        };
         // 3 m taban, 2 m derin, 1:0,5: 8 m²; bir uçta yarım koni ve uç prizması
         let ends = 2.0 * (3.0 + PI / 6.0 * 1.0 * 2.0);
         let r = one(line(vec![[0.0, 0.0, -2.0], [600.0, 800.0, -2.0]]), 0.0);
