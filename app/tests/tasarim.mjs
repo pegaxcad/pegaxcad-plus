@@ -52,13 +52,16 @@ try {
   await page.mouse.down({ button: "middle" });
   await page.mouse.move(cx, cy, { steps: 4 });
   await page.mouse.up({ button: "middle" });
-  const p = await at(421408.7, 4182712.2);
+  // 128/4'ün sınırı: nesne çizgidir, kenarına tıklanarak seçilir
+  const id = await page.evaluate((q) => window.arazi(q), { cmd: "edit", request: { cmd: "around", x: 421408.7, y: 4182712.2 } });
+  const [a, b] = (await page.evaluate((q) => window.arazi(q), { cmd: "edit", request: { cmd: "info", ids: [id] } })).single.vertices;
+  const p = await at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
   await page.mouse.click(p[0], p[1]);
-  await page.getByText("Özellikler · Parsel 128/4").waitFor();
+  await page.getByText("Özellikler · Kapalı polyline").waitFor();
   await page.waitForTimeout(400);
-  // zemin eşyükseltilerden, karşılaştırma +922.10 platformu; sınır seçili parsel
+  // zemin eşyükseltilerden, karşılaştırma +922.10 platformu; sınır seçili kapalı çizgi
   await page.getByRole("toolbar", { name: "Seçim" }).getByRole("button", { name: "Kübaj sınırı yap" }).click();
-  // tasarımda şerit Giriş sekmesindedir; seçim Parsel sekmesini öne getirir
+  // tasarımda şerit Giriş sekmesindedir
   await page.getByRole("tab", { name: "Giriş" }).click();
   const terrain = page.getByRole("complementary", { name: "Arazi" });
   const ground = terrain.getByLabel("Zemin");
@@ -73,6 +76,7 @@ try {
   await page.keyboard.press("Enter");
   await page.locator(".bottom .section svg, .bottom .section canvas").first().waitFor();
   await terrain.getByRole("button", { name: "Arazi panelini kapat" }).click();
+  await page.getByRole("tab", { name: "Giriş" }).click();
   await page.getByRole("button", { name: /^Geçerli katman/ }).click();
   await page.locator(".layerpicker").getByRole("option", { name: "PARSEL", exact: true }).click();
   await at(421352.184, 4182617.903);

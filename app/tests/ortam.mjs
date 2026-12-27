@@ -28,7 +28,7 @@ export const spaceOf = async (page, name) => {
 const PLACES = {
   "Tümünü göster": ["view", "zoomAll"], Katmanlar: ["home", "layers"], "3B görünüm": ["view", "solid"],
   "Nokta / GNSS içe aktar": ["insert", "taskImport"], "Kübaj hesapla": ["analyze", "taskVolume"], Yol: ["home", "roadMenu"], "Altyapı ekranı": ["home", "utilityView"],
-  Arazi: ["home", "terrain"], Pafta: ["output", "plot"], Ölçü: ["survey", "survey"], Kadastro: ["analyze", "cadastre"], Kavşak: ["home", "junction"], "Kesit şablonu": ["output", "template"],
+  Arazi: ["home", "terrain"], Pafta: ["output", "plot"], Ölçü: ["survey", "survey"], Kadastro: ["survey", "cadastre"], Kavşak: ["road", "junction"], "Kesit şablonu": ["output", "template"],
 };
 /** Büyük düğmenin açılan menüsünde duranlar. */
 const UNDER = { Altyapı: ["home", "utilityView", "Altyapı"] };

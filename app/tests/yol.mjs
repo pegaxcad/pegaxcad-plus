@@ -138,7 +138,7 @@ try {
   // paftalar en kesitle açılır
   await space.getByRole("button", { name: "En kesit paftaları" }).click();
   await space.waitFor({ state: "detached" });
-  await until(() => page.locator("aside:visible select").first().evaluate((s) => s.closest("aside").innerText), (v) => /en kesit/i.test(v), "pafta");
+  await until(() => page.getByRole("complementary", { name: "Pafta" }).innerText(), (v) => /en kesit/i.test(v), "pafta");
   const state = await ask({ cmd: "edit", request: { cmd: "state" } });
   assert.ok(state.layers.some((l) => l.name === "YOL_EKSEN" && l.count > 0) && state.canUndo, "çizime işlenen yol");
   assert.deepEqual(env.problems, []);

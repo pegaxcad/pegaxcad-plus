@@ -298,6 +298,8 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
     localStorage.setItem("yolAdim", s);
     if (s === "profile") setChart("profile");
     if (s === "mass") setChart("mass");
+    // gösterilecek kesit yoksa yolun başındaki
+    if (s === "cross" && !form.road.station) setForm((f) => ({ ...f, road: { ...f.road, station: formatExact(f.road.base) } }));
   };
   /** bantlar, hesaplandıkları raporla: sorunları onun sırasıyla gösterirler */
   const [banded, setBanded] = useState<{ bands: Bands; of: RoadReport } | null>(null);
@@ -418,7 +420,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
         for (const k of c.ticks) {
           const across: [number, number] = [Math.cos(k.turn) * reach, -Math.sin(k.turn) * reach];
           s.shapes.push({ points: [[k.at[0] - across[0], k.at[1] - across[1]], [k.at[0] + across[0], k.at[1] + across[1]]], color: AXIS, width: 1 });
-          s.marks.push({ at: [k.at[0] + across[0] * 1.5, k.at[1] + across[1] * 1.5], color: k.main ? HIGHLIGHT : AXIS, label: k.label, plain: true, mono: true, start: true, sparse: true });
+          s.marks.push({ at: [k.at[0] + across[0] * 1.5, k.at[1] + across[1] * 1.5], color: k.main ? HIGHLIGHT : AXIS, label: k.label, plain: true, mono: true, start: true, sparse: true, other: k.main ? [k.at[0] - across[0] * 1.5, k.at[1] - across[1] * 1.5] : undefined });
         }
         const start = c.form.road.base;
         const p = c.tab === "road" && c.road.cross && parseNumber(c.form.road.station);
@@ -1345,7 +1347,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       {dock && s && tab === "road" && road && report.road && roadPage === "slopes" && createPortal(
         <SlopeView cross={linked?.cross ?? road.cross} profile={road.profile} at={crossAt} limits={form.road.more.limits} strip={strip} report={report.road} stations={roadStations} onStation={(s) => setRoadForm({ station: formatPlain(s, 2) })} />, dock)}
       {dock && s && tab === "road" && road && report.road && roadPage !== "slopes" && createPortal(
-        <><div className="roadmain">
+        <>{!(roadStep === "cross" && road.cross && !roadPage) && <div className="roadmain">
           <SectionChart ref={profile} key={chart} filled={chart === "profile"} wrong={chart === "profile" ? wrong : undefined} title={t(CHARTS[chart][0])} section={road[chart]}
             labels={{ profile: [t("terrainGround"), t("roadRed")], mass: [t("roadMassLabel")], sight: [t("roadSightAhead"), t("roadSightBack")] }[chart]}
             third={needed} unit={{ profile: undefined, mass: "m³", sight: "m" }[chart]}
@@ -1383,7 +1385,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
               void follow(d);
             }} />}
           {strip && form.road.more.slopeRules.length > 0 && <RuleStrip strip={strip} stations={roadStations} length={report.road.length || 1} />}
-          </div>
+          </div>}
           {road.cross && (
             <SectionChart filled title={t("roadCross", kmAt(roadStations, crossAt))} section={linked?.cross ?? road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
               onPick={(d) => {

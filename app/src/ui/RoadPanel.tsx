@@ -237,7 +237,7 @@ function StationTable({ road, st, station, volumes, onPick }: { road: Road; st: 
   return (
     <div className="grid stationtable" ref={rows.ref}>
       <table className="digareas">
-        <thead><tr><th>{t("roadStation")}</th><th>{t("terrainGround")}</th><th>{t("roadRed")}</th><th>{t(volumes ? "terrainCut" : "terrainCutArea")}</th><th>{t(volumes ? "terrainFill" : "terrainFillArea")}</th></tr></thead>
+        <thead><tr><th>{t("roadStation")}</th><th>{t("terrainGround")}</th><th>{t("roadDesign")}</th><th>{t("terrainCut")} {volumes ? "m³" : "m²"}</th><th>{t("terrainFill")} {volumes ? "m³" : "m²"}</th></tr></thead>
         <tbody>
           {rows.before > 0 && <tr style={{ height: rows.before }} />}
           {road.rows.slice(rows.first, rows.last).map(([s, g, z, ca, fa, cv, fv]) => (

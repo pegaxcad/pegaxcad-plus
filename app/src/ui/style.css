@@ -565,7 +565,8 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 .quick .picks { display: flex; flex: none; }
 .quick .picks button { padding: 0 6px; font-family: var(--mono); color: var(--muted); }
 .quick .picks button[aria-pressed="true"] { background: var(--on); color: var(--select-light); }
-.quick button { flex: none; height: 26px; padding: 0 9px; border: 0; background: none; border-radius: var(--radius-small); font: 500 11px var(--font); }
+.quick:not(.fencebar, .blockbar) { flex-wrap: wrap; }
+.quick button { flex: none; white-space: nowrap; height: 26px; padding: 0 9px; border: 0; background: none; border-radius: var(--radius-small); font: 500 11px var(--font); }
 .sheets { display: flex; flex: 0 1 auto; max-width: 38%; align-self: stretch; align-items: stretch; min-width: 90px; margin-right: 8px; overflow-x: auto; scrollbar-width: none; }
 .sheets button { flex: none; border: 0; border-radius: 0; background: none; padding: 0 12px; color: var(--muted); font: 400 11.5px var(--font); }
 .sheets button[aria-pressed="true"] { background: none; color: var(--strong); box-shadow: inset 0 -2px var(--text); }
@@ -1547,3 +1548,5 @@ footer .oddcount { color: var(--accent); }
 .terrain .stationtable { max-height: 260px; overflow: auto; } .stationtable th { position: sticky; top: 0; background: var(--panel); }
 .pis .cell { width: 96px; } .steprow { justify-content: space-between; margin-top: 10px; }
 .digcorners td.yx { font-size: 10.5px; line-height: 1.25; }
+.terrain > section > .field, .terrain > section > .check, .terrain > section > .hint { padding: 4px 12px; } .terrain > section > h3 { padding: 6px 12px 0; }
+.stationtable .digareas th, .stationtable .digareas td { padding-left: 4px; padding-right: 4px; }

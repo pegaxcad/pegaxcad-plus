@@ -18,7 +18,7 @@ import { monoFont, rgbOf, theme, uiFont } from "./theme";
 export interface Sketch {
   shapes: { points: readonly (readonly [number, number])[]; color: string; closed?: boolean; width?: number; dashed?: boolean; /** izleme çizgisi */ dotted?: boolean; /** ARGB değil CSS */ fill?: string }[];
   /** `square`: tutamak, `hot`: imlecin altındaki tutamak; `glyph`: yakalama türünün işareti; `cross`: edinilmiş nokta */
-  marks: { at: readonly [number, number]; color: string; square?: boolean; hot?: boolean; glyph?: GlyphKind; cross?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean; /** önce gelen böyle bir yazının üstüne düşecekse yazılmaz */ sparse?: boolean }[];
+  marks: { at: readonly [number, number]; color: string; square?: boolean; hot?: boolean; glyph?: GlyphKind; cross?: boolean; label?: string; /** işaretsiz, ortalanmış yazı */ plain?: boolean; /** yer doluysa yazının bittiği öteki yer */ other?: readonly [number, number]; /** yazının ekrandaki yeri: x ekseninden dönüklük (rad) ve aşağı kayma (piksel) */ turn?: number; down?: number; /** soldan başlar */ start?: boolean; mono?: boolean; /** önce gelen böyle bir yazının üstüne düşecekse yazılmaz */ sparse?: boolean }[];
 }
 
 /** Aracın istediği: nokta, nesne ya da ikisi de. */
@@ -892,11 +892,16 @@ function sketchPane(ctx: CanvasRenderingContext2D, v: View, sketches: readonly S
     const taken: [number, number, number][] = [];
     for (const m of s.marks) {
       ctx.strokeStyle = m.color;
-      const [x, y] = at(m.at);
+      let [x, y] = at(m.at);
       if (m.plain) {
         if (m.sparse) {
           const w = 7 * (m.label?.length ?? 0) + 6;
-          if (taken.some(([a, b, l]) => x < a + l && a < x + w && Math.abs(y - b) < 14)) continue;
+          const full = () => taken.some(([a, b, l]) => x < a + l && a < x + w && Math.abs(y - b) < 14);
+          if (m.other) {
+            const [[x0, y0], [x1, y1]] = [[x, y], at(m.other)];
+            for (const p of [[x1 - w, y1], [x0, y0 + 15], [x1 - w, y1 - 15], [x0, y0 + 30]]) if (full()) [x, y] = p;
+          }
+          if (full()) continue;
           taken.push([x, y, w]);
         }
         ctx.save();

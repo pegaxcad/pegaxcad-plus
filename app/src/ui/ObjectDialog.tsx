@@ -14,7 +14,7 @@ export function ObjectDialog({ id, info, onSave, onClose }: { id: number; info: 
   const rows: { id: number | null; label: string; text: string }[] =
     kind === "text" ? [{ id, label: t("editText"), text: s.text! }] : kind === "block" ? s.attributes!.map(([id, tag, value]) => ({ id, label: tag, text: value })) : [];
   const [texts, setTexts] = useState(rows.map((r) => r.text));
-  const title = kind === "text" ? t("objectText") : kind === "block" ? t("objectBlock", s.name ?? "") : t(`kind_${s.kind}` as MessageKey);
+  const title = kind === "text" ? t("objectText") : kind === "block" ? t("objectBlock", s.name ?? "") : t(s.closed && /Polyline$/.test(s.kind) ? "kindClosed" : (`kind_${s.kind}` as MessageKey));
   const facts: [string, string][] = [
     [t("editLayerOf"), info.layer ?? ""],
     ...(info.area !== null ? [[t("editArea"), withUnit("area", info.area, 2)] as [string, string]] : []),

@@ -55,15 +55,19 @@ async function interfaceTests() {
 
     await test("T1.01", "Çalışma düzeni", async () => {
       await tab("Değiştir").click();
+      // alan seçmek sekme açmaz: nesne çizgidir, parsel değil
       await parcel();
       const context = tabs.locator(".context");
-      need((await context.innerText()) === "Parsel" && (await context.getAttribute("aria-selected")) === "true", "Parsel sekmesi açılmadı");
+      need((await context.count()) === 0, "kapalı çizgi seçilince sekme açıldı");
+      await escape();
+      await click(E + 70, N + 20);
+      need(/^Nokta/.test(await context.innerText()) && (await context.getAttribute("aria-selected")) === "true", "Nokta sekmesi açılmadı");
       const color = await context.evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
       need(/76, 201, 240/.test(color), `mavi alt çizgi yok: ${color}`);
       await escape();
       need((await context.count()) === 0 && (await tab("Değiştir").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
       await tab("Giriş").click();
-      return { value: "Parsel sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Değiştir sekmesine dönüldü" };
+      return { value: "Nokta sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Değiştir sekmesine dönüldü" };
     });
 
     await test("T1.02", "Komut arama", async () => {
@@ -92,7 +96,7 @@ async function interfaceTests() {
     await test("T1.03", "Bağlam çubuğu", async () => {
       const lists = [];
       for (const [name, at, want] of [
-        ["parsel", [E + 20, N], ["Ofset", "Böl", "Alanı yaz", "Kübaj sınırı yap"]],
+        ["kapalı polyline", [E + 20, N], ["Ofset", "Alanı yaz", "Kübaj sınırı yap", "Kenar uzunlukları"]],
         ["çizgi", [E + 60, N], ["Ofset", "Böl", "Uzat", "Köşe ekle", "Kenar uzunlukları"]],
         ["nokta", [E + 70, N + 20], ["Taşı", "Kopyala", "Aplikasyon", "Sil"]],
       ]) {
@@ -172,6 +176,8 @@ async function interfaceTests() {
       const back = await shape();
       need(JSON.stringify(back) === JSON.stringify(was), `${JSON.stringify(was)} → ${JSON.stringify(back)}`);
       await run("Düzeni sıfırla"); await tab("Giriş").click();
+      need((await page.locator(".explorer").count()) === 0 || !(await page.locator(".explorer").isVisible()), "proje ağacı kendiliğinden açık durmamalı");
+      await run("Panel: Proje gezgini");
       return { value: `Kübaj düzenine (${other.tab} sekmesi, ${other.docks.length} öbek) geçip dönünce panellerin yeri ve sekme (${back.tab}) aynı` };
     });
 

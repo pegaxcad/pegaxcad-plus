@@ -148,6 +148,8 @@ const SELECTED_FILL = 0.8;
 const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "points", "dig", "tags", "cursor", "solid", "blocks", "refs", "sheet", "compare", "ext"];
 
 /** Bunlar açıkken planda nesne seçilir, çizilir ve değiştirilir; ötekiler planın yerini alır. */
+/** Bu genişliğin altında iş paneliyle Özellikler yan yana durmaz. */
+const NARROW = 1500;
 const BESIDE: readonly string[] = ["edit", "tags", "cursor", "blocks", "compare", "ext", "points", "dig", "plot", "refs", "survey", "cadastre", "utility", "junction"];
 
 /** Yüzey sekmesinin komutları ve öteki programlardaki adları. */
@@ -269,7 +271,10 @@ export function App() {
   /** çizme ve seçme kipi: başka panel açık değilken de */
   /** fareyi bekleyen panelin bırakma işlevi: yalnız o sürerken plan panelindir */
   const [held, setHeld] = useState<(() => void) | null>(null);
+  /** aynı bilgi, ekranın yenilenmesi beklenmeden: hemen ardından gelen tıklama da panelindir */
+  const holding = useRef(false);
   const onHold = useCallback((cancel: (() => void) | null) => {
+    holding.current = !!cancel;
     if (cancel && editPanel.current?.busy()) editPanel.current.choose("select");
     setHeld(() => cancel);
   }, []);
@@ -372,6 +377,14 @@ export function App() {
   const digPanel = useRef<DigHandle>(null);
   const [pointCount, setPointCount] = useState(0);
   /** kenardan geçici açılan panel */
+  /** pencere iki sağ paneli birden taşıyacak kadar geniş değil; kullanıcı yine de istedi mi */
+  const [narrow, setNarrow] = useState(innerWidth < NARROW);
+  const [roomy, setRoomy] = useState(false);
+  useEffect(() => {
+    const on = () => setNarrow(innerWidth < NARROW);
+    addEventListener("resize", on);
+    return () => removeEventListener("resize", on);
+  }, []);
   const [peek, setPeek] = useState<PanelId | null>(null);
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
@@ -1989,7 +2002,7 @@ export function App() {
   const planClick = async (p: { x: number; y: number }, keys: { shift: boolean; ctrl: boolean }, turn: number) => {
     const e = editPanel.current;
     if (tool === "ext" && placing) return void placeExtension(p).catch((e) => addLog(e instanceof Error ? e.message : errorText(e), "error"));
-    if (held) return void (tool === "dig" ? digPanel.current?.click(p) : tool === "plot" ? plotPanel.current?.click(p) : tool === "refs" ? refsPanel.current?.click(p, turn) : tool === "cadastre" ? cadastrePanel.current?.click(p) : terrainPanel.current?.click(p));
+    if (holding.current) return void (tool === "dig" ? digPanel.current?.click(p) : tool === "plot" ? plotPanel.current?.click(p) : tool === "refs" ? refsPanel.current?.click(p, turn) : tool === "cadastre" ? cadastrePanel.current?.click(p) : terrainPanel.current?.click(p));
     if (!editing || !e) return;
     const panel = tool === "dig" ? digPanel.current : tool === "utility" ? utilityPanel.current : tool === "junction" ? junctionPanel.current : !tool && terrain ? terrainPanel.current : null;
     if (panel && !e.busy() && panel.click(p) && (await editPick(p.x, p.y, settings().pickBox * canvas.current!.pixel(), visible).catch(() => null)) === null) return;
@@ -2154,19 +2167,26 @@ export function App() {
   }, [work]);
 
   /** şimdi gösterecek bir şeyi olan paneller */
-  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", "layers", ...(terrain && !["dig", "points", "tags", "cursor"].includes(tool) ? ["terrain"] : []), ...(TOOL_PANELS.includes(tool) ? ["tool"] : []), ...(editing && tool !== "tags" && tool !== "cursor" ? ["side"] : [])] as PanelId[]) : [])]);
+  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", "layers", ...(terrain && !["dig", "points", "tags", "cursor"].includes(tool) ? ["terrain"] : []), ...(TOOL_PANELS.includes(tool) ? ["tool"] : []), ...(beside && tool !== "tags" && tool !== "cursor" ? ["side"] : [])] as PanelId[]) : [])]);
   const layoutNow = useRef(layout);
   layoutNow.current = layout;
   const layerNames = useMemo(() => layers.map((l) => (l.gone ? "" : l.name)), [layers]);
   const groupNames = useMemo(() => edit.sets.map((q) => q.name), [edit.sets]);
-  const docking = { layout, present, onLayout: setLayout };
+  // dar pencerede iş paneli açıkken Özellikler kenara toplanır, çizime yer kalır; iğnelenirse durur
+  const squeezed = narrow && !roomy && !layout.hidden.includes("side") && !layout.windows.includes("side") && layout.right.flat().includes("side") && (["terrain", "tool"] as const).some((p) => present.has(p) && !layout.hidden.includes(p) && !layout.windows.includes(p));
+  const shut = (p: PanelId) => layout.hidden.includes(p) || (squeezed && p === "side");
+  const docking = {
+    layout: squeezed ? { ...layout, hidden: [...layout.hidden, "side" as const] } : layout, present,
+    onLayout: (l: Layout) => setLayout(squeezed ? { ...l, hidden: l.hidden.filter((p) => p !== "side") } : l),
+  };
   const pin = (id: PanelId, on: boolean) => {
     setPeek(null);
+    if (id === "side") setRoomy(on);
     setLayout({ ...layoutNow.current, hidden: on ? layoutNow.current.hidden.filter((q) => q !== id) : [...layoutNow.current.hidden.filter((q) => q !== id), id] });
   };
   /** Kenar panelinin iğnesi ve kapatması. */
   const pinButtons = (id: PanelId) => {
-    const pinned = !layout.hidden.includes(id);
+    const pinned = !shut(id);
     return (
       <>
         <button className="ib" aria-label={t(pinned ? "panelUnpin" : "panelPin")} title={t(pinned ? "panelUnpin" : "panelPin")} aria-pressed={pinned} onClick={() => pin(id, !pinned)}><Icon name="pin" /></button>
@@ -2175,8 +2195,8 @@ export function App() {
     );
   };
   // ayarı panelde duran araç, kapalı özellikler panelini çizimin üstüne getirir
-  const forced = editing && layout.hidden.includes("side") && PANEL_TOOLS.has(drawTool) ? "side" : null;
-  const peeked = drawing && !sheetOpen ? (peek && layout.hidden.includes(peek) && present.has(peek) ? peek : forced) : null;
+  const forced = editing && shut("side") && PANEL_TOOLS.has(drawTool) ? "side" : null;
+  const peeked = drawing && !sheetOpen ? (peek && shut(peek) && present.has(peek) ? peek : forced) : null;
   /** Ağaç satırının sağ tık menüsü; ilk satır son komutun yinelenmesidir. */
   const leafMenu = (kind: LeafKind, id: number, at: { x: number; y: number }) => {
     const ids: Record<LeafKind, string[]> = {
@@ -2290,14 +2310,14 @@ export function App() {
         </div>
         <Dock side="right" {...docking} />
         {peeked && <div className="peek" data-panel={peeked}>{peeked === "side" && <div className="ph"><strong>{t("properties")}</strong>{pinButtons("side")}</div>}<Slot id={peeked} hidden={false} /></div>}
-        <Rail side="right" items={drawing ? (["side", "layers"] as const).filter((p) => layout.hidden.includes(p)).map((id) => ({ id, on: peeked === id, run: () => (id === "side" && !editing && toEdit(), setPeek(peeked === id ? null : id)) })) : []} />
+        <Rail side="right" items={drawing ? (["side", "layers"] as const).filter(shut).map((id) => ({ id, on: peeked === id, run: () => (id === "side" && !editing && toEdit(), setPeek(peeked === id ? null : id)) })) : []} />
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
         {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} passive={!!tool} onArm={close} onHold={onHold} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
           picked={() => (e()?.selected().length ? e()!.selected() : kept.current)} roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
           onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
-        {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
+        {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} held={beside && !!held} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} tables={tables} broken={edit.notes[1]} run={runEdit} revision={edit.revision} onPrompt={(p) => ((promptNow.current = p), setPrompt(p))} onFault={() => setFault((n) => n + 1)} onRepeat={() => repeat()} onStep={(s) => void (ran.current.steps && !ran.current.playing && ran.current.steps.push(s))}
           onBoundary={(p) => {
             terrainPanel.current?.boundary(p);

@@ -98,12 +98,12 @@ async function selection() {
       kinds.blok = [await d.locator("form").getAttribute("data-kind"), await save(d, "B13")];
       const block = (await chosen())[0];
       same((await info([block])).single.attributes.map((a) => a.slice(1)), [["NO", "B13"]], "öznitelik");
-      await calm(); d = await twice(30, 8);
-      kinds.parsel = [await d.locator("form").getAttribute("data-kind"), await d.locator("input").first().inputValue()];
+      await calm(); d = await twice(12, 0);
+      kinds.polyline = [await d.locator("form").getAttribute("data-kind"), await d.locator("h2").first().innerText()];
       need((await d.innerText()).replace(/\s/g, "").includes("1200.00m²"), "alan yok");
       await clean();
-      same(kinds, { yazı: ["text", "128/4"], blok: ["block", "B12"], parsel: ["parcel", "128/44"] }, "düzenleyici");
-      return { value: "yazıda metin (128/4 → 128/44), blokta öznitelik (NO: B12 → B13), parselde ad ve alan (1200 m²)" };
+      same(kinds, { yazı: ["text", "128/4"], blok: ["block", "B12"], polyline: ["other", "Kapalı polyline"] }, "düzenleyici");
+      return { value: "yazıda metin (128/4 → 128/44), blokta öznitelik (NO: B12 → B13), kapalı polylineda türü ve alanı (1200 m²)" };
     });
 
     const INSIDE = [LOW, HIGH, DIAGONAL, CIRCLE];

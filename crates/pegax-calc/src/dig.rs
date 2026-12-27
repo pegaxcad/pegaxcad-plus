@@ -262,7 +262,7 @@ fn along_ring(ring: &[P2], z: &[f64], p: P2) -> f64 {
 fn facets(ring: &[P2], z: &[f64]) -> Vec<[[f64; 3]; 3]> {
     let flat: Vec<f64> = ring.iter().flatten().copied().collect();
     let mut t: Vec<[usize; 3]> =
-        pegax_geom::triangulate::ear_clip(&flat).as_chunks::<3>().0.iter().map(|t| t.map(|i| i as usize)).collect();
+        pegax_geom::triangulate::ear_clip(&flat).chunks_exact(3).map(|t| [t[0] as usize, t[1] as usize, t[2] as usize]).collect();
     let turn = |a: usize, b: usize, c: usize| {
         let (a, b, c) = (ring[a], ring[b], ring[c]);
         (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
