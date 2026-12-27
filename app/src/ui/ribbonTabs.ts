@@ -61,7 +61,7 @@ const MEASURE: Group = { title: "groupMeasuring", items: [big("editMeasure"), "e
 const COMPARE: Group = { title: "groupDifference", items: [big("compare", undefined, "ribbonCompare"), "taskExport"] };
 const VIEW: Tab = { id: "view", title: "menuView", groups: [
   { title: "groupCursor", items: [big("cursor", ["cursorSet:*"]), "cursorEndless", "modeSnap", "modeTip"] },
-  { title: "groupTags", rest: ["tagSet:*"], items: [big("tags", ["tagSet:*"]), "show_weights", "thickPicked"] },
+  { title: "groupTags", rest: ["tag_*"], items: [big("tags", ["tagSet:*"]), "show_weights", "thickPicked"] },
   { title: "groupZoom", rest: ["zoomScale", "viewTurn"], items: [big("zoomAll", undefined, "menuZoomAll"), as("zoomWindow", "ribbonWindow"), as("zoomSelected", "ribbonSelected"), "pan", as("zoomPrevious", "ribbonPrevious"), as("zoomNext", "ribbonNext"), "viewNorth"] },
   { title: "groupVeil", items: [big("veilOnly", undefined, "menuIsolate"), as("veilHide", "menuHide"), "veilEnd"] },
   { title: "groupPanes", items: ["panes_1", "panes_2", { id: "panes_3", more: ["panes_4"] }] },

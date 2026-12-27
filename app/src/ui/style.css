@@ -509,23 +509,23 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 .section .note text { fill: var(--strong); font: 600 11px var(--font); paint-order: stroke; stroke: var(--canvas); stroke-width: 3px; stroke-linejoin: round; }
 .section .note circle { fill: var(--panel); stroke: var(--select); } .section .note .no { stroke: none; }
 /* şev kuralları açıkken kesit, planın yerini alır */
-.center:has(.slopeview) { position: relative; }
-.bottom:has(.slopeview) { position: absolute; z-index: 5; inset: 0; display: block !important; border: 0; background: var(--surface); }
-.bottom:has(.slopeview) > :not(.dock) { display: none; }
-.bottom:has(.slopeview) .dock { height: 100%; }
+.center[data-shown="slope"] { position: relative; }
+.center[data-shown="slope"] > .bottom { position: absolute; z-index: 5; inset: 0; display: block !important; border: 0; background: var(--surface); }
+.center[data-shown="slope"] > .bottom > :not(.dock) { display: none; }
+.center[data-shown="slope"] > .bottom .dock { height: 100%; }
 .slopeview { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
 .slopeview .section { flex: none; border: 0; } .slopeview .section svg { height: 100px; }
 .slopeview .section:first-child { flex: 1; min-height: 240px; display: flex; flex-direction: column; background: var(--canvas); } .slopeview .section:first-child svg { flex: 1; min-height: 0; height: 0; }
 .slopeview .bands { margin: 0 12px; }
 /* yüzeyde iş sayfası açıkken boş bölmeler planın yerini almaz */
-:root:has(.surfacepage[data-page]) .bottom:has(> .dock:empty) { display: none !important; }
+.center[data-shown="page"] > .bottom { display: none !important; }
 /* yolda boy kesit bütün genişliği alır, bantlar altındadır; en kesit yanda */
 .roadmain { flex: 1; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--gap); }
 .roadmain .section { flex: none; border: 0; }
 .roadmain .section svg { height: clamp(92px, calc(34vh - 180px), 300px); }
 .roadmain + .section { flex: 0 0 clamp(240px, 24%, 380px); border-left: 1px solid var(--line); }
-.bottom[data-tall]:has(.roadmain) { grid-template-columns: minmax(0, 1fr); }
-.bottom:has(.roadmain) > .quantity { display: none; }
+.center[data-shown="road"] > .bottom[data-tall] { grid-template-columns: minmax(0, 1fr); }
+.center[data-shown="road"] > .bottom > .quantity { display: none; }
 .section p { color: var(--muted); padding: 40px 0; text-align: center; }
 
 .stage { position: relative; flex: 1; min-width: 0; min-height: 0; }

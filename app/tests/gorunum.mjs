@@ -1,8 +1,9 @@
 /** Görünüm yenilemesinin denetimi: eski sürümün her komutu kayıtta ve yeni şeritte, her simge yerinde, düğmenin altı durumu, dar pencerede kaybolan ya da çakışan düğme yok. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { spaceOf, start } from "./ortam.mjs";
+import { CONTEXT } from "../src/ui/ribbonTabs.ts";
 
 /** 0.1 sürümünün komutları: kimliği, adı, menüdeki yeri (menüde durmayanlarda boş). */
 const before = JSON.parse(readFileSync(join(import.meta.dirname, "komutlar.json"), "utf8"));
@@ -66,8 +67,30 @@ try {
     await put(page.locator(".groups"), name); await menus(page.locator(".groups"), name);
   }
   await page.getByRole("button", { name: "Arazi panelini kapat" }).click();
-  if (process.env.YERLER) for (const [id, title] of before) console.log(`${id}\t${title}\t${[...(places.get(id) ?? [])].join(" · ")}`);
-  assert.deepEqual(before.filter(([id, , menu]) => menu && !places.has(id)).map(([id]) => id), [], "eskiden menüde duran, şimdi yeri olmayan komut");
+  // kazı ve nokta sekmeleri kendi panelleriyle açılır
+  for (const [kind, title] of [["dig", "Kazı"], ["point", "Toplu nokta işlemi"]]) {
+    await box.fill(title); await box.press("Enter");
+    await bar.locator(`[data-tab="${kind}"]`).click();
+    const name = `Harita › ${await bar.locator(`[data-tab="${kind}"]`).innerText()}`;
+    await put(page.locator(".groups"), name); await menus(page.locator(".groups"), name);
+    await page.keyboard.press("Escape");
+  }
+  await box.fill("Seç"); await box.press("Enter");
+  // parsel sekmesi seçimle açılır: içeriği aynı düzen dosyasından
+  const flat = (l) => l.flatMap((e) => (!e ? [] : typeof e === "string" ? [e] : [...(e.id ? [e.id] : []), ...flat(e.sub ?? []), ...flat(e.more ?? []), ...flat(e.items ?? []), ...flat(e.rest ?? [])]));
+  for (const id of flat(CONTEXT.find((q) => q.id === "parcel").groups)) places.set(id, (places.get(id) ?? new Set()).add("Harita › Parsel (alan seçilince)"));
+  /** Düğmesi olmayanların çalıştığı yer; hepsi ayrıca Ctrl+K'dadır. */
+  const ELSEWHERE = [[/^option:/, "Süren komutun seçeneği: komut satırı, sağ tık"], [/^pick:/, "Seçim çubuğu"], [/^snap:/, "Durum çubuğu; Shift + sağ tık"], [/^grip_/, "Tutamağa sağ tık"], [/^narrow:/, "Seçime sağ tık › Seçimi daralt"], [/^setting:/, "Yönet › Ayarlar"], [/^command(Finish|Back|Cancel)$/, "Süren komuta sağ tık"]];
+  const place = (id) => (places.has(id) ? [...places.get(id)].map((p) => p.replace(/^header$/, "Başlık").replace(/^footer$/, "Durum çubuğu").replace(/^\.files$/, "Dosya sekmeleri")).join(" · ") : ELSEWHERE.find(([p]) => p.test(id))?.[1]);
+  assert.deepEqual([...now.keys()].filter((id) => !place(id)), [], "yeri olmayan komut");
+  const old = new Set(before.map(([id]) => id));
+  // çizime göre çoğalanlar (görünüm, katman durumu…) tabloya girmez
+  const table = (list) => ["| Komut | Kimlik | Yeri |", "|---|---|---|", ...list.map((id) => `| ${now.get(id)} | \`${id}\` | ${place(id)} |`)].join("\n");
+  const added = [...now.keys()].filter((id) => !old.has(id));
+  const text = `# Komutların yeri, sürüm 0.3\n\nTablo programdan üretilir: \`YAZ=1 npm run test:gorunum\`. Aynı test, yeri olmayan komut bulursa ya da tablo eskimişse kalır. Bütün komutlar ayrıca Ctrl+K ve komut satırından çalışır. “(açılan menü)” düğmenin ya da grup adının okudur.\n\n## 0.1 sürümünden gelenler (${before.length})\n\n${table(before.map(([id]) => id))}\n\n## 0.2 ve 0.3 sürümünde eklenenler (${added.length})\n\n${table(added)}\n`;
+  const doc = join(import.meta.dirname, "../../docs/v3-komutlar.md");
+  if (process.env.YAZ) writeFileSync(doc, text);
+  assert.ok(readFileSync(doc, "utf8") === text, "docs/v3-komutlar.md eski: YAZ=1 npm run test:gorunum");
   assert.deepEqual([...missing], [], "simgesiz komut");
   assert.equal(await page.locator(".ico[data-missing]").count(), 0);
 

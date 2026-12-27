@@ -804,6 +804,13 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
     return () => removeEventListener("keydown", key);
   }, [open]);
 
+  // alttaki bölmenin ne gösterdiği (`style.css`); `:has()` her satır değişiminde bütün ekranı yeniden hesaplatırdı
+  useLayoutEffect(() => {
+    const center = dock?.closest<HTMLElement>(".center");
+    if (!center) return;
+    const shown = dock!.querySelector(".slopeview") ? "slope" : dock!.querySelector(".roadmain") ? "road" : !dock!.childElementCount && open && tab === "surface" && page ? "page" : "";
+    if ((center.dataset.shown ?? "") !== shown) center.dataset.shown = shown;
+  });
   useImperativeHandle(ref, () => ({
     async what(p) {
       const c = work.current;
