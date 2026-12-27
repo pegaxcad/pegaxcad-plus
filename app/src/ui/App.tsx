@@ -1942,7 +1942,7 @@ export function App() {
     if (!c) return false;
     if (space && !c.anywhere) return false;
     // çizim işleri, sağdaki başka panel açıkken o panelin kendi tuşlarına karışmaz
-    if (!editing && !(tool === "refs" && /^edit(Undo|Redo)$/.test(c.id)) && /^(edit|clip|select)/.test(c.id)) return false;
+    if (!editing && !(["refs", "points", "tags", "cursor", "dig"].includes(tool ?? "") && /^edit(Undo|Redo)$/.test(c.id)) && /^(edit|clip|select)/.test(c.id)) return false;
     c.run();
     return true;
   };

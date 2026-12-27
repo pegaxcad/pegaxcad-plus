@@ -2,13 +2,14 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
-  errorText, pickOutput, roadBalance, writeText, roadJob, type NamedRoad, type P2, type P3, type RoadLine, type RoadMore, type RoadPart, type RoadReport, type RoadSettings, type RoadType, type SlopeRule, type Stratum,
+  errorText, pickOutput, roadBalance, writeText, roadJob, type NamedRoad, type P2, type P3, type RoadLine, type RoadMore, type RoadPart, type RoadReport, type RoadSettings, type RoadType, type Section, type SlopeLimit, type SlopeRule, type Stratum,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { Check, Choice, csv, Field, Num, Table, Text } from "./form";
 import { Icon } from "./icons";
 import { km, movePvi, pvisOf, ruleText, stationsOf, type RoadForm } from "./RoadPanel";
 import type { Stations } from "./stations";
+import { SectionChart, valueAt } from "./SectionChart";
 import { withUnit } from "./units";
 
 export const ROAD_PAGES = {
@@ -43,6 +44,8 @@ export function BandRows({ bands, report, stations, station, onFix, onGo, onHove
   const [s0, length] = [stations.regions[0]?.from ?? 0, report.length || 1];
   const pos = (s: number) => `${Math.min(100, Math.max(0, ((s - s0) / length) * 100))}%`;
   const cell = at && bands.find((b) => b.band === at[0])?.cells[at[1]];
+  /** düz yer: kurpsuz kesim, düz eğim ya da kurala uyan su akışı; bandı boş kalır */
+  const straight = (b: Band, c: BandCell) => (b === "curve" ? c.value === null : b === "vertical" ? !report.pvis.some((p) => p.l > 0 && p.s > c.s0 && p.s < c.s1) : b === "water" && !c.severity);
   const value = (b: Band, v: number | null) => (v === null ? "" : b === "curve" ? `R ${formatNumber(v, 0)}` : b === "superelevation" || b === "water" ? `%${formatNumber(v, 1)}` : b === "vertical" ? `K ${formatNumber(v, 1)}` : formatNumber(v, 0));
   return (
     <section className="bands" aria-label={t("roadBands")} style={{ "--left": `${LEFT}px`, "--right": `${RIGHT}px` } as React.CSSProperties}>
@@ -51,9 +54,9 @@ export function BandRows({ bands, report, stations, station, onFix, onGo, onHove
           <span>{t(BANDS[band])}</span>
           <div onPointerLeave={() => onHover(null)} onPointerMove={(e) => { const b = e.currentTarget.getBoundingClientRect(); onHover(s0 + ((e.clientX - b.left) / b.width) * length); }}>
             {cells.map((c, i) => (
-              <button key={i} data-severity={c.severity ?? "none"} aria-pressed={at?.[0] === band && at[1] === i} style={{ left: pos(c.s0), width: `calc(${pos(c.s1)} - ${pos(c.s0)})` }}
-                aria-label={`${t(BANDS[band])} ${km(stations.shown(c.s0))} – ${km(stations.shown(c.s1))} ${value(band, c.value)}`} title={c.issues.map((k) => ruleText(report.issues[k])).join("\n") || t("roadBandOk")}
-                onClick={() => (setAt(at?.[0] === band && at[1] === i ? null : [band, i]), onGo((c.s0 + c.s1) / 2))}><i>{value(band, c.value)}</i></button>
+              <button key={i} data-severity={c.severity ?? "none"} data-plain={(straight(band, c) && !c.severity) || undefined} aria-pressed={at?.[0] === band && at[1] === i} style={{ left: pos(c.s0), width: `calc(${pos(c.s1)} - ${pos(c.s0)})` }}
+                aria-label={`${t(BANDS[band])} ${km(stations.shown(c.s0))} – ${km(stations.shown(c.s1))} ${straight(band, c) ? "" : value(band, c.value)}`} title={c.issues.map((k) => ruleText(report.issues[k])).join("\n") || t("roadBandOk")}
+                onClick={() => (setAt(at?.[0] === band && at[1] === i ? null : [band, i]), onGo((c.s0 + c.s1) / 2))}><i>{straight(band, c) ? "" : band === "water" ? t("bandFlat", formatNumber(c.value ?? 0, 2)) : value(band, c.value)}</i></button>
             ))}
             {station !== null && <b style={{ left: pos(station) }} />}
           </div>
@@ -62,7 +65,7 @@ export function BandRows({ bands, report, stations, station, onFix, onGo, onHove
       {at && cell && (
         <div className="bandnote" role="status" data-severity={cell.severity ?? "none"}>
           <strong>{t(BANDS[at[0]])} · {km(stations.shown(cell.s0))} – {km(stations.shown(cell.s1))}</strong>
-          {cell.issues.length ? cell.issues.map((k) => <p key={k}>{ruleText(report.issues[k])} <small>{report.issues[k].reference}</small></p>) : <p>{t("roadBandOk")}</p>}
+          {cell.issues.length ? cell.issues.map((k) => <p key={k}>{ruleText(report.issues[k])} <small>KGM 2022, {report.issues[k].reference}</small></p>) : <p>{t("roadBandOk")}</p>}
           {cell.fix && <button className="primary" onClick={() => (onFix(cell.fix!), setAt(null))}>{fixText(cell.fix)}</button>}
         </div>
       )}
@@ -88,7 +91,7 @@ export function RuleStrip({ strip, stations, length }: { strip: Strip; stations:
   };
   const used = [...new Set(strip.rows.flatMap((r) => r.rules.flat()))].sort((a, b) => a - b);
   return (
-    <section className="bands strip" aria-label={t("roadStripTitle")} style={{ "--left": `${LEFT}px`, "--right": `${RIGHT}px` } as React.CSSProperties}>
+    <section className="bands rulestrip" aria-label={t("roadStripTitle")} style={{ "--left": `${LEFT}px`, "--right": `${RIGHT}px` } as React.CSSProperties}>
       <header><strong>{t("roadStripTitle")}</strong>{used.map((i) => <span className="key" key={i} style={{ "--key": RULES[i % RULES.length] } as React.CSSProperties}>{i + 1} {strip.rules[i]?.name || t("roadRuleN", String(i + 1))}</span>)}{strip.rows.some((r) => r.walls[0] || r.walls[1]) && <span className="key" style={{ "--key": WALL } as React.CSSProperties}>{t("roadWall")}</span>}</header>
       {([0, 1] as const).map((k) => (
         <div className="band" key={k} role="group" aria-label={t(k ? "roadRight" : "roadLeft")}>
@@ -100,6 +103,61 @@ export function RuleStrip({ strip, stations, length }: { strip: Strip; stations:
         </div>
       ))}
     </section>
+  );
+}
+
+/** Şev kuralları açıkken ortadaki görünüm: ölçekli en kesit, altında eksendeki yükseklik ve kural şeridi. */
+export function SlopeView({ cross, profile, at, limits, strip, report, stations, onStation }: { cross: Section | null; profile: Section; at: number; limits: SlopeLimit[]; strip: Strip | null; report: RoadReport; stations: Stations; onStation(s: number): void }) {
+  const row = strip?.rows.reduce((a, r) => (Math.abs(r.s - at) < Math.abs(a.s - at) ? r : a), strip.rows[0]);
+  const seen = useMemo(() => {
+    if (!cross) return null;
+    const line = Array.from(cross.referenceD ?? cross.d, (d, i) => [d, cross.reference[i]] as const).filter((p) => p[1] === p[1]);
+    const notes: { d: number; z: number; text: string; no?: number; end?: boolean }[] = [];
+    // dıştan içe: şev, basamak ve duvar parçaları; ilk tanınmayan parçada (hendek, platform) biter
+    for (const k of [0, 1] as const) {
+      const p = k ? [...line].reverse() : line;
+      const own: typeof notes = [];
+      let last = 0;
+      for (let i = 0; i + 1 < p.length; i++) {
+        const [dx, dz] = [Math.abs(p[i][0] - p[i + 1][0]), Math.abs(p[i][1] - p[i + 1][1])];
+        if (dx < 1e-6 && dz < 1e-6) continue;
+        const mid = { d: (p[i][0] + p[i + 1][0]) / 2, z: (p[i][1] + p[i + 1][1]) / 2, end: !k };
+        const rule = strip?.rules.findIndex((r, n) => row?.rules[k].includes(n) && Math.abs(dx / dz - r.slope) < 0.02) ?? -1;
+        const wall = row?.walls[k] ?? 0;
+        if (dx < 0.02 && wall > 0) own.push({ ...mid, text: `${t("roadWall")} ${formatNumber(dz, 1)} m` });
+        else if (rule >= 0) own.push({ ...mid, no: rule + 1, text: `${strip!.rules[rule].name} ${ratio(strip!.rules[rule].slope).replaceAll(" ", "")}` });
+        else if (dz / dx < 0.1 && own.length) { own.push({ ...mid, text: t("slopeStep", formatNumber(dx, 1)) }); continue; }
+        else break;
+        last = own.length;
+      }
+      notes.push(...own.slice(0, last));
+    }
+    const area = [0, 0];
+    const ds = [...new Set([...cross.d, ...line.map((q) => q[0])])].sort((a, b) => a - b);
+    const diff = (d: number) => valueAt(cross.d, cross.z, d) - valueAt(cross.referenceD ?? cross.d, cross.reference, d);
+    for (let i = 1; i < ds.length; i++) {
+      const [a, b, w] = [diff(ds[i - 1]), diff(ds[i]), ds[i] - ds[i - 1]];
+      if (a !== a || b !== b) continue;
+      if (a * b < 0) (area[a > 0 ? 0 : 1] += (a * a * w) / (2 * Math.abs(a - b))), (area[b > 0 ? 0 : 1] += (b * b * w) / (2 * Math.abs(a - b)));
+      else area[a + b > 0 ? 0 : 1] += (Math.abs(a + b) * w) / 2;
+    }
+    const middle = (valueAt(cross.d, cross.z, 0) + valueAt(cross.referenceD ?? cross.d, cross.reference, 0)) / 2;
+    const k = area[0] >= area[1] ? 0 : 1;
+    if (area[k] > 0.05 && middle === middle) notes.push({ d: 0, z: middle, text: `${t(k ? "terrainFill" : "terrainCut")} ${withUnit("area", area[k], 1)}` });
+    return notes;
+  }, [cross, strip, row]);
+  const height = useMemo((): Section => {
+    const rd = profile.referenceD ?? profile.d;
+    const d = Float64Array.from([...new Set([...profile.d, ...rd])].sort((a, b) => a - b));
+    return { d, z: d.map((s) => valueAt(profile.d, profile.z, s) - valueAt(rd, profile.reference, s)), reference: new Float64Array(d.length), breaks: new Float64Array(0) };
+  }, [profile]);
+  const marks = [{ d: 0, label: t("slopeAxis"), kind: "axis" as const }, ...limits.filter((l) => at >= l.s0 && at <= l.s1).map((l) => ({ d: l.side ? l.distance : -l.distance, label: t("roadLimitLine"), kind: "limit" as const }))];
+  return (
+    <div className="slopeview">
+      {cross && <SectionChart filled equal title={t("roadCross", km(stations.shown(at)))} section={cross} labels={[t("terrainGround"), t("roadDesign")]} marks={marks} notes={seen ?? []} onHover={() => {}} />}
+      <SectionChart filled title={t("slopeHeights")} unit="m" section={height} labels={[t("slopeHeightLabel")]} stations={stations} station={at} onPick={onStation} onHover={() => {}} />
+      {strip && <RuleStrip strip={strip} stations={stations} length={report.length || 1} />}
+    </div>
   );
 }
 

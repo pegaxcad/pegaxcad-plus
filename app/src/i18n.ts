@@ -4476,7 +4476,7 @@ const tr = {
   fitName: "Ölçüden eksen",
   throughHint: "Kurbun geçeceği noktayı planda gösterin.",
   throughDone: "S{0} yarıçapı {1} m oldu.",
-  roadPickFirst: "Önce çizimdeki eksen çizgilerini seçin.",
+  roadPickFirst: "Planda eksen çizgisine tıklayın.",
   roadTaken: "Yol kuruldu: {0} some.",
   roadHalf: "Yolun alanlarından biri geçersiz; önce onu düzeltin.",
   roadBalanced: "Kırmızı çizgi {0} m oynadı.",
@@ -4737,6 +4737,13 @@ const tr = {
   digWay6: "batı",
   digWay7: "kuzeybatı",
   tagSetNamed: "Etiket takımı: {0}",
+  bandFlat: "Eğim az: %{0}",
+  roadPickMiss: "Orada çizgi yok; eksenin üstüne tıklayın.",
+  slopeStep: "Basamak {0} m",
+  slopeAxis: "Eksen",
+  roadLimitLine: "Kamulaştırma sınırı",
+  slopeHeights: "Eksendeki kazı ve dolgu yüksekliği",
+  slopeHeightLabel: "Kazı (+), dolgu (−)",
 };
 
 export type Messages = typeof tr;
@@ -9217,7 +9224,7 @@ const en: Messages = {
   fitName: "Axis from survey",
   throughHint: "Show the point the curve passes through.",
   throughDone: "S{0} now has a radius of {1} m.",
-  roadPickFirst: "First pick the axis lines in the drawing.",
+  roadPickFirst: "Click the axis line in the plan.",
   roadTaken: "Road built: {0} PIs.",
   roadHalf: "One of the road’s fields is invalid; correct it first.",
   roadBalanced: "The design line moved by {0} m.",
@@ -9478,6 +9485,13 @@ const en: Messages = {
   digWay6: "west",
   digWay7: "northwest",
   tagSetNamed: "Label set: {0}",
+  bandFlat: "Flat: {0}%",
+  roadPickMiss: "No line there; click on the axis.",
+  slopeStep: "Step {0} m",
+  slopeAxis: "Axis",
+  roadLimitLine: "Right of way",
+  slopeHeights: "Cut and fill height on the axis",
+  slopeHeightLabel: "Cut (+), fill (−)",
 };
 
 const dictionaries = { tr, en };

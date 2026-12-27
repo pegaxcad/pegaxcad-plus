@@ -5,7 +5,7 @@ import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, ty
 import {
   errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, roadStakes, savedMessage, terrainAt, terrainChoices, terrainCross, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
   partSave, pickPartPath, type PartFile, PLAIN_STYLE, roadBalance, roadJob, surfaceJob, type RoadSettings, terrainHeights, terrainInterrupt, terrainUpdate, type NamedRoad, type NamedSurface, type P2, type P3, type SurfaceStyle, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Section, type Shade, type Source, type TerrainReport, type TerrainSettings,
-  type RoadReport,
+  editPick, type RoadReport,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
@@ -13,7 +13,7 @@ import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
 import { hex, PanelHead } from "./form";
 import { RoadView } from "./RoadView";
-import { applyFix, BandRows, MoveDiff, RoadPages, RuleStrip, type Bands, type RoadPage, type Strip } from "./RoadPages";
+import { applyFix, BandRows, MoveDiff, RoadPages, RuleStrip, SlopeView, type Bands, type RoadPage, type Strip } from "./RoadPages";
 import { SectionChart, valueAt, type ChartHandle } from "./SectionChart";
 import { settings as chosen } from "./settings";
 import { nextId, surfaceFrom, SurfacePanel, type SurfacePage } from "./SurfacePanel";
@@ -284,6 +284,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
   /** bantlar, hesaplandıkları raporla: sorunları onun sırasıyla gösterirler */
   const [banded, setBanded] = useState<{ bands: Bands; of: RoadReport } | null>(null);
   const bands = banded?.bands ?? [];
+  const wrong = useMemo(() => banded?.bands.find((b) => b.band === "vertical")?.cells.filter((c) => c.severity === "error").map((c) => [c.s0, c.s1] as const), [banded]);
   const [strip, setStrip] = useState<Strip | null>(null);
   const [water, setWater] = useState<{ path: P3[]; length: number; drop: number } | null>(null);
   const [road, setRoad] = useState<Road | null>(null);
@@ -582,8 +583,13 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
       case "roadImport": return void importRoute();
       case "roadFromLines": {
         const ids = picked();
-        if (!ids.length) return setNote(t("roadPickFirst")), say(t("roadPickFirst"), true);
-        return roadJob<{ pis: RoadSettings["pis"] }>({ do: "fromLines", ids }).then((r) => newRoute(r.pis), (e) => say(errorText(e), true));
+        const build = (ids: readonly number[]) => roadJob<{ pis: RoadSettings["pis"] }>({ do: "fromLines", ids }).then((r) => newRoute(r.pis), (e) => say(errorText(e), true));
+        if (ids.length) return build(ids);
+        // seçili çizgi yoksa plandan gösterilir
+        c.asked = (p) => {
+          void editPick(p[0], p[1], 10 * (canvas.current?.pixel() ?? 1), Array(layers.length + 1).fill(true)).then((id) => (id === null ? setNote(t("roadPickMiss")) : (setNote(""), choose(null), void build([id]))));
+        };
+        return choose("spot"), setNote(t("roadPickFirst"));
       }
       case "roadDelete": {
         const list = (allRoads() ?? c.form.roads).filter((r) => r.id !== c.form.roadId).map((r) => ({ ...r, road: { ...r.road, links: r.road.links?.filter((l) => l.road !== c.form.roadId) } }));
@@ -1279,9 +1285,11 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
           {report && report.skippedEdits.length > 0 && !note && <p className="warn">{t("terrainSkipped", formatCount(report.skippedEdits.length))}</p>}
         </>
       )}
-      {dock && s && tab === "road" && road && report.road && createPortal(
-        <>
-          <SectionChart ref={profile} key={chart} title={t(CHARTS[chart][0])} section={road[chart]}
+      {dock && s && tab === "road" && road && report.road && roadPage === "slopes" && createPortal(
+        <SlopeView cross={linked?.cross ?? road.cross} profile={road.profile} at={crossAt} limits={form.road.more.limits} strip={strip} report={report.road} stations={roadStations} onStation={(s) => setRoadForm({ station: formatPlain(s, 2) })} />, dock)}
+      {dock && s && tab === "road" && road && report.road && roadPage !== "slopes" && createPortal(
+        <><div className="roadmain">
+          <SectionChart ref={profile} key={chart} filled={chart === "profile"} wrong={chart === "profile" ? wrong : undefined} title={t(CHARTS[chart][0])} section={road[chart]}
             labels={{ profile: [t("terrainGround"), t("roadRed")], mass: [t("roadMassLabel")], sight: [t("roadSightAhead"), t("roadSightBack")] }[chart]}
             third={needed} unit={{ profile: undefined, mass: "m³", sight: "m" }[chart]}
             extra={(Object.keys(CHARTS) as Chart[]).filter((k) => k !== chart).map((k) => <button key={k} onClick={() => setChart(k)}>{t(CHARTS[k][1])}</button>)}
@@ -1317,8 +1325,9 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
               void follow(d);
             }} />}
           {strip && form.road.more.slopeRules.length > 0 && <RuleStrip strip={strip} stations={roadStations} length={report.road.length || 1} />}
+          </div>
           {road.cross && (
-            <SectionChart title={t("roadCross", kmAt(roadStations, crossAt))} section={linked?.cross ?? road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
+            <SectionChart filled title={t("roadCross", kmAt(roadStations, crossAt))} section={linked?.cross ?? road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
               onPick={(d) => {
                 const p = chosen().follow && along(road.axis, crossAt, road.stations);
                 if (p) canvas.current?.reveal(aside(p, d), true);

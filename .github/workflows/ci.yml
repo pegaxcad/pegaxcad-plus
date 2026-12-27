@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       # süre sınırına sığsın diye koşut parçalar; her test tam bir parçadadır
-      matrix: { bolum: [ekranlar, cizim, veri] }
+      matrix: { bolum: [ekranlar, cizim, veri, moduller] }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -108,6 +108,9 @@ jobs:
         working-directory: app
       - run: CIZICI=otomatik AYRINTI=1 npm test
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:v3
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
         working-directory: app
       - run: MILYON=1 npm run test:adim3
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}

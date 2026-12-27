@@ -306,7 +306,7 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount,
                         <strong>{k + 1}. {t(`c_${id}` as MessageKey)}</strong>
                         <button className="ib" disabled={!k} aria-label={t("ptUp")} title={t("ptUp")} onClick={() => move(k, -1)}>↑</button>
                         <button className="ib" disabled={k === cards.length - 1} aria-label={t("ptDown")} title={t("ptDown")} onClick={() => move(k, 1)}>↓</button>
-                        <button className="ib" aria-pressed={c.on} aria-label={t("ptOn")} title={t("ptOn")} onClick={() => setCards((l) => l.map((o) => (o === c ? { ...c, on: !c.on } : o)))}><Icon name={c.on ? "goz-acik" : "goz-kapali"} /></button>
+                        <button className="ib" aria-pressed={c.on} aria-label={t("ptOn")} title={t("ptOn")} onClick={() => setCards((l) => l.map((o) => (o === c ? { ...c, on: !c.on } : o)))}><Icon name={c.on ? "eye" : "eye-off"} /></button>
                         <button className="ib" aria-label={t("ptRemove")} title={t("ptRemove")} onClick={() => setCards((l) => l.filter((o) => o !== c))}><Icon name="kapat" /></button>
                       </header>
                       {body(c)}

@@ -502,6 +502,28 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 .section .station, .section .hair { stroke: var(--text); }
 .section .hair { opacity: 0.6; }
 .section path { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.section .area { stroke: none; } .section .area.cut { fill: var(--earth-cut, #7a4a1d); fill-opacity: 0.75; } .section .area.fill { fill: var(--earth-fill, #2c5490); fill-opacity: 0.75; }
+.section .wrong { stroke: var(--bad); stroke-width: 3.5; }
+.section .mark text { fill: var(--accent); } .section .mark line { stroke: var(--accent); stroke-dasharray: 9 3 2 3; }
+.section .mark.limit text { fill: var(--bad); } .section .mark.limit line { stroke: var(--bad); stroke-dasharray: 7 4; stroke-width: 1.5; }
+.section .note text { fill: var(--strong); font: 600 11px var(--font); paint-order: stroke; stroke: var(--canvas); stroke-width: 3px; stroke-linejoin: round; }
+.section .note circle { fill: var(--panel); stroke: var(--select); } .section .note .no { stroke: none; }
+/* şev kuralları açıkken kesit, planın yerini alır */
+.center:has(.slopeview) { position: relative; }
+.bottom:has(.slopeview) { position: absolute; z-index: 5; inset: 0; display: block !important; border: 0; background: var(--surface); }
+.bottom:has(.slopeview) > :not(.dock) { display: none; }
+.bottom:has(.slopeview) .dock { height: 100%; }
+.slopeview { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: auto; }
+.slopeview .section { flex: none; border: 0; } .slopeview .section svg { height: 100px; }
+.slopeview .section:first-child { flex: 1; min-height: 240px; display: flex; flex-direction: column; background: var(--canvas); } .slopeview .section:first-child svg { flex: 1; min-height: 0; height: 0; }
+.slopeview .bands { margin: 0 12px; }
+/* yolda boy kesit bütün genişliği alır, bantlar altındadır; en kesit yanda */
+.roadmain { flex: 1; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--gap); }
+.roadmain .section { flex: none; border: 0; }
+.roadmain .section svg { height: clamp(130px, 21vh, 260px); }
+.roadmain + .section { flex: 0 0 clamp(240px, 24%, 380px); border-left: 1px solid var(--line); }
+.bottom[data-tall]:has(.roadmain) { grid-template-columns: minmax(0, 1fr); }
+.bottom:has(.roadmain) > .quantity { display: none; }
 .section p { color: var(--muted); padding: 40px 0; text-align: center; }
 
 .stage { position: relative; flex: 1; min-width: 0; min-height: 0; }
@@ -1445,10 +1467,12 @@ footer .oddcount { color: var(--accent); }
 .band button[data-severity="error"] { background: #a63a35; }
 .band button[data-severity="warning"] { background: #9a6b1c; }
 .band button[data-severity="info"] { background: #355f77; }
+.band button[data-plain] { background: none; border-color: transparent; }
+.roadmain .bands { margin: 0 12px; }
 .band button[aria-pressed="true"] { outline: 1px solid var(--strong); z-index: 1; }
 .band button i { display: block; font: 9px/13px var(--mono); color: #fff; white-space: nowrap; overflow: hidden; }
 .band b { position: absolute; top: -2px; bottom: -2px; width: 1px; background: var(--select); pointer-events: none; }
-.strip .band button i { color: #14161a; font-weight: 700; }
+.rulestrip .band button i { color: #14161a; font-weight: 700; }
 .bandnote { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; margin: 6px 10px 0 var(--left); padding: 6px 10px; border-left: 3px solid var(--good); background: var(--panel); font-size: 12px; }
 .bandnote[data-severity="error"] { border-color: var(--bad); }
 .bandnote[data-severity="warning"] { border-color: var(--accent); }
@@ -1469,6 +1493,7 @@ footer .oddcount { color: var(--accent); }
 .good { color: var(--good); }
 
 /* kazı modülü */
+.terrain .surfacepage .grid { margin: 4px 0; } .surfacepage[data-page="options"] .grid { font-size: 11px; } .surfacepage[data-page="options"] .grid :is(th, td) { padding-inline: 4px; white-space: normal; }
 .terrain .panelpage .pair { padding: 4px 0; } .terrain .panelpage .grid { margin: 4px 0; }
 .dock.digdock > .hint { padding: 12px; }
 .dig .stagetabs { display: flex; margin: 0 0 8px; }
