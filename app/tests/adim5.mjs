@@ -347,7 +347,7 @@ async function calculation() {
     await page.evaluate((p) => (window.sonraki = p), path);
     await page.keyboard.press("Control+o");
     const net = page.locator(".explorer button", { hasText: /m³/ }).first();
-    // satır sonu tarayıcının yerleşimine bağlıdır, değer değil
+    // Katmanlar sekmesi öndeyken gezgin gizlidir: satır sonu yazılmaz
     const amount = async () => (await net.innerText()).replace(/\s+/g, "").replace("+", " +");
     await net.waitFor({ timeout: 15000 }); await calm();
     await test("T8.02", "Kapalı ve donuk katman", async () => {
@@ -359,7 +359,7 @@ async function calculation() {
       same([await amount(), (await layer("ZEMIN")).frozen], [was, false], "hesapta kalmadı");
       await box("ZEMIN").check(); await page.waitForTimeout(100); await box("ZEMIN").uncheck(); await w.getByRole("button", { name: "Hesaptan da çıkar" }).click(); await until(async () => (await layer("ZEMIN")).frozen, "donmadı");
       await net.waitFor({ state: "detached" }); same((await edit({ cmd: "all", visible: [true, true, true] })).length, 1, "donuk seçilir");
-      await box("ZEMIN").click(); await until(async () => !(await layer("ZEMIN")).frozen, "çözülmedi"); await net.waitFor(); await until(async () => (await amount()) === was, "aynen dönmedi"); need(await box("ZEMIN").isChecked(), "görünmüyor");
+      await box("ZEMIN").click(); await until(async () => !(await layer("ZEMIN")).frozen, "çözülmedi"); await net.waitFor({ state: "attached" }); await until(async () => (await amount()) === was, "aynen dönmedi"); need(await box("ZEMIN").isChecked(), "görünmüyor");
       return { value: `kübaj ${was.replace(/\s+/g, " ").trim()}: kapalıyken aynı, donukken yok, çözülünce aynı` };
     });
   });

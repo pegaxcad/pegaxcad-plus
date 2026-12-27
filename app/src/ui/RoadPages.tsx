@@ -224,7 +224,7 @@ function Vertical({ form, set, report, st, at, bands, run, busy }: Shared) {
       <Table head={[t("roadGrades"), ""]} rows={[...(i ? [[t("roadGradeIn"), `%${formatNumber(g(i - 1), 2)}`]] : []), ...(i < pvis.length - 1 ? [[t("roadGradeOut"), `%${formatNumber(g(i), 2)}`]] : [])]} />
       {bad && (
         <div className="problem" role="alert">
-          {bad.issues.slice(0, 1).map((k) => <p key={k}><strong>{km(st.shown(bad.s0))} – {km(st.shown(bad.s1))}</strong> {ruleText(report.issues[k])} <small>{report.issues[k].reference}</small></p>)}
+          {bad.issues.filter((k) => report.issues[k]).slice(0, 1).map((k) => <p key={k}><strong>{km(st.shown(bad.s0))} – {km(st.shown(bad.s1))}</strong> {ruleText(report.issues[k])} <small>{report.issues[k].reference}</small></p>)}
           {bad.fix && <button className="primary" onClick={() => set(applyFix(form, report, bad.fix!))}>{fixText(bad.fix)}</button>}
         </div>
       )}

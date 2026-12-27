@@ -8,6 +8,8 @@ export interface Command {
   title: string;
   /** öteki dildeki adı; komut satırı ikisini de tanır */
   other: string;
+  /** şeritteki kısa yazısı: modülü açıkken adı gibi yazılır */
+  label?: string;
   /** aramada başka adları */
   names?: string;
   /** kısa adları, boşlukla ayrılmış: "co cp" */
@@ -95,5 +97,5 @@ export function named(all: readonly Command[], text: string): Command | null {
   const q = bare(text.trim());
   if (!q) return null;
   const near = all.toSorted((a, b) => (a.far ?? 1) - (b.far ?? 1));
-  return near.find((c) => aliases(c).includes(q)) ?? near.find((c) => bare(c.title) === q) ?? near.find((c) => bare(c.other) === q) ?? near.find((c) => words(c).includes(q)) ?? null;
+  return near.find((c) => aliases(c).includes(q)) ?? near.find((c) => bare(c.title) === q || (c.far === 0 && !!c.label && bare(c.label) === q)) ?? near.find((c) => bare(c.other) === q) ?? near.find((c) => words(c).includes(q)) ?? null;
 }

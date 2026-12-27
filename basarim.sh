@@ -26,7 +26,7 @@ fi
 "$B" cizim "$D/say.dwg" 40000
 komut() { taskset -c 0 valgrind --tool=cachegrind --cache-sim=no --cachegrind-out-file=/dev/null "$B" say "$@" 2>&1 >/dev/null | sed -n 's/.*I *refs: *//p' | tr -d ,; }
 yeni="# rustc $SURUM"
-for is in dwg_oku ac dwg_yaz geri_al sec yuzey; do
+for is in dwg_oku ac dwg_yaz proje_yaz geri_al sec yuzey; do
   n=$(( ($(komut $is "$D") - $(komut $is "$D" hazirlik)) / 1000000 ))
   yeni+=$'\n'"$is $n"
   [ "${1:-}" = yaz ] && { echo "$is $n"; continue; }

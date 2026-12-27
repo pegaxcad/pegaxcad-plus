@@ -158,7 +158,7 @@ const SURFACE_ACTS = [
 const ROAD_ACTS = [
   ["roadNew", "create alignment"], ["roadDraw", "alignment guzergah"], ["roadIp", "pi some"], ["roadFromLines", "alignment from objects"], ["roadZero", "sifir cizgisi"], ["roadFit", "best fit alignment"], ["roadImport", "landxml"], ["roadDelete", ""],
   ["roadCurve", "spiral klotoid kurp"], ["roadCurve2", "compound yumurta"], ["roadThrough", "curve through point"], ["roadSuper", "superelevation dever"], ["roadWidening", "widening"],
-  ["roadGrade", "design profile kirmizi cizgi"], ["roadVertical", "vertical curve k"], ["roadProfile", "surface profile boy kesit"], ["roadFixLevel", "kot sabitle"], ["roadBalance", "denge"],
+  ["roadGrade", "design profile kirmizi cizgi"], ["roadVertical", "vertical curve"], ["roadProfile", "surface profile boy kesit"], ["roadFixLevel", "kot sabitle"], ["roadBalance", "denge"],
   ["roadSection", "assembly tip kesit"], ["roadParts", "sidewalk kaldirim otopark bordur"], ["roadSlopes", "daylight sev"], ["roadLanes", "extra lane cep"], ["roadDitch", "ditch hendek palye"], ["roadTypes", "corridor tip"],
   ["roadLink", "intersection bagla"], ["roadSplit", "split alignment"], ["roadJoin", "join alignment"], ["roadStations", "station equation istasyon"],
   ["roadCheck", "design check kgm"], ["roadSight", "sight distance"], ["roadOptions", "compare alternatif"], ["roadAsBuilt", "as built yapilmis"],
@@ -1140,7 +1140,8 @@ export function App() {
   /** Adı `c_`, açıklaması `h_` iletisinde duran komut. */
   const own = (id: string, start: () => void, names = "", more: Parameters<typeof command>[2] = {}) => {
     const hint = `h_${id}`;
-    return command([id, () => t(`c_${id}` as MessageKey)], start, { names, ...(isMessage(hint) ? { hint: t(hint) } : {}), ...more });
+    const label = `s_${id}`;
+    return { ...command([id, () => t(`c_${id}` as MessageKey)], start, { names, ...(isMessage(hint) ? { hint: t(hint) } : {}), ...more }), ...(isMessage(label) ? { label: t(label) } : {}) };
   };
   /** Her iş buradan geçer: son komut, kullanım sayısı, makro kaydı, komut geçmişi. */
   const exec = (c: Command & { draws?: boolean }, start: () => void) => {
@@ -1964,7 +1965,7 @@ export function App() {
     const c = i.id ? known(i.id)[0] : undefined;
     // 3B bakışları görünüm açılınca kayda girer; boş menü açan düğme durmaz
     if ((i.id && !c) || (!i.id && !i.later && !entries(i.more ?? []).length)) return [];
-    return [{ id: i.id ?? "", label: i.label ? t(i.label) : c && isMessage(`s_${c.id}`) ? t(`s_${c.id}` as MessageKey) : (c?.title ?? "").replace(/…$/, ""), icon: i.icon ?? c?.icon, big: i.big, later: i.later, more: entries(i.more ?? []), command: c && { ...c, on: c.on ?? (c.id === underway || undefined) } }];
+    return [{ id: i.id ?? "", label: i.label ? t(i.label) : c?.label ?? (c?.title ?? "").replace(/…$/, ""), icon: i.icon ?? c?.icon, big: i.big, later: i.later, more: entries(i.more ?? []), command: c && { ...c, on: c.on ?? (c.id === underway || undefined) } }];
   };
   /** Seçili olanın sekmeleri ve adları. */
   const contexts = new Map<string, string>([

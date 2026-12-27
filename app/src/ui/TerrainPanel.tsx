@@ -5,6 +5,7 @@ import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, ty
 import {
   errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, roadStakes, savedMessage, terrainAt, terrainChoices, terrainCross, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
   partSave, pickPartPath, type PartFile, PLAIN_STYLE, roadBalance, roadJob, surfaceJob, type RoadSettings, terrainHeights, terrainInterrupt, terrainUpdate, type NamedRoad, type NamedSurface, type P2, type P3, type SurfaceStyle, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Section, type Shade, type Source, type TerrainReport, type TerrainSettings,
+  type RoadReport,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
@@ -280,7 +281,9 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
   const [page, setPage] = useState<SurfacePage>("");
   /** yol sekmesinde açık iş; uygunluk bantları ve şev şeridi */
   const [roadPage, setRoadPage] = useState<RoadPage>("");
-  const [bands, setBands] = useState<Bands>([]);
+  /** bantlar, hesaplandıkları raporla: sorunları onun sırasıyla gösterirler */
+  const [banded, setBanded] = useState<{ bands: Bands; of: RoadReport } | null>(null);
+  const bands = banded?.bands ?? [];
   const [strip, setStrip] = useState<Strip | null>(null);
   const [water, setWater] = useState<{ path: P3[]; length: number; drop: number } | null>(null);
   const [road, setRoad] = useState<Road | null>(null);
@@ -343,15 +346,18 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
     grip: null as { i: number; from: Point; line: [number, number][] } | null,
     /** yolun km ve ana nokta etiketleri: yeri, yazısı ve semti */
     ticks: [] as { at: [number, number]; label: string; main: boolean; turn: number }[],
-    tool, vertex, form, tab, road, water,
+    tool, vertex, form, tab, road, water, report: report?.road ?? null,
   });
-  Object.assign(work.current, { revision, open, passive, tool, vertex, form, tab, road, water });
+  Object.assign(work.current, { revision, open, passive, tool, vertex, form, tab, road, water, report: report?.road ?? null });
 
   // bantlar ve şerit, hesaplanan yolla birlikte yenilenir
   useEffect(() => {
-    if (!road?.axis.length) return setBands([]), setStrip(null);
+    if (!road?.axis.length) return setBanded(null), setStrip(null);
     let live = true;
-    roadJob<Bands>({ do: "bands" }).then((b) => live && setBands(b), () => live && setBands([]));
+    const of = work.current.report!;
+    // çekirdek bu arada daha yeni yola geçmiş olabilir: raporda olmayan sorun gösterilmez
+    const known = (b: Bands): Bands => b.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, issues: c.issues.filter((k) => k < of.issues.length) })) }));
+    roadJob<Bands>({ do: "bands" }).then((b) => live && setBanded({ bands: known(b), of }), () => live && setBanded(null));
     roadJob<Strip>({ do: "slopes" }).then((b) => live && setStrip(b), () => live && setStrip(null));
     return () => void (live = false);
   }, [road]);
@@ -1299,7 +1305,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
               hoverAt(d === null ? null : along(road.axis, d, road.stations)?.at ?? null);
               void follow(d);
             }} />
-          {chart === "profile" && bands.length > 0 && <BandRows bands={bands} report={report.road} stations={roadStations} station={parseNumber(form.road.station)} onFix={(x) => setRoadForm(applyFix(form.road, report.road!, x))}
+          {chart === "profile" && banded && bands.length > 0 && <BandRows bands={bands} report={banded.of} stations={roadStations} station={parseNumber(form.road.station)} onFix={(x) => setRoadForm(applyFix(form.road, report.road!, x))}
             onGo={(d) => {
               setRoadForm({ station: formatPlain(d, 2) });
               const p = chosen().follow && along(road.axis, d, road.stations);
