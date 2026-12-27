@@ -1,0 +1,170 @@
+modul,grup,is,aciklama,durum,simge
+Yüzey,Üçgen oluştur,Noktalardan,"Katman seç, üçgenler kurulsun",var,nokta
+Yüzey,Üçgen oluştur,3B çizgilerden,Çizgiler kırık hat olarak girer,var,kirik
+Yüzey,Üçgen oluştur,Eşyükselti eğrilerinden,Düz üçgen önleme açık gelir,yeni,eetik
+Yüzey,Üçgen oluştur,Hazır üçgenlerden,"3B yüzler, NCZ üçgenleri",var,birles
+Yüzey,Üçgen oluştur,Uzun kenar sınırı,Dıştaki sahte üçgenleri keser,var,sinir
+Yüzey,Üçgen oluştur,Delik ve gizleme sınırı,"Bina, gölet, ölçülmeyen yer",yeni,delik
+Yüzey,Üçgen düzelt,Kenar çevir,"Kenara tıkla, köşegen değişir",var,sade
+Yüzey,Üçgen düzelt,Üçgen ekle,"Üç nokta göster, boşluk dolar",yeni,uek
+Yüzey,Üçgen düzelt,Üçgen sil,Tıklanan üçgen çıkar,var,usil
+Yüzey,Üçgen düzelt,"Kırık hat ekle, çıkar",Üçgenler anında yenilenir,yeni,kirik
+Yüzey,Üçgen düzelt,Sadeleştir,Sınır: en çok kaç cm sapsın,yeni,sade
+Yüzey,Üçgen düzelt,Yüzey birleştir,Yenisi eskinin yerine geçer,yeni,birles
+Yüzey,Nokta ve kot düzelt,Nokta kotunu değiştir,Kot yaz ya da fark gir,var,yuks
+Yüzey,Nokta ve kot düzelt,Nokta ekle,"Kot yüzeyden gelir, değiştirilir",yeni,nek
+Yüzey,Nokta ve kot düzelt,Noktayı yüzeyden çıkar,Ölçü noktası yerinde kalır,var,nsil
+Yüzey,Nokta ve kot düzelt,Nokta taşı,Üçgenler sürüklerken izler,yeni,ntasi
+Yüzey,Nokta ve kot düzelt,"Yüzeyi yükselt, alçalt",Tamamı ya da bir alan içi,yeni,yuks
+Yüzey,Nokta ve kot düzelt,Kırık hat kotları,Baştan sona eğimle doldur,yeni,kirik
+Yüzey,Denetle ve otomatik düzelt,Tüm hatalar,"Listeden tıkla, yerine git",var,duz
+Yüzey,Denetle ve otomatik düzelt,Uzun ve ince üçgen,"Dıştan keser, içeride çevirir",yeni,usil
+Yüzey,Denetle ve otomatik düzelt,Sivri kot,Yüzey dışında tutar,yeni,uek
+Yüzey,Denetle ve otomatik düzelt,Düz üçgen,"Kenar çevirir, sırt noktası ekler",yeni,sade
+Yüzey,Denetle ve otomatik düzelt,Şüpheli kot,Komşu noktalara göre sıralar,yeni,nokta
+Yüzey,Denetle ve otomatik düzelt,Kontrol ölçüsüyle karşılaştır,En büyük ve ortalama fark,yeni,ist
+Yüzey,Eğri geçir,Ara ve ana eğri aralığı,"0,5 m ve 2,5 m gibi",var,eetik
+Yüzey,Eğri geçir,Yumuşat,Eğriler birbirini kesmez,yeni,yumus
+Yüzey,Eğri geçir,Kot yaz,Hat boyunca ya da otomatik,yeni,eetik
+Yüzey,Eğri geçir,Yarım eğri,Düz arazide ara kot,yeni,kirik
+Yüzey,Eğri geçir,Eğri renk ve kalınlığı,Yüzey stilinden gelir,yeni,kotrenk
+Yüzey,Eğri geçir,Çizime işle,Eğriler sıradan çizgi olur,var,dikd
+Yüzey,"Analiz, hesap, çıktı",Eğim ve bakı renkleri,Sınıflara göre boyar,var,bakis
+Yüzey,"Analiz, hesap, çıktı",Kot renkleri,Lejant çizime konur,yeni,kotrenk
+Yüzey,"Analiz, hesap, çıktı",Su akışı,"Tıkla, damlanın yolu çizilir",yeni,su
+Yüzey,"Analiz, hesap, çıktı",Hacim,İki yüzey ya da sabit kot,var,ist
+Yüzey,"Analiz, hesap, çıktı",Kesit ve 3B,Düzeltince ikisi de yenilenir,var,kesit
+Yüzey,"Analiz, hesap, çıktı",Dışa aktar,"DWG, NCZ, LandXML",var,uc
+Yol,Güzergâh,Nokta göstererek çiz,Kurplar kendiliğinden girer,var,some
+Yol,Güzergâh,Çizimdeki çizgiden al,Planda eksen varsa çizme,yeni,nesne
+Yol,Güzergâh,Sıfır çizgisi,Araziyi verilen eğimle izler,yeni,sifir
+Yol,Güzergâh,Ölçüden eksen,Mevcut yola en uygun eksen,yeni,asb
+Yol,Güzergâh,Some taşı,Her şey birlikte yenilenir,var,ntasi
+Yol,Güzergâh,LandXML’den al,Güzergâh ve kırmızı çizgi,var,uc
+Yol,"Yatay kurp, dever",Kurp yarıçapı,Hıza göre öneri gelir,var,yay
+Yol,"Yatay kurp, dever",Klotoid,Giriş ve çıkış ayrı olabilir,var,kloto
+Yol,"Yatay kurp, dever",Bileşik kurp,"İki yarıçap, ara klotoid",var,bilesik
+Yol,"Yatay kurp, dever",Noktadan geçen kurp,Yarıçapı program bulur,yeni,nokta
+Yol,"Yatay kurp, dever",Dever,KGM’den ya da elle,var,dever
+Yol,"Yatay kurp, dever",Kurpta genişletme,"İç yanda, taşıta göre",var,serit
+Yol,"Profil, düşey kurp",Zemin profili,"Yüzeyden, hep güncel",var,zemp
+Yol,"Profil, düşey kurp",Kırmızı çizgi,Some’leri boy kesitte sürükle,var,duseyk
+Yol,"Profil, düşey kurp",Düşey kurp,"Boy ver, K denetlenir",var,duseyk
+Yol,"Profil, düşey kurp",K ya da R ile kurp,Boyu program bulur,yeni,yay
+Yol,"Profil, düşey kurp",Kot sabitle,Bu km’de kot şu olsun,yeni,kotkm
+Yol,"Profil, düşey kurp",Dengele,Kazı ile dolguyu eşitle,var,denge
+Yol,"Tip kesit, şev","Şerit, banket, refüj",Yol sınıfından öneri gelir,var,yol
+Yol,"Tip kesit, şev","Kaldırım, otopark, bordür",Parça parça eklenir,yeni,plat
+Yol,"Tip kesit, şev",Üstyapı tabakaları,Tonaj ve hacim çıkar,var,ustyapi
+Yol,"Tip kesit, şev",Şev kuralları,Zemine ve yüksekliğe göre,yeni,hendek
+Yol,"Tip kesit, şev",Hendek ve palye,Ölçüleri yaz,var,palye
+Yol,"Tip kesit, şev",Tipi km’ye ata,Plandaki genişlikten bulur,yeni,aralik
+Yol,"Yol ağı, kavşak",Birden çok yol,Hepsi aynı projede,yeni,yol
+Yol,"Yol ağı, kavşak",Yolu bağla,Uç kotu ana yolu izler,yeni,bagla
+Yol,"Yol ağı, kavşak","Yolu böl, birleştir",Km ve kotlar korunur,yeni,bol
+Yol,"Yol ağı, kavşak",Kavşak,"Köşe, dönel, görüş üçgeni",var,kavk
+Yol,"Yol ağı, kavşak",Km ayarla,"Başlangıç, istasyon eşitliği",var,kmesit
+Yol,"Yol ağı, kavşak",Ek şerit ve cep,Kama boyu hızdan,var,serit
+Yol,"Denetim, hesap",KGM denetimi,"Hata, yeri ve kuralı",var,gecerli
+Yol,"Denetim, hesap",Görüş mesafesi,Şevler de hesaba girer,var,gorus
+Yol,"Denetim, hesap",Seçenek karşılaştır,Güzergâhlar yan yana,yeni,secenek
+Yol,"Denetim, hesap",Kübaj,Kurp düzeltmeli,var,ist
+Yol,"Denetim, hesap",Kütle eğrisi,Birikimli kazı ve dolgu,var,kutle
+Yol,"Denetim, hesap","Depo, ariyet, sınıf",Toprak ve kaya ayrı,yeni,hafr
+Yol,"Çıktı, as-built",Paftalar,"Plan, boy ve en kesit",var,pafta
+Yol,"Çıktı, as-built",Aplikasyon tablosu,Eksen ve kenarlar,var,apl
+Yol,"Çıktı, as-built",Projeyi kaydet,".pegax, çizim de içinde",yeni,kaydet
+Yol,"Çıktı, as-built",Dışa aktar,"DWG, NCZ, LandXML",var,nesne
+Yol,"Çıktı, as-built",As-built yol,Plandaki kotlardan kurar,yeni,asb
+Yol,"Çıktı, as-built",Kamulaştırma,Şev ucuna göre alan,yeni,sinir
+Kazı,Kazı alanı,Temeli göster,Kapalı çizgiye tıkla,var,kazal
+Kazı,Kazı alanı,Çizimden topluca al,Katmandaki bütün temeller,yeni,sorgu
+Kazı,Kazı alanı,Kotu yazıdan oku,Katman panelinde duruyor,var,kkyazi
+Kazı,Kazı alanı,Boru ve duvar hendeği,Çizgi boyunca kazı,yeni,hendekb
+Kazı,Kazı alanı,Kademeli temel,Bir temelde birkaç taban kotu,yeni,temel
+Kazı,Kazı alanı,"Çalışma payı, grobeton",Kazı tabanını büyütür,var,payk
+Kazı,Terasman,Platform ekle,Çizimden ya da ölçüyle,var,plat
+Kazı,Terasman,Platform taşı,Plan üzerinde sürükle,var,ntasi
+Kazı,Terasman,Drenaj eğimi,Akış yönü ve yüzde,var,dever
+Kazı,Terasman,Kazı ve dolguyu dengele,Kotu program bulur,var,denge
+Kazı,Terasman,Yol terasmanı,Kırmızı kottan üstyapı düşülür,yeni,yol
+Kazı,Terasman,Kotları topluca değiştir,Seçilen alanlar birlikte,yeni,yuks
+Kazı,Şev ve kenar,Şev ve palye,Bugün en çok bir palye,var,palye
+Kazı,Şev ve kenar,Şev kuralları,Yoldakiyle aynı kurallar,yeni,hendek
+Kazı,Şev ve kenar,Çok palye,Her … m yükseklikte bir,yeni,palye
+Kazı,Şev ve kenar,Kenara göre şev,Her kenar ayrı olabilir,yeni,uzat
+Kazı,Şev ve kenar,İksalı dik kenar,İksa boyu ve alanı çıkar,yeni,iksa
+Kazı,Şev ve kenar,Rampa,Genişlik ve eğim ver,yeni,rampa
+Kazı,Aşama ve dolgu,Aşama sırası,"Terasman, temel, geri dolgu",yeni,proje
+Kazı,Aşama ve dolgu,Kesişen kazılar,Ortak yer bir kez sayılır,yeni,ortak
+Kazı,Aşama ve dolgu,Geri dolgu,Yapının hacmi düşülür,yeni,geridol
+Kazı,Aşama ve dolgu,Ara alım,Hakediş için sahadaki ölçü,yeni,araal
+Kazı,Aşama ve dolgu,"Zemin sınıfı, kabarma",Derinliğe göre ayırır,var,hafr
+Kazı,Aşama ve dolgu,Simülasyon,Kazı ve dolgu gün gün,var,uc
+Kazı,Denetim ve hesap,Sınır aşımı,Şev parselden çıkıyor mu,var,sinirk
+Kazı,Denetim ve hesap,Eksik ve çift kot,Kotsuz temel hesaba girmez,yeni,gecerli
+Kazı,Denetim ve hesap,Kesit hattı,"Planda sürükle, kesit izler",var,kesit
+Kazı,Denetim ve hesap,Tek alanın hacmi,"Taban, üst alan, derinlik",var,ist
+Kazı,Denetim ve hesap,Alan alan kübaj cetveli,"Bütün bloklar, aşama aşama",yeni,tablo
+Kazı,Denetim ve hesap,Taşıma ve kamyon,"Mesafe, sefer, süre",var,kamy
+Kazı,Çıktı,Kesit paftaları,Verilen aralıkla dizi,var,pafta
+Kazı,Çıktı,Kazı planı paftası,"Kot, şev taraması, çizelge",yeni,kazal
+Kazı,Çıktı,Aplikasyon noktaları,Taban ve şev üstü köşeleri,yeni,apl
+Kazı,Çıktı,Sade üçgen model,İnce ve gereksiz üçgensiz,yeni,ucg
+Kazı,Çıktı,Kazıyı ayrı kaydet,.pegaxkazi,yeni,kaydet
+Kazı,Çıktı,Dışa aktar,"DWG, NCZ",var,nesne
+Nokta ve görünüm,"Nokta ekle, al",Nokta koy,Tıkla ya da koordinat yaz,var,nokta
+Nokta ve görünüm,"Nokta ekle, al",Liste ve alet dosyası,"TXT, CSV, NCN, GSI, SDR, RAW",var,ac
+Nokta ve görünüm,"Nokta ekle, al",Çizgi köşelerinden,Her köşeye bir nokta,yeni,cizgi
+Nokta ve görünüm,"Nokta ekle, al",Çizgi boyunca,Verilen aralıkla,yeni,mesafe
+Nokta ve görünüm,"Nokta ekle, al",Yüzeyden ızgara,Kotu yüzeyden gelir,yeni,grid
+Nokta ve görünüm,"Nokta ekle, al",Noktaları yaz,Liste dosyasına,var,kaydet
+Nokta ve görünüm,Koordinat,Y ile X’i değiştir,Ters yazılmış listeler için,yeni,yxs
+Nokta ve görünüm,Koordinat,"Ötele: ΔY, ΔX","Doğuya, kuzeye mesafe ekle",yeni,otel
+Nokta ve görünüm,Koordinat,"Döndür, ölçekle",Taban noktasına göre,var,esle
+Nokta ve görünüm,Koordinat,Helmert ve afin,Ortak noktalarla,var,kutup
+Nokta ve görünüm,Koordinat,Dilim ve datum,Başka koordinat sistemine,var,arazi
+Nokta ve görünüm,Koordinat,Basamağa yuvarla,mm ya da cm,yeni,yuvarla
+Nokta ve görünüm,Kot,"Kot ekle, çıkar",Hepsine aynı fark,yeni,kotekle
+Nokta ve görünüm,Kot,Aynı kotu ver,Seçilenler tek kota gelir,var,kotkm
+Nokta ve görünüm,Kot,Yüzeyden kot al,Seçilen yüzeye oturt,yeni,kotyuz
+Nokta ve görünüm,Kot,Yazıdan kot al,Noktanın yanındaki yazı,yeni,kkyazi
+Nokta ve görünüm,Kot,Elipsoitten kota,Geoit modeliyle,var,yuks
+Nokta ve görünüm,Kot,"Kotu çarp, sil",mm yazılmış kotlar için,yeni,sil
+Nokta ve görünüm,Ad ve kod,Yeniden numarala,"Önek, başlangıç, artım, sıra",yeni,num
+Nokta ve görünüm,Ad ve kod,"Önek, sonek ekle",Bütün seçilenlere,yeni,onek
+Nokta ve görünüm,Ad ve kod,"Adda bul, değiştir",Yalnız eşleşen değişir,yeni,sorgu
+Nokta ve görünüm,Ad ve kod,Toplu kod ver,Seçilenlere tek kod,yeni,kod
+Nokta ve görünüm,Ad ve kod,Adı yazıdan al,Çizimdeki ad yazısından,yeni,kkyazi
+Nokta ve görünüm,Ad ve kod,Adları çizime yaz,Etiket stiliyle,var,yazi
+Nokta ve görünüm,Seç ve denetle,Nokta grubu,"Kod, kot ve ad kuralıyla",var,nokta
+Nokta ve görünüm,Seç ve denetle,Nokta tablosu,Hücreyi yerinde değiştir,yeni,tablo
+Nokta ve görünüm,Seç ve denetle,Aynı yerdekiler,"İlki kalır, kopya seçilir",yeni,cift
+Nokta ve görünüm,Seç ve denetle,Aynı adlılar,Çizimin tamamında,yeni,onek
+Nokta ve görünüm,Seç ve denetle,"Kotsuz, sıfır kotlu","Seçer, listeler",yeni,kotekle
+Nokta ve görünüm,Seç ve denetle,Yüzeye uymayan kot,En şüpheliden başlar,yeni,ucg
+Nokta ve görünüm,"Nokta, çizgi etiketi",Nokta adı,Ekranda sabit boyda,var,nokta
+Nokta ve görünüm,"Nokta, çizgi etiketi",Nokta kotu,Adın altında,var,kot
+Nokta ve görünüm,"Nokta, çizgi etiketi",Nokta kodu,Noktanın yanında,yeni,kod
+Nokta ve görünüm,"Nokta, çizgi etiketi",Kenar uzunluğu,Çizgi değişince yenilenir,yeni,uzun
+Nokta ve görünüm,"Nokta, çizgi etiketi",Çizgi köşe kotu,Kotlu çizgilerde,yeni,kirik
+Nokta ve görünüm,"Nokta, çizgi etiketi",Semt ve eğim,Her kenar için,yeni,dever
+Nokta ve görünüm,"Alan, üçgen, kalınlık",Alan adı,"Ada, parsel ya da kendi adı",yeni,alanad
+Nokta ve görünüm,"Alan, üçgen, kalınlık",Alan,"m², alanın ortasında",yeni,olcek
+Nokta ve görünüm,"Alan, üçgen, kalınlık",Üçgen kotu,Her köşede,yeni,uek
+Nokta ve görünüm,"Alan, üçgen, kalınlık",Çizgi kalınlığı,Gerçek kalınlıkla göster,var,kal
+Nokta ve görünüm,"Alan, üçgen, kalınlık",Seçileni kalın göster,Kalınlığı ayarlanır,yeni,sec9
+Nokta ve görünüm,"Alan, üçgen, kalınlık",Etiket takımı,"Sade, arazi, parsel, kontrol",yeni,etiket
+Görünüm,İmleç,Boy,,var,imlec
+Görünüm,İmleç,Seçim kutusunun boyu,,var,imlec
+Görünüm,İmleç,Yakalama uzaklığı,,var,imlec
+Görünüm,İmleç,Yanında komut ve yakalama adı,,var,imlec
+Görünüm,İmleç,Renk (Oto dahil),,yeni,imlec
+Görünüm,İmleç,Kalınlık,,yeni,imlec
+Görünüm,İmleç,Görünürlük,,yeni,imlec
+Görünüm,İmleç,Seçim kutusunun rengi,,yeni,imlec
+Görünüm,İmleç,Yakalama işaretinin boyu ve rengi,,yeni,imlec
+Görünüm,İmleç,Yanında kot,,yeni,imlec
+Görünüm,İmleç,Sonsuz imleç yalnız komutta,,yeni,imlec
+Görünüm,İmleç,Döndürülmüş görünüme uyma,,yeni,imlec
+Görünüm,İmleç,Hazır ve kayıtlı takımlar,,yeni,imlec
