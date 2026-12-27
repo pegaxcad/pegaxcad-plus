@@ -26,7 +26,7 @@ export async function session(options, f) {
   const { test, rows } = table(async (id) => {
     // kalan testin son iletileri
     console.log("   ", [...(await page.locator("aside.edit .warn").allInnerTexts()), ...(await page.locator(".command .log > *").allInnerTexts()).slice(-4)].join(" | "));
-    if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/${id}.png` });
+    if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/${id}.png`, timeout: 20000 });
     await calm();
   }, () => ready());
   const edit = async (request) => {
@@ -102,6 +102,8 @@ export async function session(options, f) {
       for (let k = 0; k < 60 && (await edit({ cmd: "state" })).canUndo; k++) await page.keyboard.press("Control+z"), await page.waitForTimeout(40);
       await calm();
     },
+    /** uzun sağ tık: modül menüsü */
+    right: async (x, y) => { await o.move(x, y); await page.mouse.down({ button: "right" }); await page.waitForTimeout(260); await page.mouse.up({ button: "right" }); const m = page.locator(".menu.context"); await m.waitFor(); return m; },
     menu: async (x, y, more = {}) => { view = await t.glance(); await page.mouse.click(...view.screen(E + x, N + y), { button: "right", ...more }); const m = page.locator(".menu.context"); await m.waitFor(); return m; },
   };
   try {

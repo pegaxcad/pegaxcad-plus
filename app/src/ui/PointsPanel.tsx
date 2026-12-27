@@ -49,6 +49,8 @@ export interface PointsHandle {
   /** Komutun işi: işlem kartı ekler, denetimi koşar ya da üretme sayfasını açar. */
   act(id: string): void;
   click(p: { x: number; y: number }, add: boolean): void;
+  /** Yerin yanında nokta var mı; varsa ve seçili değilse seçilir. */
+  what(p: { x: number; y: number }): boolean;
 }
 interface Props {
   ref: Ref<PointsHandle>;
@@ -189,6 +191,12 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount,
         await onDrawn();
         onMessage({ kind: "done", title: t("c_pointOriginal"), text: t("ptRestored", formatCount(r.ids.length)) });
       });
+    },
+    what: ({ x, y }) => {
+      const near = REACH * (canvas.current?.pixel() ?? 0);
+      const list = rows.filter((r) => Math.hypot(r[2] - x, r[3] - y) <= near);
+      if (list.length && !list.some((r) => ids?.includes(r[0]))) choose([list[0][0]]);
+      return list.length > 0;
     },
     click: ({ x, y }, more) => {
       const most = REACH * (canvas.current?.pixel() ?? 0);

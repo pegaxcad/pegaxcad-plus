@@ -164,6 +164,18 @@ const ROAD_ACTS = [
   ["roadCheck", "design check kgm"], ["roadSight", "sight distance"], ["roadOptions", "compare alternatif"], ["roadAsBuilt", "as built yapilmis"],
   ["roadVolume", "earthwork kubaj"], ["roadDepots", "borrow dump ariyet depo"], ["roadMass", "mass haul"], ["roadPavement", "material volume ustyapi"], ["roadExpropriate", "row right of way kamulastirma"], ["roadSave", "pegaxyol"],
 ] as const;
+/** Modüllerin sağ tık menüleri; boş dize ayırıcıdır. */
+const MENUS = {
+  points: ["pointTable", "pointCheck", "taskImport", "tags"],
+  point: ["pointRaise", "pointSame", "pointDrape", "pointNumber", "pointCode", "pointShift", "", "pointOriginal", "pointTable", "tags"],
+  surface: ["surfaceCheck", "surfaceRepair", "", "surfaceStyle", "surfaceSlope", "surfaceDraw", "taskVolume", "surfaceSave"],
+  road: ["roadIp", "roadSection", "roadSlopes", "roadLanes", "", "roadCheck", "roadSight", "roadOptions", "", "roadVolume", "roadSplit", "roadSave"],
+  pi: ["roadIp", "roadCurve", "roadCurve2", "roadThrough", "roadSuper", "roadWidening"],
+  pvi: ["roadVertical", "roadFixLevel", "roadGrade", "roadBalance", "", "roadCheck", "roadMass"],
+  dig: ["digPick", "digCollect", "digPlatform", "", "digCheck", "digTable", "digSection"],
+  digArea: ["digLevel", "digPay", "digSlope", "digBench", "digRamp", "digStep", "digMove", "", "digStages", "digBackfill", "digSection", "digCheck", "digTable"],
+  digEdge: ["digEdge", "digSlope", "digShored", "digBench", "digRamp", "", "digLevel", "digSection"],
+} as const satisfies Record<string, readonly string[]>;
 /** Ayarları özellikler panelinde duran araçlar. */
 const PANEL_TOOLS: ReadonlySet<string> = new Set(["array", "hatch", "match", "pline", "insert", "define", "attribute", "symbol", "leader", "dim", "text", "mtext", "chamfer", "fillet", "offset", "parallel", "regular", "point"]);
 
@@ -1888,7 +1900,30 @@ export function App() {
   /** Son komutun yinelenmesi: sağ tık menülerinin ilk satırı. */
   const again = (): Item[] => {
     const c = registry.current.find((c) => c.id === ran.current.last);
-    return c && !c.disabled ? [{ ...c, title: t("menuRepeat", c.title.replace(/…$/, "")) }, null] : [];
+    return c && !c.disabled ? [{ ...c, on: undefined, title: t("menuRepeat", c.title.replace(/…$/, "")) }, null] : [];
+  };
+  const listMenu = (at: { x: number; y: number }, title: string, ids: readonly string[], items: Item[] = []) => setMenu({ ...at, title, items: [...again(), ...items, ...(items.length ? [null] : []), ...ids.flatMap((id) => (id ? known(id) : [null]))] });
+  /** Yüzey, yol, nokta ve kazı modüllerinin sağ tık menüleri: tıklanan yerdekine göre. */
+  const moduleMenu = async (at: { x: number; y: number }, quick: boolean) => {
+    const p = cursor.current.at;
+    // kısa sağ tık Enter'dır: süren aracı bitirir
+    if (quick && settings().quickRight) return void (!tool && terrainPanel.current?.finish());
+    if (!p) return;
+    if (tool === "points") return listMenu(at, t("wordPoint"), pointsPanel.current?.what(p) ? MENUS.point : MENUS.points);
+    if (tool === "dig") {
+      const what = digPanel.current?.what(p);
+      return what ? listMenu(at, t(({ edge: "menuDigEdge", area: "menuDigArea", none: "tabDig" } as const)[what]), MENUS[({ edge: "digEdge", area: "digArea", none: "dig" } as const)[what]]) : undefined;
+    }
+    if (tool || !terrain) return;
+    const panel = terrainPanel.current;
+    const what = await panel?.what(p);
+    if (!what) return panel?.finish();
+    const here = (id: string, key: MessageKey) => ({ ...as(id, key), run: () => panel!.use(id, p) });
+    if (what === "road") return listMenu(at, t("roadMenu"), MENUS.road);
+    if (what === "pi") return listMenu(at, t("menuPi"), MENUS.pi);
+    if (what === "surface") return listMenu(at, t("surfaceTab"), MENUS.surface);
+    if (what === "point") return listMenu(at, t("menuSurfacePoint"), MENUS.surface, [here("surfaceSetZ", "menuSetZ"), here("surfacePointMove", "menuMovePoint"), here("surfacePointRemove", "menuDropPoint")]);
+    listMenu(at, t("terrainTriangleCount"), MENUS.surface, [here("surfaceFlip", "menuFlip"), here("surfaceTriangleRemove", "menuDropTriangle"), here("surfacePointAdd", "menuAddPoint"), here("surfaceWater", "menuWater")]);
   };
   /** Sağ tık: süren komut, tutamak, seçim ya da boş alan menüsü. */
   const openMenu = (at: { x: number; y: number }, shift: boolean, quick: boolean) => {
@@ -1896,7 +1931,7 @@ export function App() {
     if (!drawing) return;
     // modül ve arazi panellerinin araçlarında sağ tık bitirir
     if (tool === "refs") return refsPanel.current?.finish();
-    if (!editing || !e) return void (!tool && terrainPanel.current?.finish());
+    if (!editing || !e) return void moduleMenu(at, quick);
     const once = SNAPS.map(([k]) => as(`snap:${k}`, `snap_${k}`));
     if (shift && e.wantsPoint()) return setMenu({ ...at, title: t("menuOnce"), items: once });
     if ((quick && settings().quickRight) || e.gathering()) return e.finish();
@@ -1913,6 +1948,10 @@ export function App() {
       const added = add.flatMap(known);
       return [...items.filter((c) => !c || "sub" in c || !hide.includes(c.id)).filter((c, i, l) => c || (i > 0 && l[i - 1])), ...(added.length ? [null, ...added] : [])];
     };
+    // etiketin üstünde etiketin menüsü
+    const p = cursor.current.at;
+    const tag = !ids.length && p && tags.find((g) => Math.hypot(g[2] - p.x, g[3] - p.y) <= 2 * settings().tagSize * canvas.current!.pixel());
+    if (tag) return listMenu(at, t(`tag_${tag[1]}`), ["tags", "tagsDraw"], [{ ...byId("tags"), title: t("menuTagOff", t(`tag_${tag[1]}`)), run: () => setSettings({ tags: { ...settings().tags, [tag[1]]: false } }) }]);
     if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: mine("empty", [
       ...ran.current.recent.flatMap((id) => registry.current.find((c) => c.id === id) ?? []), ...(ran.current.recent.length ? [null] : []),
       as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), view, byId("settings"),
@@ -2224,7 +2263,7 @@ export function App() {
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
+        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} passive={!!tool} onArm={close} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
           picked={() => (e()?.selected().length ? e()!.selected() : kept.current)} roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
           onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
         {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}

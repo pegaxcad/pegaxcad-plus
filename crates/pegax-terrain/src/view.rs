@@ -386,6 +386,8 @@ pub struct Proposal {
     pub fill: f64,
     /// kullanılan dış kenar sınırı
     pub long: f64,
+    /// sonuçta kapanmayan yerler: dıştan kesilen üçgenler, en çok 5000
+    pub gone: Vec<[[f64; 2]; 3]>,
 }
 
 /// Yüzeyin kontrol ölçüsüyle farkı (ölçü − yüzey), m.
@@ -481,6 +483,7 @@ impl Terrain {
             cut: v.cut,
             fill: v.fill,
             long,
+            gone: outside(&g.tin, &after.tin),
         })
     }
     /// Sadeleştirilmiş yüzey ve gerçek en büyük düşey sapma.
@@ -514,6 +517,12 @@ impl Terrain {
         let crate::Value::Contours(Some(c)) = w.graph.get(w.n.contours) else { return None };
         Some((c.lines.clone(), c.half.clone(), c.labels.clone()))
     }
+}
+/// `t`'nin, ağırlık merkezi `after`'ın dışında kalan üçgenleri.
+fn outside(t: &Tin, after: &Tin) -> Vec<[[f64; 2]; 3]> {
+    let m = &t.m;
+    let corners = m.tri.chunks_exact(3).map(|c| [0, 1, 2].map(|k| [m.x[c[k] as usize] + m.origin[0], m.y[c[k] as usize] + m.origin[1]]));
+    corners.filter(|c| after.z_at((c[0][0] + c[1][0] + c[2][0]) / 3.0, (c[0][1] + c[1][1] + c[2][1]) / 3.0).is_nan()).take(5000).collect()
 }
 fn median_edge(t: &Tin) -> f64 {
     let m = &t.m;

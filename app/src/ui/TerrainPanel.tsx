@@ -35,6 +35,10 @@ export interface TerrainHandle {
   tab(): "surface" | "road";
   /** Yüzey ve yol sekmesinin komutları (`surface…`, `road…`). */
   act(id: string): void;
+  /** Sağ tıklanan yerde ne var; aracı süren panel boş döner. */
+  what(p: Point): Promise<"point" | "triangle" | "surface" | "pi" | "road" | "">;
+  /** Komutun aracını alıp verilen yerde bir kez kullanır. */
+  use(id: string, p: Point): void;
   /** Dosyadan okunan yolu ya da yüzeyi projeye ekler. */
   add(p: PartFile): void;
   /** adlı yüzeyi zemin, yolu çalışılan yol yapar */
@@ -53,6 +57,8 @@ interface Props {
   onClose(): void;
   /** imlecin altındaki zemin kotu */
   onHeight(z: number | null): void;
+  /** boy kesitte some noktasına sağ tık */
+  onVertical(at: Point): void;
   /** sonuçların proje gezginindeki özeti */
   onBrief(b: TerrainBrief): void;
   /** tıklama ve tuşlar çizim panelinin */
@@ -268,7 +274,7 @@ type Chart = keyof typeof CHARTS;
 
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
 
-export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, passive, onArm, onSection, onSpot, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork, layers, groups, picked, onTab }: Props) {
+export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVertical, passive, onArm, onSection, onSpot, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork, layers, groups, picked, onTab }: Props) {
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
@@ -613,7 +619,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
     const f = work.current.form;
     const style = styleOf(f);
     const tools: Record<string, Tool> = { surfaceFlip: "flip", surfaceTriangleAdd: "addTriangle", surfaceTriangleRemove: "removeTriangle", surfaceSetZ: "setZ", surfacePointAdd: "addPoint", surfacePointRemove: "removeVertex", surfacePointMove: "movePoint", surfaceLegend: "legend" };
-    const pages: Record<string, SurfacePage> = { surfaceRepair: "repair", surfaceCheck: "check", surfaceSuspect: "check", surfaceCompare: "compare", surfaceEdits: "edits", surfaceContours: "style", surfaceStyle: "style", surfaceSimplify: "simplify", surfaceRaise: "raise", surfaceGrade: "grade", surfaceSmooth: "style" };
+    const pages: Record<string, SurfacePage> = { surfaceRepair: "repair", surfaceCheck: "check", surfaceSuspect: "suspect", surfaceCompare: "compare", surfaceEdits: "edits", surfaceContours: "style", surfaceStyle: "style", surfaceSimplify: "simplify", surfaceRaise: "raise", surfaceGrade: "grade", surfaceSmooth: "style" };
     setTab("surface");
     if (tools[id]) return setPage(""), choose(work.current.tool === tools[id] ? null : tools[id]);
     if (pages[id]) return choose(null), setPage(pages[id]);
@@ -776,8 +782,8 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
     if (vertex && v !== null && Number.isFinite(v)) addEdit(tool === "addPoint" ? "addPoint" : "setZ", vertex, v);
   };
 
-  const actions = useRef({ finish, undo, choose });
-  actions.current = { finish, undo, choose };
+  const actions = useRef({ finish, undo, choose, click });
+  actions.current = { finish, undo, choose, click };
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
@@ -799,6 +805,22 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
   }, [open]);
 
   useImperativeHandle(ref, () => ({
+    async what(p) {
+      const c = work.current;
+      if (!c.open || c.tool) return "";
+      const reach = REACH * canvas.current!.pixel();
+      if (c.tab === "road") {
+        if (c.form.road.pis.some((q) => Math.hypot(q.x - p.x, q.y - p.y) <= reach)) return "pi";
+        return "road";
+      }
+      if (parseSource(c.form.ground).kind === "none") return "surface";
+      const pick = (tool: EditTool) => terrainPick(tool, p.x, p.y, reach).catch(() => null);
+      return (await pick("setZ")) ? "point" : (await pick("removeTriangle")) ? "triangle" : "surface";
+    },
+    use(id, p) {
+      void (id.startsWith("road") ? roadAct(id) : surfaceAct(id));
+      window.setTimeout(() => void actions.current.click(p), 60);
+    },
     cursor(p) {
       const c = work.current;
       c.at = p;
@@ -880,12 +902,18 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
       onMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     }
   };
+  /** Aynı adlısı varsa sonuna numara gelir. */
+  const freeName = (name: string, list: readonly { name: string }[]) => {
+    let out = name;
+    for (let k = 2; list.some((o) => o.name === out); k++) out = `${name} (${k})`;
+    return out;
+  };
   const add = (p: PartFile) => {
-    if (p.kind === "surface") return setTab("surface"), newSurface([{ kind: "triangles", layer: p.layer }], p.name);
+    if (p.kind === "surface") return setTab("surface"), newSurface([{ kind: "triangles", layer: p.layer }], freeName(p.name, form.surfaces));
     const list = allRoads() ?? form.roads;
     const id = freeRoad(list);
     setTab("road");
-    putRoads([...list, { id, name: p.name, road: p.value as unknown as RoadSettings }], id);
+    putRoads([...list, { id, name: freeName(p.name, list), road: p.value as unknown as RoadSettings }], id);
   };
 
   const takeRoute = (r: Route) => {
@@ -1301,6 +1329,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, pass
             }}
             stations={roadStations}
             points={chart === "profile" ? pvis : undefined}
+            onPointMenu={(i, at) => (setRoadForm({ station: pvisOf(form.road, report.road!)[i]?.s ?? form.road.station }), onVertical(at))}
             onPoint={(i, d, z) => {
               const list = pvisOf(form.road, report.road);
               // uçlar yerinde kalır, aradaki komşusunu geçmez

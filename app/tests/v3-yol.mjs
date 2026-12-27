@@ -7,7 +7,7 @@ const read = (n) => JSON.parse(readFileSync(new URL(`../../tasarim/v3/referans/y
 const [want, fresh] = [read("beklenen"), read("yeni")];
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 
-await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, click }) => {
+await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, click, see, right }) => {
   const panel = page.locator("aside.terrain");
   const path = "C:\\x\\dere.pegax";
   const ground = (await env.ask({ cmd: "choices" })).find((c) => c.layer === "ZEMIN").source;
@@ -54,11 +54,28 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     const strip = page.getByRole("region", { name: "Hangi km’de hangi şev" });
     await strip.waitFor();
     const rules = await until(async () => { const v = new Set(await strip.locator("[data-rule]").evaluateAll((l) => l.map((e) => e.dataset.rule))); return v.size > 1 && v; }, "şerit tek renk");
-    if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/yol-kurallar.png` });
+    if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/yol-kurallar.png`, timeout: 20000 });
     const [l] = await lines();
     const k = want.sev_kurallari;
     near([l.cut, l.fill], [k.kazi, k.dolgu], 0.002 * k.kazi, "kurallı hacim");
     return { value: `${rules.size} kural görünüyor; kazı ${l.cut}, dolgu ${l.fill} m³` };
+  });
+
+  await test("Y.06", "Sağ tık: yol, some ve düşey some", async () => {
+    const [a] = fresh.pis.slice(1);
+    await see(a.x, a.y, 200);
+    let m = await right(a.x - 500000, a.y - 4400000);
+    same(await m.getAttribute("aria-label"), "Some noktası", "some");
+    await page.keyboard.press("Escape");
+    m = await right(a.x - 500000 + 8, a.y - 4400000 - 6);
+    same(await m.getAttribute("aria-label"), "Yol", "yol");
+    need(/^Yinele/.test(await m.locator("button").first().innerText()), "ilk satır");
+    await page.keyboard.press("Escape");
+    await page.locator("svg .point").nth(1).click({ button: "right" });
+    same(await page.locator(".menu.context").getAttribute("aria-label"), "Düşey some", "düşey some");
+    await page.keyboard.press("Escape");
+    await see(421165, 4182195, 2000);
+    return { value: "üç menü" };
   });
 
   await test("Y.03", "Çizimdeki çizgiden al: ikinci yol", async () => {

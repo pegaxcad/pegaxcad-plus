@@ -26,7 +26,7 @@
     "test:adim10": "node tests/adim10.mjs",
     "test:adim9": "node tests/adim9.mjs",
     "test:gorunum": "node tests/gorunum.mjs",
-    "test:v3": "node tests/v3-nokta.mjs && node tests/v3-yol.mjs && node tests/v3-kazi.mjs",
+    "test:v3": "node tests/v3-nokta.mjs && node tests/v3-yuzey.mjs && node tests/v3-yol.mjs && node tests/v3-kazi.mjs",
     "test:milyon": "node tests/adim1-milyon.mjs"
   },
   "dependencies": {

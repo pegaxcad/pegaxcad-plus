@@ -10,7 +10,7 @@ import { Icon } from "./icons";
 import { withUnit } from "./units";
 
 /** Paneldeki iş sayfası; boş: yüzeyin kendisi. */
-export type SurfacePage = "" | "data" | "repair" | "check" | "style" | "simplify" | "raise" | "grade" | "compare" | "edits" | "water";
+export type SurfacePage = "" | "data" | "repair" | "check" | "suspect" | "style" | "simplify" | "raise" | "grade" | "compare" | "edits" | "water";
 
 const plain = (name: string, id: number, inputs: Input[]): NamedSurface => ({ id, name, inputs, breaklines: true, maxEdge: 0, fit: true });
 /** Kullanılmayan en küçük kimlik. */
@@ -74,7 +74,7 @@ interface Props {
   water: { path: P3[]; length: number; drop: number } | null;
 }
 
-const REPAIR: Repair = { long: 0, trim: true, spikes: true, flat: true, ridge: true, thin: true, angle: 5 };
+const REPAIR: Repair = { long: 0, trim: true, spikes: true, flat: true, ridge: true, thin: true, angle: 3 };
 
 export function SurfacePanel(p: Props) {
   const { page, surfaces, ground } = p;
@@ -103,7 +103,7 @@ export function SurfacePanel(p: Props) {
     <section className="surfacepage" aria-label={page ? t(PAGES[page]) : undefined} data-page={page || undefined}>
       {page === "data" && <Data {...shared} />}
       {page === "repair" && <RepairPage {...shared} />}
-      {page === "check" && <CheckPage {...shared} />}
+      {(page === "check" || page === "suspect") && <CheckPage key={page} {...shared} />}
       {page === "style" && <StylePage {...shared} />}
       {page === "simplify" && <SimplifyPage {...shared} />}
       {page === "raise" && <RaisePage {...shared} />}
@@ -115,7 +115,7 @@ export function SurfacePanel(p: Props) {
     </section>
   );
 }
-const PAGES: Record<Exclude<SurfacePage, "">, MessageKey> = { data: "surfData", repair: "c_surfaceRepair", check: "c_surfaceCheck", style: "c_surfaceStyle", simplify: "c_surfaceSimplify", raise: "c_surfaceRaise", grade: "c_surfaceGrade", compare: "c_surfaceCompare", edits: "c_surfaceEdits", water: "c_surfaceWater" };
+const PAGES: Record<Exclude<SurfacePage, "">, MessageKey> = { data: "surfData", repair: "c_surfaceRepair", check: "c_surfaceCheck", suspect: "c_surfaceSuspect", style: "c_surfaceStyle", simplify: "c_surfaceSimplify", raise: "c_surfaceRaise", grade: "c_surfaceGrade", compare: "c_surfaceCompare", edits: "c_surfaceEdits", water: "c_surfaceWater" };
 type Shared = Props & { run<T>(f: () => Promise<T>): Promise<T | null>; busy: boolean; own: NamedSurface | null; id: number | null; head(title: MessageKey): ReactNode; mark(s: Sketch): void };
 const m3 = (v: number) => withUnit("volume", v, 1);
 const signed = (v: number, digits = 3) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${formatNumber(Math.abs(v), digits)}`;
@@ -194,7 +194,7 @@ function RepairPage({ id, run, busy, head, onEdits, onPage, onMessage, mark, can
   useEffect(() => {
     if (!got) return;
     const at = got.edits.filter((e) => e.tool !== "trim");
-    mark({ shapes: [], marks: at.slice(0, 2000).map((e) => ({ at: [e.x, e.y] as const, color: e.tool === "removeVertex" ? KINDS.spike[1] : e.tool === "addPoint" ? "#5fbf6a" : KINDS.flat[1], sparse: true })) });
+    mark({ shapes: got.gone.map((points) => ({ points, color: KINDS.long[1], closed: true, dashed: true, fill: "rgba(240, 90, 80, 0.18)" })), marks: at.slice(0, 2000).map((e) => ({ at: [e.x, e.y] as const, color: e.tool === "removeVertex" ? KINDS.spike[1] : e.tool === "addPoint" ? "#5fbf6a" : KINDS.flat[1], sparse: true })) });
   }, [got]);
   const show = (k: SurfaceProblem["kind"]) => {
     const q = list.find((q) => q.kind === k);
@@ -204,7 +204,7 @@ function RepairPage({ id, run, busy, head, onEdits, onPage, onMessage, mark, can
   const rows: { key: string; kind: SurfaceProblem["kind"]; title: MessageKey; count: number; on?: boolean; note: string; set?(v: boolean): void }[] = [
     { key: "trim", kind: "long", title: "surfLong", count: got ? n("long") : 0, on: repair.trim, note: t("surfLongNote", got ? formatNumber(got.long, 1) : "–"), set: (trim) => setRepair({ ...repair, trim }) },
     { key: "spikes", kind: "spike", title: "terrainSpikes", count: n("spike"), on: repair.spikes, note: t("surfSpikeNote"), set: (spikes) => setRepair({ ...repair, spikes }) },
-    { key: "flat", kind: "flat", title: "terrainFlat", count: n("flat"), on: repair.flat, note: t("surfFlatNote", formatCount(flips), formatCount(got?.after.flat ?? 0)), set: (flat) => setRepair({ ...repair, flat, ridge: flat }) },
+    { key: "flat", kind: "flat", title: "terrainFlat", count: n("flat"), on: repair.flat, note: t("surfFlatNote", formatCount(flips), formatCount(got?.after.flat ?? 0)), set: (flat) => setRepair({ ...repair, flat }) },
     { key: "thin", kind: "thin", title: "terrainThin", count: n("thin"), on: repair.thin, note: t("surfThinNote"), set: (thin) => setRepair({ ...repair, thin }) },
     { key: "doubt", kind: "doubt", title: "surfDoubt", count: n("doubt"), note: t("surfDoubtNote") },
   ];
@@ -228,6 +228,7 @@ function RepairPage({ id, run, busy, head, onEdits, onPage, onMessage, mark, can
         <Num label={t("surfLongLimit")} title={t("surfLongLimitHint")} value={repair.long || null} min={0} hint={got ? formatNumber(got.long, 1) : ""} onChange={(v) => setRepair({ ...repair, long: v ?? 0 })} />
         <Num label={t("surfAngle")} value={repair.angle} min={0.1} max={30} onChange={(v) => setRepair({ ...repair, angle: v ?? 5 })} />
       </div>
+      <Check label={t("surfRidge")} title={t("surfRidgeHint")} value={repair.flat && repair.ridge} onChange={(ridge) => setRepair({ ...repair, ridge, flat: repair.flat || ridge })} />
       {profile && <><h3>{t("surfSpikeSection")}</h3><Mini before={profile[0]} after={profile[1]} /></>}
       {got && (
         <>
@@ -249,9 +250,9 @@ function RepairPage({ id, run, busy, head, onEdits, onPage, onMessage, mark, can
 }
 
 /** Sorunların listesi: gezilir, kot değiştirilir ya da nokta yüzeyin dışında tutulur. */
-function CheckPage({ id, run, head, mark, canvas, stamp, onEdits }: Shared) {
+function CheckPage({ id, page, run, head, mark, canvas, stamp, onEdits }: Shared) {
   const [list, setList] = useState<SurfaceProblem[] | null>(null);
-  const [kind, setKind] = useState<SurfaceProblem["kind"] | "">("");
+  const [kind, setKind] = useState<SurfaceProblem["kind"] | "">(page === "suspect" ? "doubt" : "");
   const [at, setAt] = useState(-1);
   useEffect(() => {
     let live = true;
@@ -272,7 +273,7 @@ function CheckPage({ id, run, head, mark, canvas, stamp, onEdits }: Shared) {
   const edit = (tool: EditTool, z: number | null = null) => onEdits([{ tool, x: q.x, y: q.y, z }]);
   return (
     <>
-      {head("c_surfaceCheck")}
+      {head(page === "suspect" ? "c_surfaceSuspect" : "c_surfaceCheck")}
       <ul className="fixes counts">
         {(Object.keys(KINDS) as SurfaceProblem["kind"][]).map((k) => (
           <li key={k}><i style={{ background: KINDS[k][1] }} /><button aria-pressed={kind === k} onClick={() => (setKind(kind === k ? "" : k), setAt(-1))}>{t(KINDS[k][0])}</button><output>{formatCount(list?.filter((q) => q.kind === k).length ?? 0)}</output></li>

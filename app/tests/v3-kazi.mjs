@@ -7,7 +7,7 @@ import { all, near, problems, same, session } from "./oturum.mjs";
 const want = JSON.parse(readFileSync(new URL("../../tasarim/v3/referans/kazi/beklenen.json", import.meta.url), "utf8"));
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 
-await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, see, env }) => {
+await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, see, env, right }) => {
   const panel = page.locator("aside.dig");
   const settled = async () => {
     await page.waitForTimeout(250);
@@ -164,6 +164,21 @@ await session({ file: "kazi/bloklar.dxf" }, async ({ page, test, click, type, se
     await page.locator(".message", { hasText: "üçgenden" }).waitFor({ timeout: 30000 });
     void names;
     return { value: `${table.length} satır; ${(await page.locator(".message").innerText()).split("\n").at(-1)}` };
+  });
+
+  await test("K.08", "Sağ tık: alan ve kenar menüsü", async () => {
+    await type("Kazı");
+    await settled();
+    let m = await right(20, 60);
+    same(await m.getAttribute("aria-label"), "Kazı alanı", "alan");
+    need(/^Yinele/.test(await m.locator("button").first().innerText()), "ilk satır");
+    await page.keyboard.press("Escape");
+    m = await right(27, 48);
+    same(await m.getAttribute("aria-label"), "Kazı kenarı", "kenar");
+    await m.getByRole("menuitem", { name: "İksalı dik kenar" }).click();
+    await panel.locator('[data-page="edges"]').waitFor();
+    need(/Blok A/.test(await panel.innerText()), "Blok A seçilmedi");
+    return { value: "Blok A ve güney kenarı" };
   });
 
   await test("K.07", "Taşıma ekranı platformlarla açılır", async () => {

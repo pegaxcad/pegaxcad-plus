@@ -4744,6 +4744,21 @@ const tr = {
   roadLimitLine: "Kamulaştırma sınırı",
   slopeHeights: "Eksendeki kazı ve dolgu yüksekliği",
   slopeHeightLabel: "Kazı (+), dolgu (−)",
+  surfRidge: "Düz yere ara nokta koy",
+  surfRidgeHint: "Kenar çevirmek yetmezse sırt ya da dere çizgisine, komşulardan bulunan kotla nokta eklenir; listede üretilmiş diye durur.",
+  menuDigArea: "Kazı alanı",
+  menuPi: "Some noktası",
+  menuPvi: "Düşey some",
+  menuSurfacePoint: "Yüzey noktası",
+  menuSetZ: "Bu noktanın kotunu değiştir",
+  menuMovePoint: "Bu noktayı taşı",
+  menuDropPoint: "Bu noktayı yüzeyden çıkar",
+  menuFlip: "Bu kenarı çevir",
+  menuDropTriangle: "Bu üçgeni sil",
+  menuAddPoint: "Buraya nokta ekle",
+  menuWater: "Buradan su akışı",
+  menuTagOff: "“{0}” etiketini kapat",
+  menuDigEdge: "Kazı kenarı",
 };
 
 export type Messages = typeof tr;
@@ -9492,6 +9507,21 @@ const en: Messages = {
   roadLimitLine: "Right of way",
   slopeHeights: "Cut and fill height on the axis",
   slopeHeightLabel: "Cut (+), fill (−)",
+  surfRidge: "Add in-between points on flats",
+  surfRidgeHint: "When flipping edges is not enough, a point is added on the ridge or valley line with a level found from its neighbours; it is listed as generated.",
+  menuDigArea: "Dig area",
+  menuPi: "Intersection point",
+  menuPvi: "Vertical point",
+  menuSurfacePoint: "Surface point",
+  menuSetZ: "Change this point’s level",
+  menuMovePoint: "Move this point",
+  menuDropPoint: "Keep this point out",
+  menuFlip: "Flip this edge",
+  menuDropTriangle: "Delete this triangle",
+  menuAddPoint: "Add a point here",
+  menuWater: "Water path from here",
+  menuTagOff: "Turn off “{0}” tags",
+  menuDigEdge: "Dig edge",
 };
 
 const dictionaries = { tr, en };

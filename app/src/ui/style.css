@@ -517,6 +517,8 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 .slopeview .section { flex: none; border: 0; } .slopeview .section svg { height: 100px; }
 .slopeview .section:first-child { flex: 1; min-height: 240px; display: flex; flex-direction: column; background: var(--canvas); } .slopeview .section:first-child svg { flex: 1; min-height: 0; height: 0; }
 .slopeview .bands { margin: 0 12px; }
+/* yüzeyde iş sayfası açıkken boş bölmeler planın yerini almaz */
+:root:has(.surfacepage[data-page]) .bottom:has(> .dock:empty) { display: none !important; }
 /* yolda boy kesit bütün genişliği alır, bantlar altındadır; en kesit yanda */
 .roadmain { flex: 1; min-width: 0; display: flex; flex-direction: column; border-top: 1px solid var(--gap); }
 .roadmain .section { flex: none; border: 0; }

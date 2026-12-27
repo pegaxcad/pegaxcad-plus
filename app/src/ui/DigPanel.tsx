@@ -99,6 +99,8 @@ export interface DigHandle {
   /** Komutun işi; `stage` verilirse o aşamada. */
   act(id: string, stage?: number): void;
   click(p: { x: number; y: number }): void;
+  /** Sağ tıklanan yerdeki alan ya da kenar; seçilir. Süren araç bırakılır ve boş döner. */
+  what(p: { x: number; y: number }): "edge" | "area" | "none" | "";
   cursor(p: { x: number; y: number } | null): void;
 }
 interface Props {
@@ -313,7 +315,22 @@ export function DigPanel({ ref, open, onClose, canvas, dock, picked, settings, o
     const hit = shapeAt(now?.areas.filter(isFlat) ?? [], p);
     if (hit) setChosen(now!.areas.indexOf(hit));
   };
-  useImperativeHandle(ref, () => ({ act: begin, click, cursor: (p) => (tool === "section" || tool === "move") && setCursor(p && [p.x, p.y]) }));
+  const what = (q: { x: number; y: number }) => {
+    if (tool) return setTool(null), setDraft(null), "";
+    const p: P2 = [q.x, q.y];
+    const list = (now?.areas ?? []).flatMap((a, i) => (isFlat(a) ? a.ring.map((v, e) => ({ i, e, gap: gapTo(p, v, a.ring[(e + 1) % a.ring.length]) })) : []));
+    const best = list.reduce<(typeof list)[number] | null>((a, b) => (!a || b.gap < a.gap ? b : a), null);
+    if (best && best.gap <= 8 * (canvas.current?.pixel() ?? 1)) {
+      setChosen(best.i);
+      // alan değişince kenar seçimi silinir: seçim ondan sonra yazılır
+      window.setTimeout(() => setEdge(best.e), 0);
+      return "edge";
+    }
+    const hit = shapeAt(now?.areas.filter(isFlat) ?? [], p);
+    if (hit) setChosen(now!.areas.indexOf(hit));
+    return hit ? "area" : "none";
+  };
+  useImperativeHandle(ref, () => ({ act: begin, what, click, cursor: (p) => (tool === "section" || tool === "move") && setCursor(p && [p.x, p.y]) }));
 
   // seçilen kenar o alanındır
   useEffect(() => setEdge(-1), [chosen, k]);

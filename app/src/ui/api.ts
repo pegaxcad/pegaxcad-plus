@@ -300,7 +300,7 @@ export interface RoadLine { id: number; name: string; length: number; cut: numbe
 export interface SurfaceProblem { kind: "long" | "thin" | "spike" | "steep" | "flat" | "doubt"; x: number; y: number; z: number; expected?: number; times?: number; place?: "inside" | "edge" | "breakline" }
 export interface Repair { long: number; trim: boolean; spikes: boolean; flat: boolean; ridge: boolean; thin: boolean; angle: number }
 export type SurfaceCount = Record<"triangles" | "vertices" | "area" | "long" | "thin" | "spikes" | "steep" | "flat", number>;
-export interface Proposal { edits: Omit<Edit, "source">[]; before: SurfaceCount; after: SurfaceCount; cut: number; fill: number; long: number }
+export interface Proposal { edits: Omit<Edit, "source">[]; before: SurfaceCount; after: SurfaceCount; cut: number; fill: number; long: number; gone: [P2, P2, P2][] }
 export interface Compared { count: number; outside: number; mean: number; rms: number; max: number; rows: [id: number, name: string, x: number, y: number, z: number, diff: number][] }
 export const terrainChoices = () => invoke<Choice[]>("terrain_choices");
 /** null: hesap yarıda bırakıldı (`terrainInterrupt` ya da çizim değişti). */

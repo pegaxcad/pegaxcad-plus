@@ -55,7 +55,7 @@ await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height:
     await step("Noktaları ötele", { "ΔY, doğuya (m)": "0.120", "ΔX, kuzeye (m)": "-0.085" });
     await step("Ekle, çıkar", { "Fark (m)": "1.250" });
     await step("Yeniden numarala", { "Önek": "P.", "Başlangıç": "101", "Sıra": "listedeki" });
-    if (process.env.EKRAN) await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.EKRAN}/nokta-toplu.png` });
+    if (process.env.EKRAN) await page.waitForTimeout(500), await page.screenshot({ path: `${process.env.EKRAN}/nokta-toplu.png`, timeout: 20000 });
     await panel.getByRole("button", { name: "56 noktaya uygula" }).click();
     const now = await until(async () => { const l = await list(); return l.some((r) => r[1] === "P.101") && l; }, "uygulanmadı");
     for (const w of want) {
@@ -90,7 +90,7 @@ await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height:
     await head.click();
     const first = async () => Number((await table.locator("tbody tr[data-id]").first().locator("td").nth(3).innerText()).replace(/\s/g, ""));
     const low = Math.min(...raw.map((r) => Number(r[3])).filter((v) => v));
-    near([await first()], [low], 0.001, "artan");
+    await until(async () => Math.abs((await first()) - low) < 0.001, "artan sıra");
     await table.locator("tbody tr[data-id]").first().locator("td").nth(3).dblclick();
     await table.locator("td input").fill("99.5");
     await table.locator("td input").press("Enter");

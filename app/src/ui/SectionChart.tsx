@@ -88,6 +88,8 @@ interface Props {
   /** Sürüklenen noktalar (kırmızı çizginin some noktaları). */
   points?: { d: number; z: number }[];
   onPoint?(i: number, d: number, z: number): void;
+  /** noktaya sağ tık */
+  onPointMenu?(i: number, at: { x: number; y: number }): void;
   /** iki çizginin arası kazı ve dolgu rengiyle dolar */
   filled?: boolean;
   /** iki eksen aynı ölçekte: eğimler ve şevler gerçek açısında görünür */
@@ -102,7 +104,7 @@ interface Props {
   onHover(d: number | null): void;
 }
 
-export function SectionChart({ ref, title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, filled, equal, marks, notes, wrong, onHover }: Props) {
+export function SectionChart({ ref, title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, onPointMenu, filled, equal, marks, notes, wrong, onHover }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [[width, HEIGHT], setSize] = useState([600, 170]);
   const [hover, setHover] = useState<number | null>(null);
@@ -261,7 +263,7 @@ export function SectionChart({ ref, title, section, labels, third, unit, extra, 
         <line ref={link} className="hair link" style={{ display: "none" }} y1={TOP} y2={HEIGHT - BOTTOM} />
         {hover !== null && <line className="hair" x1={frame.x(hover)} x2={frame.x(hover)} y1={TOP} y2={HEIGHT - BOTTOM} />}
         {points?.map((p, i) => p.d >= frame.d0 - 0.01 && p.d <= frame.d1 + 0.01 && (
-          <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5}
+          <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5} onContextMenu={(e) => onPointMenu && (e.preventDefault(), onPointMenu(i, { x: e.clientX, y: e.clientY }))}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               svg.current!.setPointerCapture(e.pointerId);

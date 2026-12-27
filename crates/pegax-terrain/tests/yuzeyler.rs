@@ -84,6 +84,8 @@ fn the_reference_is_repaired_as_a_list_of_edits() {
     let plan = t.propose(Some(1), &Repair { long: 30.0, ridge: false, ..Default::default() }).unwrap();
     let last = &want["adim4_ince"];
     assert_eq!((plan.after.triangles as u64, plan.after.flat, plan.after.thin), (last["ucgen"].as_u64().unwrap(), 4, 0));
+    let part = |t: &[[f64; 2]; 3]| ((t[1][0] - t[0][0]) * (t[2][1] - t[0][1]) - (t[2][0] - t[0][0]) * (t[1][1] - t[0][1])).abs() / 2.0;
+    close(plan.gone.iter().map(part).sum::<f64>(), info.area - plan.after.area, 0.05, "çıkacak alan");
     close(plan.after.area, last["alan"].as_f64().unwrap(), 0.05, "sonuç alanı");
     // sivri noktanın boşluğu nokta sırasına göre üçgenlenir: referansın sırasıyla 2 805,5 m³ `pegax-tin/tests/onarim.rs`'tedir
     let raw = t.surface(Some(1)).unwrap();
