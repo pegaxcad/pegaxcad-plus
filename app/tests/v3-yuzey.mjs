@@ -7,10 +7,11 @@ const want = JSON.parse(readFileSync(new URL("../../tasarim/v3/referans/yuzey/be
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 const shot = async (page, name) => process.env.EKRAN && page.screenshot({ path: `${process.env.EKRAN}/${name}.png`, timeout: 20000 });
 
-await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, see, right, screen, calm }) => {
+await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, see, right, move, screen, calm }) => {
   const panel = page.locator("aside.terrain");
   const until = async (f, what) => { let v; for (let k = 0; k < 100; k++) { if ((v = await f().catch(() => null))) return v; await page.waitForTimeout(80); } throw new Error(what); };
   const sent = () => page.evaluate(() => window.ayarlar.at(-1));
+  const ink = () => page.locator("canvas.tags").evaluate((c) => (c.width ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 60).length : 0));
   /** otomatik düzeltmenin karşılaştırma satırı: [şimdi, sonra] */
   const rowOf = async (name) => (await panel.getByRole("table", { name: "Uygulanınca" }).locator("tr", { hasText: name }).locator("td").allInnerTexts()).map(num);
 
@@ -100,6 +101,22 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     }
     await type("Çizime işle");
     await until(async () => (await env.ask({ cmd: "edit", request: { cmd: "state" } })).canUndo, "eğriler çizilmedi");
+    // üçgenlerin köşe kotu etiketi
+    await type("Etiketler");
+    const looks = page.getByRole("complementary", { name: "Etiketler" });
+    await looks.getByRole("button", { name: "Sade", exact: true }).click();
+    await see(421150, 4182045, 150);
+    await until(async () => (await ink()) === 0, "sade takımda yazı var");
+    await looks.getByRole("switch", { name: /^Üçgen köşe kotu/ }).click();
+    await until(ink, "üçgen kotu çizilmedi");
+    await looks.getByRole("switch", { name: /^Üçgen köşe kotu/ }).click();
+    // imlecin yanında yüzeyin kotu
+    await type("İmleç");
+    const aim = page.getByRole("complementary", { name: "İmleç" });
+    await aim.getByRole("switch", { name: /^Yanında kot/ }).click();
+    await move(421150 - E, 4182045 - N);
+    await until(async () => /\d{2,3}\.\d/.test(await page.locator(".atlevel").innerText()), "imlecin yanında kot yok");
+    await aim.getByRole("button", { name: "Varsayılana dön" }).click();
     return { value: out.join(", ") };
   });
 
@@ -133,8 +150,75 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     return { value: `${medium.toFixed(0)} px → ${endless.toFixed(0)} px → ${medium.toFixed(0)} px` };
   });
 
+  await test("S.09", "İmlecin bütün ayarları ekrana yansır, takım kaydedilir", async () => {
+    const looks = page.getByRole("complementary", { name: "İmleç" });
+    if (!(await looks.isVisible())) await type("İmleç");
+    await looks.waitFor();
+    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
+    const svg = page.locator("svg.cursor"), cross = svg.locator("> path").first(), box = svg.locator("> rect").first();
+    const css = (l, k) => l.evaluate((e, k) => e.style[k], k);
+    const slide = (name, v) => looks.getByRole("slider", { name }).fill(String(v));
+    const color = (group, c) => looks.getByRole("group", { name: group }).getByRole("button", { name: c }).click();
+    const flip = (name) => looks.getByRole("switch", { name }).click();
+    const [px, py] = [421231.241 - E, 4182109.074 - N];
+    await see(px + E, py + N, 100);
+    // boy, kalınlık, görünürlük, renkler, kutu
+    await slide(/^Boy/, 20);
+    await slide(/^Kalınlık/, 3);
+    await slide(/^Görünürlük/, 40);
+    await color("İmlecin rengi", "#ffc700");
+    await slide(/^Seçim kutusu/, 11);
+    await color("Kutunun rengi", "#f0705a");
+    near([await cross.evaluate((p) => p.getBBox().width)], [0.4 * Math.max(...(await page.locator("canvas.tags").evaluate((c) => [c.clientWidth, c.clientHeight])))], 2, "boy");
+    same([await css(svg, "strokeWidth"), await css(svg, "opacity"), await css(cross, "stroke"), await box.getAttribute("width"), await css(box, "stroke")], ["3", "0.4", "rgb(255, 199, 0)", "22", "rgb(240, 112, 90)"], "biçim");
+    // sonsuz imleç yalnız komutta
+    await looks.getByRole("button", { name: "Sonsuz", exact: true }).click();
+    const wide = () => cross.evaluate((p) => p.getBBox().width > innerWidth);
+    need(await wide(), "sonsuz değil");
+    await flip(/^Sonsuz imleç yalnız komutta/);
+    await until(async () => !(await wide()), "boştayken küçülmedi");
+    await slide(/^Kalınlık/, 3);
+    // takım kaydedilir, geri çağrılır, silinir
+    await looks.getByRole("button", { name: /^\+ Kaydet/ }).click();
+    await looks.getByRole("textbox", { name: "Takımın adı" }).fill("Arazi masası");
+    await page.keyboard.press("Enter");
+    await looks.getByRole("button", { name: "Küçük", exact: true }).click();
+    await slide(/^Kalınlık/, 1);
+    await looks.getByRole("button", { name: "Arazi masası", exact: true }).click();
+    same([await css(svg, "strokeWidth"), await looks.getByRole("switch", { name: /^Sonsuz imleç yalnız/ }).isChecked()], ["3", true], "kayıtlı takım");
+    await looks.getByRole("button", { name: /Arazi masası.*sil|sil.*Arazi masası/i }).click();
+    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
+    // yakalama işaretinin boyu ve rengi, çizgi aracında nokta yakalanırken
+    const mark = () => page.locator("canvas.texts").nth(4).evaluate((c) => {
+      const d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data;
+      let x0 = 1e9, x1 = -1;
+      for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 150 && Math.abs(d[i] - 91) + Math.abs(d[i + 1] - 215) + Math.abs(d[i + 2] - 120) < 40) { const x = (i / 4) % c.width; if (x > c.width / 2 || x < c.width / 2 - 40) continue; // yazısı sağındadır
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
+      return x1 < 0 ? 0 : (x1 - x0 + 1) / devicePixelRatio;
+    });
+    await color("İşaretin rengi", "#5bd778");
+    const sizes = [];
+    for (const size of [12, 30]) {
+      await slide(/^İşaret boyu/, size);
+      await type("Çizgi");
+      await move(px + 0.1, py + 0.05);
+      sizes.push(await until(mark, "yakalama işareti yok"));
+      await page.keyboard.press("Escape");
+      if (!(await looks.isVisible())) await type("İmleç");
+    }
+    near([2 * (sizes[1] - sizes[0])], [18], 5, `işaretin boyu ${sizes}`);
+    // döndürülmüş görünümde kollar ekranla değil çizimle döner
+    const turn = async (g) => { await type("Görünümü döndür…"); const f = page.locator(".dialog input[name=name], [role=dialog] input[name=name]").first(); await f.fill(g); await f.press("Enter"); await calm(); };
+    await turn("50");
+    need(/^rotate\(-?0\.785/.test(await css(cross, "transform")), `dönmedi: ${await css(cross, "transform")}`);
+    await flip(/^Döndürülmüş/);
+    same(await css(cross, "transform"), "", "uyma kapalı");
+    await turn("0");
+    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
+    return { value: `yakalama işareti ${sizes.map((v) => (2 * v).toFixed(0)).join(" → ")} px` };
+  });
+
   await test("S.07", "Etiketler: takım, sabit boy, çizime karışmaz", async () => {
-    const ink = () => page.locator("canvas.tags").evaluate((c) => (c.width ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 60).length : 0));
     await type("Etiketler");
     const looks = page.getByRole("complementary", { name: "Etiketler" });
     await looks.waitFor();
@@ -150,6 +234,34 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     same((await env.ask({ cmd: "edit", request: { cmd: "state" } })).canUndo, state.canUndo, "çizim değişti");
     await looks.getByRole("button", { name: "Sade", exact: true }).click();
     await until(async () => (await ink()) === 0, "etiket kalktı mı");
+    await see(421150, 4182045, 150);
+    // her tür tek başına açılır ve kapanır
+    const found = [];
+    for (const name of ["Nokta kotu", "Kenar uzunluğu", "Köşe kotu", "Semt ve eğim"]) {
+      const one = looks.getByRole("switch", { name: new RegExp(`^${name}`) });
+      await one.click();
+      found.push(await until(ink, `${name} çizilmedi`));
+      await one.click();
+      await until(async () => (await ink()) === 0, `${name} kapanmadı`);
+    }
+    // seçilen çizgi kalın görünür: seçim rengindeki piksel sayısı artar
+    const blue = async () => {
+      const host = await page.locator("canvas.tags").boundingBox();
+      const png = (await page.screenshot({ clip: host })).toString("base64");
+      return page.evaluate(async (d) => {
+        const img = await createImageBitmap(await (await fetch(`data:image/png;base64,${d}`)).blob());
+        const ctx = new OffscreenCanvas(img.width, img.height).getContext("2d");
+        ctx.drawImage(img, 0, 0);
+        return ctx.getImageData(0, 0, img.width, img.height).data.reduce((n, v, k, l) => n + (k % 4 === 0 && l[k + 2] - v > 90), 0);
+      }, png);
+    };
+    const thick = looks.getByRole("switch", { name: /^Seçileni kalın göster/ });
+    if (await thick.isChecked()) await thick.click();
+    await type("Tümünü seç");
+    const thin = await until(blue, "seçim görünmüyor");
+    await thick.click();
+    await until(async () => (await blue()) > 1.5 * thin, `kalınlaşmadı: ${thin}`);
+    await thick.click();
     return { value: `${full} piksel yazı` };
   });
 });

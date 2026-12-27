@@ -581,3 +581,18 @@ fn crossfall_diagram_is_the_design() {
         }
     }
 }
+
+/// Kütle eğrisi depoda düşer, ariyette yükselir; kazı ve dolgu hacmi değişmez.
+#[test]
+fn mass_curve_steps_at_depots_and_borrow_pits() {
+    let t = terrain([400.0, 200.0], 10.0, |x, _| 50.0 + (x / 30.0).sin());
+    let plain = road(&[[0.0, 0.0], [200.0, 0.0]], &[(0.0, 50.0), (200.0, 50.0)]);
+    let pit = |s: f64, volume: f64| pegax_calc::road::Depot { name: String::new(), s, volume };
+    let with = Road { depots: vec![pit(0.0, 40.0), pit(65.0, -300.0), pit(140.0, 120.0)], ..plain.clone() };
+    let (a, b) = (table(&design(&plain, &t), &t), table(&design(&with, &t), &t));
+    assert_eq!((a.cut, a.fill, a.rows.len()), (b.cut, b.fill, b.rows.len()));
+    for (p, q) in a.rows.iter().zip(&b.rows) {
+        let jump = 40.0 - if p.s >= 65.0 { 300.0 } else { 0.0 } + if p.s >= 140.0 { 120.0 } else { 0.0 };
+        assert!((q.mass - p.mass - jump).abs() < 1e-9, "{}: {} {}", p.s, p.mass, q.mass);
+    }
+}

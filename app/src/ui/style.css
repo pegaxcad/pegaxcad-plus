@@ -307,6 +307,8 @@ table.compare.compare td { text-align: right; padding-left: 8px; white-space: no
 table.compare.compare td:last-child { color: var(--strong); }
 /* uygulama satırı panelin altına yapışır: küçük ekranda da görünür */
 .applyrow { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; margin: 10px -12px 0; padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--line); }
+/* panelin alt boşluğunda arkadan içerik görünmesin */
+.terrain .applyrow { bottom: -12px; }
 .applyrow button { flex: 1; }
 .applyrow .primary { flex: 2; }
 .editlist { list-style: none; margin: 0; padding: 0; }

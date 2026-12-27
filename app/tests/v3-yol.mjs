@@ -81,6 +81,31 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     return { value: "üç menü" };
   });
 
+  await test("Y.07", "K ile kurp, kot sabitleme, depo", async () => {
+    const back = () => panel.locator(".surfacepage .pagehead button").first().click();
+    const road = async () => { const s = await page.evaluate(() => window.ayarlar.at(-1)); return s.road ?? s.roads?.[0]?.road; };
+    // K yazılınca kurbun boyu eğim farkından bulunur: L = K · |g2 − g1|
+    await type("Düşey kurp");
+    await panel.getByLabel("Some", { exact: false }).first().selectOption("1");
+    await panel.getByLabel("K", { exact: true }).fill("20");
+    await page.keyboard.press("Tab");
+    const grades = async () => (await panel.locator(".surfacepage table tr td:last-child").allInnerTexts()).map(num);
+    const l = await until(async () => { const v = num(await panel.getByLabel(/^Kurp boyu/).getAttribute("placeholder")); const [a, b] = await grades(); return Math.abs(v - 20 * Math.abs(b - a)) < 0.3 && v; }, "K ile boy bulunmadı");
+    // R = 100 K
+    same(await panel.getByLabel(/^R/).first().inputValue(), "2000", "R");
+    await back();
+    await type("Kot sabitle");
+    await panel.getByLabel("Kot", { exact: true }).fill("125");
+    await panel.getByRole("button", { name: "Kotu sabitle" }).click();
+    await until(async () => (await road()).fixed?.length === 1, "kot sabitlenmedi");
+    await back();
+    await type("Depo, ariyet, sınıf");
+    await panel.getByRole("button", { name: "Yer ekle" }).click();
+    await until(async () => (await road()).depots?.[0]?.volume === -1000, "depo eklenmedi");
+    await back();
+    return { value: `K 20 → L ${l} m` };
+  });
+
   await test("Y.03", "Çizimdeki çizgiden al: ikinci yol", async () => {
     // eksenin düz yeri; seçilen çizgi yaylarıyla yola döner
     const n = (await lines()).length;

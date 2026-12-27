@@ -52,7 +52,7 @@ const Switch = ({ label, note, value, sample, onChange }: { label: string; note?
   <label className="switch"><input type="checkbox" role="switch" checked={value} onChange={(e) => onChange(e.target.checked)} /><span>{label}{note && <small>{note}</small>}</span>{sample && <output>{sample}</output>}</label>
 );
 const Slide = ({ label, value, min, max, step = 1, text, ends, onChange }: { label: string; value: number; min: number; max: number; step?: number; text: string; ends?: [string, string]; onChange(v: number): void }) => (
-  <label className="slide"><span>{label}<output>{text}</output></span><input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />{ends && <small><i>{ends[0]}</i><i>{ends[1]}</i></small>}</label>
+  <label className="slide"><span>{label}<output>{text}</output></span><input type="range" aria-label={label} aria-valuetext={text} min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))} />{ends && <small><i>{ends[0]}</i><i>{ends[1]}</i></small>}</label>
 );
 const COLORS = ["#eceef1", "#4cc9f0", "#ffc700", "#5bd778", "#f0705a"];
 function Colors({ label, value, auto, onChange }: { label: string; value: string; auto: string; onChange(v: string): void }) {

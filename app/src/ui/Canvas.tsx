@@ -241,6 +241,11 @@ export function Canvas(props: Props) {
     return [{ level: -Infinity, canvas }];
   };
 
+  /** Döndürülmüş görünümde imlecin kolları çizimin eksenlerine uyar. */
+  const turned = () => {
+    const turn = settings().cursorTurn ? c.views[act()].turn : 0;
+    cursor.current!.querySelector("path")!.style.transform = turn ? `rotate(${turn}rad)` : "";
+  };
   const tick = (now: number) => {
     c.frame = 0;
     let running = false;
@@ -262,6 +267,7 @@ export function Canvas(props: Props) {
     }
     if (c.stale) {
       c.stale = false;
+      turned();
       const p = paint();
       const drawn = !!c.props.drawing;
       p.panes.forEach((q, i) => (q.images = [...ground(i, q.view), ...(c.texts?.under(p, i) ?? [])]));
@@ -459,7 +465,7 @@ export function Canvas(props: Props) {
     const path = svg.querySelector("path")!;
     path.setAttribute("d", want === "object" ? "" : `M${-arm} 0H${-from}M${from} 0H${arm}M0 ${-arm}V${-from}M0 ${from}V${arm}`);
     path.style.stroke = look.cursorColor;
-    path.style.transform = look.cursorTurn && c.views[act()].turn ? `rotate(${c.views[act()].turn}rad)` : "";
+    turned();
     const rect = svg.querySelector("rect")!;
     rect.style.display = want === "point" ? "none" : "";
     rect.style.stroke = look.pickColor;
