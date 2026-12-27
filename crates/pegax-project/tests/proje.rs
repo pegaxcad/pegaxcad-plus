@@ -101,11 +101,17 @@ fn modules() -> Modules {
         "pads": pads, "parcel": area, "cut": 1.1, "fill": 1.7, "drain": 1.5, "gate": [1.0 / 3.0, 7.0], "section": 0.1, "excavators": 2.0, "rate": 85.0,
         "hours": 9.0, "capacity": 16.0, "swell": 1.3, "fixed": 7.0, "speed": 18.0, "alternatives": [{ "name": "A", "pads": pads }]
     });
+    let slope = |m: f64| json!({
+        "slope": m, "benchHeight": 6.0, "benchWidth": 3.0, "benchGrade": 4.0,
+        "rows": [{ "slope": 0.5, "height": 2.0, "width": 0.0, "grade": 0.0 }, { "slope": 0.0, "height": 0.0, "width": 1.5, "grade": -3.0 }]
+    });
     let dug = json!({
         "name": "128/4", "kind": "foundation", "ring": ring, "level": 919.1, "fall": 90.0, "drain": 0.5, "lean": 0.1, "gap": 0.5, "path": [[1.0, 2.0, 1.0 / 3.0]],
         "width": 0.8, "slope": 0.5, "fillSlope": 1.5, "benchHeight": 3.0, "benchWidth": 1.5, "rules": [slope_rule()],
         "edges": [{ "edge": 1, "slope": 0.25, "benchHeight": 2.0, "benchWidth": 1.0, "shored": true, "vertical": false }],
-        "steps": [{ "ring": ring, "level": 918.1 }], "ramps": [{ "edge": 2, "at": 0.5, "width": 4.0, "grade": 15.0, "turn": -30.0 }]
+        "steps": [{ "ring": ring, "level": 918.1 }], "ramps": [{ "edge": 2, "at": 0.5, "width": 4.0, "grade": 15.0, "turn": -30.0 }],
+        "levels": [919.5, null, 1.0 / 3.0, 920.0], "widths": [3.5, 1.0 / 3.0], "cutShape": slope(1.25), "fillShape": null,
+        "right": { "cut": null, "fill": slope(1.75) }
     });
     let dig = json!({
         "stages": [{ "name": "Temeller", "backfill": false, "areas": [dug],

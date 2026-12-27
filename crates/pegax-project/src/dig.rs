@@ -6,10 +6,11 @@ use crate::site::{around, contours, fault, height, lines, raster, view, Area as 
 use crate::task::TaskError;
 use crate::Work;
 use pegax_cadastre::polygon::Arcs;
-use pegax_calc::dig::{self, Area, Dig, Earth, Kind, Stage, Strip};
+use pegax_calc::dig::{self, Area, Dig, Earth, Kind, Shape, Stage, Strip};
 use pegax_calc::pit::{self, Soil};
 use pegax_calc::raster::{box_of, dist, inside, nearest, signed_area, simplify, P2};
 use pegax_calc::slope::Stratum;
+use pegax_edit::prims::{self, El, Prim};
 use pegax_edit::Editor;
 use pegax_geom::math::hypot;
 use pegax_model::{Document, Entity};
@@ -118,6 +119,10 @@ pub enum Job {
     Collect { layer: String, prefix: Option<String> },
     /// çizgi boyunca hendek; kotu olmayan köşe zeminden `depth` aşağıdadır
     Trench { ids: Vec<u32>, depth: f64, width: f64, slope: f64, surface: Option<u32> },
+    /// Seçilen çizgiler: kapalı olan alan, açık olan hat; uçları birleşen açık çizgiler tek çizgidir. Köşe kotları çizginin kendisinden.
+    Objects { ids: Vec<u32> },
+    /// verilen yerlerin zemin kotu
+    Heights { points: Vec<P2>, surface: Option<u32> },
     /// `stage`'in platformlarını birlikte kaydırıp kazıyı dolguya eşitleyen kot farkı
     Balance { settings: Box<DigSettings>, stage: usize },
     /// yapılan, kalan ve fazla iş
@@ -236,7 +241,8 @@ impl Work {
         }
         let depth = r.depth.unwrap_or(d.used.pavement);
         let n = ((to - from) / ALONG).ceil().max(1.0) as usize;
-        let mut out = Strip { path: vec![], half: vec![], cut: r.cut, bench: [0.0; 2], fill: Some(r.fill) };
+        let both = |slope: f64| [Shape::plain(slope), Shape::plain(slope)];
+        let mut out = Strip { path: vec![], half: vec![], cut: both(r.cut), fill: Some(both(r.fill)) };
         for i in 0..=n {
             let s = from + (to - from) * i as f64 / n as f64;
             let q = d.alignment.at(s);
@@ -244,7 +250,7 @@ impl Work {
             let [left, right] = [0, 1].map(|k| d.outer(s, k, &sides[k]));
             let p = q.aside(if r.width.is_some() { 0.0 } else { (right - left) / 2.0 });
             out.path.push([p[0], p[1], d.profile.z(s) - depth]);
-            out.half.push(r.width.unwrap_or(left + right) / 2.0);
+            out.half.push([r.width.unwrap_or(left + right) / 2.0; 2]);
         }
         Ok(out)
     }
@@ -293,19 +299,52 @@ impl Work {
                 }
                 Ok(json!({ "areas": out, "unknown": unknown, "other": other }))
             }
+            Job::Objects { ids } => {
+                let e = self.editor();
+                let mut other = 0;
+                let mut list = vec![];
+                for i in ids {
+                    match course(&e, i) {
+                        Some(c) => list.push(c),
+                        None => other += 1,
+                    }
+                }
+                let areas: Vec<Area> = joined(list)
+                    .into_iter()
+                    .filter_map(|(l, closed)| {
+                        let levels = l.iter().map(|p| Some(p[2]).filter(|z| !z.is_nan())).collect();
+                        if closed {
+                            let ring: Vec<P2> = l.iter().map(|p| [p[0], p[1]]).collect();
+                            pegax_calc::raster::ring(&ring)?;
+                            return Some(Area { kind: Kind::Platform, ring, levels, ..Default::default() });
+                        }
+                        let path = l.iter().map(|p| [p[0], p[1], 0.0]).collect();
+                        Some(Area { kind: Kind::Line, path, levels, ..Default::default() })
+                    })
+                    .collect();
+                if areas.is_empty() {
+                    return Err(fault("dig_no_line"));
+                }
+                Ok(json!({ "areas": areas, "other": other }))
+            }
+            Job::Heights { points, surface } => {
+                let g = match surface {
+                    Some(id) => self.surface(Some(id)),
+                    None => self.current_terrain().ground(),
+                }
+                .ok_or_else(|| fault("site_no_ground"))?;
+                Ok(json!(points.iter().map(|p| Some(g.z_at(p[0], p[1])).filter(|z| !z.is_nan())).collect::<Vec<_>>()))
+            }
             Job::Balance { settings, stage } => {
                 let mut s = *settings;
-                let pads = |s: &DigSettings| s.stages.get(stage).is_some_and(|s| s.stage.areas.iter().any(|a| a.kind == Kind::Platform));
+                let pads = |s: &DigSettings| s.stages.get(stage).is_some_and(|s| s.stage.areas.iter().any(|a| a.kind.fills()));
                 if !pads(&s) {
                     return Err(fault("dig_no_pad"));
                 }
                 let base = s.clone();
                 let mut off = |by: f64| -> Result<f64, TaskError> {
-                    let pads = base.stages[stage].stage.areas.iter().map(|a| match a.kind {
-                        Kind::Platform => Area { level: a.level.map(|z| z + by), ..a.clone() },
-                        _ => a.clone(),
-                    });
-                    s.stages[stage].stage.areas = pads.collect();
+                    s.stages[stage].stage.areas = base.stages[stage].stage.areas.clone();
+                    s.stages[stage].stage.areas.iter_mut().filter(|a| a.kind.fills()).for_each(|a| a.raise(by));
                     let r = &self.dug(&s, Some(stage), true)?.dig.stages[stage];
                     Ok(r.fill - r.cut)
                 };
@@ -335,21 +374,16 @@ impl Work {
                     id.and_then(|id| self.surface(Some(id))).ok_or_else(|| fault("dig_measured"))
                 };
                 let now = read(settings.measured)?;
-                let last = d.dig.surfaces.last().ok_or_else(|| fault("invalid"))?;
-                let against = |design: &pegax_calc::raster::Raster| dig::interim(&d.dig.ground, design, |p| now.z_at(p[0], p[1]));
+                let against = |design: &dyn Fn(P2, f64) -> f64| d.dig.interim(|p| d.z(p), |p| now.z_at(p[0], p[1]), design);
                 let applied = match settings.applied {
                     None => None,
                     Some(_) => {
                         let t = read(settings.applied)?;
                         // uygulama yüzeyinin bilinmediği yerde proje geçerlidir
-                        let r = last.map(|k| {
-                            let p = last.center(k);
-                            Some(t.z_at(p[0], p[1])).filter(|z| !z.is_nan()).unwrap_or(last.v[k])
-                        });
-                        Some(against(&r))
+                        Some(against(&|p, z| Some(t.z_at(p[0], p[1])).filter(|z| !z.is_nan()).unwrap_or(z)))
                     }
                 };
-                Ok(json!({ "project": against(last), "applied": applied }))
+                Ok(json!({ "project": against(&|_, z| z), "applied": applied }))
             }
             Job::Stakes { settings, step, layer } => {
                 if !(0.0..=1000.0).contains(&step) {
@@ -457,6 +491,91 @@ impl Work {
     }
 }
 
+/// Nesnenin köşeleri (kotsuzsa NaN) ve kapalı olup olmadığı; yaylar 2 cm sehimle kirişlere bölünür.
+fn course(e: &Editor, i: u32) -> Option<(Vec<[f64; 3]>, bool)> {
+    const SAG: f64 = 0.02;
+    let doc = e.doc();
+    if i as usize >= doc.entities.len() {
+        return None;
+    }
+    let item = doc.entities.get(i as usize);
+    let count = |el: &El| if matches!(el, El::Arc(_)) { 720 } else { 1 };
+    let mut l: Vec<[f64; 3]> = vec![];
+    if let Some((corners, path)) = crate::points::line(&item) {
+        // çizginin kendi köşeleri kalır, yayların ara noktaları seyrekleşir
+        let mut from = 0;
+        for c in corners.iter().skip(1).chain(corners.first().filter(|_| path.len() > corners.len() || path.first() == path.last())) {
+            let Some(k) = path.iter().skip(from + 1).position(|p| p[0] == c[0] && p[1] == c[1]).map(|k| from + 1 + k) else { continue };
+            l.pop();
+            l.extend(thinned(&path[from..=k], SAG));
+            from = k;
+        }
+    } else if matches!(item.kind(), pegax_model::Kind::Circle | pegax_model::Kind::Arc | pegax_model::Kind::Ellipse | pegax_model::Kind::Spline) {
+        for p in prims::of(doc, i as usize) {
+            let Prim::Curve { el, .. } = p else { continue };
+            let part: Vec<[f64; 3]> = (0..=count(&el)).map(|k| el.at(f64::from(k) / f64::from(count(&el)))).map(|p| [p[0], p[1], f64::NAN]).collect();
+            l.pop();
+            l.extend(part);
+        }
+        // tam dairede iki uç aynı yerdedir: ortasından bölünür
+        let k = l.len() / 2;
+        if k > 0 {
+            let tail = thinned(&l[k..], SAG);
+            l.truncate(k + 1);
+            l = thinned(&l, SAG);
+            l.pop();
+            l.extend(tail);
+        }
+    }
+    l.dedup_by(|a, b| hypot(a[0] - b[0], a[1] - b[1]) < 1e-6);
+    let ends = |l: &[[f64; 3]]| hypot(l[0][0] - l[l.len() - 1][0], l[0][1] - l[l.len() - 1][1]) < 1e-3;
+    let closed = l.len() > 3 && ends(&l);
+    if closed {
+        l.pop();
+    }
+    (l.len() > 1 && l.iter().all(|p| p[0].is_finite() && p[1].is_finite())).then_some((l, closed))
+}
+/// Uçları birleşen açık çizgileri birbirine bağlar; başa dönen kapanır.
+fn joined(list: Vec<(Vec<[f64; 3]>, bool)>) -> Vec<(Vec<[f64; 3]>, bool)> {
+    let (mut out, mut open): (Vec<_>, Vec<_>) = list.into_iter().partition(|l| l.1);
+    let near = |a: [f64; 3], b: [f64; 3]| hypot(a[0] - b[0], a[1] - b[1]) < 0.01;
+    while !open.is_empty() {
+        let (mut l, _) = open.remove(0);
+        // çizginin yönü ilk seçilenindir
+        'more: loop {
+            for k in 0..open.len() {
+                let (a, b) = (open[k].0[0], open[k].0[open[k].0.len() - 1]);
+                let (first, last) = (l[0], l[l.len() - 1]);
+                let at_end = near(last, a) || near(last, b);
+                if !at_end && !near(first, a) && !near(first, b) {
+                    continue;
+                }
+                let (mut m, _) = open.remove(k);
+                if (at_end && !near(last, a)) || (!at_end && !near(first, b)) {
+                    m.reverse();
+                }
+                let (mut head, tail) = if at_end { (l, m) } else { (m, l) };
+                // birleşen köşenin kotu, hangisinde varsa ondandır
+                let z = head.pop().map_or(f64::NAN, |p| p[2]);
+                let from = head.len();
+                head.extend(tail);
+                if head[from][2].is_nan() {
+                    head[from][2] = z;
+                }
+                l = head;
+                continue 'more;
+            }
+            break;
+        }
+        let closed = l.len() > 3 && near(l[0], l[l.len() - 1]);
+        if closed {
+            l.pop();
+        }
+        out.push((l, closed));
+    }
+    out
+}
+
 fn write(path: &std::path::Path, pdf: Pdf, title: &str) -> Result<(), TaskError> {
     let bytes = pdf.finish(title);
     pegax_io::replace(path, |f| std::io::Write::write_all(f, &bytes)).map_err(|e| TaskError::new("save_io", e))
@@ -468,7 +587,19 @@ fn answer(d: &Solved, s: &DigSettings) -> Value {
     let base = around(&d.ground, v);
     let shown: Vec<_> = (1..=d.dig.surfaces.len()).map(|i| base.map(|k| d.at(base.center(k))[i])).collect();
     let old = contours(&base, None);
-    let ends = s.section.unwrap_or([[b[0] - 3.0, (b[1] + b[3]) / 2.0], [b[2] + 3.0, (b[1] + b[3]) / 2.0]]);
+    // hattın kesiti eksenine diktir
+    let across = s.stages.iter().flat_map(|q| &q.stage.areas).find(|a| a.kind.runs() && a.path.len() > 1).map(|a| {
+        let k = (a.path.len() - 2) / 2;
+        let (p, q) = (a.path[k], a.path[k + 1]);
+        let l = hypot(q[0] - p[0], q[1] - p[1]).max(1e-9);
+        let (c, n) = ([(p[0] + q[0]) / 2.0, (p[1] + q[1]) / 2.0], [(p[1] - q[1]) / l, (q[0] - p[0]) / l]);
+        // kesit şev uçlarını 3 m geçer
+        let far = d.mouths().flatten().chain(d.dig.stages.iter().flat_map(|s| &s.parts).flat_map(|p| &p.base));
+        let along = |v: &P2| ((v[0] - c[0]) * n[1] - (v[1] - c[1]) * n[0]).abs();
+        let h = far.filter(|v| along(v) < 5.0).map(|v| ((v[0] - c[0]) * n[0] + (v[1] - c[1]) * n[1]).abs()).fold(5.0, f64::max) + 3.0;
+        [[c[0] + n[0] * h, c[1] + n[1] * h], [c[0] - n[0] * h, c[1] - n[1] * h]]
+    });
+    let ends = s.section.or(across).unwrap_or([[b[0] - 3.0, (b[1] + b[3]) / 2.0], [b[2] + 3.0, (b[1] + b[3]) / 2.0]]);
     let step = ((b[2] - b[0]) + (b[3] - b[1])) / 120.0;
     let stages: Vec<Value> = d
         .dig
@@ -511,22 +642,31 @@ fn picture(pen: &mut Pen, d: &Solved, s: &DigSettings, sheet: &Sheet) {
         for (k, p) in r.parts.iter().enumerate() {
             let area = s.stages[i].stage.areas.get(k);
             let z = |q: P2| d.at(q)[i + 1];
-            if let Some(a) = area.filter(|a| a.kind != Kind::Trench) {
-                let level = a.level.unwrap_or(0.0);
-                pen.path(if a.kind == Kind::Platform { "PLATFORM" } else { "TEMEL" }, &a.ring, true, |_| level);
-                pen.path("TABAN", &p.base, true, |_| level - a.lean);
+            if let Some(a) = area.filter(|a| !a.kind.runs()) {
+                let level = a.level_at(a.ring[0]);
+                pen.path(if a.kind == Kind::Platform { "PLATFORM" } else { "TEMEL" }, &a.ring, true, |q| a.level_at(q));
+                pen.path("TABAN", &p.base, true, |q| a.level_at(q) - a.lean);
                 a.steps.iter().for_each(|t| pen.path("KADEME", &t.ring, true, |_| t.level.unwrap_or(level)));
                 let c = box_of(&a.ring);
-                let text = [a.name.clone(), format!("{level:.2}")];
+                let flat = a.ring.iter().all(|q| a.level_at(*q) == level);
+                let text = [a.name.clone(), if flat { format!("{level:.2}") } else { String::new() }];
+                if !flat {
+                    // köşe kotları köşelerinde
+                    a.ring.iter().for_each(|q| pen.notes(*q, height(&a.ring) * 0.8, &[format!("{:.2}", a.level_at(*q))]));
+                }
                 pen.notes([(c[0] + c[2]) / 2.0, (c[1] + c[3]) / 2.0], height(&a.ring) * 1.6, &text);
                 p.mouth.iter().flat_map(|l| hatch(l, &p.base, step)).for_each(|l| pen.path("TARAMA", &l, false, z));
                 for (e, ..) in &p.shored {
                     let n = p.base.len();
-                    pen.path("IKSA", &[p.base[*e], p.base[(e + 1) % n]], false, |_| level - a.lean);
+                    pen.path("IKSA", &[p.base[*e], p.base[(e + 1) % n]], false, |q| a.level_at(q) - a.lean);
                 }
             } else if let Some(a) = area {
                 let line: Vec<P2> = a.path.iter().map(|p| [p[0], p[1]]).collect();
-                pen.path("HENDEK", &line, false, |q| a.path.iter().find(|p| p[0] == q[0] && p[1] == q[1]).map_or(0.0, |p| p[2]));
+                pen.path(if a.kind == Kind::Line { "HAT" } else { "HENDEK" }, &line, false, |q| a.level_at(q));
+                if a.kind == Kind::Line {
+                    pen.path("TABAN", &p.base, true, |q| a.level_at(q) - a.lean);
+                    p.mouth.iter().flat_map(|l| hatch(l, &p.base, step)).for_each(|l| pen.path("TARAMA", &l, false, z));
+                }
             }
             p.mouth.iter().map(|l| simplify(l, 0.01)).for_each(|l| pen.path("UST", &l, l.first() == l.last(), |q| d.at(q)[i]));
         }
@@ -564,7 +704,7 @@ fn picture(pen: &mut Pen, d: &Solved, s: &DigSettings, sheet: &Sheet) {
 struct StakePoint {
     name: String,
     area: String,
-    /// `taban` ya da `ust`
+    /// `taban`, `ust` ya da hattın `eksen`i
     kind: &'static str,
     at: [f64; 3],
 }
@@ -583,11 +723,13 @@ fn stakes(d: &Solved, s: &DigSettings, step: f64) -> Vec<StakePoint> {
                 }
             };
             if a.kind == Kind::Trench {
-                put("taban", 'T', a.path.clone());
+                put("taban", 'T', a.axis());
                 continue;
             }
-            let bottom = a.level.unwrap_or(f64::NAN) - a.lean;
-            put("taban", 'T', p.base.iter().map(|q| [q[0], q[1], bottom]).collect());
+            if a.kind == Kind::Line {
+                put("eksen", 'E', a.axis());
+            }
+            put("taban", 'T', p.base.iter().map(|q| [q[0], q[1], a.level_at(*q) - a.lean]).collect());
             // şev üstü: tabanın köşelerinin karşısı ve istenirse aradaki noktalar
             let mut top: Vec<P2> = vec![];
             for l in &p.mouth {

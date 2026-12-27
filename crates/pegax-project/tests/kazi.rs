@@ -208,6 +208,77 @@ fn trenches_and_the_interim_survey() {
     near(&r["project"]["cutLeft"], v, 1e-6, "kalan");
 }
 
+/// Çizimdeki çizgi ve kapalı çoklu çizgi: köşeleri alınır, köşe kotları ve şevleri verilir, kazılır, yüzey ve plan olur.
+#[test]
+fn a_drawn_line_becomes_an_excavation() {
+    let w = Work::blank().0;
+    let p = (0..31 * 31).map(|k| [(k % 31) as f64 * 10.0 - 100.0, (k / 31) as f64 * 10.0 - 100.0, 100.0]);
+    let mut list: Vec<Entity> = p.map(|p| Entity { layer: Some("ZEMIN".into()), ..Entity::new(Kind::Point, p.to_vec(), vec![]) }).collect();
+    let n = list.len() as u32;
+    let v = |p: &[[f64; 3]]| p.iter().map(|p| [p[0], p[1], p[2], 0.0]).collect::<Vec<_>>();
+    // kapalı, iki köşesi kotlu üç boyutlu çizgi; açık çizgi; ters yönde çizilmiş iki parça; daire
+    list.push(path(&v(&[[0.0, 0.0, 98.0], [20.0, 0.0, 96.0], [20.0, 20.0, 96.0], [0.0, 20.0, 98.0]]), true).unwrap());
+    list.push(path(&v(&[[40.0, 0.0, 0.0], [90.0, 0.0, 0.0], [140.0, 0.0, 0.0]]), false).unwrap());
+    list.push(Entity::new(Kind::Line, vec![40.0, 60.0, 98.0, 90.0, 60.0, 97.0], vec![]));
+    list.push(Entity::new(Kind::Line, vec![90.0, 110.0, 0.0, 90.0, 60.0, 0.0], vec![]));
+    list.push(Entity::new(Kind::Circle, vec![0.0, 100.0, 0.0, 10.0], vec![]));
+    w.editor().commit(vec![], &list).unwrap();
+    w.update_terrain(&serde_json::from_value(json!({ "ground": { "kind": "points", "layer": layer(&w) } })).unwrap());
+    let get = |ids: &[u32]| run(&w, json!({ "do": "objects", "ids": ids })).unwrap();
+    let r = get(&[n, n + 1, 0]);
+    assert_eq!((r["areas"].as_array().unwrap().len(), &r["other"]), (2, &json!(1)));
+    let [pit, line] = [&r["areas"][0], &r["areas"][1]];
+    assert_eq!((&pit["kind"], &pit["levels"]), (&json!("platform"), &json!([98.0, 96.0, 96.0, 98.0])));
+    assert_eq!((&line["kind"], &line["levels"], line["path"].as_array().unwrap().len()), (&json!("line"), &json!([null, null, null]), 3));
+    // uçları birleşen iki çizgi tek hattır, ikisinin birleştiği köşenin kotu birincidendir
+    let l = &get(&[n + 2, n + 3])["areas"];
+    assert_eq!((l.as_array().unwrap().len(), &l[0]["levels"]), (1, &json!([98.0, 97.0, null])));
+    assert_eq!(l[0]["path"][2], json!([90.0, 110.0, 0.0]));
+    // dairenin kirişleri 2 cm sehimlidir
+    let ring: Vec<[f64; 2]> = serde_json::from_value(get(&[n + 4])["areas"][0]["ring"].clone()).unwrap();
+    assert!((12..80).contains(&ring.len()), "{}", ring.len());
+    assert_eq!(run(&w, json!({ "do": "objects", "ids": [0] })).unwrap_err().code, "dig_no_line");
+    assert_eq!(run(&w, json!({ "do": "heights", "points": [[1.0, 2.0], [900.0, 0.0]], "surface": null })).unwrap(), json!([100.0, null]));
+
+    let solve = |areas: Value| run(&w, json!({ "do": "solve", "settings": { "stages": [{ "areas": areas }] } }));
+    // alan: köşe kotları 98–96, dik: ortalama 3 m
+    let with = |a: &Value, by: Value| {
+        let mut a = a.clone();
+        by.as_object().unwrap().iter().for_each(|(k, v)| a[k] = v.clone());
+        a
+    };
+    let r = solve(json!([with(pit, json!({ "slope": 0.0 }))])).unwrap();
+    near(&r["stages"][0]["cut"], 1200.0, 4.0, "köşe kotlu alan");
+    // hat: başta 2 m kazı, sonda 2 m dolgu, aradaki köşe boş; sol 3 sağ 2 m, dik
+    let open = with(line, json!({ "levels": [98.0, null, 102.0], "widths": [3.0, 2.0], "slope": 0.0, "fillSlope": 0.0 }));
+    let r = solve(json!([open])).unwrap();
+    near(&r["stages"][0]["cut"], 250.0, 2.0, "hat kazı");
+    near(&r["stages"][0]["fill"], 250.0, 2.0, "hat dolgu");
+    // kesit hattın eksenine dik ve ortasındadır
+    let ends = &r["section"]["ends"];
+    assert_eq!((ends[0][0].as_f64(), ends[1][0].as_f64()), (Some(65.0), Some(65.0)));
+    // kotu verilmemiş hat hesaplanmaz
+    assert_eq!(solve(json!([with(line, json!({ "widths": [3.0, 2.0] }))])).unwrap_err().code, "dig_invalid");
+    // dengeli kot: 3 m kazıdaki hat, yarısı kazı yarısı dolgu olana dek yükselir
+    let low = with(line, json!({ "levels": [95.0, null, 99.0], "widths": [3.0, 3.0], "slope": 1.0, "fillSlope": 1.0 }));
+    let by = run(&w, json!({ "do": "balance", "settings": { "stages": [{ "areas": [low] }] }, "stage": 0 })).unwrap();
+    near(&by["by"], 3.0, 0.02, "denge");
+    // yüzey: hacmi hesabınkiyle aynıdır; plan ve aplikasyon
+    let sloped = with(line, json!({ "name": "H1", "levels": [97.0, null, 97.0], "widths": [3.0, 3.0], "slope": 1.0 }));
+    let s = json!({ "stages": [{ "areas": [sloped] }] });
+    let cut = run(&w, json!({ "do": "solve", "settings": s })).unwrap()["stages"][0]["cut"].as_f64().unwrap();
+    // gövde (6·3 + 9)·100, uçlar 6·9/2·2 ve bir koni
+    near(&json!(cut), 2700.0 + 54.0 + std::f64::consts::PI * 9.0, 12.0, "şevli hat");
+    let m = run(&w, json!({ "do": "mesh", "settings": s, "stage": 0, "most": 0.05, "path": null, "layer": "KAZI" })).unwrap();
+    near(&m["cut"], cut, cut * 0.02, "yüzeyin hacmi");
+    let before = w.editor().doc().entities.len();
+    run(&w, json!({ "do": "solve", "settings": s, "draw": { "layer": "KAZI", "lines": [], "table": [] } })).unwrap();
+    assert!(w.editor().doc().entities.len() > before);
+    let k = run(&w, json!({ "do": "stakes", "settings": s, "step": 0.0, "layer": null })).unwrap();
+    let of = |kind: &str| k["points"].as_array().unwrap().iter().filter(|p| p["kind"] == kind).count();
+    assert_eq!((of("eksen"), of("taban")), (3, 6));
+}
+
 /// Yol terasmanı: düz zeminde kırmızı çizgi zeminden 1 m aşağıda, üstyapı 0,5 m: taban 1,5 m derin.
 #[test]
 fn the_road_bench_follows_the_grade_line() {
