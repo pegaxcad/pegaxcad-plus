@@ -56,9 +56,16 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   const crash = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"]; // ilk karede kopar
   const args = engine === "otomatik" ? crash : engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
   const browser = await chromium.launch({ args: [...args, ...flags] });
+  let stopping = false;
+  // kapanışta sırada bekleyen istek kapanmış sürece yazılabilir; test sürerken kopan süreç yine hatadır
+  terrain.stdin.on("error", (e) => {
+    if (!stopping) throw e;
+  });
   const stop = async () => {
-    terrain.kill();
+    stopping = true;
+    // önce tarayıcı: açık sayfa, süreç kapandıktan sonra istek göndermesin
     await browser.close();
+    terrain.kill();
     await server.close();
   };
   const page = await browser.newPage({ viewport, deviceScaleFactor: scale });

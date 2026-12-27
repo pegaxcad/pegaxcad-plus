@@ -382,7 +382,13 @@ async function commandTests() {
       await clean();
       await check("H (seçimle)", async () => { await click(E + 20, N); await type("H"); const l = await added(); const i = await info(l); return l.length === 1 && i.kinds.Hatch === 1 && (await outlines(l))[0].length >= 4 ? "" : JSON.stringify(i); });
       await clean();
-      const key = (k, f) => check(k, async () => { await page.keyboard.press(k.replace("Ctrl", "Control")); await page.waitForTimeout(120); return f(); });
+      /** Tuşun etkisi yavaş makinede gecikir: neden kalmayana kadar, en çok 3 sn yoklar. */
+      const settle = async (f) => {
+        let why = await f();
+        for (let k = 0; k < 30 && why; k++) { await page.waitForTimeout(100); why = await f(); }
+        return why;
+      };
+      const key = (k, f) => check(k, async () => { await page.keyboard.press(k.replace("Ctrl", "Control")); await page.waitForTimeout(120); return settle(f); });
       const scale = async () => (await link()).scale;
       await check("Z+E", async () => { const [cx, cy] = await empty(); await page.mouse.move(cx, cy); const a = await scale(); await page.mouse.wheel(0, -600); await frames(page, 3); const b = await scale(); await type("Z"); await type("E"); await frames(page, 4); return b > a * 1.2 && Math.abs((await scale()) / a - 1) < 0.02 ? "" : `${a} → ${b} → ${await scale()}`; });
       const modes = async () => JSON.parse(await page.evaluate(() => localStorage.kipler ?? "{}"));
@@ -400,11 +406,13 @@ async function commandTests() {
       await check("Ctrl+1", async () => { await page.keyboard.press("Control+1"); await frames(page, 3); const n = await page.locator("aside.properties:visible").count(); await page.keyboard.press("Control+1"); await frames(page, 3); const m = await page.locator("aside.properties:visible").count(); return n === 0 && m > 0 ? "" : `panel ${n} ${m}`; });
       await key("Ctrl+A", async () => ((await count()) === start.length ? "" : `${await count()} seçili`));
       await check("Delete, Ctrl+Z, Ctrl+Y", async () => {
-        await click(E + 70, N); await page.keyboard.press("Delete"); await page.waitForTimeout(150);
-        const a = (await ids()).length; await page.keyboard.press("Control+z"); await page.waitForTimeout(150);
-        const b = (await ids()).length; await page.keyboard.press("Control+y"); await page.waitForTimeout(150);
-        const c = (await ids()).length; await page.keyboard.press("Control+z"); await page.waitForTimeout(150);
-        return a === start.length - 1 && b === start.length && c === a ? "" : `${a} ${b} ${c}`;
+        await click(E + 70, N);
+        for (const [k, want] of [["Delete", start.length - 1], ["Control+z", start.length], ["Control+y", start.length - 1], ["Control+z", start.length]]) {
+          await page.keyboard.press(k);
+          const why = await settle(async () => { const n = (await ids()).length; return n === want ? "" : `${k} sonrası ${n} nesne, beklenen ${want}`; });
+          if (why) return why;
+        }
+        return "";
       });
       await check("Esc", async () => { await type("C"); await page.keyboard.press("Escape"); await page.waitForTimeout(80); await box.evaluate((e) => e.blur()); await page.keyboard.press("Escape"); await page.waitForTimeout(80); return (await prompt()) ? "komut sürüyor" : ""; });
       await key("Ctrl+K", async () => ((await page.locator(".palette").count()) ? "" : "arama açılmadı"));
