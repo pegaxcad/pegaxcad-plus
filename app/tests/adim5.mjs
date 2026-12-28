@@ -279,7 +279,9 @@ async function properties() {
     await test("T8.17", "Çizgi kalınlığı", async () => {
       await pick([30, 56]); await prop("Kalınlık").selectOption("200"); await calm();
       const thick = async () => { await page.mouse.move(700, 5); const [px, py] = (await o.glance()).screen(E + 30, N + 56); const p = await pixels(page, { x: Math.round(px), y: Math.round(py) - 10, width: 1, height: 21 }, ".decor,.quickplace{visibility:hidden!important}"); let n = 0; for (let j = 0; j < p.h; j++) n += far(p.get(0, j), GROUND) > 90; return n / p.k; };
-      const on = await thick(); await o.run("Çizgi kalınlığı"); const off = await thick(); await o.run("Çizgi kalınlığı"); const again = await thick();
+      // yavaş makinede kare geç gelir: beklenen kalınlık ekranda görünene kadar, en çok 5 sn; gelmezse son okunan değerle düşer
+      const seen = async (ok) => { let v; for (const end = Date.now() + 5000; !ok((v = await thick())) && Date.now() < end;) await page.waitForTimeout(100); return v; };
+      const on = await seen((v) => v >= 6); await o.run("Çizgi kalınlığı"); const off = await seen((v) => v <= 2); await o.run("Çizgi kalınlığı"); const again = await seen((v) => v === on);
       need(on !== off && Math.max(on, off) >= 6 && Math.min(on, off) <= 2 && again === on, `${on} / ${off} / ${again}`);
       return { value: `${Math.max(on, off)} px ↔ ${Math.min(on, off)} px (2 mm); çıktıda gerçek kalınlık: crates/pegax-plot/tests/pafta.rs` };
     });
