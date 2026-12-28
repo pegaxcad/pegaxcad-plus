@@ -760,9 +760,14 @@ try {
       assert.equal(await sent(), null);
       await panel.getByRole("tab", { name: "Yüzey" }).click();
     }
-    // panel kapanınca bindirme kalkar, açılınca ayarlarıyla geri gelir
+    // panel kapanınca bindirme planda kalır, “Yüzeyi göster” ile kalkar; panel açılınca ayarlarıyla geri gelir
     await choose("Arazi");
+    assert.ok((await ink()) > 500, "panel kapanınca yüzey plandan kalktı");
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    const toggle = async () => { await line.fill("Yüzeyi göster"); await line.press("Enter"); await line.blur(); };
+    await toggle();
     assert.equal(await ink(), 0, "bindirme kapanmadı");
+    await toggle();
     await choose("Arazi");
     assert.ok((await ink()) > 500);
     assert.ok(await panel.getByLabel("Üçgenleri göster").isChecked());
