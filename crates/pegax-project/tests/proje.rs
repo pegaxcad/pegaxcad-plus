@@ -203,7 +203,7 @@ fn full(layer: u32) -> serde_json::Value {
             "fixed": [[12420.0, 1.0 / 3.0]], "links": [{ "road": 2, "end": true, "grade": 12.5 }], "depots": [{ "name": "D1", "s": 12410.0, "volume": -1500.5 }]
         },
         "roadId": 5, "roadName": "Ana yol", "roads": [{ "id": 2, "name": "Yan yol", "road": side }],
-        "surfaces": [{ "id": 7, "name": "Kaya üstü", "inputs": [{ "kind": "group", "name": "SONDAJ" }], "breaklines": false, "breaks": [[[1.0, 2.0, z], [3.0, 4.0, 5.0]]],
+        "surfaces": [{ "id": 7, "name": "Kaya üstü", "inputs": [{ "kind": "group", "name": "SONDAJ" }, { "kind": "objects", "group": "*yuzey-7", "zero": true }], "breaklines": false, "breaks": [[[1.0, 2.0, z], [3.0, 4.0, 5.0]]],
             "maxEdge": 12.5, "fit": true, "outer": [[x, z], [x + 1.0, z], [x, 9.0]], "holes": [[[1.0, 1.0], [2.0, 1.0], [2.0, 2.0]]], "hide": [[[4.0, 1.0], [5.0, 1.0], [5.0, 2.0]]] }]
     })
 }

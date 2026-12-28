@@ -25,6 +25,7 @@ for (const [path, svg] of Object.entries(NEW)) {
 
 // tek noktanın küçüğü önceki sürümden, büyüğü 0.3'ün “Nokta koy” simgesidir
 LARGE.set("nokta", LARGE.get("v3/nkoy")!);
+for (const [name, from] of [["daire", "daire"], ["yay", "yay"], ["mesafe", "olc"], ["ozellik-esle", "esle"]]) LARGE.set(name, LARGE.get(`v3/${from}`)!);
 
 export type IconName = string;
 export const hasLarge = (name: IconName) => LARGE.has(name);
@@ -55,7 +56,7 @@ const OF: Record<string, IconName> = {
   modeSnap: "durum-yakalama", modeTrack: "durum-izleme", modeGroups: "durum-grup", modeMesh: "durum-izgara", modeOrtho: "durum-orto", modeGrid: "durum-izgara", modePolar: "durum-kutupsal", modeTip: "durum-dinamik-giris",
   solid: "uc-boyut", "solidView_": "bakis",
   // katman
-  layers: "katmanlar", layerOfSelection: "gecerli-yap", layerCurrent: "gecerli-yap", layerRename: "adlandir", layerMerge: "birlestir", layerIsolate: "yalit", layerIsolateFade: "yalit", layerIsolateEnd: "eye", layerStateSave: "katmanlar", "layerState:": "katmanlar", standardShow: "yazim", standardFix: "ozellik-esle", standardSelect: "sec",
+  layers: "katmanlar", layerOfSelection: "gecerli-yap", layerCurrent: "gecerli-yap", layerRename: "adlandir", layerMerge: "birlestir", layerIsolate: "yalit", layerIsolateFade: "yalit", layerIsolateEnd: "eye", layerOn: "v3/lamba", layerFreezePick: "v3/dondurk", layerLockPick: "v3/kilit", layerMatch: "v3/esle", layerStateSave: "katmanlar", "layerState:": "katmanlar", standardShow: "yazim", standardFix: "ozellik-esle", standardSelect: "sec",
   // çizim
   editSegment: "cizgi", editLine: "polyline", editPolygon: "poligon", editRect: "dikdortgen", editRegular: "cokgen", editCircle: "daire", editArc: "yay", editSpline: "spline", editEllipse: "elips", editCloud: "bulut", editPoint: "nokta", editHatch: "tarama", editXline: "yardimci-dogru", editRay: "isin",
   // yazı, ölçü, blok

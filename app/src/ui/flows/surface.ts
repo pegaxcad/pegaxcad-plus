@@ -1,0 +1,408 @@
+/** Yüzey sekmesinin komutları: üçgen oluşturma, noktalarını ve üçgenlerini düzenleme, sınır, görünüm, hesap. */
+import { formatCount, formatNumber, t } from "../../i18n";
+import { PLAIN_STYLE, pointJob, surfaceJob, terrainHeights, terrainPick, type Edit, type EditTool, type Input, type NamedSurface, type P2, type P3, type Pick, type Source, type SurfaceStyle, type Taken, type TerrainSettings } from "../api";
+import type { Sketch } from "../Canvas";
+import { chose, optionIn, path, type Io, type Picked } from "../flow";
+import { nextId, surfaceFrom } from "../SurfacePanel";
+import { withUnit } from "../units";
+import { follow, latest, Rounds, type Site, type SiteFlow } from "./site";
+
+/** Yüzeye girebilen türler. */
+const KINDS = ["Point", "Line", "Polyline", "LwPolyline", "Face3d", "Spline", "Arc"] as const;
+const LINES = ["Line", "Polyline", "LwPolyline", "Spline", "Arc"] as const;
+/** Tıklamada seçme uzaklığı, piksel. */
+const REACH = 12;
+/** Önizlemede çizilen en çok kenar. */
+const EDGES = 20000;
+const [LINE, WARN] = ["#4cc9f0", "#f5a524"];
+const n = formatCount;
+const sameSource = (a: Source, b: Source) => a.kind === b.kind && (a.kind === "named" && b.kind === "named" ? a.id === b.id : a.kind === "none" || (b.kind !== "none" && b.kind !== "named" && a.kind !== "named" && a.layer === b.layer));
+
+const surfacesOf = (s: TerrainSettings): NamedSurface[] => s.surfaces ?? [];
+export const surfaceOf = (s: TerrainSettings, id?: number) => surfacesOf(s).find((x) => x.id === (id ?? (s.ground.kind === "named" ? s.ground.id : -1)));
+export const patch = (s: TerrainSettings, id: number, by: Partial<NamedSurface> | ((own: NamedSurface) => Partial<NamedSurface>)): TerrainSettings => ({ ...s, surfaces: surfacesOf(s).map((x) => (x.id === id ? { ...x, ...(typeof by === "function" ? by(x) : by) } : x)) });
+/** Adsız (katmandan kurulan) zemin adlı yüzey olur; düzeltmeleri de ona geçer. */
+function owned(s: TerrainSettings, layers: readonly string[]): TerrainSettings {
+  const g = s.ground;
+  if (g.kind === "named" || g.kind === "none") return s;
+  const list = surfacesOf(s);
+  const made = surfaceFrom(list, g, (g.layer !== null && layers[g.layer]) || t("surfNewName", String(nextId(list))), { breaklines: s.breaklines, maxEdge: s.maxEdge, style: { ...PLAIN_STYLE, ...s.style, interval: s.interval, triangles: s.showTriangles, shade: s.shade }, fit: false });
+  const ground: Source = { kind: "named", id: made.id };
+  return { ...s, ground, surfaces: [...list, made], edits: s.edits.map((e) => (sameSource(e.source, g) ? { ...e, source: ground } : e)) };
+}
+/** Komutun yüzeyi: tekse sorulmaz, birden çoksa sorulur ve son yüzey varsayılandır. */
+export async function which(io: Io, site: Site): Promise<{ s: TerrainSettings; own: NamedSurface }> {
+  let s = owned(await site.terrain(), site.layers());
+  const list = surfacesOf(s);
+  if (!list.length) throw t("flNoSurface");
+  if (list.length > 1) {
+    const now = surfaceOf(s) ?? list.at(-1)!;
+    const id = await io.choice(t("flSurface"), list.map((x) => ({ id: String(x.id), label: x.name })), String(now.id));
+    s = { ...s, ground: { kind: "named", id: Number(id) } };
+  }
+  const own = surfaceOf(s) ?? list[0];
+  s = { ...s, ground: { kind: "named", id: own.id } };
+  site.showSurface();
+  await site.put(s);
+  return { s, own };
+}
+const groupOf = (own: NamedSurface | number) => `*yuzey-${typeof own === "number" ? own : own.id}`;
+
+/** Üçgenlerin önizlemesi; seçim değiştikçe arkada hesaplanır. */
+function preview(io: Io, site: Site, edge: () => number | null) {
+  let lines: P2[][] = [];
+  io.draw(() => ({ shapes: lines.map((points) => ({ points, color: `${LINE}90`, width: 0.8 })), marks: [] }));
+  const ask = latest((ids: number[]) => (ids.length < 3 ? Promise.resolve(null) : surfaceJob<Taken>({ do: "take", ids, edge: edge(), draw: EDGES })), (r) => {
+    lines = (r?.edges ?? []) as P2[][];
+    io.repaint();
+  });
+  return { ask, clear: () => ((lines = []), io.draw(null)), site };
+}
+/** Kotu 0 olan noktalar: ötekilerden belirgin uzaksa sorulur, yanında kot yazısı varsa ondan alınabilir. */
+async function zeros(io: Io, site: Site, picked: Picked, got: Taken): Promise<{ picked: Picked; zero: boolean }> {
+  if (!got.zeros || !got.doubtful) return { picked, zero: true };
+  const steps = [{ op: "levelText", max: 5 }];
+  const near = await pointJob<{ steps: { changed: number }[] }>({ do: "preview", ids: got.zeroIds, steps, surface: null }).catch(() => null);
+  io.flash(got.zeroIds);
+  const what = await io.choice(t("flZeros", n(got.zeros)), [{ id: "yes", label: t("flYes") }, { id: "no", label: t("flNo") }, ...(near?.steps[0]?.changed ? [{ id: "text", label: t("flFromText") }] : [])], "no");
+  if (what !== "text") return { picked, zero: what === "yes" };
+  const r = await site.task(() => pointJob<{ ids: number[] }>({ do: "apply", ids: got.zeroIds, steps, surface: null }));
+  io.log(t("flZerosRead", n(near!.steps[0].changed)));
+  const gone = new Set(got.zeroIds);
+  return { picked: { ...picked, ids: [...picked.ids.filter((i) => !gone.has(i)), ...r.ids] }, zero: false };
+}
+/** Seçim: kenar sınırı aynı istemde değişir. */
+async function gather(io: Io, site: Site, start: Picked | undefined, edge0: number | null): Promise<{ picked: Picked; edge: number | null }> {
+  let edge = edge0;
+  let from = start;
+  const show = preview(io, site, () => edge);
+  for (;;) {
+    const got = await io.objects(t("flPickObjects"), { kinds: KINDS, start: from, change: show.ask, options: [{ id: "edgeLimit", label: t("flEdge", edge === 0 ? t("flOff") : edge === null ? t("flSuggested") : `${formatNumber(edge, 2)} m`) }] });
+    if (!got.option) {
+      show.clear();
+      return { picked: got, edge };
+    }
+    from = got;
+    const r = got.ids.length > 2 ? await io.wait(surfaceJob<Taken>({ do: "take", ids: got.ids, draw: 0 })) : null;
+    const v = await io.number(t("flEdgeAsk"), edge || r?.suggested || null, { measure: "distance", digits: 2, options: [{ id: "off", label: t("flOff") }, { id: "auto", label: t("flSuggested") }] });
+    edge = optionIn(v) === "off" ? 0 : optionIn(v) === "auto" || v === null ? null : Math.max(0, v as number);
+  }
+}
+/** Bütünüyle verilen katmanlar kuralla, ötekiler kimlikleriyle. */
+async function inputsOf(site: Site, id: number, picked: Picked, zero: boolean): Promise<Input[]> {
+  const out: Input[] = [];
+  const layers = site.layers();
+  for (const name of picked.layers) {
+    const layer = layers.indexOf(name);
+    if (layer < 0) continue;
+    out.push({ kind: "points", layer }, { kind: "triangles", layer });
+  }
+  if (!out.length) {
+    await site.edit({ cmd: "group", name: groupOf(id), ids: picked.ids }).catch((e) => {
+      // seçim aynı kaldıysa grup da aynıdır
+      if ((e as { code?: string })?.code !== "nothing") throw e;
+    });
+    out.push({ kind: "objects", group: groupOf(id), zero });
+  }
+  return out;
+}
+/** Kaç tane alındığı, alınmadığı ve sonucu. */
+function tell(io: Io, name: string, got: Taken, made: { vertices: number; triangles: number } | null, fresh: boolean) {
+  const parts = [got.points && t("flTookPoints", n(got.points)), got.lines && t("flTookLines", n(got.lines)), got.faces && t("flTookFaces", n(got.faces))].filter(Boolean);
+  if (parts.length) io.log(t("flTook", parts.join(", ")));
+  if (got.flat) io.log(t("flFlat", n(got.flat)));
+  if (got.zeros && !got.zero) io.log(t("flZerosLeft", n(got.zeros)));
+  if (got.edge > 0) io.log(t("flTrimmed", withUnit("length", got.edge, 2), n(got.removed)) + (got.lonely ? ` ${t("flLonely", n(got.lonely))}` : ""));
+  if (got.left.length) io.log(t("flLeft", n(got.left.length)));
+  io.log(t(fresh ? "flMade" : "flRenewed", name, n(made?.vertices ?? got.vertices), n(made?.triangles ?? got.triangles)));
+  if (got.left.length) io.flash(got.left);
+}
+
+/** Üçgen oluştur; `own`: noktaları düzenlenen yüzey. */
+async function build(io: Io, site: Site, own?: NamedSurface, start?: Picked) {
+  const first = await gather(io, site, start, own ? own.maxEdge : null);
+  if (!first.picked.ids.length) throw t("flNothing");
+  const got = await io.wait(surfaceJob<Taken>({ do: "take", ids: first.picked.ids, edge: first.edge, draw: 0 }));
+  const { picked, zero } = await zeros(io, site, first.picked, got);
+  const final = await io.wait(surfaceJob<Taken>({ do: "take", ids: picked.ids, edge: first.edge, zero, draw: 0, visible: site.visible() }));
+  if (!final.triangles) throw t(final.flat && !final.points ? "flAllFlat" : "flFew");
+  let s = await site.terrain();
+  const list = surfacesOf(s);
+  const id = own?.id ?? nextId(list);
+  const inputs = await inputsOf(site, id, picked, zero);
+  const maxEdge = first.edge ?? final.suggested;
+  const name = own?.name ?? t("surfNewName", String(id));
+  if (own) s = patch(s, id, { inputs, maxEdge });
+  else s = { ...s, surfaces: [...list, surfaceFrom(list, { kind: "none" }, name, { inputs, maxEdge, fit: false, style: { ...PLAIN_STYLE, triangles: true } })] };
+  site.showSurface();
+  const r = await io.wait(site.put({ ...s, ground: { kind: "named", id } }, true));
+  tell(io, name, final, r?.surfaces.find((x) => x.id === id)?.info ?? null, !own);
+  site.show({ kind: "surface", id });
+}
+/** Yüzeyin şimdiki kaynağı seçim olarak. */
+async function sourceOf(site: Site, own: NamedSurface): Promise<Picked> {
+  const ids = new Set<number>();
+  const layers: string[] = [];
+  const names = site.layers();
+  for (const i of own.inputs) {
+    if (i.kind === "objects") for (const id of await surfaceJob<number[]>({ do: "members", group: i.group })) ids.add(id);
+    if (i.kind === "points" || i.kind === "triangles" || i.kind === "contours") {
+      const l = await surfaceJob<number[]>({ do: "members", layer: i.layer, lines: i.kind === "contours" });
+      l.forEach((id) => ids.add(id));
+      const name = i.layer === null ? null : names[i.layer];
+      if (name && !layers.includes(name)) layers.push(name);
+    }
+  }
+  return { ids: [...ids], layers };
+}
+
+const near = (tool: EditTool, site: Site) => (p: P2) => terrainPick(tool, p[0], p[1], tool === "addPoint" ? 0 : REACH * site.pixel());
+const shapeOf = (k: Pick, color = WARN): Sketch => (k.shape.length === 1 ? { shapes: [], marks: [{ at: k.shape[0], color }] } : { shapes: [{ points: k.shape, color, closed: true, width: 2 }], marks: [] });
+/** Yüzey düzeltmesi: yer gösterilir, varsa değer sorulur, bitirilene kadar yinelenir. */
+const edits = (tool: EditTool, first: () => string, more?: (io: Io, site: Site, hit: Pick) => Promise<Partial<Edit> | null>): SiteFlow => async (io, site) => {
+  await which(io, site);
+  const rounds = new Rounds<TerrainSettings>();
+  for (;;) {
+    follow(io, near(tool, site), (k) => shapeOf(k));
+    const given = site.at;
+    site.at = null;
+    const a = given ? { p: given, z: null } : await io.point(first(), { free: tool !== "addPoint", options: rounds.some ? [{ id: "undo", label: t("option_undo") }] : [] });
+    if (!a) break;
+    if (chose(a)) {
+      await site.put(rounds.pop()!);
+      continue;
+    }
+    const hit = await near(tool, site)(a.p);
+    if (!hit) {
+      io.log(t(tool === "addPoint" ? "surfOutsideHere" : "terrainNothing"), true);
+      continue;
+    }
+    io.draw(() => shapeOf(hit));
+    const own = more ? await more(io, site, hit) : { x: hit.x, y: hit.y, z: null };
+    if (!own) continue;
+    const s = await site.terrain();
+    const edit: Edit = { source: s.ground, tool, x: hit.x, y: hit.y, z: null, ...own };
+    const r = await site.put({ ...s, edits: [...s.edits, edit] });
+    if (r?.skippedEdits.includes(s.edits.length)) {
+      await site.put(s);
+      io.log(t("terrainRefused"), true);
+    } else rounds.push(s);
+  }
+};
+const levelOf = (label: () => string): NonNullable<Parameters<typeof edits>[2]> => async (io, _site, hit) => {
+  const z = await io.number(label(), hit.z, { measure: "level", digits: 3 });
+  return typeof z === "number" ? { x: hit.x, y: hit.y, z } : null;
+};
+
+/** Sınır, delik ya da gizli bölge: kapalı çizgi seçilir ya da çizilir. */
+const zone = (key: "outer" | "holes" | "hide"): SiteFlow => async (io, site) => {
+  const { own } = await which(io, site);
+  const got = await io.objects(t(key === "outer" ? "flPickRing" : "flPickRings"), { kinds: ["Polyline", "LwPolyline", "Circle", "Ellipse", "Spline"], options: [{ id: "drawIt", label: t("flDraw") }] });
+  let rings: P2[][];
+  if (got.option || !got.ids.length) {
+    const ring = await path(io, t("askStart"), t("askNext"), { min: 3, close: t("option_close"), undo: t("option_undo"), sketch: (l, p) => ({ shapes: [{ points: p ? [...l, p] : l, color: WARN, closed: true, dashed: true }], marks: [] }) });
+    if (!ring) throw t("flNothing");
+    rings = [ring.points];
+  } else rings = await surfaceJob<P2[][]>({ do: "rings", ids: got.ids });
+  if (!rings.length) throw t("digNoRing");
+  const s = await site.terrain();
+  const r = await site.put(patch(s, own.id, (x) => (key === "outer" ? { outer: rings[0] } : { [key]: [...(x[key] ?? []), ...rings] })));
+  io.log(t("flZone", own.name, n(r?.surfaces.find((x) => x.id === own.id)?.info?.triangles ?? 0)));
+};
+const breaks: SiteFlow = async (io, site) => {
+  const { own } = await which(io, site);
+  const got = await io.objects(t("flPickBreaks"), { kinds: LINES, options: [{ id: "drawIt", label: t("flDraw") }] });
+  let lines: P3[][];
+  if (got.option || !got.ids.length) {
+    const line = await path(io, t("askStart"), t("askNext"), { undo: t("option_undo"), sketch: (l, p) => ({ shapes: [{ points: p ? [...l, p] : l, color: WARN, width: 2 }], marks: [] }) });
+    if (!line) throw t("flNothing");
+    const z = await terrainHeights(line.points);
+    if (z.some((v, i) => v === null && line.z[i] === null)) throw t("surfOutsideHere");
+    lines = [line.points.map((p, i): P3 => [p[0], p[1], line.z[i] ?? z[i]!])];
+  } else lines = await surfaceJob<P3[][]>({ do: "lines", ids: got.ids, id: own.id });
+  await site.put(patch(await site.terrain(), own.id, (x) => ({ breaks: [...(x.breaks ?? []), ...lines] })));
+  io.log(t("surfBreaksAdded", n(lines.length)));
+};
+const change = (f: (s: TerrainSettings, own: NamedSurface, io: Io, site: Site) => Partial<NamedSurface> | null | Promise<Partial<NamedSurface> | null>): SiteFlow => async (io, site) => {
+  const { own } = await which(io, site);
+  const by = await f(await site.terrain(), own, io, site);
+  if (by) await site.put(patch(await site.terrain(), own.id, by));
+  site.show({ kind: "surface", id: own.id });
+};
+const style = (f: (now: SurfaceStyle, io: Io) => Partial<SurfaceStyle> | Promise<Partial<SurfaceStyle>>): SiteFlow => change(async (_, own, io) => {
+  const now = { ...PLAIN_STYLE, ...own.style };
+  return { style: { ...now, ...(await f(now, io)) } };
+});
+const value = (v: number | { option: string } | null, was: number) => (typeof v === "number" ? v : was);
+export const intervalOf = (own: NamedSurface, used: number) => own.style?.interval ?? used;
+
+export const SURFACE_FLOWS: Record<string, SiteFlow> = {
+  surfaceNew: (io, site) => build(io, site),
+  surfacePoints: async (io, site) => {
+    const { own } = await which(io, site);
+    await build(io, site, own, await sourceOf(site, own));
+  },
+  surfaceAdd: async (io, site) => {
+    const { own } = await which(io, site);
+    const more = await io.objects(t("flPickMore"), { kinds: KINDS });
+    if (!more.ids.length) throw t("flNothing");
+    const was = await sourceOf(site, own);
+    const ids = [...new Set([...was.ids, ...more.ids])];
+    const layers = [...new Set([...was.layers, ...more.layers])];
+    const s = await site.terrain();
+    const old = own.inputs.find((i) => i.kind === "objects");
+    const zero = old?.kind === "objects" && !!old.zero;
+    let inputs: Input[];
+    if (more.layers.length && layers.length === new Set(layers).size && !old) inputs = [...own.inputs, ...(await inputsOf(site, own.id, more, zero))];
+    else {
+      // tek tek verilenler tek kümede durur; katman kuralı varsa yanında kalır
+      const own1 = old ? await surfaceJob<number[]>({ do: "members", group: groupOf(own) }) : [];
+      inputs = [...own.inputs.filter((i) => i.kind !== "objects"), ...(await inputsOf(site, own.id, { ids: [...new Set([...own1, ...more.ids])], layers: [] }, zero))];
+    }
+    const got = await surfaceJob<Taken>({ do: "take", ids, edge: own.maxEdge, zero: true, draw: 0, visible: site.visible() });
+    const r = await io.wait(site.put(patch(s, own.id, { inputs }), true));
+    tell(io, own.name, got, r?.surfaces.find((x) => x.id === own.id)?.info ?? null, false);
+    site.show({ kind: "surface", id: own.id });
+  },
+  surfaceEdge: change(async (_, own, io, site) => {
+    const { ids } = await sourceOf(site, own);
+    const got = ids.length ? await surfaceJob<Taken>({ do: "take", ids, draw: 0 }) : null;
+    const v = await io.number(t("flEdgeAsk"), own.maxEdge || got?.suggested || null, { measure: "distance", digits: 2, options: [{ id: "off", label: t("flOff") }] });
+    const maxEdge = optionIn(v) ? 0 : value(v, own.maxEdge);
+    if (maxEdge && ids.length) {
+      const now = await surfaceJob<Taken>({ do: "take", ids, edge: maxEdge, draw: 0 });
+      io.log(t("flTrimmed", withUnit("length", maxEdge, 2), n(now.removed)) + (now.lonely ? ` ${t("flLonely", n(now.lonely))}` : ""));
+    }
+    return { maxEdge };
+  }),
+  surfaceFit: change((_, own, io) => (io.log(t(own.fit ? "flFitOff" : "flFitOn")), { fit: !own.fit })),
+  surfaceFlip: edits("flip", () => t("flFlip")),
+  surfaceTriangleRemove: edits("removeTriangle", () => t("flTriangleRemove")),
+  surfacePointRemove: edits("removeVertex", () => t("flPointRemove")),
+  surfaceSetZ: edits("setZ", () => t("flSetZ"), levelOf(() => t("flLevel"))),
+  surfacePointAdd: edits("addPoint", () => t("flPointAdd"), levelOf(() => t("flLevel"))),
+  surfacePointMove: edits("movePoint", () => t("flPointMove"), async (io, _s, hit) => {
+    const to = await io.point(t("flPointTo"), { from: [hit.x, hit.y] });
+    return to && !chose(to) ? { x: hit.x, y: hit.y, z: null, to: [to.p] } : null;
+  }),
+  surfaceTriangleAdd: edits("addTriangle", () => t("flCorner", "1"), async (io, site, hit) => {
+    const held = [hit];
+    while (held.length < 3) {
+      follow(io, near("addTriangle", site), (k) => shapeOf(k), () => ({ shapes: [{ points: held.map((h): P2 => [h.x, h.y]), color: WARN, dashed: true }], marks: held.map((h) => ({ at: [h.x, h.y] as P2, color: WARN })) }));
+      const a = await io.point(t("flCorner", String(held.length + 1)), { free: true });
+      if (!a || chose(a)) return null;
+      const next = await near("addTriangle", site)(a.p);
+      if (next && !held.some((h) => h.x === next.x && h.y === next.y)) held.push(next);
+      else io.log(t("terrainNothing"), true);
+    }
+    return { x: held[0].x, y: held[0].y, z: null, to: held.map((h): P2 => [h.x, h.y]) };
+  }),
+  surfaceRaise: async (io, site) => {
+    await which(io, site);
+    const a = await io.number(t("flRaise"), Number(site.last.raise ?? 0) || null, { options: [{ id: "inside", label: t("flInside") }] });
+    let ring: P2[] = [];
+    let dz = a;
+    if (optionIn(a)) {
+      const got = await io.objects(t("flPickRing"), { kinds: ["Polyline", "LwPolyline", "Circle"] });
+      ring = (await surfaceJob<P2[][]>({ do: "rings", ids: got.ids }))[0] ?? [];
+      if (!ring.length) throw t("digNoRing");
+      dz = await io.number(t("flRaise"), Number(site.last.raise ?? 0) || null);
+    }
+    if (typeof dz !== "number" || !dz) throw t("flNothing");
+    site.last.raise = dz;
+    const s = await site.terrain();
+    await site.put({ ...s, edits: [...s.edits, { source: s.ground, tool: "raise", x: ring[0]?.[0] ?? 0, y: ring[0]?.[1] ?? 0, z: dz, ...(ring.length ? { to: ring } : {}) }] });
+    io.log(t("flRaised", withUnit("length", dz, 3)));
+  },
+  surfaceGrade: async (io, site) => {
+    const { ids } = await io.objects(t("flPickLines"), { kinds: LINES });
+    if (!ids.length) throw t("flNothing");
+    const own = [{ id: "own", label: t("surfOwn") }];
+    const from = await io.number(t("surfFrom"), null, { options: own });
+    const to = await io.number(t("surfTo"), null, { options: own });
+    const r = await site.task(() => surfaceJob<{ ids: number[] }>({ do: "grade", ids, from: typeof from === "number" ? from : null, to: typeof to === "number" ? to : null }));
+    io.log(t("surfGraded", n(r.ids.length)));
+  },
+  surfaceMerge: async (io, site) => {
+    const s = owned(await site.terrain(), site.layers());
+    const list = surfacesOf(s);
+    if (list.length < 2) throw t("surfMergeNeed");
+    const options = list.map((x) => ({ id: String(x.id), label: x.name }));
+    const below = await io.choice(t("flBelow"), options, options[0].id);
+    const above = await io.choice(t("flAbove"), options.filter((o) => o.id !== below), options.find((o) => o.id !== below)!.id);
+    const made = surfaceFrom(list, { kind: "none" }, t("surfMerged"), { inputs: [{ kind: "surface", id: Number(below) }, { kind: "surface", id: Number(above) }], fit: false, style: { ...PLAIN_STYLE, triangles: true } });
+    const r = await site.put({ ...s, ground: { kind: "named", id: made.id }, surfaces: [...list, made] });
+    const info = r?.surfaces.find((x) => x.id === made.id)?.info;
+    io.log(t("flMade", made.name, n(info?.vertices ?? 0), n(info?.triangles ?? 0)));
+    site.show({ kind: "surface", id: made.id });
+  },
+  surfaceDelete: async (io, site) => {
+    const { s, own } = await which(io, site);
+    if ((await io.choice(t("flDelete", own.name), [{ id: "yes", label: t("flYes") }, { id: "no", label: t("flNo") }], "yes")) !== "yes") return;
+    const surfaces = surfacesOf(s).filter((x) => x.id !== own.id).map((x) => ({ ...x, inputs: x.inputs.filter((i) => i.kind !== "surface" || i.id !== own.id) }));
+    const gone: Source = { kind: "named", id: own.id };
+    await site.put({ ...s, surfaces, ground: surfaces.length ? { kind: "named", id: surfaces.at(-1)!.id } : { kind: "none" }, edits: s.edits.filter((e) => !sameSource(e.source, gone)),
+      reference: s.reference.kind === "surface" && sameSource(s.reference.source, gone) ? { kind: "none" } : s.reference });
+    site.show(null);
+    io.log(t("flDeleted", own.name));
+  },
+  surfaceBreak: breaks,
+  surfaceBreakClear: change(() => ({ breaks: [] })),
+  surfaceOuter: zone("outer"),
+  surfaceOuterClear: change(() => ({ outer: [] })),
+  surfaceHole: zone("holes"),
+  surfaceHide: zone("hide"),
+  surfaceHoleClear: change(() => ({ holes: [], hide: [] })),
+  surfaceContours: style(async (now, io) => {
+    const v = await io.number(t("flInterval"), now.interval ?? 1, { digits: 2, options: [{ id: "auto", label: t("flSuggested") }, { id: "off", label: t("flOff") }] });
+    if (optionIn(v) === "off") return { interval: 0 };
+    const major = await io.number(t("surfMajor"), now.major, { digits: 0 });
+    return { interval: optionIn(v) ? null : value(v, now.interval ?? 1), major: Math.max(1, Math.round(value(major, now.major))) };
+  }),
+  surfaceHalf: style((now) => ({ half: !now.half })),
+  surfaceSmooth: style(async (now, io) => ({ smooth: Math.max(0, Math.min(5, Math.round(value(await io.number(t("flSmooth"), now.smooth, { digits: 0 }), now.smooth)))) })),
+  surfaceLabels: style((now) => ({ labels: !now.labels })),
+  surfaceSlope: style((now) => ({ shade: now.shade === "slope" ? "none" : "slope" })),
+  surfaceAspect: style((now) => ({ shade: now.shade === "aspect" ? "none" : "aspect" })),
+  surfaceLevels: style((now) => ({ shade: now.shade === "level" ? "none" : "level" })),
+  surfaceDraw: async (io, site) => {
+    await which(io, site);
+    const r = await site.task(() => surfaceJob<{ count: number }>({ do: "contours" }));
+    io.log(t("surfDrawn", n(r.count)));
+  },
+  surfaceWater: async (io, site) => {
+    const { own } = await which(io, site);
+    const drops: P3[][] = [];
+    for (;;) {
+      follow(io, (p) => surfaceJob<{ path: P3[]; length: number; drop: number }>({ do: "water", id: own.id, x: p[0], y: p[1] }), (w) => ({ shapes: [{ points: w.path.map((q): P2 => [q[0], q[1]]), color: "#4f9de0", width: 2 }], marks: [] }),
+        () => ({ shapes: drops.map((l) => ({ points: l.map((q): P2 => [q[0], q[1]]), color: "#4f9de0", width: 2 })), marks: [] }));
+      const a = await io.point(t("flWater"), { free: true, options: drops.length ? [{ id: "undo", label: t("option_undo") }] : [] });
+      if (!a) return;
+      if (chose(a)) {
+        await site.edit({ cmd: "undo" });
+        drops.pop();
+        continue;
+      }
+      try {
+        const w = await site.task(() => surfaceJob<{ path: P3[]; length: number; drop: number }>({ do: "water", id: own.id, x: a.p[0], y: a.p[1], layer: t("flWaterLayer") }));
+        drops.push(w.path);
+        io.log(t("flWaterRun", withUnit("length", w.length, 2), withUnit("length", w.drop, 2)));
+      } catch {
+        io.log(t("surfOutsideHere"), true);
+      }
+    }
+  },
+  surfaceLegend: async (io, site) => {
+    const { own } = await which(io, site);
+    const a = await io.point(t("surfLegendHint"));
+    if (!a || chose(a)) return;
+    await site.task(() => surfaceJob({ do: "legend", at: a.p, row: 20 * site.pixel(), title: own.name }));
+  },
+  surfaceStats: async (io, site) => {
+    const { s, own } = await which(io, site);
+    const f = (await site.put(s))?.surface;
+    site.show({ kind: "surface", id: own.id });
+    if (!f) throw t("flNoSurface");
+    io.log(t("flStats", own.name, n(f.vertices), n(f.triangles), withUnit("area", f.area, 2), formatNumber(f.zMin, 2), formatNumber(f.zMax, 2)));
+  },
+};

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { formatCount, formatExact, formatNumber, parseNumber, t, type MessageKey } from "../i18n";
 import { layerLinetypes, type Change, type Info, type P2 } from "./api";
+import type { Look } from "./Ribbon";
 import { Cell } from "./form";
 import { lineName, weight, WEIGHTS } from "./LayersView";
 import { useRows } from "./rows";
@@ -106,6 +107,10 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
         ))}
         {s?.name && !s.name.startsWith("*") && <><dt>{t("editName")}</dt><dd className="mono">{s.name}</dd></>}
         {s?.code && <><dt>{t("editCode")}</dt><dd className="mono">{s.code}</dd></>}
+        {Object.keys(info.kinds).join() === "Point" && <>
+          {!s && <><dt>{t("editName")}</dt><dd>{t("editMixed")}</dd></>}
+          <dt>{t("propLevel")}</dt><dd><Cell label={t("propLevel")} value={info.level === null ? null : formatExact(info.level)} ok={(v) => !Number.isNaN(parseNumber(v) ?? NaN)} onChange={(v) => onProp({ z: parseNumber(v)! })} /></dd>
+        </>}
         {info.locked > 0 && <><dt>{t("propLocked")}</dt><dd className="mono">{formatCount(info.locked)}</dd></>}
       </dl>
       {(special.includes(true) || mixed) && <div className="tools"><button onClick={() => onProp({ color: 256, linetype: "ByLayer", lineweight: -1, transparency: -1 })}>{t("propAllByLayer")}</button></div>}
@@ -146,10 +151,37 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
   );
 }
 
+/** Seçim yokken: yeni nesnenin katmanı, rengi, çizgi tipi ve kalınlığı; altında çizimin birimi, sistemi ve ölçeği. */
+export function Idle({ layers, layer, look, facts, onLayer, onLook }: { layers: readonly { name: string }[]; layer: string; look: Look; facts: readonly (readonly [string, string])[]; onLayer(name: string): void; onLook(v: Partial<Look>): void }) {
+  const [linetypes, setLinetypes] = useState<string[]>([]);
+  useEffect(() => void layerLinetypes().then(setLinetypes, () => {}), []);
+  const row = (label: string, value: string | number | null, list: readonly (readonly [string | number, string])[], put: (v: string) => void) => (
+    <>
+      <dt>{label}</dt>
+      <dd><select aria-label={label} value={value ?? ""} onChange={(e) => put(e.target.value)}>{list.map(([k, name]) => <option key={k} value={k}>{name}</option>)}</select></dd>
+    </>
+  );
+  return (
+    <>
+      <p className="nopick">{t("propNone")}</p>
+      <h2 className="sec">{t("propGeneral")}</h2>
+      <dl className="kv">
+        {row(t("propColor"), look.color, COLORS.map((k) => [k, k === 256 ? t("propByLayer") : k === 0 ? t("propByBlock") : t(`color_${k}` as MessageKey)]), (v) => onLook({ color: Number(v) }))}
+        {row(t("editLayerOf"), layer, layers.map((l) => [l.name, l.name]), onLayer)}
+        {row(t("layersLine"), look.linetype, ["ByLayer", "ByBlock", ...linetypes].map((n) => [n, lineName(n)]), (linetype) => onLook({ linetype }))}
+        {row(t("layersWeight"), look.lineweight, [-1, -2, ...WEIGHTS].map((w) => [w, weight(w)]), (v) => onLook({ lineweight: Number(v) }))}
+      </dl>
+      <h2 className="sec">{t("propertiesDrawing")}</h2>
+      <dl className="kv numbers">{facts.map(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={`${k}=`} title={v}>{v}</dd>])}</dl>
+    </>
+  );
+}
+
 function Levels({ info, heights }: { info: Info; heights: { own: boolean; z: (number | null)[] } }) {
   const found = heights.own ? [] : heights.z.filter((z) => z !== null);
   const [a, b] = !heights.own && found.length > 1 ? [Math.min(...found), Math.max(...found)] : (info.levels ?? [0, 0]);
   if ((!info.levels || (!a && !b)) && !found.length) return null;
+  if (info.count > 1 && a !== b) return <><dt>{t("propLowest")}</dt><dd>{formatNumber(a, 3)} m</dd><dt>{t("propHighest")}</dt><dd>{formatNumber(b, 3)} m</dd></>;
   return <><dt>{t("propHeights")}</dt><dd>{a === b ? formatNumber(a, 2) : `${formatNumber(a, 2)} – ${formatNumber(b, 2)}`} m</dd></>;
 }
 

@@ -64,6 +64,8 @@ interface Props {
   onStyle(s: SurfaceStyle): void;
   onEdits(add: Omit<Edit, "source">[]): void;
   onDropEdit(i: number): void;
+  /** kayıttaki komut */
+  onRun(id: string): void;
   onDrawn(): Promise<void>;
   onMessage(text: string, bad?: boolean): void;
   /** kapalı çizginin seçimden alınması */
@@ -121,12 +123,12 @@ const m3 = (v: number) => withUnit("volume", v, 1);
 const signed = (v: number, digits = 3) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${formatNumber(Math.abs(v), digits)}`;
 
 /** Yüzeyin adı, verisi, kırık hatları, sınırı ve delikleri. */
-function Data({ own, surfaces, layers, groups, onSurface, head, report }: Shared) {
+function Data({ own, surfaces, layers, groups, onSurface, onRun, head, report }: Shared) {
   if (!own) return <>{head("surfData")}<p className="hint">{t("surfNeedNamed")}</p></>;
   const others = surfaces.filter((s) => s.id !== own.id);
   const set = (i: number, v: Input) => onSurface({ inputs: own.inputs.with(i, v) });
-  const kinds: [Input["kind"], string][] = [["points", t("surfPoints")], ["contours", t("surfContours")], ["triangles", t("surfTriangles")], ...(groups.length ? [["group", t("surfGroup")] as [Input["kind"], string]] : []), ...(others.length ? [["surface", t("surfSurface")] as [Input["kind"], string]] : [])];
-  const first = (k: Input["kind"]): Input => (k === "group" ? { kind: k, name: groups[0] ?? "" } : k === "surface" ? { kind: k, id: others[0]?.id ?? 0 } : { kind: k, layer: null });
+  const kinds: [Input["kind"], string][] = [["points", t("surfPoints")], ["contours", t("surfContours")], ["triangles", t("surfTriangles")], ...(own.inputs.some((v) => v.kind === "objects") ? [["objects", t("surfPicked")] as [Input["kind"], string]] : []), ...(groups.length ? [["group", t("surfGroup")] as [Input["kind"], string]] : []), ...(others.length ? [["surface", t("surfSurface")] as [Input["kind"], string]] : [])];
+  const first = (k: Input["kind"]): Input => (k === "group" ? { kind: k, name: groups[0] ?? "" } : k === "surface" ? { kind: k, id: others[0]?.id ?? 0 } : k === "objects" ? (own.inputs.find((v) => v.kind === k) ?? { kind: "points", layer: null }) : { kind: k, layer: null });
   const line = report?.surfaces.find((s) => s.id === own.id);
   const zone = (key: "holes" | "hide", label: MessageKey) => (own[key]?.length ?? 0) > 0 && (
     <div className="boundary"><span>{t(label, formatCount(own[key]!.length))}</span><button onClick={() => onSurface({ [key]: [] })}>{t("terrainBoundaryClear")}</button></div>
@@ -141,6 +143,7 @@ function Data({ own, surfaces, layers, groups, onSurface, head, report }: Shared
           <select aria-label={t("surfKind")} value={v.kind} onChange={(e) => set(i, first(e.target.value as Input["kind"]))}>{kinds.map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select>
           {v.kind === "group" ? <select aria-label={t("surfGroup")} value={v.name} onChange={(e) => set(i, { kind: "group", name: e.target.value })}>{groups.map((g) => <option key={g}>{g}</option>)}</select>
           : v.kind === "surface" ? <select aria-label={t("surfSurface")} value={v.id} onChange={(e) => set(i, { kind: "surface", id: Number(e.target.value) })}>{others.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          : v.kind === "objects" ? <button data-command="surfacePoints" onClick={() => onRun("surfacePoints")}>{t("c_surfacePoints")}</button>
           : <select aria-label={t("layersName")} value={v.layer ?? ""} onChange={(e) => set(i, { ...v, layer: e.target.value === "" ? null : Number(e.target.value) })}><option value="">{t("terrainAll")}</option>{layers.map((l, k) => l && <option key={k} value={k}>{l}</option>)}</select>}
           <button className="ib" aria-label={t("surfInputRemove")} title={t("surfInputRemove")} onClick={() => onSurface({ inputs: own.inputs.filter((_, k) => k !== i) })}><Icon name="kapat" /></button>
         </div>

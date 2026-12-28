@@ -524,6 +524,12 @@ fn outside(t: &Tin, after: &Tin) -> Vec<[[f64; 2]; 3]> {
     let corners = m.tri.chunks_exact(3).map(|c| [0, 1, 2].map(|k| [m.x[c[k] as usize] + m.origin[0], m.y[c[k] as usize] + m.origin[1]]));
     corners.filter(|c| after.z_at((c[0][0] + c[1][0] + c[2][0]) / 3.0, (c[0][1] + c[1][1] + c[2][1]) / 3.0).is_nan()).take(5000).collect()
 }
+/// Dış kenar sınırı önerisi: ortanca kenarın [`surface::LONG_FACTOR`] katı, okunur bir sayıya yuvarlanmış.
+pub fn suggested_edge(t: &Tin) -> f64 {
+    let v = surface::LONG_FACTOR * median_edge(t);
+    let step = pegax_geom::math::pow(10.0, v.max(1e-3).log10().floor()) / 2.0;
+    (v / step).ceil() * step
+}
 fn median_edge(t: &Tin) -> f64 {
     let m = &t.m;
     let mut l: Vec<f64> =

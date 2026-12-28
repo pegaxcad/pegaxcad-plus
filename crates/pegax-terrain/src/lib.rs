@@ -26,8 +26,8 @@ mod view;
 pub use edit::{Edit, Pick, Tool};
 pub use save::model as model_document;
 pub use section::{CrossArea, Section};
-pub use surfaces::{Groups, Input, Named, NamedReport, Style};
-pub use view::{Band, Compared, Problem as SurfaceProblem, Proposal, Repair};
+pub use surfaces::{Groups, Input, Members, Named, NamedReport, Objects, Style};
+pub use view::{suggested_edge, Band, Compared, Problem as SurfaceProblem, Proposal, Repair};
 
 use edit::Replay;
 use pegax_calc::alignment::Problem;
@@ -240,6 +240,7 @@ pub struct Spot {
 }
 
 /// Çizimin arazi verisi.
+#[derive(Default)]
 struct Base {
     origin: [f64; 2],
     layers: Vec<String>,
@@ -406,7 +407,7 @@ enum Value {
     Flag(bool),
     Hide(Vec<Vec<[f64; 2]>>),
     Named(Named),
-    Groups(Arc<Groups>),
+    Groups(Arc<surfaces::Gathered>),
     Ground(Option<Arc<Ground>>),
     Info(Option<SurfaceInfo>),
     Quality(Option<Arc<Quality>>),
@@ -910,6 +911,7 @@ impl Terrain {
                     Input::Points { layer } | Input::Contours { layer } => on(&Source::Points { layer: *layer }),
                     Input::Triangles { layer } => on(&Source::Triangles { layer: *layer }),
                     Input::Group { .. } => on(&Source::Points { layer: None }),
+                    Input::Objects { .. } => on(&Source::Points { layer: None }) || on(&Source::Triangles { layer: None }),
                     Input::Surface { id } => s.surface(*id).is_some_and(|n| reaches(s, n, on, deep + 1)),
                 })
         }
@@ -1030,7 +1032,15 @@ impl Terrain {
     pub fn set_groups(&self, groups: Groups) {
         let mut w = lock(&self.work);
         let node = w.n.groups;
-        w.graph.set(node, Value::Groups(Arc::new(groups))).expect("girdi düğümü");
+        let objects = get!(w.graph.get(node), Groups).objects.clone();
+        w.graph.set(node, Value::Groups(Arc::new(surfaces::Gathered { groups, objects }))).expect("girdi düğümü");
+    }
+    /// Yüzeyler için tek tek seçilmiş nesneler ([`Input::Objects`]).
+    pub fn set_objects(&self, objects: Objects) {
+        let mut w = lock(&self.work);
+        let node = w.n.groups;
+        let groups = get!(w.graph.get(node), Groups).groups.clone();
+        w.graph.set(node, Value::Groups(Arc::new(surfaces::Gathered { groups, objects }))).expect("girdi düğümü");
     }
     /// Adlı yüzey, düzeltmeleriyle; `None`: seçili zemin.
     pub fn surface(&self, id: Option<u32>) -> Option<Arc<Tin>> {

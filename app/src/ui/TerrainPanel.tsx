@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { Drawing } from "../drawing/wire";
 import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
 import {
@@ -21,6 +21,14 @@ import { withUnit } from "./units";
 
 type Point = { x: number; y: number };
 export interface TerrainHandle {
+  /** Ayarların bütünü; yazılı değerlerden biri geçersizse null. */
+  settings(): Promise<TerrainSettings | null>;
+  /** Ayarları bütünüyle değiştirir; hesap bitince sonucu döner. */
+  put(s: TerrainSettings, again?: boolean): Promise<TerrainReport | null>;
+  /** son hesap */
+  report(): TerrainReport | null;
+  /** çalışılan yolun ekrandaki hesabı */
+  road(): Road | null;
   cursor(p: Point | null): void;
   /** araç sürüyorsa ya da yolda yer gösterildiyse doğru */
   click(p: Point): boolean;
@@ -284,6 +292,8 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
+  /** panel açılmadan bir komut ayarları istedi */
+  const [awake, setAwake] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
   const [tool, setTool] = useState<Tool | null>(null);
@@ -345,7 +355,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const z = useRef<HTMLOutputElement>(null);
   const slope = useRef<HTMLOutputElement>(null);
   const aspect = useRef<HTMLOutputElement>(null);
-  const work = useRef({ live: true, /** son yüzey düzeltmesi sırasındaki çizim adımı: Ctrl+Z önce onu alır */ edited: -1, /** yeni yüzey hazır olunca görünüme gelsin; yüzeyin kutusu */ reveal: false, box: null as Drawing["view"], kept: false, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
+  const work = useRef({ live: true, /** kaynaklar okundu; hesabın bitmesini bekleyenler; son sonuç */ known0: false, waiting: [] as (() => void)[], last: null as TerrainReport | null, putting: false, /** son yüzey düzeltmesi sırasındaki çizim adımı: Ctrl+Z önce onu alır */ edited: -1, /** yeni yüzey hazır olunca görünüme gelsin; yüzeyin kutusu */ reveal: false, box: null as Drawing["view"], kept: false, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
     /** eklenen, henüz sonucu görülmeyen düzeltme */
     fresh: -1,
     revision,
@@ -836,7 +846,47 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
     const shown = dock!.querySelector(".slopeview") ? "slope" : dock!.querySelector(".roadmain") ? "road" : !dock!.childElementCount && open && tab === "surface" && page ? "page" : "";
     if ((center.dataset.shown ?? "") !== shown) center.dataset.shown = shown;
   });
+  const settle = () => {
+    const c = work.current;
+    if (c.running || c.wanted) return;
+    c.waiting.splice(0).forEach((f) => f());
+  };
+  /** Kaynaklar okununca: panel hiç açılmadıysa zemin kendiliğinden seçilmez. */
+  const ready = async () => {
+    const c = work.current;
+    if (c.known0) return;
+    if (!initial) c.begun = true;
+    flushSync(() => setAwake(true));
+    for (let k = 0; !c.known0 && c.live && k < 600; k++) await new Promise((r) => setTimeout(r, 20));
+  };
   useImperativeHandle(ref, () => ({
+    async settings() {
+      await ready();
+      return settingsOf(work.current.form);
+    },
+    async put(s, again) {
+      await ready();
+      const c = work.current;
+      const now = settingsOf(c.form);
+      if (now && JSON.stringify(now) === JSON.stringify(settingsOf(formOf(s)))) {
+        // çizim değiştiyse kaynak nesneler de değişmiştir
+        if (again) void compute(now);
+        if (c.running || c.wanted) await new Promise<void>((r) => c.waiting.push(r));
+        return c.last;
+      }
+      Object.assign(c, { begun: true, kept: true });
+      const f = formOf(s);
+      const wait = new Promise<void>((r) => c.waiting.push(r));
+      c.putting = true;
+      flushSync(() => setForm(f));
+      c.putting = false;
+      // hesaplanacak bir şey kalmadıysa beklenmez
+      setTimeout(settle, 0);
+      await wait;
+      return c.last;
+    },
+    report: () => work.current.last,
+    road: () => work.current.road,
     async what(p) {
       const c = work.current;
       if (!c.open || c.tool) return "";
@@ -1015,6 +1065,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
         if (c.wanted || !c.live) continue;
         c.built = !!r.surface;
         setReport(r);
+        c.last = r;
         setError("");
         // yalnız kesit hattı oynadıysa yüzeyi gösteren görünümler yenilenmez
         const known = JSON.stringify([{ ...next, section: null }, c.revision]);
@@ -1045,6 +1096,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       if (c.live) setError(errorText(e));
     } finally {
       c.running = false;
+      settle();
       clearTimeout(late);
       if (c.live) {
         setWorking(false);
@@ -1064,7 +1116,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   useEffect(() => {
     const { begun, frozen: was } = work.current;
     // panel kapalıyken de yüzey plandadır: çizim değişince yenilenir
-    if ((!open && !work.current.kept && (choices ? was === frozen : !initial)) || work.current.sources === revision) return;
+    if ((!open && !awake && !work.current.kept && (choices ? was === frozen : !initial)) || work.current.sources === revision) return;
     [work.current.sources, work.current.frozen] = [revision, frozen];
     terrainChoices().then(
       (list) => {
@@ -1072,14 +1124,18 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
         // bu sırada yine düzenlendi
         if (work.current.sources !== revision) return;
         setChoices(list);
-        if (begun) return;
+        work.current.known0 = true;
+        if (work.current.begun) {
+          if (initial && !choices && !begun) setForm(formOf(initial));
+          return;
+        }
         work.current.begun = !!initial || !!list.length;
         if (initial && !choices) setForm(formOf(initial));
         else if (list.length) setForm((f) => ({ ...fresh(list), boundary: f.boundary }));
       },
       (e) => work.current.live && setError(errorText(e)),
     );
-  }, [open, revision, frozen]);
+  }, [open, revision, frozen, awake]);
 
   function nameOf(s: string) {
     if (s && s !== "level") {
@@ -1107,7 +1163,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   }, [report, form.surfaces, form.edits, form.roads, form.roadName]);
 
   /** yüzey kurulabilir: çizimde kotlu nokta ya da üçgen var ya da adlı yüzey açılmış */
-  const able = !!choices && (choices.length > 0 || form.surfaces.length > 0);
+  const able = !!choices && (choices.length > 0 || form.surfaces.length > 0 || form.road.pis.length > 0 || form.roads.length > 0);
   const settings = settingsOf(form);
   useEffect(() => {
     const id = work.current.pending;
@@ -1120,7 +1176,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   useLayoutEffect(() => {
     // yüzey kaynağı olmayan çizimde projeden gelen çalışma olduğu gibi kalır
     if (choices && able) onWork((choices.length && key === written(fresh(choices))) || (!choices.length && key === written(EMPTY)) ? "" : key);
-    work.current.kept = !!initial || form.surfaces.length > 0;
+    work.current.kept = !!initial || form.surfaces.length > 0 || form.road.pis.length > 0;
   }, [choices, key]);
   useEffect(() => {
     // kaynağı donan yüzey kalkar
@@ -1246,7 +1302,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       {tab === "road" && s && road && report.road && <MoveDiff report={report.road} busy={working} key={form.roadId} />}
       {tab === "road" && note && <p className="warn" role="status">{note}</p>}
       {tab === "surface" && able && page && (
-        <SurfacePanel page={page} onPage={(k) => (choose(null), setPage(k))} ground={parseSource(form.ground)} surfaces={form.surfaces} layers={layers} groups={groups} picked={picked} edits={form.edits} style={styleOf(form)} stamp={report} report={report} canvas={canvas} file={path}
+        <SurfacePanel onRun={onRun} page={page} onPage={(k) => (choose(null), setPage(k))} ground={parseSource(form.ground)} surfaces={form.surfaces} layers={layers} groups={groups} picked={picked} edits={form.edits} style={styleOf(form)} stamp={report} report={report} canvas={canvas} file={path}
           onSurface={(change) => changeSurface(() => change)} onGround={pickSurface} onStyle={setStyle} onEdits={addEdits} onDropEdit={(i) => setForm((f) => ({ ...f, edits: f.edits.filter((_, k) => k !== i) }))} onDrawn={onDrawn} onMessage={say}
           onRing={async () => (await rings())[0] ?? (setNote(t("surfInsideHint")), null)} heights={terrainHeights} water={water} />
       )}

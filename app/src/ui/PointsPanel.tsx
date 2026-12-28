@@ -62,7 +62,6 @@ interface Props {
   /** seçili nesneler; komut başlarken okunur */
   picked(): number[];
   /** seçili nokta sayısı; sekmenin adında görünür */
-  onCount(n: number): void;
   /** seçilen noktalar çizimde de seçilir */
   onPick(ids: number[]): void;
   /** plandaki seçim değiştikçe artar */
@@ -79,7 +78,7 @@ interface Props {
 
 const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount, onPick, picks, visible, surfaces, layer, layers, revision, run, onDrawn, onMessage }: Props) {
+export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, picks, visible, surfaces, layer, layers, revision, run, onDrawn, onMessage }: Props) {
   const [cards, setCards] = useState<Card[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   /** null: bütün noktalar */
@@ -142,7 +141,6 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onCount,
   }, [open, picks]);
 
   const target = useMemo(() => ids ?? rows.map((r) => r[0]), [ids, rows]);
-  useEffect(() => onCount(target.length), [target]);
   const input = JSON.stringify([steps, surface]);
   useEffect(() => {
     if (!open || !steps.length || !target.length) return setTried(null);

@@ -110,12 +110,15 @@ export const CURSOR_START = {
 } satisfies Partial<Settings>;
 /** Varsayılan açık türler ve öncelik (şartname Bölüm 5). */
 export const START_SNAPS: SnapKind[] = ["end", "intersection", "node", "insertion", "center", "mid", "quadrant", "perpendicular", "nearest", "extension"];
-const DEFAULTS: Settings = { ...CURSOR_START, cursorBefore: 0, cursorSets: [], tags: tagShow(), tagSize: 13, tagsApart: true, tagSets: [], thick: false, thickPx: 4, theme: "dark", fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false, clickNew: false, gripLimit: 1000, shared: true, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15, hiddenLayer: "ask", blockFolders: [], spell: ["tr", "en"], dictionary: [], backup: 5, backupKeep: 10, who: "", watch: true };
+const DEFAULTS: Settings = { ...CURSOR_START, cursorBefore: 0, cursorSets: [], tags: tagShow(), tagSize: 13, tagsApart: true, tagSets: [], thick: false, thickPx: 4, theme: "dark", fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: true, clickNew: false, gripLimit: 1000, shared: true, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15, hiddenLayer: "ask", blockFolders: [], spell: ["tr", "en"], dictionary: [], backup: 5, backupKeep: 10, who: "", watch: true };
 const KEY = "ayarlar";
+const REV = 4;
 
 const read = (): Settings => {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>) };
+    const own = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings> & { rev?: number };
+    // 0.4: kısa sağ tık Enter'dır; eski kullanıcıda bir kez açılır, sonraki seçim kendisinindir
+    return { ...DEFAULTS, ...own, ...(own.rev === REV ? {} : { quickRight: true }) };
   } catch {
     return DEFAULTS;
   }
@@ -128,7 +131,7 @@ apply();
 export const settings = () => current;
 export function setSettings(change: Partial<Settings>) {
   current = { ...current, ...change };
-  localStorage.setItem(KEY, JSON.stringify(current));
+  localStorage.setItem(KEY, JSON.stringify({ ...current, rev: REV }));
   apply();
   listeners.forEach((f) => f());
 }

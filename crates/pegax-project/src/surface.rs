@@ -7,7 +7,7 @@ use crate::task::{value, TaskError};
 use crate::Work;
 use pegax_geom::math::hypot;
 use pegax_model::{Document, Entity, Kind};
-use pegax_terrain::{Band, Groups, Input, Repair, Report, Settings};
+use pegax_terrain::{suggested_edge, Band, Groups, Input, Members, Objects, Repair, Report, Settings};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use std::path::PathBuf;
@@ -18,6 +18,29 @@ type P3 = [f64; 3];
 #[derive(Clone, Debug, Deserialize)]
 #[serde(tag = "do", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Job {
+    /// Seçilen nesnelerden kurulacak yüzey: kaç nokta, çizgi ve 3B yüz alınır, ne alınmaz, sonucu ne olur. Hiçbir şey değişmez.
+    /// `edge`: dış kenar sınırı (yoksa öneri); `draw`: en çok bu kadar kenar çizilsin diye döner
+    Take {
+        ids: Vec<u32>,
+        #[serde(default)]
+        zero: Option<bool>,
+        #[serde(default)]
+        edge: Option<f64>,
+        #[serde(default)]
+        draw: usize,
+        #[serde(default)]
+        visible: Vec<bool>,
+    },
+    /// Gizli grubun üyeleri (yüzeyin seçilmiş nesneleri) ya da `group` yoksa katmandaki, yüzeye girebilen nesneler
+    Members {
+        #[serde(default)]
+        group: Option<String>,
+        #[serde(default)]
+        layer: Option<i32>,
+        /// kotlu çizgiler de (eşyükselti katmanı)
+        #[serde(default)]
+        lines: bool,
+    },
     /// Bütün sorunlar; şüpheli kotlar en şüpheliden
     Problems { id: Option<u32>, angle: f64 },
     /// Otomatik düzeltmeyi dener, değiştirmez
@@ -60,6 +83,55 @@ pub enum Job {
         #[serde(default)]
         dry: bool,
     },
+}
+
+/// Yüzeye verilen nesnelerden alınanlar.
+#[derive(Default)]
+struct Taken {
+    members: Members,
+    /// kotsuz nokta ve çizgi sayısı
+    flat: usize,
+    /// yüzeye giremeyen türdekiler
+    unfit: usize,
+    /// kotu tam 0 olan noktalar
+    zeros: Vec<u32>,
+}
+fn spot(x: f64, y: f64) -> [i64; 2] {
+    [(x * 1000.0).round() as i64, (y * 1000.0).round() as i64]
+}
+fn taken(doc: &Document, ids: &[u32]) -> Taken {
+    let mut out = Taken::default();
+    for i in ids.iter().filter(|i| (**i as usize) < doc.entities.len()) {
+        let r = doc.entities.get(*i as usize);
+        if r.is_hidden() || r.is_deleted() {
+            continue;
+        }
+        let f = r.f();
+        match r.kind() {
+            Kind::Point if f[2].is_nan() => out.flat += 1,
+            Kind::Point => {
+                if f[2] == 0.0 {
+                    out.zeros.push(*i);
+                }
+                // katmandan kurulan yüzeyle aynı kot: çizimde kot f32'nin en kısa ondalığıdır (`Base::new`)
+                let z = f[2] as f32;
+                out.members.points.push([f[0], f[1], z.to_string().parse().unwrap_or(f[2])]);
+            }
+            Kind::Face3d => {
+                let w = |k: usize| [f[3 * k], f[3 * k + 1], f[3 * k + 2]];
+                out.members.faces.push([w(0), w(1), w(2)]);
+                if (f[9] - f[6]).abs() > 1e-9 || (f[10] - f[7]).abs() > 1e-9 {
+                    out.members.faces.push([w(0), w(2), w(3)]);
+                }
+            }
+            _ => match line(&r) {
+                Some((_, v)) if v.len() > 1 && v.iter().all(|p| !p[2].is_nan()) => out.members.lines.push(v),
+                Some(_) => out.flat += 1,
+                None => out.unfit += 1,
+            },
+        }
+    }
+    out
 }
 
 /// Kotları iki uçtan yol boyuyla orantılı doldurur.
@@ -112,14 +184,87 @@ impl Work {
             let points = list.filter_map(level).collect();
             groups.insert(n, points);
         }
+        let mut objects = Objects::new();
+        for n in s.surfaces.iter().flat_map(|n| &n.inputs) {
+            if let Input::Objects { group, .. } = n {
+                let ids = e.groups().into_iter().find(|g| g.name == *group).map_or(vec![], |g| g.ids);
+                objects.insert(group.clone(), taken(e.doc(), &ids).members);
+            }
+        }
         drop(e);
-        self.terrain().set_groups(groups);
+        let t = self.terrain();
+        t.set_groups(groups);
+        t.set_objects(objects);
     }
 
     pub(crate) fn surfaces(&self, job: Job) -> Result<Value, TaskError> {
         let none = || TaskError::new("site_ground", "");
         let t = self.current_terrain();
         match job {
+            Job::Members { group: None, layer, lines } => {
+                let e = self.editor();
+                let doc = e.doc();
+                let own = |i: &usize| {
+                    let r = doc.entities.get(*i);
+                    let level = || line(&r).is_some_and(|(_, v)| v.len() > 1 && v.iter().all(|p| !p[2].is_nan()));
+                    let fits = if matches!(r.kind(), Kind::Point | Kind::Face3d) { !r.f()[2].is_nan() } else { lines && level() };
+                    fits && !r.is_hidden() && !r.is_deleted() && !r.is_paper() && layer.is_none_or(|l| doc.layers.get(l as usize).is_some_and(|l| Some(&l.name[..]) == doc.name(r.layer())))
+                };
+                value((0..doc.entities.len()).filter(own).collect::<Vec<_>>())
+            }
+            Job::Members { group: Some(group), .. } => value(self.editor().groups().into_iter().find(|g| g.name == group).map_or(vec![], |g| g.ids)),
+            Job::Take { ids, zero, edge, draw, visible } => {
+                let e = self.editor();
+                let taken = taken(e.doc(), &ids);
+                let m = &taken.members;
+                let zeros = m.points.iter().filter(|p| p[2] == 0.0).count();
+                // ötekilerin kotu 0'dan belirgin uzaksa 0,000 büyük olasılıkla girilmemiş kottur
+                let mut z: Vec<f64> = m.points.iter().chain(m.lines.iter().flatten()).map(|p| p[2]).filter(|z| *z != 0.0).collect();
+                z.sort_unstable_by(f64::total_cmp);
+                let doubtful = zeros > 0
+                    && z.get(z.len() / 2).is_some_and(|mid| {
+                        let spread = z[z.len() * 9 / 10] - z[z.len() / 10];
+                        mid.abs() > 5.0_f64.max(3.0 * spread)
+                    });
+                let zero = zero.unwrap_or(!doubtful);
+                let plain = m.build(zero, 0.0);
+                let suggested = plain.as_ref().map_or(0.0, |p| suggested_edge(&p.0));
+                let edge = edge.unwrap_or(suggested);
+                let built = if edge > 0.0 { m.build(zero, edge) } else { plain };
+                let (mut lines, mut lonely, mut left) = (vec![], 0, vec![]);
+                if let Some((t, _)) = &built {
+                    let used: std::collections::HashSet<[i64; 2]> = (0..t.m.x.len()).map(|i| spot(t.m.x[i] + t.m.origin[0], t.m.y[i] + t.m.origin[1])).collect();
+                    let points = m.points.iter().filter(|p| zero || p[2] != 0.0);
+                    lonely = points.filter(|p| !used.contains(&spot(p[0], p[1]))).count();
+                    let at = |i: u32| [t.m.x[i as usize] + t.m.origin[0], t.m.y[i as usize] + t.m.origin[1]];
+                    let edges = t.m.edges();
+                    if edges.len() <= draw {
+                        lines = edges.iter().map(|e| [at(e[0]), at(e[1])]).collect();
+                    }
+                    // seçilenlerin yüzeyi içinde kalıp alınmamış kotlu noktalar
+                    let had: std::collections::HashSet<u32> = ids.iter().copied().collect();
+                    let doc = e.doc();
+                    let name = |i: usize| doc.layers.iter().position(|l| Some(&l.name[..]) == doc.name(doc.entities.get(i).layer()));
+                    left = (0..doc.entities.len())
+                        .filter(|i| !had.contains(&(*i as u32)))
+                        .filter(|i| {
+                            let r = doc.entities.get(*i);
+                            r.kind() == Kind::Point && !r.is_hidden() && !r.is_paper() && !r.f()[2].is_nan() && r.f()[2] != 0.0 && {
+                                let p = r.f();
+                                t.triangle_at(p[0], p[1]).is_some()
+                            }
+                        })
+                        .filter(|i| visible.is_empty() || name(*i).is_none_or(|l| visible.get(l).copied().unwrap_or(true)))
+                        .map(|i| i as u32)
+                        .collect();
+                }
+                Ok(json!({
+                    "points": m.points.len() - if zero { 0 } else { zeros }, "lines": m.lines.len(), "faces": m.faces.len(), "flat": taken.flat, "unfit": taken.unfit,
+                    "zeros": zeros, "zeroIds": taken.zeros, "doubtful": doubtful, "zero": zero, "suggested": suggested, "edge": edge,
+                    "vertices": built.as_ref().map_or(0, |b| b.0.m.x.len()), "triangles": built.as_ref().map_or(0, |b| b.0.m.triangle_count()),
+                    "removed": built.as_ref().map_or(0, |b| b.1), "lonely": lonely, "left": left, "edges": lines,
+                }))
+            }
             Job::Problems { id, angle } => value(t.problems(id, angle.clamp(0.1, 30.0), 200).ok_or_else(none)?),
             Job::Propose { id, repair } => value(t.propose(id, &repair).ok_or_else(none)?),
             Job::Compare { id, points } => {

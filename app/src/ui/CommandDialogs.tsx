@@ -133,7 +133,7 @@ const TITLES: Record<string, MessageKey> = {
 /** "Ofset: 3 nesne, 2.50 m" */
 export function doneText({ cmd, count, value, name }: StepDone): string {
   const unit = value === null ? "" : cmd === "rotate" ? `${formatNumber(value, 4)}°` : cmd === "scale" || cmd === "linetypeScale" ? `×${formatNumber(value, 4)}` : cmd === "edgeArea" ? withUnit("area", value, 2) : `${formatNumber(value, 2)} m`;
-  const title = name && cmd === "macro" ? t("macroNamed", name) : name && (cmd === "package" || cmd === "extension") ? `${t(cmd === "package" ? "historyPackage" : "historyExtension")}: ${name}` : t(TITLES[cmd] ?? "historyModule");
+  const title = name && cmd === "module" ? name : name && cmd === "macro" ? t("macroNamed", name) : name && (cmd === "package" || cmd === "extension") ? `${t(cmd === "package" ? "historyPackage" : "historyExtension")}: ${name}` : t(TITLES[cmd] ?? "historyModule");
   return count ? `${title}: ${[t("historyObjects", formatCount(count)), unit].filter(Boolean).join(", ")}` : title;
 }
 /** Bütün adımlar; tıklanan adımın sonrasına dönülür. */

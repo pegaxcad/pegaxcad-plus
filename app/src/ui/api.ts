@@ -149,7 +149,9 @@ export type Choice = { source: Source; layer: string; count: number; lines: numb
 export type Shade = "none" | "slope" | "aspect" | "level";
 export type P3 = [number, number, number];
 /** `pegax_terrain::Input`: adlı yüzeyin verisi */
-export type Input = { kind: "points" | "contours" | "triangles"; layer: number | null } | { kind: "group"; name: string } | { kind: "surface"; id: number };
+export type Input = { kind: "points" | "contours" | "triangles"; layer: number | null } | { kind: "group"; name: string } | { kind: "surface"; id: number }
+  /** seçilen nesneler: gizli grubun (`*…`) üyeleri; `zero`: kotu 0 olanlar da alınır */
+  | { kind: "objects"; group: string; zero?: boolean };
 /** `pegax_terrain::Style`; renk ve kalınlık sırası ara, ana, yarım eğri */
 export interface SurfaceStyle {
   interval: number | null; major: number; half: boolean; halfGap: number; smooth: number; labels: boolean; labelGap: number; labelHeight: number;
@@ -422,7 +424,12 @@ export async function terrainCross(s: number): Promise<{ cross: Section; strippe
 /** `pegax_project::Task` */
 const task = <T>(module: string, rest: object) => invoke<T>("task", { task: { module, ...rest } });
 /** `pegax_project::surface::Job`; `id` null: zemin */
-export const surfaceJob = <T>(job: { do: "problems" | "propose" | "compare" | "water" | "rings" | "lines" | "grade" | "contours" | "legend" | "simplify" } & Record<string, unknown>) => task<T>("surface", { job });
+export const surfaceJob = <T>(job: { do: "take" | "members" | "problems" | "propose" | "compare" | "water" | "rings" | "lines" | "grade" | "contours" | "legend" | "simplify" } & Record<string, unknown>) => task<T>("surface", { job });
+/** Seçilenlerden kurulacak yüzey: alınanlar, alınmayanlar ve sonucu. */
+export interface Taken {
+  points: number; lines: number; faces: number; /** kotsuz nesne, uymayan tür */ flat: number; unfit: number; zeros: number; zeroIds: number[]; /** 0 kotlular ötekilerden belirgin uzak */ doubtful: boolean; zero: boolean;
+  suggested: number; edge: number; vertices: number; triangles: number; /** sınırın sildiği üçgen; üçgensiz kalan nokta */ removed: number; lonely: number; /** yüzeyin içinde kalan alınmamış noktalar */ left: number[]; edges: [P2, P2][];
+}
 /** `pegax_project::points::Job` */
 export const pointJob = <T>(job: { do: "list" | "preview" | "apply" | "set" | "make" | "find" | "original" } & Record<string, unknown>) => task<T>("points", { job });
 /** `pegax_project::tags::Job` */
@@ -869,7 +876,7 @@ export interface Grip { id: number; kind: "vertex" | "mid" | "center" | "radius"
 /** Çizimi değiştiren istekler (`pegax_edit::Request`); yanıtları `EditState`. */
 export type Change =
   | { cmd: "state" | "undo" | "redo" }
-  | { cmd: "add"; shapes: Shape[]; layer: string; color?: number | null }
+  | { cmd: "add"; shapes: Shape[]; layer: string; color?: number | null; linetype?: string | null; lineweight?: number | null }
   | { cmd: "delete" | "explode"; ids: number[] }
   | { cmd: "join"; ids: number[]; tol?: number }
   | { cmd: "stretch"; ids: number[]; area: P2[]; d: P2 }

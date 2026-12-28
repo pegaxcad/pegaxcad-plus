@@ -24,6 +24,12 @@ pub enum Input {
     Triangles { layer: Option<u32> },
     /// nokta grubu
     Group { name: String },
+    /// tek tek seçilen nesneler: çizimdeki gizli grubun üyeleri. `zero`: kotu tam 0 olan nokta da alınır
+    Objects {
+        group: String,
+        #[serde(default)]
+        zero: bool,
+    },
     /// başka bir adlı yüzey
     Surface { id: u32 },
 }
@@ -147,6 +153,47 @@ impl Settings {
 /// Nokta gruplarının kotlu noktaları.
 pub type Groups = BTreeMap<String, Vec<P3>>;
 
+/// Yüzey için tek tek seçilen nesneler.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Members {
+    pub points: Vec<P3>,
+    /// kotlu çizgiler; hepsi kırık hattır
+    pub lines: Vec<Vec<P3>>,
+    /// 3B yüzlerin üçgenleri
+    pub faces: Vec<[P3; 3]>,
+}
+pub type Objects = BTreeMap<String, Members>;
+/// Çizimden, belgenin dışında toplanan kaynaklar.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub(crate) struct Gathered {
+    pub groups: Groups,
+    pub objects: Objects,
+}
+
+impl Members {
+    /// Yalnız bu nesnelerden kurulan yüzey ve `max_edge` budamasının sildiği üçgen sayısı.
+    pub fn build(&self, zero: bool, max_edge: f64) -> Option<(Tin, usize)> {
+        let group = String::new();
+        let n = Named { inputs: vec![Input::Objects { group: group.clone(), zero }], max_edge, ..Default::default() };
+        let of = Gathered { objects: Objects::from([(group, self.clone())]), ..Default::default() };
+        let whole = Named { max_edge: 0.0, ..n.clone() }.build(&Base::default(), &of, &[])?;
+        if max_edge <= 0.0 {
+            return Some((Arc::into_inner(whole.tin)?, 0));
+        }
+        let g = n.build(&Base::default(), &of, &[])?;
+        let removed = whole.tin.m.triangle_count() - g.tin.m.triangle_count();
+        Some((Arc::into_inner(g.tin)?, removed))
+    }
+    /// 3B yüzler yüzey olarak.
+    fn plate(&self) -> Option<pegax_tin::surface::Surface> {
+        let mut b = pegax_tin::Builder::default();
+        for f in &self.faces {
+            b.add(*f, 0).ok()?;
+        }
+        Some(crate::edit::surface_of(&b.build()?))
+    }
+}
+
 impl Named {
     /// Yüzeyin görünüşü ve adı dışındaki, geometrisini belirleyen kısmı.
     pub(crate) fn shape(&self) -> Named {
@@ -158,7 +205,7 @@ impl Named {
     }
 
     /// `others`: [`needs`](Self::needs) sırasıyla kurulmuş yüzeyler.
-    pub(crate) fn build(&self, base: &Base, groups: &Groups, others: &[Option<&Tin>]) -> Option<Ground> {
+    pub(crate) fn build(&self, base: &Base, of: &Gathered, others: &[Option<&Tin>]) -> Option<Ground> {
         let mut p: Vec<P3> = vec![];
         let mut breaks: Vec<[usize; 2]> = vec![];
         let mut contours = false;
@@ -179,7 +226,13 @@ impl Named {
                     contours = true;
                     base.lines.iter().chain(&base.flats).filter(|l| on(&l.1, layer)).for_each(|(v, _)| chain(&mut p, v, true));
                 }
-                Input::Group { name } => p.extend(groups.get(name).into_iter().flatten()),
+                Input::Group { name } => p.extend(of.groups.get(name).into_iter().flatten()),
+                Input::Objects { group, zero } => {
+                    if let Some(m) = of.objects.get(group) {
+                        p.extend(m.points.iter().filter(|q| *zero || q[2] != 0.0));
+                        m.lines.iter().for_each(|v| chain(&mut p, v, true));
+                    }
+                }
                 _ => {}
             }
         }
@@ -198,6 +251,7 @@ impl Named {
                     None => Some(crate::edit::surface_of(t)),
                     Some(l) => pegax_tin::analysis::subset(t, |k| k == *l).map(|m| crate::edit::surface_of(&m)),
                 }),
+                Input::Objects { group, .. } => of.objects.get(group).filter(|m| !m.faces.is_empty()).and_then(Members::plate),
                 Input::Surface { .. } => others.next().copied().flatten().map(|t| crate::edit::surface_of(&t.m)),
                 _ => None,
             };

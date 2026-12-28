@@ -159,7 +159,7 @@ export function tools(page) {
   const open = async () => {
     await page.locator(".empty").waitFor();
     await page.keyboard.press("Control+o");
-    await page.locator(".explorer").waitFor();
+    await page.locator(".files .file .name").waitFor();
     await page.locator("footer[data-renderer^=Web]").waitFor();
     await frames(page, 3);
   };

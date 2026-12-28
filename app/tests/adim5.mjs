@@ -246,9 +246,9 @@ async function properties() {
     });
     await test("T8.14", "Çoklu seçim", async () => {
       await pick([30, 40], [30, 56]);
-      same([await prop("Katman").locator("option:checked").innerText(), await prop("Çizgi tipi").locator("option:checked").innerText()], ["*çeşitli*", "Katmandan"], "ortak ve farklı");
+      same([await prop("Katman").locator("option:checked").innerText(), await prop("Çizgi tipi").locator("option:checked").innerText()], ["Çeşitli", "Katmandan"], "ortak ve farklı");
       await prop("Renk").selectOption("Kırmızı"); await prop("Katman").selectOption("BOS"); await until(async () => (await info(await chosen())).layer === "BOS", "hepsine"); same((await info(await chosen())).color, 1, "renk");
-      return { value: "katman *çeşitli*, çizgi tipi ortak; iki nesneye birden" };
+      return { value: "katman Çeşitli, çizgi tipi ortak; iki nesneye birden" };
     });
     await test("T8.25", "Tek geri alma adımı", async () => {
       await pick([30, 40], [30, 56], [30, 44]); const was = await rev(); await prop("Çizgi tipi").selectOption("DASHED"); await until(async () => (await rev()) !== was, "değişmedi");
