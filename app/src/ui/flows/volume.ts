@@ -58,7 +58,7 @@ export const junctionProblem = (v: Junction) => (v.problem ? t(`junP_${v.problem
 
 const make: SiteFlow = async (io, site) => {
   let s: JunctionSettings = { ...JUNCTION_DEFAULTS, ...site.modules().junction };
-  const a = await io.object(t("flJunctionFirst"), { kinds: AXES, options: s.layer ? [{ id: "table", label: t("flTable") }] : [] });
+  const a = await io.object(t("flJunctionFirst"), { kinds: AXES, options: [{ id: "table", label: t("flTable") }] });
   if (!a) throw t("flNothing");
   if (chose(a)) return site.window("junction");
   const b = await io.object(t("flJunctionSecond"), { kinds: AXES, fresh: true });

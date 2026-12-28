@@ -31,6 +31,8 @@ export interface ThingProps {
   layers: readonly string[];
   apply(title: string, f: (site: Site) => Promise<unknown>): void;
   onRun(id: string): void;
+  /** komutun akışını değil penceresini açar */
+  onWindow(id: string): void;
   onThing(t: Thing | null): void;
 }
 /** Bir satır: yalnız gösterilen değer, yazılan sayı ya da seçim. */
@@ -96,7 +98,7 @@ const has = (v: number | null | undefined): v is number => v !== null && v !== u
 /** Yazılmamış değerin yerinde hesabın önerisi: `Öneri: 120`. */
 const auto = (v: number | null | undefined, digits = 2) => (has(v) ? t("thAuto", formatNumber(v, digits)) : t("flAuto"));
 
-function RoadThing({ thing, work, report, apply, onRun }: ThingProps & { thing: { id: number } }) {
+function RoadThing({ thing, work, report, apply, onRun, onWindow }: ThingProps & { thing: { id: number } }) {
   const own = work && roadsOf(work).find((r) => r.id === thing.id);
   if (!own || !work) return null;
   const r = (work.roadId ?? 0) === own.id ? report?.road : null;
@@ -128,6 +130,7 @@ function RoadThing({ thing, work, report, apply, onRun }: ThingProps & { thing: 
         <Row label={t("groupCheck")}>{r.problems.length + r.issues.filter((q) => q.severity === "error").length ? t("thErrors", formatCount(r.problems.length + r.issues.filter((q) => q.severity === "error").length)) : t("thNoError")}</Row>
       </Rows>}
       <Acts ids={["roadProfile", "roadSection", "roadCheck"]} onRun={onRun} />
+      <div className="tools"><button onClick={() => onWindow("roadMenu")} title={t("roadViewTitle")}>{t("roadViewOpen")}</button></div>
     </>
   );
 }
@@ -286,7 +289,7 @@ function NetThing({ thing, modules, found, apply, onRun }: ThingProps & { thing:
     </>
   );
 }
-function JunctionThing({ thing, modules, found, apply, onRun }: ThingProps & { thing: { at: P2 } }) {
+function JunctionThing({ thing, modules, found, apply, onWindow }: ThingProps & { thing: { at: P2 } }) {
   const j = found.junctions && at(found.junctions.junctions, thing.at);
   if (!j) return null;
   const s: JunctionSettings = { ...JUNCTION_DEFAULTS, ...modules.junction };
@@ -305,7 +308,7 @@ function JunctionThing({ thing, modules, found, apply, onRun }: ThingProps & { t
         {has(j.area) && <Row label={t("junArea")}>{withUnit("area", j.area, 2)}</Row>}
         {j.problem && <Row label={t("utilNote")}>{junctionProblem(j)}</Row>}
       </Rows>
-      <div className="tools"><button onClick={() => onRun("junction")}>{t("c_junctionTable")}</button></div>
+      <div className="tools"><button onClick={() => onWindow("junction")}>{t("c_junctionTable")}</button></div>
     </>
   );
 }

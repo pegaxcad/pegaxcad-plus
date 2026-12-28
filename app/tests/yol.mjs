@@ -55,7 +55,8 @@ try {
   await page.keyboard.press("Control+o");
   await page.locator(".explorer").waitFor();
   const pick = menu(page);
-  await pick("Yol");
+  await pick("Yol"); // yol seçilir, ekranı Özellikler'dedir
+  await page.getByRole("button", { name: "Yol ekranı", exact: true }).first().click();
   await space.waitFor();
 
   // tasarımın sayıları: geometri aynı, hacimler onun formülle tanımlı arazisinden %1 içinde

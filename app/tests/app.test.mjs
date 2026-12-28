@@ -211,7 +211,7 @@ try {
     assert.ok(seen.length && seen.every((z) => z >= report.surface.zMin - 0.001 && z <= report.surface.zMax + 0.001), `imleç kotu: ${heights}`);
     // düzeltme: imlecin altındaki köşenin kotu; hacim yenilenir, Ctrl+Z geri alır
     await page.evaluate(() => (window.gecikme = 0));
-    const [m0, m1] = [[stage.x + 100, stage.y + 100], [stage.x + 500, stage.y + 400]];
+    const [m0, m1] = [[stage.x + 100, stage.y + 100], [stage.x + stage.width - 40, stage.y + 400]];
     const world = [];
     for (const m of [m0, m1]) {
       await page.mouse.move(...m);
@@ -308,8 +308,6 @@ try {
     // yol: some noktaları, tablo, boy kesitte sürükleme, en kesit, kütle, denetim, kopyalama, kayıt
     {
       await panel.getByRole("tab", { name: "Yol" }).click();
-      // adımların hepsi tek sayfada
-      await panel.locator('.roadsteps [data-step="all"]').click();
       await panel.getByRole("button", { name: "Güzergâh çiz" }).click();
       for (const [x, y] of [[-40, -8], [0, 8], [40, -4]]) await page.mouse.click(near[0] + x, near[1] + y);
       await page.keyboard.press("Enter");
@@ -347,6 +345,9 @@ try {
       await ready();
       assert.equal((await sent()).pvis.length, 3);
       // ortadaki kırmızı çizgi noktası yukarı sürüklenince dolgu artar
+      // solda üç sütun açıkken boy kesit de geniş olsun
+      await page.setViewportSize({ width: 1800, height: 800 });
+      await page.waitForTimeout(300);
       const dot = await roadLine.locator("circle").nth(1).boundingBox();
       const [dx, dy] = [dot.x + dot.width / 2, dot.y + dot.height / 2];
       const before = (await sent()).pvis[1];
@@ -385,7 +386,8 @@ try {
         assert.equal(await row("Sıyırma"), measured(stripped.strip, 1, "m³"));
         assert.equal(await row("Sıyırma alanı"), measured(stripped.cross.strip, 2, "m²"));
         await page.getByRole("region", { name: /^En kesit/ }).getByText("Sıyrılmış", { exact: true }).waitFor();
-        const corners = async () => (await roadCross.locator("path").first().getAttribute("d")).match(/[ML]/g).length;
+        await page.waitForTimeout(300);
+        const corners = () => roadCross.locator("path").evaluateAll((l) => l.reduce((n, e) => n + (e.getAttribute("d").match(/[ML]/g)?.length ?? 0), 0));
         const plain = await corners();
         const sent0 = await sent();
         await panel.getByLabel("Dolguda her … m").fill("0,2");
@@ -399,7 +401,9 @@ try {
         assert.ok(sent0.fillBenchHeight === null);
         const benched = await roadOf();
         assert.ok(benched.fill + benched.cut > stripped.fill + stripped.cut, "palye hacmi değiştirmedi");
-        assert.ok((await corners()) >= plain);
+        // kesit, hesaptan sonra ayrı istenir
+        for (let i = 0; i < 100 && (await corners()) <= plain; i++) await page.waitForTimeout(50);
+        assert.ok((await corners()) > plain, "palye kesitte yok");
         await panel.getByLabel("Bitkisel toprak (m)").scrollIntoViewIfNeeded();
         // palye kenarları planda: gelen her çizgi bir kez çizilir
         const bench = () =>
@@ -564,10 +568,16 @@ try {
       await shot("gorus");
       await sight.getByRole("button", { name: "Boy kesit" }).click();
       // some noktası taşıma
+      await page.setViewportSize({ width: 1280, height: 1000 });
+      await page.waitForTimeout(300);
       await panel.getByRole("button", { name: "Some noktası taşı" }).click();
       const p0 = (await sent()).pis[1];
-      await page.mouse.click(near[0], near[1] + 8);
-      await page.mouse.click(near[0] + 4, near[1] + 14);
+      // pencerenin boyu değişti: somenin ekrandaki yeri imleçle bulunur
+      await page.mouse.move(near[0], near[1]);
+      const from = await cursor();
+      const pip = [near[0] + (p0.x - from[0]) * k, near[1] - (p0.y - from[1]) * k];
+      await page.mouse.click(...pip);
+      await page.mouse.click(pip[0] + 4, pip[1] + 6);
       await ready();
       const p1 = (await sent()).pis[1];
       assert.ok(Math.abs(p1.x - p0.x - 4 / k) < 1.5 / k && Math.abs(p1.y - p0.y + 6 / k) < 1.5 / k, `some taşınmadı: ${JSON.stringify([p0, p1])}`);

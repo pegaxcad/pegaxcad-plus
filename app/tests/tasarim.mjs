@@ -57,7 +57,7 @@ try {
   const [a, b] = (await page.evaluate((q) => window.arazi(q), { cmd: "edit", request: { cmd: "info", ids: [id] } })).single.vertices;
   const p = await at((a[0] + b[0]) / 2, (a[1] + b[1]) / 2);
   await page.mouse.click(p[0], p[1]);
-  await page.getByText("Özellikler · Kapalı polyline").waitFor();
+  await page.getByText("Kapalı polyline (1)").waitFor();
   await page.waitForTimeout(400);
   // zemin eşyükseltilerden, karşılaştırma +922.10 platformu; sınır seçili kapalı çizgi
   await page.getByRole("toolbar", { name: "Seçim" }).getByRole("button", { name: "Kübaj sınırı yap" }).click();
@@ -71,8 +71,12 @@ try {
   await page.locator(".explorer .accent").waitFor();
   await terrain.getByRole("button", { name: "Arazi panelini kapat" }).click();
   // kesit hattı parselin içinden geçer
-  await page.locator('.ribbon .items [data-command="sectionCut"]').click();
-  for (const q of [[421345, 4182560], [421520, 4182680]]) { const s = await at(...q); await page.mouse.click(...s); }
+  const cut = [await at(421345, 4182560), await at(421520, 4182680)];
+  await page.getByLabel("Komut satırı", { exact: true }).fill("Kesit al");
+  await page.getByLabel("Komut satırı", { exact: true }).press("Enter");
+  for (const q of cut) await page.mouse.click(...q);
+  // kesitin yeri sorulur; Enter kendi penceresinde açar
+  await page.locator(".command .ask", { hasText: /pencere/i }).waitFor();
   await page.keyboard.press("Enter");
   await page.locator(".bottom .section svg, .bottom .section canvas").first().waitFor();
   await terrain.getByRole("button", { name: "Arazi panelini kapat" }).click();

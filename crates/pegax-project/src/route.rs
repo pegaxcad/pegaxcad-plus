@@ -81,7 +81,9 @@ fn design(r: &Road, w: Option<&pegax_tin::Tin>) -> Result<Design, TaskError> {
 
 /// Eksenin çizimi ve kurpları; some'ler yol olmaya yetmiyorsa hata.
 pub(crate) fn axis(r: &Road) -> Result<Value, TaskError> {
-    let a = design(r, None)?.alignment;
+    // eksen kottan bağımsızdır; zemini olmayan çizimde de görünür
+    let level = |a: &Alignment| vec![[0.0, 0.0], [a.length, 0.0]];
+    let a = Design::new(r, level).map_err(|_| fail("road_problem"))?.alignment;
     let points: Vec<P2> = a.stations(0.02).into_iter().map(|s| a.at(s).p).collect();
     let curves: Vec<Value> = a.curves.iter().map(|c| json!({ "at": c.at, "r": c.r, "ls": c.ls, "mid": a.at((c.ts + c.st) / 2.0).p })).collect();
     Ok(json!({ "axis": points, "length": a.length, "curves": curves }))

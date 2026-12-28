@@ -215,3 +215,24 @@ fn as_built_road_from_the_plan() {
     near(&r["rows"][3]["design"]["dz"], -0.1, 1e-3, "kot farkı");
     near(&r["rows"][3]["design"]["off"], 0.0, 1e-3, "eksen farkı");
 }
+
+/// Çizilen yolun önizlemesi: 300 m düz, R = 200 kurp, 300 m düz; boy ve kurbun ortası kapalı formülle.
+#[test]
+fn drawn_axis() {
+    let w = Work::blank().0;
+    let road = json!({ "pis": [{ "x": 0, "y": 0 }, { "x": 400, "y": 0, "r": 200, "ls": 0 }, { "x": 640, "y": 320 }], "pvis": [] });
+    let r = run(&w, json!({ "do": "axis", "road": road })).unwrap();
+    let a = axis();
+    near(&r["length"], a.length, 1e-9, "boy");
+    let turn = pegax_geom::math::atan2(320.0, 240.0);
+    near(&r["length"], 800.0 - 2.0 * 200.0 * pegax_geom::math::tan(turn / 2.0) + 200.0 * turn, 1e-6, "kapalı formül");
+    let c = &r["curves"][0];
+    near(&c["at"], 1.0, 0.0, "some");
+    near(&c["r"], 200.0, 0.0, "yarıçap");
+    let mid = [c["mid"][0].as_f64().unwrap(), c["mid"][1].as_f64().unwrap()];
+    let centre = [400.0 - 200.0 * pegax_geom::math::tan(turn / 2.0), 200.0];
+    assert!(((mid[0] - centre[0]).powi(2) + (mid[1] - centre[1]).powi(2) - 200.0f64.powi(2)).abs() < 1e-6, "{mid:?}");
+    let points = r["axis"].as_array().unwrap();
+    assert_eq!(points[0], json!([0.0, 0.0]));
+    near(&points.last().unwrap()[0], 640.0, 1e-6, "son");
+}

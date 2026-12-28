@@ -21,7 +21,20 @@ async function open(file, port, viewport, ground, modules, more = {}) {
   await page.evaluate((path) => (window.sonraki = path), path);
   await page.keyboard.press("Control+o");
   await page.locator(".explorer").waitFor({ timeout: 30000 }); // üç oturum birden açılır
-  const pick = menu(page);
+  const choose = menu(page);
+  /** Kübaj komut akışıdır: tasarım kotu, sınır (Enter: ortak alan); ekranı sonuç penceresinden açılır. */
+  const pick = async (item) => {
+    await choose(item);
+    if (item !== "Kübaj hesapla") return;
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    await line.fill("920");
+    await line.press("Enter");
+    await page.waitForTimeout(150);
+    await line.press("Enter");
+    await page.getByRole("button", { name: "Ayrıntılı hesap" }).click();
+    const design = space.getByLabel("Proje yüzeyi").first();
+    await design.selectOption({ label: await design.locator("option", { hasText: "Yatay" }).textContent() });
+  };
   const b64 = (f) => `data:image/png;base64,${readFileSync(f).toString("base64")}`;
   /** Ekranın görüntüsü, üstünde tasarımı. */
   const shot = async (name, design) => {
@@ -114,7 +127,7 @@ const volume = async () => {
     await layersOpen(page);
     await page.locator(".layers li", { hasText: "KUBAJ_SIFIR" }).waitFor();
     await treeOpen(page);
-    assert.ok(await page.locator(".explorer").getByText("Kübaj", { exact: true }).isVisible());
+    assert.ok(await page.locator(".explorer").getByText("Kübaj", { exact: true }).first().isVisible());
   });
 };
 

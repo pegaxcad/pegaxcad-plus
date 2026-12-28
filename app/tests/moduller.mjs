@@ -410,7 +410,10 @@ export async function modules({ page, file, projectFile, readProject, writeProje
     await title("kavsak.pegax");
     const panel = page.getByRole("complementary", { name: "Kavşak" });
     const row = (re) => panel.getByRole("row", { name: re });
-    await button("Kavşak çizelgesi");
+    // kavşak tablosu komutun seçeneğidir
+    await button("Kavşak");
+    await page.getByLabel("Komut satırı", { exact: true }).fill("Tablo");
+    await page.keyboard.press("Enter");
     await panel.locator("label", { hasText: /^Yol eksenleri/ }).locator("select").selectOption("YOL");
     // elle: 7·60 + 7·26,5 + 2·100(1 − π/4); 7·120 − 49 + 4·100(1 − π/4)
     await row(/^K1 Eş düzey 3 648\.42/).waitFor();
@@ -441,7 +444,7 @@ export async function modules({ page, file, projectFile, readProject, writeProje
     await button("Aç");
     await panel.getByText(/^Kavşağa tıklayınca türü/).waitFor(); // panel baştan kuruldu, seçim yok
     await row(/^K2 Dönel kavşak 4 .* 602\.93/).waitFor();
-    await button("Kavşak çizelgesi");
+    await panel.getByRole("button", { name: "Kavşak panelini kapat" }).click();
     await panel.waitFor({ state: "hidden" });
   }
 }

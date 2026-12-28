@@ -112,6 +112,13 @@ jobs:
       - run: npm run test:v3
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
         working-directory: app
+      - run: BOLUM=cizim,yuzey,modul,adlar npm run test:v4
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
+        working-directory: app
+      # her modül komutu üç yoldan: ayrı süreçte, ayrı işte
+      - run: BOLUM=yazi,serit,sag npm run test:v4
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'veri' }}
+        working-directory: app
       - run: MILYON=1 npm run test:adim3
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
         working-directory: app

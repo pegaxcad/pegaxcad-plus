@@ -60,6 +60,7 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
     </>
   );
   const special = [own(info.color, [256, 0]), own(info.linetype, ["BYLAYER", "BYBLOCK"]), own(info.lineweight, [-1, -2]), own(info.transparency, [-1, -2])];
+  const points = Object.keys(info.kinds).join() === "Point";
   const mixed = [info.color, info.linetype, info.lineweight, info.transparency].includes(null);
   const clearText = (v: number) => (v === -1 ? t("propByLayer") : v === -2 ? t("propByBlock") : `${v}%`);
   const data = [...fields.filter((f) => !info.data.some((d) => d[0].toLocaleLowerCase("tr") === f.toLocaleLowerCase("tr"))).map((f): [string, string | null] => [f, ""]), ...info.data];
@@ -67,7 +68,8 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
   const goal = edge && parseNumber(edge.area);
   return (
     <>
-      <h2 className="sec">{t("properties")} · {title}</h2>
+      <h2 className="sec">{Object.keys(info.kinds).length === 1 ? `${t(`kind_${Object.keys(info.kinds)[0]}` as MessageKey)} (${formatCount(Object.values(info.kinds)[0])})` : title}</h2>
+      <h2 className="sec">{t("propGeneral")}</h2>
       <dl className="kv">
         {s ? <><dt>{t("propKind")}</dt><dd>{kind}</dd></> : Object.entries(info.kinds).map(([k, n]) => [<dt key={k}><button className="narrow" data-command={`narrow:${k}`} title={t("narrowTo", t(`kind_${k}` as MessageKey))} onClick={() => onNarrow(k)}>{t(`kind_${k}` as MessageKey)}</button></dt>, <dd key={`${k}=`} className="mono">{formatCount(n)}</dd>])}
         <dt>{t("editLayerOf")}</dt>
@@ -105,13 +107,16 @@ export function Properties({ info, title, kind, layers, fields, heights, surface
             {CLEAR.map((v) => <option key={v} value={v}>{clearText(v)}</option>)}
           </select>
         ))}
+        {info.locked > 0 && <><dt>{t("propLocked")}</dt><dd className="mono">{formatCount(info.locked)}</dd></>}
+      </dl>
+      {points && <h2 className="sec">{t("kind_Point")}</h2>}
+      <dl className="kv">
         {s?.name && !s.name.startsWith("*") && <><dt>{t("editName")}</dt><dd className="mono">{s.name}</dd></>}
         {s?.code && <><dt>{t("editCode")}</dt><dd className="mono">{s.code}</dd></>}
-        {Object.keys(info.kinds).join() === "Point" && <>
+        {points && <>
           {!s && <><dt>{t("editName")}</dt><dd>{t("editMixed")}</dd></>}
           <dt>{t("propLevel")}</dt><dd><Cell label={t("propLevel")} value={info.level === null ? null : formatExact(info.level)} ok={(v) => !Number.isNaN(parseNumber(v) ?? NaN)} onChange={(v) => onProp({ z: parseNumber(v)! })} /></dd>
         </>}
-        {info.locked > 0 && <><dt>{t("propLocked")}</dt><dd className="mono">{formatCount(info.locked)}</dd></>}
       </dl>
       {(special.includes(true) || mixed) && <div className="tools"><button onClick={() => onProp({ color: 256, linetype: "ByLayer", lineweight: -1, transparency: -1 })}>{t("propAllByLayer")}</button></div>}
       {(info.length !== null || info.levels || s?.radius != null) && <h2 className="sec">{t("propEngineering")}</h2>}

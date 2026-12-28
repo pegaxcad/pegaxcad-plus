@@ -8,7 +8,7 @@ import {
   editPick, type RoadReport,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, STEP_OF, type RoadStep, ROAD_STEPS, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
+import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, STEP_OF, type RoadStep, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
 import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
 import { hex, PanelHead, useHold, type OnHold } from "./form";
@@ -303,11 +303,11 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const [page, setPage] = useState<SurfacePage>("");
   /** yol sekmesinde açık iş; uygunluk bantları ve şev şeridi */
   const [roadPage, setRoadPage] = useState<RoadPage>("");
-  const [roadStep, showRoadStep] = useState<RoadStep>(() => (ROAD_STEPS as readonly string[]).includes(localStorage.getItem("yolAdim") ?? "") ? (localStorage.getItem("yolAdim") as RoadStep) : "project");
-  /** Adımın alttaki bölmesi de gelir: profilde boy kesit, Brükner'de kütle eğrisi. */
+  /** Pencerede görünen bölüm: komut kendi bölümünü açar, Yol sekmesine basınca hepsi görünür. */
+  const [roadStep, showRoadStep] = useState<RoadStep>("all");
+  /** Bölümün alttaki bölmesi de gelir: profilde boy kesit, Brükner'de kütle eğrisi. */
   const setRoadStep = (s: RoadStep) => {
     showRoadStep(s);
-    localStorage.setItem("yolAdim", s);
     if (s === "profile") setChart("profile");
     if (s === "mass") setChart("mass");
     // gösterilecek kesit yoksa yolun başındaki
@@ -591,7 +591,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   /** Panelin bir bölümünü açıp gösterir. */
   const showPart = (key: string) => {
     setRoadPage("");
-    if (roadStep !== "all") setRoadStep(STEP_OF[key] ?? roadStep);
+    setRoadStep(STEP_OF[key] ?? "all");
     // sayfa kapanınca panel yeniden kurulur
     setTimeout(() => {
       const e = document.querySelector<HTMLElement>(`[data-part~="${key}"]`);
@@ -1292,7 +1292,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       {able && (
         <div className="tabs" role="tablist">
           {([["surface", "surfaceTab"], ["road", "road"]] as const).map(([k, name]) => (
-            <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => (choose(null), setTab(k))}>{t(name)}</button>
+            <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => (choose(null), setTab(k), showRoadStep("all"))}>{t(name)}</button>
           ))}
         </div>
       )}

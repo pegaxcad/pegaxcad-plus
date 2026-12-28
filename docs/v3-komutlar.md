@@ -560,12 +560,12 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Baca taşı | `utilityMove` | Altyapı › Hesapla ve tasarla |
 | Akış yönü | `utilityTurn` | Altyapı › Hesapla ve tasarla |
 | Baca | `utilityNode` | Altyapı › Hesapla ve tasarla |
-| Boru | `utilityPipe` | Altyapı › Hesapla ve tasarla |
+| Boru çapı ve eğimi | `utilityPipe` | Altyapı › Hesapla ve tasarla |
 | Atıksu | `utilitySewer` | Altyapı › Hat türü |
 | Yağmur suyu | `utilityStorm` | Altyapı › Hat türü |
 | İçme suyu | `utilityWater` | Altyapı › Hat türü |
 | Debi ve hız | `utilityFlows` | Altyapı › Hesap |
-| Çizime işle | `utilityDrawOut` | Altyapı › Çıktı |
+| Altyapıyı çizime işle | `utilityDrawOut` | Altyapı › Çıktı |
 | Şebeke raporu | `utilityReport` | Altyapı › Çıktı |
 | Kazı ve şev | `dig` | Kazı › Kazı alanı · Kazı › Kazı alanı (açılan menü) |
 | Çizgi ya da alan göster | `digPick` | Kazı › Kazı alanı |
@@ -588,7 +588,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Kesişenler | `digCommon` | Kazı › Aşama |
 | Ara alım | `digInterim` | Kazı › Aşama |
 | Denetle | `digCheck` | Kazı › Denetim |
-| Kübaj | `digTable` | Kazı › Denetim · Kazı › Denetim (açılan menü) |
+| Kazı miktarları | `digTable` | Kazı › Denetim · Kazı › Denetim (açılan menü) |
 | Kesit | `digSection` | Kazı › Denetim |
 | Zemin sınıfı | `digSoils` | Kazı › Denetim |
 | Kesit paftaları | `digSheets` | Kazı › Çıktı · Kazı › Çıktı (açılan menü) |
@@ -603,6 +603,6 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Seçenek: Katman | `option:layer` | Süren komutun seçeneği: komut satırı, sağ tık |
 | Seçenek: Çit | `option:fencePoly` | Süren komutun seçeneği: komut satırı, sağ tık |
 | Seçenek: Çizgi | `option:fenceRun` | Süren komutun seçeneği: komut satırı, sağ tık |
-| Seçenek: Çıkar | `option:remove` | Süren komutun seçeneği: komut satırı, sağ tık |
-| Seçenek: Ekle | `option:addTo` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçimden çıkar | `option:remove` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçime ekle | `option:addTo` | Süren komutun seçeneği: komut satırı, sağ tık |
 | Seçenek: Tümü | `option:all` | Süren komutun seçeneği: komut satırı, sağ tık |

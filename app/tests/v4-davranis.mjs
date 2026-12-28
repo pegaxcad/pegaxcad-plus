@@ -241,6 +241,25 @@ async function drawing() {
       await type("R"); 
       return { value: p };
     });
+    await test("T2.16", "Şerit düğmesi: gövde başlatır, ok öteki yolu açar, son yol hatırlanır", async () => {
+      const face = page.locator('.ribbon .items .b1', { has: page.locator('[data-command="editArc"], [data-command="editSpline"]') });
+      await page.locator('.ribbontabs [data-tab="home"]').click();
+      await face.locator(".act button").click(); const one = await prompt(); await page.keyboard.press("Escape");
+      await face.locator(".arrow").first().click();
+      await page.locator('.menu.fixed [data-command="editSpline"]').click(); const two = await prompt(); await page.keyboard.press("Escape");
+      need(one && two && one !== two, `istemler ${one} / ${two}`);
+      same(await face.locator(".act button").getAttribute("data-command"), "editSpline", "yüzdeki yol");
+      await face.locator(".act button").click(); same(await prompt(), two, "gövde son yolu başlatır");
+      await page.keyboard.press("Escape");
+      return { value: `${one} → ${two}` };
+    });
+    await test("T2.17", "Yazılan değer: bağıl, kutupsal, boş Enter son değer", async () => {
+      await type("L"); await type(`${E + 300},${N + 300}`); await type("@40,0"); await type("@30<90"); await type("");
+      const made = (await ids()).filter((i) => !start.includes(i));
+      const p = []; for (const i of made) p.push(...(await o.edit({ cmd: "info", ids: [i] })).single.vertices);
+      near([Math.max(...p.map((v) => v[0])) - E, Math.max(...p.map((v) => v[1])) - N], [340, 330], 1e-9, "uç");
+      return { value: p.map((v) => `${v[0] - E},${v[1] - N}`).join(" ") };
+    });
   });
 }
 /** Özellikler paletindeki satırlar: ad → değer. */

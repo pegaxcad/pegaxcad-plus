@@ -2216,7 +2216,7 @@ export function App() {
   const segments = drawing ? (drawing.segments.length + (edit.additions?.segments.length ?? 0) - 4 * edit.hidden.segments.reduce((n, r) => n + r[1], 0)) / 4 : 0;
   const settled = useMemo(() => (work ? (JSON.parse(work) as TerrainSettings) : null), [work]);
   const summary = thing ? (
-    <ThingView thing={thing} work={settled} modules={modules} report={solution} found={outcome} layers={layers.map((l) => l.name)} onRun={(id) => byId(id).run()} onThing={setThing}
+    <ThingView thing={thing} work={settled} modules={modules} report={solution} found={outcome} layers={layers.map((l) => l.name)} onRun={(id) => byId(id).run()} onWindow={(id) => opens.current.get(id)?.()} onThing={setThing}
       apply={(title, f) => void flows.apply(title, f).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"))} />
   ) : (
     <>
