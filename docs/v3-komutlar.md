@@ -93,7 +93,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Standarda uymayan katmanları göster | `standardShow` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
 | Katmanları standarda uydur | `standardFix` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
 | Standarda uymayan nesneleri seç | `standardSelect` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| 3B görünüm | `solid` | Çizim › Görünüm › 3B bakış · Harita › Giriş › Veri · Harita › Yüzeyler › Hesap · Harita › Kazı ve şev › Denetim · Harita › Yol › Çıktı · Harita › Görünüm › 3B bakış |
+| 3B görünüm | `solid` | Çizim › Görünüm › 3B bakış · Harita › Giriş › Veri · Harita › Yüzeyler › Görünüm · Harita › Kazı ve şev › Denetim · Harita › Yol › Çıktı · Harita › Görünüm › 3B bakış |
 | Yakalama | `modeSnap` | Durum çubuğu · Çizim › Görünüm › İmleç · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › İmleç · Harita › Görünüm › Kipler (açılan menü) |
 | İzleme | `modeTrack` | Durum çubuğu · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
 | Grup seçimi | `modeGroups` | Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
@@ -415,7 +415,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Günlükteki ad | `setting:who` | Yönet › Ayarlar |
 | Kritik ayar bildirimi | `setting:watch` | Yönet › Ayarlar |
 
-## 0.2 ve 0.3 sürümünde eklenenler (163)
+## 0.2 ve 0.3 sürümünde eklenenler (165)
 
 | Komut | Kimlik | Yeri |
 |---|---|---|
@@ -423,6 +423,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Katmanlar: ayrı pencere | `window:layers` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
 | Harita ve inşaat | `spaceSite` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
 | Çizim | `spaceDraw` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
+| Yüzeyi göster | `surfaceShow` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Görünüm |
 | Yeni yüzey | `surfaceNew` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Oluştur |
 | Veri ekle | `surfaceAdd` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Oluştur |
 | Kırık hat ekle | `surfaceBreak` | Harita › Yüzeyler › Oluştur |
@@ -463,6 +464,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Kot göstergesi ekle | `surfaceLegend` | Harita › Yüzeyler › Analiz (açılan menü) |
 | Su akışı | `surfaceWater` | Harita › Yüzeyler › Analiz · Harita › Analiz › Arazi |
 | İstatistik | `surfaceStats` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Hesap · Harita › Analiz › Arazi |
+| Yüzeye git | `surfaceGo` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Görünüm |
 | Yüzeyi kaydet | `surfaceSave` | Harita › Yüzeyler › Çıktı |
 | Toplu nokta işlemi | `points` | Harita › Giriş › Hesap ve tasarım |
 | Nokta tablosu | `pointTable` | Harita › Giriş › Veri · Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Nokta: 3 seçili › Nokta |

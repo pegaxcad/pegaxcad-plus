@@ -157,7 +157,7 @@ const SURFACE_ACTS = [
   ["surfaceNew", "createsurface tin"], ["surfaceAdd", "add surface data"], ["surfaceBreak", "breakline kirik hat"], ["surfaceBreakClear", ""], ["surfaceOuter", "boundary sinir"], ["surfaceOuterClear", ""], ["surfaceEdge", "max edge length"], ["surfaceHole", "hole bosluk"], ["surfaceHide", "hide boundary"], ["surfaceHoleClear", ""], ["surfaceFit", "minimize flat areas"], ["surfaceDelete", ""],
   ["surfaceFlip", "swap edge"], ["surfaceTriangleAdd", "add line"], ["surfaceTriangleRemove", "delete line"], ["surfaceSimplify", "simplify surface"], ["surfaceSetZ", "modify point"], ["surfacePointAdd", "add point"], ["surfacePointRemove", "delete point"], ["surfacePointMove", "move point"], ["surfaceRaise", "raise lower surface"], ["surfaceGrade", "feature line elevation"], ["surfaceMerge", "paste surface"],
   ["surfaceRepair", "auto repair onarim"], ["surfaceCheck", "audit surface"], ["surfaceSuspect", "outlier"], ["surfaceCompare", "check points stakeout report"], ["surfaceEdits", "definition edits"], ["surfaceContours", "contour esyukselti"], ["surfaceStyle", "surface style"], ["surfaceHalf", "ara egri"], ["surfaceLabels", "contour label"], ["surfaceSmooth", "smooth contours"], ["surfaceDraw", "extract objects"],
-  ["surfaceSlope", "slope analysis"], ["surfaceAspect", "aspect analysis"], ["surfaceLevels", "elevation banding hipsometri"], ["surfaceLegend", "legend table"], ["surfaceWater", "water drop"], ["surfaceStats", "surface statistics"], ["surfaceSave", "export surface"],
+  ["surfaceSlope", "slope analysis"], ["surfaceAspect", "aspect analysis"], ["surfaceLevels", "elevation banding hipsometri"], ["surfaceLegend", "legend table"], ["surfaceWater", "water drop"], ["surfaceStats", "surface statistics"], ["surfaceGo", "zoom to surface yuzeye git"], ["surfaceSave", "export surface"],
 ] as const;
 /** Yol sekmesinin komutları; akışları `TerrainPanel` › `roadAct`'tedir. */
 const ROAD_ACTS = [
@@ -425,6 +425,8 @@ export function App() {
   const main = useRef<HTMLDivElement>(null);
   /** açılan çizim sayısı: her çizimde arazi paneli baştan kurulur */
   const [opened, setOpened] = useState(0);
+  /** yüzey ve yol planda; arazi paneli kapanınca da durur */
+  const [surfaceOn, setSurfaceOn] = useState(true);
   const [overlay, setOverlay] = useState<Drawing | null>(null);
   /** kesit grafiklerinin yeri */
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -1741,11 +1743,12 @@ export function App() {
   const narrowCommands = KINDS.map((k) => command([`narrow:${k}`, () => t("narrowTo", t(`kind_${k}` as MessageKey))], () => void editNarrow(e()?.selected() ?? [], k).then((l) => e()?.select(l), () => {}), { silent: true }));
   const quickCommands = (["area", "volume", "lengths", "split"] as const).map((k) => command([quickId(k), () => t(k === "area" ? "editLabelArea" : k === "volume" ? "quickVolumeFull" : k === "lengths" ? "editLabelLengths" : "quickSplit")], () => e()?.quick(k)));
   /** Yüzey sekmesinin işleri: arazi panelini açar, kendi sayfasını ya da aracını getirir. */
-  const surfaceCommands = SURFACE_ACTS.map(([id, names]) => own(id, () => {
+  const surfaceCommands = [own("surfaceShow", () => setSurfaceOn(!surfaceOn), "show hide surface yuzey gizle goster", { on: surfaceOn }), ...SURFACE_ACTS.map(([id, names]) => own(id, () => {
+    if (id === "surfaceNew" || id === "surfaceGo") setSurfaceOn(true);
     kept.current = e()?.selected() ?? [];
     openTerrain(false, true);
     terrainPanel.current?.act(id);
-  }, names));
+  }, names))];
   /** Nokta işleri: toplu işlem panelini açar, işlem kartını ya da denetimi getirir. */
   const pointCommands = [...["points", "pointTable", "pointCheck", "pointOriginal"], ...POINT_STEPS.map((s) => s[0]), ...Object.keys(POINT_MAKES), ...Object.keys(POINT_FAULTS)].map((id) => own(id, () => {
     if (editing) kept.current = e()?.selected() ?? [];
@@ -2264,7 +2267,7 @@ export function App() {
           }} onSend={runCommand} onClose={() => (setCalc(false), void (calcWant.current = null))} />}
         </div>}
         <div className="stage" ref={setStage} onPointerDownCapture={() => peek && setPeek(null)}>
-          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : terrain ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} tags={tags} onCursor={showCursor} onRenderer={setRenderer}
+          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : (terrain || work) && surfaceOn ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} tags={tags} onCursor={showCursor} onRenderer={setRenderer}
             onDouble={(p) => editPanel.current?.double(p, (kind) => {
               const own = known(custom().double[kind] ?? "")[0];
               own?.run();
@@ -2314,7 +2317,7 @@ export function App() {
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} passive={!!tool} onArm={close} onHold={onHold} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
+        {drawing && <Panel id="terrain"><TerrainPanel onRun={(id) => byId(id).run()} key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} passive={!!tool} onArm={close} onHold={onHold} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
           picked={() => (e()?.selected().length ? e()!.selected() : kept.current)} roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
           onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
         {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} held={beside && !!held} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}

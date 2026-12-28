@@ -35,6 +35,25 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     return { value: `${n[0]} üçgen` };
   });
 
+  await test("S.10", "Yeni yüzey plandadır: üçgenler, hazır yazısı, panel kapanınca da kalır, gizlenir", async () => {
+    await type("Veri ekle");
+    const ready = panel.locator(".ready");
+    await ready.getByText("Yüzey hazır").waitFor();
+    need(await ready.getByLabel("Üçgenleri göster").isChecked(), "üçgenler kapalı geldi");
+    const look = async () => { await page.mouse.move(5, 5); await page.waitForTimeout(300); return page.locator(".stage").screenshot(); };
+    await panel.getByRole("button", { name: "Arazi panelini kapat" }).click();
+    await page.keyboard.press("Escape");
+    const on = await look();
+    await type("Yüzeyi göster");
+    const off = await look();
+    need(!on.equals(off), "panel kapanınca yüzey plandan kalktı");
+    await type("Yüzeyi göster");
+    need((await look()).equals(on), "yüzey geri gelmedi");
+    await type("Yüzeye git");
+    await panel.first().waitFor();
+    return { value: (await sent()).surfaces[0].style.triangles ? "üçgenler açık" : "" };
+  });
+
   await test("S.02", "Otomatik düzelt: beklenen.json, tek tek geri alma", async () => {
     await type("Otomatik düzelt");
     await panel.getByLabel("Dış kenar sınırı (m)").fill("30");

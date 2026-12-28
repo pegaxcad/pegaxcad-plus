@@ -1550,3 +1550,5 @@ footer .oddcount { color: var(--accent); }
 .digcorners td.yx { font-size: 10.5px; line-height: 1.25; }
 .terrain > section > .field, .terrain > section > .check, .terrain > section > .hint { padding: 4px 12px; } .terrain > section > h3 { padding: 6px 12px 0; }
 .stationtable .digareas th, .stationtable .digareas td { padding-left: 4px; padding-right: 4px; }
+.terrain .ready { margin: 10px 12px; padding: 10px 12px; border: 1px solid var(--control); border-radius: var(--radius-small); }
+.terrain .ready p { margin: 4px 0 8px; }

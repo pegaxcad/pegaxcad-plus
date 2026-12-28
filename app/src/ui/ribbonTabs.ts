@@ -91,12 +91,13 @@ const PART_FILES: Entry[] = ["save", "taskExport"];
 const MODULES: Tab[] = [
   { id: "surface", title: "ribbonSurfaces", groups: [
     { title: "groupCreate", rest: ["surfaceDelete", "surfaceEdge", "surfaceFit"], items: [big("surfaceNew"), big("surfaceAdd"), { id: "surfaceBreak", more: ["surfaceBreakClear"] }, { id: "surfaceOuter", more: ["surfaceEdge", "surfaceOuterClear"] }, { id: "surfaceHole", more: ["surfaceHide", "surfaceHoleClear"] }] },
+    { title: "menuView", items: [big("surfaceShow"), "surfaceGo", as("solid", "ribbonSolid")] },
     { title: "groupTriangles", rest: ["surfaceEdits"], items: [big("surfaceFlip"), "surfaceTriangleAdd", "surfaceTriangleRemove", "surfaceSimplify"] },
     { title: "groupLevels", items: [big("surfaceSetZ"), "surfacePointAdd", "surfacePointRemove", "surfacePointMove", "surfaceRaise", "surfaceGrade", "surfaceMerge"] },
     { title: "groupCheck", items: [big("surfaceRepair"), big("surfaceCheck", ["surfaceSuspect", "surfaceCompare", "surfaceEdits"])] },
     { title: "groupContours", rest: ["surfaceStyle"], items: [big("surfaceContours", ["surfaceHalf", "surfaceStyle"]), { id: "surfaceLabels", more: ["surfaceStyle"] }, "surfaceSmooth", "surfaceDraw"] },
     { title: "tabAnalyze", items: [big("surfaceSlope"), { id: "surfaceLevels", more: ["surfaceLegend"] }, "surfaceAspect", "surfaceWater"] },
-    { title: "groupCompute", items: [big("taskVolume", undefined, "explorerVolume"), as("sectionCut", "ribbonSection"), "surfaceStats", as("solid", "ribbonSolid")] },
+    { title: "groupCompute", items: [big("taskVolume", undefined, "explorerVolume"), as("sectionCut", "ribbonSection"), "surfaceStats"] },
     { title: "groupOutput", items: [big("surfaceSave", PART_FILES)] },
   ] },
   { id: "dig", title: "tabDig", groups: [
@@ -129,7 +130,7 @@ export const SPACES: Record<Space, Tab[]> = {
   site: [
     { id: "home", title: "tabHome", groups: [
       { title: "groupWorks", items: [
-        big("terrain", ["surfaceNew", "surfaceAdd", null, "surfaceContours", "surfaceRepair", "surfaceCheck"], "ribbonSurfaces"),
+        big("terrain", ["surfaceNew", "surfaceAdd", "surfaceShow", "surfaceGo", null, "surfaceContours", "surfaceRepair", "surfaceCheck"], "ribbonSurfaces"),
         big("taskVolume", ["taskVolume", "surfaceStats", "digTable", "roadVolume", "pit", "grading"], "explorerVolume"),
         big("dig", ["digPick", "digCorners", "digSlope", "digTable"], "tabDig"),
         big("roadMenu", ["roadDraw", "roadFromLines", "roadProfile", "roadSection", "roadSlopes", "roadVolume", null, "junction"], "ribbonRoad"),
