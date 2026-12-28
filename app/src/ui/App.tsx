@@ -154,7 +154,7 @@ const VIEW_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 /** Seçilene yakınlaşınca seçimin ekrandaki payı. */
 const SELECTED_FILL = 0.8;
 /** Yüzen pencerede duran modül panelleri; ötekiler tam ekran ya da çizimin yerindedir. */
-const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "points", "dig", "tags", "cursor", "solid", "blocks", "refs", "sheet", "compare", "ext"];
+const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "result", "points", "dig", "tags", "cursor", "solid", "blocks", "refs", "sheet", "compare", "ext"];
 
 /** Bunlar açıkken planda nesne seçilir, çizilir ve değiştirilir; ötekiler planın yerini alır. */
 const BESIDE: readonly string[] = ["edit", "tags", "cursor", "blocks", "compare", "ext", "points", "dig", "plot", "refs", "survey", "cadastre", "utility", "junction", "result"];
@@ -2367,7 +2367,7 @@ export function App() {
         </div>
         {forced && <div className="peek" data-panel="side"><Slot id="side" hidden={false} /></div>}
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
-        <Floats {...docking} area={() => stage} />
+        <Floats {...docking} snug={tool === "result" ? ["tool"] : undefined} area={() => stage} />
         {drawing && <Overlay key={`o${opened}`} ref={overlayer} canvas={canvas} work={settled} modules={modules} road={() => terrainPanel.current?.road() ?? null} curves={solution?.road?.curves ?? NO_CURVES} thing={thing} revision={`${solved}/${edit.revision}`} ground={!!brief.ground} busy={tool} found={outcome} onFound={setOutcome} />}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
@@ -2385,7 +2385,7 @@ export function App() {
             setTool("cadastre");
             cadastrePanel.current?.split(name, at);
           }}
-          onEmpty={thingAt} onHandle={handleAt} onNothing={() => ((thingNow.current = null), setThing(null))} onSelected={(kind, count, info) => {
+          onEmpty={thingAt} onHandle={handleAt} onProperties={() => layout.hidden.includes("side") && setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") })} onNothing={() => ((thingNow.current = null), setThing(null))} onSelected={(kind, count, info) => {
             if (count || !flows.running) setThing(null);
             setLook(info && { color: info.color, linetype: info.linetype, lineweight: info.lineweight });
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));

@@ -272,6 +272,7 @@ aside { flex: none; min-height: 0; background: var(--surface); overflow-y: auto;
 .floatwin { position: absolute; display: flex; flex-direction: column; background: var(--surface); border: 1px solid var(--ustune-kenar); border-radius: var(--radius-box); overflow: hidden; box-shadow: 0 10px 30px rgb(0 0 0 / 45%); }
 .floatwin[hidden] { display: none; }
 .floatwin .host > aside { width: 100%; min-height: 0; border: 0; }
+.floatwin .host > aside { scroll-padding-top: 34px; }
 .floatwin .grow { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--faint) 50% 60%, transparent 60% 72%, var(--faint) 72% 82%, transparent 82%); }
 .ph .ib[aria-pressed="true"] { color: var(--select-light); }
 .earthkey { position: absolute; left: 12px; bottom: 12px; z-index: 2; display: flex; gap: 10px; padding: 3px 8px; border-radius: 4px; background: #0008; color: var(--muted); font-size: 11px; pointer-events: none; }
@@ -395,7 +396,7 @@ input[type="checkbox"] { accent-color: var(--select); margin: 0; }
 .properties summary { color: var(--muted); cursor: pointer; }
 
 /* öteki paneller */
-.panelhead { display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 6px 0 12px; background: var(--head); }
+.panelhead { position: sticky; top: 0; z-index: 3; flex: none; display: flex; align-items: center; justify-content: space-between; height: 30px; padding: 0 6px 0 12px; background: var(--head); }
 .panelhead h2.sec { padding: 0; margin: 0; }
 .panelhead button { display: grid; padding: 5px; border-color: transparent; background: none; color: var(--muted); }
 .boundary { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 12px; padding: 5px 8px; border: 1px solid var(--control); border-radius: var(--radius-small); }
@@ -499,6 +500,8 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 .section .end + button { margin-left: 0; }
 .section .end button { padding: 1px 8px; }
 .section .end button + button { margin-left: 6px; }
+.section .told { fill: var(--text); font-weight: 600; paint-order: stroke; stroke: var(--surface); stroke-width: 4px; }
+.section .point.end { cursor: ew-resize; }
 .section .point { fill: var(--surface); stroke: var(--design); stroke-width: 2; cursor: grab; }
 .section .grid { stroke: var(--line); }
 .section .break { stroke: var(--line); stroke-dasharray: 3 3; }

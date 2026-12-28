@@ -1257,6 +1257,15 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
     () => pvisOf(form.road, report?.road ?? null).map((p) => ({ d: parseNumber(p.s) ?? NaN, z: parseNumber(p.z) ?? NaN })),
     [form.road.pvis, report?.road],
   );
+  /** Düşey kurpların uçları; kurbu olmayan somede tutamak somenin iki yanındadır. */
+  const ends = useMemo(() => {
+    const l = report?.road?.pvis ?? [];
+    return l.flatMap((p, i) => {
+      if (!i || i === l.length - 1) return [];
+      const far = Math.max((p.l ?? 0) / 2, Math.min(p.s - l[i - 1].s, l[i + 1].s - p.s) / 12);
+      return ([-1, 1] as const).map((k) => ({ i, d: p.s + k * far, z: p.z + ((l[i + k].z - p.z) / Math.abs(l[i + k].s - p.s)) * far }));
+    });
+  }, [report?.road]);
   const needed = useMemo(() => (road && chart === "sight" ? { label: t("roadSightNeeded"), d: road.sight.d, z: road.sightNeeded } : undefined), [road, chart]);
   /** gösterilen en kesitin istasyonu, sıyrılmış zemini */
   useEffect(() => setLinked(null), [road]);
@@ -1448,6 +1457,19 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
             }}
             stations={roadStations}
             points={chart === "profile" ? pvis : undefined}
+            ends={chart === "profile" ? ends : undefined}
+            onEnd={(i, d) => {
+              const p = pvis[i];
+              const free = Math.min(p.d - pvis[i - 1].d, pvis[i + 1].d - p.d);
+              setRoadForm({ pvis: movePvi(form.road, report.road, i, { l: formatPlain(Math.round(2 * Math.min(free, Math.abs(d - p.d))), 1), k: undefined }) });
+            }}
+            tell={(i) => {
+              const l = report.road!.pvis;
+              const g = (k: number) => (l[k] && l[k + 1] ? ((l[k + 1].z - l[k].z) / (l[k + 1].s - l[k].s)) * 100 : null);
+              const [a, b, p] = [g(i - 1), g(i), l[i]];
+              if (!p) return "";
+              return [`${t("terrainHeights")} ${formatNumber(p.z, 2)}`, [a, b].filter((v) => v !== null).map((v) => `%${formatNumber(v!, 2)}`).join(" → "), ...(p.l && a !== null && b !== null && a !== b ? [`L ${formatNumber(p.l, 1)}`, `K ${formatNumber(p.l / Math.abs(b - a), 1)}`] : [])].join("  ·  ");
+            }}
             onPointMenu={(i, at) => (setRoadForm({ station: pvisOf(form.road, report.road!)[i]?.s ?? form.road.station }), onVertical(at))}
             onPoint={(i, d, z) => {
               const list = pvisOf(form.road, report.road);

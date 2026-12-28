@@ -88,6 +88,11 @@ interface Props {
   /** Sürüklenen noktalar (kırmızı çizginin some noktaları). */
   points?: { d: number; z: number }[];
   onPoint?(i: number, d: number, z: number): void;
+  /** Düşey kurbun başı ve sonu: `i`. noktanın kurbunu uzatır, kısaltır. */
+  ends?: { i: number; d: number; z: number }[];
+  onEnd?(i: number, d: number): void;
+  /** tutulan ya da imlecin altındaki noktanın değerleri */
+  tell?(i: number): string;
   /** noktaya sağ tık */
   onPointMenu?(i: number, at: { x: number; y: number }): void;
   /** iki çizginin arası kazı ve dolgu rengiyle dolar */
@@ -104,12 +109,14 @@ interface Props {
   onHover(d: number | null): void;
 }
 
-export function SectionChart({ ref, title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, onPointMenu, filled, equal, marks, notes, wrong, onHover }: Props) {
+export function SectionChart({ ref, title, section, labels, third, unit, extra, stations, station, onPick, points, onPoint, ends, onEnd, tell, onPointMenu, filled, equal, marks, notes, wrong, onHover }: Props) {
   const svg = useRef<SVGSVGElement>(null);
   const [[width, HEIGHT], setSize] = useState([600, 170]);
   const [hover, setHover] = useState<number | null>(null);
   /** sürüklenen nokta; ölçek sürükleme boyunca sabit kalır */
-  const [drag, setDrag] = useState<{ i: number; range: [number, number] } | null>(null);
+  const [drag, setDrag] = useState<{ i: number; end?: boolean; range: [number, number] } | null>(null);
+  const [over, setOver] = useState<number | null>(null);
+  const told = drag?.i ?? over;
   const { d, z, reference, breaks } = section;
   const rd = section.referenceD ?? d;
   const [first, second] = labels ?? [t("terrainGround"), t("terrainDesign")];
@@ -224,7 +231,8 @@ export function SectionChart({ ref, title, section, labels, third, unit, extra, 
         onPointerMove={(e) => {
           const s = at(e);
           move(s);
-          if (drag) onPoint?.(drag.i, s, frame.z1 - (e.clientY - svg.current!.getBoundingClientRect().top - TOP) / frame.kz);
+          if (drag?.end) onEnd?.(drag.i, s);
+          else if (drag) onPoint?.(drag.i, s, frame.z1 - (e.clientY - svg.current!.getBoundingClientRect().top - TOP) / frame.kz);
         }}
         onPointerUp={(e) => {
           if (drag) setDrag(null);
@@ -262,8 +270,17 @@ export function SectionChart({ ref, title, section, labels, third, unit, extra, 
         ))}
         <line ref={link} className="hair link" style={{ display: "none" }} y1={TOP} y2={HEIGHT - BOTTOM} />
         {hover !== null && <line className="hair" x1={frame.x(hover)} x2={frame.x(hover)} y1={TOP} y2={HEIGHT - BOTTOM} />}
+        {ends?.map((p, k) => p.d >= frame.d0 && p.d <= frame.d1 && (
+          <rect key={`e${k}`} className="point end" data-end={p.i} x={frame.x(p.d) - 4} y={frame.y(p.z) - 4} width={8} height={8} onPointerEnter={() => setOver(p.i)} onPointerLeave={() => setOver(null)}
+            onPointerDown={(e) => {
+              if (e.button !== 0) return;
+              svg.current!.setPointerCapture(e.pointerId);
+              setDrag({ i: p.i, end: true, range: frame.range });
+            }} />
+        ))}
+        {told !== null && points?.[told] && tell && <text className="told" role="status" x={Math.min(width - RIGHT - 190, Math.max(LEFT + 190, frame.x(points[told].d)))} y={TOP + 12} textAnchor="middle">{tell(told)}</text>}
         {points?.map((p, i) => p.d >= frame.d0 - 0.01 && p.d <= frame.d1 + 0.01 && (
-          <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5} onContextMenu={(e) => onPointMenu && (e.preventDefault(), onPointMenu(i, { x: e.clientX, y: e.clientY }))}
+          <circle key={i} className="point" cx={frame.x(p.d)} cy={frame.y(p.z)} r={5} onPointerEnter={() => setOver(i)} onPointerLeave={() => setOver(null)} onContextMenu={(e) => onPointMenu && (e.preventDefault(), onPointMenu(i, { x: e.clientX, y: e.clientY }))}
             onPointerDown={(e) => {
               if (e.button !== 0) return;
               svg.current!.setPointerCapture(e.pointerId);

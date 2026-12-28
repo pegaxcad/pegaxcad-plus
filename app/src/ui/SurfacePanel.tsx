@@ -12,7 +12,7 @@ import { withUnit } from "./units";
 /** Paneldeki iş sayfası; boş: yüzeyin kendisi. */
 export type SurfacePage = "" | "data" | "repair" | "check" | "suspect" | "style" | "simplify" | "raise" | "grade" | "compare" | "edits" | "water";
 
-const plain = (name: string, id: number, inputs: Input[]): NamedSurface => ({ id, name, inputs, breaklines: true, maxEdge: 0, fit: true });
+const plain = (name: string, id: number, inputs: Input[]): NamedSurface => ({ id, name, inputs, breaklines: true, maxEdge: 0, fit: false });
 /** Kullanılmayan en küçük kimlik. */
 export const nextId = (list: readonly { id: number }[]) => {
   let id = 1;

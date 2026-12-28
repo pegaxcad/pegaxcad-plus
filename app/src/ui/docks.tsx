@@ -114,7 +114,7 @@ export function Dock({ side, layout, present, onLayout }: DockProps) {
 /** Yüzen pencerenin ilk ölçüsü ve en küçüğü. */
 const [WIDE, HIGH, LEAST_W, LEAST_H] = [350, 560, 260, 160];
 /** Çizimin üstünde duran pencereler: başlığından taşınır, köşesinden boyutlanır, yeri hatırlanır. */
-export function Floats({ layout, present, onLayout, area }: Omit<DockProps, "side"> & { area: () => HTMLElement | null }) {
+export function Floats({ layout, present, onLayout, area, snug = [] }: Omit<DockProps, "side"> & { area: () => HTMLElement | null; /** boyu içeriği kadar olan pencereler */ snug?: readonly PanelId[] }) {
   const shown = layout.floats.filter((p) => present.has(p) && !layout.hidden.includes(p) && !layout.windows.includes(p));
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const some = shown.length > 0;
@@ -152,7 +152,7 @@ export function Floats({ layout, present, onLayout, area }: Omit<DockProps, "sid
     };
     const on = shown.includes(id);
     return (
-      <div key={id} className="floatwin" data-float={id} role="dialog" aria-label={panelTitle(id)} hidden={!on} style={{ left: x, top: y, width: w, height: h, zIndex: 8 + Math.max(0, layout.front.indexOf(id)) }}
+      <div key={id} className="floatwin" data-float={id} role="dialog" aria-label={panelTitle(id)} hidden={!on} style={{ left: x, top: y, width: w, height: snug.includes(id) ? "auto" : h, maxHeight: h, zIndex: 8 + Math.max(0, layout.front.indexOf(id)) }}
         onPointerDownCapture={() => layout.front.at(-1) !== id && onLayout({ ...layout, front: [...layout.front.filter((q) => q !== id), id] })}>
         <Slot id={id} hidden={false} />
         <i className="grow" onPointerDown={size} aria-hidden="true" />

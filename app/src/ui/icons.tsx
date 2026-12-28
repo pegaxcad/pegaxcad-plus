@@ -90,6 +90,9 @@ const OF: Record<string, IconName> = {
   // kazı
   dig: "v3/kazi", digPick: "v3/kazal", digCorners: "v3/kkyazi", digTrench: "v3/hendekb", digRaise: "v3/yuks", digBalance: "v3/denge", digRoad: "v3/yol", digSlope: "v3/sevt", digRules: "v3/hendek", digEdge: "v3/kenars", digBench: "v3/palye", digShored: "v3/iksa", digRamp: "v3/rampa",
   digStages: "v3/asama", digBackfill: "v3/geridol", digCommon: "v3/ortak", digInterim: "v3/araal", digCheck: "v3/denet", digTable: "v3/kubaj", digSection: "v3/kesit", digSoils: "v3/hafr", digHaul: "v3/kamy", digSheets: "v3/paftal", digPlan: "v3/kazal", digStakes: "v3/apl", digMesh: "v3/ucg", digSave: "kaydet",
+  surfacePoints: "v3/veri", digParcel: "v3/sinir", digMove: "v3/ntasi", digStep: "v3/palye", digOne: "v3/kubaj", partAdd: "ice-aktar",
+  // altyapı
+  utilityDraw: "altyapi", utilityMove: "v3/ntasi", utilityTurn: "v3/su", utilityNode: "v3/nokta", utilityPipe: "v3/ozn", utilitySewer: "altyapi", utilityStorm: "altyapi", utilityWater: "altyapi", utilityFlows: "boru-hesabi", utilityDrawOut: "v3/dikd", utilityReport: "v3/ntablo",
   "open:volume": "kubaj", "open:pit": "kazi", "open:grading": "platform", "open:survey": "olcme", "open:cadastre": "kadastro", "open:utility": "altyapi", "open:junction": "kavsak",
 };
 export const iconOf = (id: string): IconName | undefined => OF[id] ?? OF[/^[^:_]*[:_]/.exec(id)?.[0] ?? ""];

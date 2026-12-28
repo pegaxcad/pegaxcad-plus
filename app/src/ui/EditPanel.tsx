@@ -22,13 +22,15 @@ import { settings } from "./settings";
 import { theme } from "./theme";
 import { projector } from "../drawing/view";
 import { type Again, type Line, type Prompt } from "./CommandLine";
-import { BOXED, CORNERS, DIM_KINDS, DRAWS, FORM, LETTERS, MEASURES, NOTES, ON_OBJECT, ON_SELECTION, OPTIONS, PATHS, shapeOf, SWITCHES, THEN_POINT, WAYS, type Form, type OptionId, type Tool } from "./tools";
+import { BOXED, CORNERS, DIM_KINDS, DRAWS, FORM, LETTERS, MEASURES, NOTES, ON_OBJECT, ON_SELECTION, LOOPS, ONCE, OPTIONS, PATHS, shapeOf, SWITCHES, THEN_POINT, WAYS, type Form, type OptionId, type Tool } from "./tools";
 import { arc3, area, azimuth, circle, lineAngle, ngon, distance, flatten, nextName, ortho, parseAddress, parseAngle, parseInput, parseLock, polar, tangentBulge, toGrid, turnAt, type Vertex } from "./draft";
 import { angleDigits, withUnit } from "./units";
 import { Cancelled, fold, lettersOf, type Flow, type Hit, type Io, type Request } from "./flow";
 import type { Look } from "./Ribbon";
 
 type Point = { x: number; y: number };
+/** Çift tıkta kendi düzenleyicisi olan türler; ötekilerde Özellikler açılır. */
+const WRITTEN: readonly string[] = ["Text", "MText", "Attrib", "Attdef", "Insert", "Dimension"];
 export interface EditHandle {
   cursor(p: Point | null): void;
   click(p: Point, keys: Keys, turn: number): void;
@@ -170,6 +172,8 @@ interface Props {
   onHandle(p: P2, max: number): (() => void) | null;
   /** seçim bırakıldı: Esc ya da boş yere tıklama */
   onNothing(): void;
+  /** çift tık: yazısı ve bloğu olmayan nesnede Özellikler açılır */
+  onProperties(): void;
   /** araç ve seçim yokken gösterilenler */
   summary: ReactNode;
   /** yazı, ölçü ve etiket stilleri */
@@ -273,7 +277,7 @@ function insideOf(p: P2[]): P2 {
 /** Nokta alınınca çözülenler. */
 const LOOSENED = { track: null, acquired: [] as Acquired[], lock: FREE, tentative: null, snaps: [] as Snap[], snapKey: "", snapAt: 0 };
 
-export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, current, onLayer, onTool, onLog, onOnly, bar, measure: measured, commandInput: input, surface, summary, onEmpty, onHandle, onNothing, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
+export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, current, onLayer, onTool, onLog, onOnly, bar, measure: measured, commandInput: input, surface, summary, onEmpty, onHandle, onNothing, onProperties, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -416,7 +420,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
     /** son yarıçap, açı, katsayı: boş Enter'ın değeri */
     past: { circle: 0, regular: 0, rotate: 0, scale: 0 } as Record<string, number>,
     /** çizimin son numarası; süren kopyalamanın başındaki numara ve yapılan kopya sayısı */
-    revision, from: 0, made: 0,
+    revision, from: 0, made: 0, /** yinelenen komutun yaptığı iş */ did: "",
     /** yapıştırılacakların çizgileri */
     clip: [] as P2[][],
     prompt: "",
@@ -588,7 +592,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
         case "fenceCopy": return [n ? "askTo" : "askBase", []];
         case "fenceObject": return ["askFence", []];
         case "move":
-        case "copy": return [n ? "askTo" : "askBase", [...switches, ...(n && c.made ? (["undo"] as const) : [])]];
+        case "copy": return [n ? "askTo" : "askBase", [...switches]];
         case "mirror": return [n ? "askAxis2" : "askAxis1", ["copy"]];
         case "rotate": return [n > 3 ? "askEdge4" : n > 2 ? "askEdge3" : n > 1 ? (isOn("reference") ? "askEdge2" : "askAngle2") : n ? (isOn("reference") ? "askEdge1" : "askAngle") : "askCenter", switches];
         case "scale": return [n > 3 ? "askEdge4" : n > 2 ? "askEdge3" : n > 1 ? (isOn("reference") ? "askEdge2" : "askScale2") : n ? (isOn("reference") ? "askEdge1" : "askScale") : "askBase", switches];
@@ -606,7 +610,8 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
     })();
     const copying = c.tool === "mirror" ? c.keep : c.copies;
     const flipped = (id: OptionId) => id !== "copy" && switches.includes(id) && isOn(id);
-    const options = letters.map((id) => ({ id, letter: LETTERS[id][locale === "tr" ? 0 : 1].toLocaleUpperCase(locale), label: id === "arc" && c.curved && c.tool !== "ellipse" ? t("optionLine") : id === "copy" && copying ? t("optionMove") : `${t(`option_${id}`)}${flipped(id) ? " ✓" : ""}` }));
+    const more: readonly OptionId[] = LOOPS.includes(c.tool) && c.made && !c.first && !letters.includes("undo") ? [...letters, "undo"] : letters;
+    const options = more.map((id) => ({ id, letter: LETTERS[id][locale === "tr" ? 0 : 1].toLocaleUpperCase(locale), label: id === "arc" && c.curved && c.tool !== "ellipse" ? t("optionLine") : id === "copy" && copying ? t("optionMove") : `${t(`option_${id}`)}${flipped(id) ? " ✓" : ""}` }));
     if (q && gather) {
       const own = lettersOf(q.options, options.map((o) => o.letter));
       return { text: c.layerPick || c.removing ? t(has) : q.text, options: [...options, ...q.options.map((o, i) => ({ ...o, letter: own[i].toLocaleUpperCase(locale) }))], value: "" };
@@ -1286,7 +1291,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
   const seal = () => {
     const [from, count] = [c.from, c.made];
     c.made = 0;
-    if (count > 1) void act({ cmd: "merge", from, done: { cmd: "copy", count: count * c.ids.length, value: null, name: null } }, "keep");
+    if (count > 1) void act({ cmd: "merge", from, done: { cmd: c.tool === "copy" ? "copy" : c.did, count: count * (c.tool === "copy" ? c.ids.length : 1), value: null, name: null } }, "keep");
   };
   const choose = (next: Tool): void => {
     const { flow } = c;
@@ -1603,12 +1608,18 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
   /** İstekler sırayla gider; hata panelde yazılır. */
   const act = async (asked: Change, after: "select" | "clear" | "keep" = "clear"): Promise<EditState | null> => {
     const { color, linetype, lineweight } = c.current;
+    const { tool } = c;
     // geçerli özellikler; yardımcı çizgi katmanınınkini alır
     const request: Change = asked.cmd === "add" && asked.layer !== GUIDES ? { ...asked, ...(color === null || color === 256 ? {} : { color }), ...(!linetype || linetype === "ByLayer" ? {} : { linetype }), ...(lineweight === null || lineweight === -1 ? {} : { lineweight }) } : asked;
     const job = c.chain.then(() => run(request));
     c.chain = job.catch(() => {});
     try {
       const s = await job;
+      // yinelenen komutun adımları sayılır: içindeyken U sonuncuyu, bitince Ctrl+Z bütününü geri alır
+      if (LOOPS.includes(tool) && request.cmd !== "undo" && request.cmd !== "merge" && s.revision !== c.revision) {
+        if (!c.made) c.from = c.revision;
+        [c.made, c.did] = [c.made + 1, request.cmd];
+      }
       c.revision = s.revision;
       if (s.broken) setNote(t("linksBroken", formatCount(s.broken)));
       else if (s.skipped) setNote(t("editSkipped", formatCount(s.skipped)));
@@ -1861,8 +1872,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
       return paint();
     }
     if (tool === "copy" && r.cmd === "move") {
-      if (!c.made) c.from = c.revision;
-      if (await act(r, "keep")) c.made++;
+      await act(r, "keep");
       return paint();
     }
     if (p && points.length && (tool === "circle" || tool === "regular") && (tool === "regular" || wayOf() === "radius")) c.past[tool] = distance(points[0], p);
@@ -1878,8 +1888,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
         else if (wayIs("baseline", "chain")) c.based = null;
         if (s?.report?.value) onLog(t("dimResult", s.report.value), "result");
       }
-      if (tool === "table" && s) return choose("select");
-      if (tool === "arc") await findTail();
+      if ((tool === "table" || ONCE.includes(tool)) && s) return choose("select");
       return paint();
     }
     const s = await act(r, "select");
@@ -2101,7 +2110,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
     }
     if (c.second) c.second = null;
     else if (c.first) c.first = null;
-    else if (c.tool === "copy" && c.made) {
+    else if (LOOPS.includes(c.tool) && c.made && (!v.length || c.tool === "copy" || c.tool === "xline" || c.tool === "ray")) {
       c.made--;
       void act({ cmd: "undo" }, "keep");
     } else if (c.grip >= 0) c.grip = -1;
@@ -2334,7 +2343,8 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
     await select([o.id]);
     const kinds = Object.keys(c.info?.kinds ?? {});
     if (kinds.length === 1 && own?.(kinds[0])) return;
-    await modify(o.id);
+    if (WRITTEN.includes(kinds[0])) await modify(o.id);
+    else onProperties();
   };
   const modify = async (id: number) => {
     const found = await editInfo([id]);
