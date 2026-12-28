@@ -79,6 +79,14 @@ fn design(r: &Road, w: Option<&pegax_tin::Tin>) -> Result<Design, TaskError> {
     Design::new(r, ground).map_err(|_| fail("road_problem"))
 }
 
+/// Eksenin çizimi ve kurpları; some'ler yol olmaya yetmiyorsa hata.
+pub(crate) fn axis(r: &Road) -> Result<Value, TaskError> {
+    let a = design(r, None)?.alignment;
+    let points: Vec<P2> = a.stations(0.02).into_iter().map(|s| a.at(s).p).collect();
+    let curves: Vec<Value> = a.curves.iter().map(|c| json!({ "at": c.at, "r": c.r, "ls": c.ls, "mid": a.at((c.ts + c.st) / 2.0).p })).collect();
+    Ok(json!({ "axis": points, "length": a.length, "curves": curves }))
+}
+
 /// Yazıdaki kot: `921.35`, `+921,35`, `KOT: 921.35`.
 fn level(s: &str) -> Option<f64> {
     let t = s.trim().trim_start_matches(|c: char| c.is_alphabetic() || ": =+".contains(c)).replace(',', ".");

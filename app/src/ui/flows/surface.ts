@@ -8,8 +8,8 @@ import { withUnit } from "../units";
 import { follow, latest, Rounds, type Site, type SiteFlow } from "./site";
 
 /** Yüzeye girebilen türler. */
-const KINDS = ["Point", "Line", "Polyline", "LwPolyline", "Face3d", "Spline", "Arc"] as const;
-const LINES = ["Line", "Polyline", "LwPolyline", "Spline", "Arc"] as const;
+const KINDS = ["Point", "Line", "Polyline", "LwPolyline", "Polygon", "Face3d", "Spline", "Arc"] as const;
+const LINES = ["Line", "Polyline", "LwPolyline", "Polygon", "Spline", "Arc"] as const;
 /** Tıklamada seçme uzaklığı, piksel. */
 const REACH = 12;
 /** Önizlemede çizilen en çok kenar. */
@@ -197,7 +197,7 @@ const levelOf = (label: () => string): NonNullable<Parameters<typeof edits>[2]> 
 /** Sınır, delik ya da gizli bölge: kapalı çizgi seçilir ya da çizilir. */
 const zone = (key: "outer" | "holes" | "hide"): SiteFlow => async (io, site) => {
   const { own } = await which(io, site);
-  const got = await io.objects(t(key === "outer" ? "flPickRing" : "flPickRings"), { kinds: ["Polyline", "LwPolyline", "Circle", "Ellipse", "Spline"], options: [{ id: "drawIt", label: t("flDraw") }] });
+  const got = await io.objects(t(key === "outer" ? "flPickRing" : "flPickRings"), { kinds: ["Polyline", "LwPolyline", "Polygon", "Circle", "Ellipse", "Spline"], options: [{ id: "drawIt", label: t("flDraw") }] });
   let rings: P2[][];
   if (got.option || !got.ids.length) {
     const ring = await path(io, t("askStart"), t("askNext"), { min: 3, close: t("option_close"), undo: t("option_undo"), sketch: (l, p) => ({ shapes: [{ points: p ? [...l, p] : l, color: WARN, closed: true, dashed: true }], marks: [] }) });
@@ -303,7 +303,7 @@ export const SURFACE_FLOWS: Record<string, SiteFlow> = {
     let ring: P2[] = [];
     let dz = a;
     if (optionIn(a)) {
-      const got = await io.objects(t("flPickRing"), { kinds: ["Polyline", "LwPolyline", "Circle"] });
+      const got = await io.objects(t("flPickRing"), { kinds: ["Polyline", "LwPolyline", "Polygon", "Circle"] });
       ring = (await surfaceJob<P2[][]>({ do: "rings", ids: got.ids }))[0] ?? [];
       if (!ring.length) throw t("digNoRing");
       dz = await io.number(t("flRaise"), Number(site.last.raise ?? 0) || null);

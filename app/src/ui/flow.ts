@@ -28,7 +28,7 @@ export interface Io {
   object(text: string, o?: { kinds?: readonly string[]; options?: readonly FlowOption[]; fresh?: boolean }): Promise<Answer<Hit>>;
   point(text: string, o?: { options?: readonly FlowOption[]; from?: P2; value?: string; /** yakalama ve ızgara karışmaz: tıklanan yerdeki şey aranır */ free?: boolean }): Promise<Answer<Spot>>;
   /** Boş Enter `value`'yu verir; değer yoksa null. */
-  number(text: string, value: number | null, o?: { options?: readonly FlowOption[]; from?: P2; measure?: Measure; digits?: number }): Promise<Answer<number>>;
+  number(text: string, value: number | null, o?: { options?: readonly FlowOption[]; from?: P2; measure?: Measure; digits?: number; /** değer yazıldıkça; anlaşılmıyorsa null */ live?(v: number | null): void; /** sorulan yer */ mark?: P2 }): Promise<Answer<number>>;
   /** Yazı; boş Enter `value`'dur. */
   text(text: string, value: string, o?: { options?: readonly FlowOption[] }): Promise<string>;
   choice(text: string, options: readonly FlowOption[], value: string): Promise<string>;
@@ -57,6 +57,8 @@ export interface Request {
   from?: P2;
   free?: boolean;
   change?(ids: number[]): void;
+  live?(v: number | null): void;
+  mark?: P2;
   resolve(v: unknown): void;
   reject(e: unknown): void;
 }
@@ -76,19 +78,21 @@ export function lettersOf(options: readonly FlowOption[], taken: readonly string
 }
 
 /** Köşe köşe gösterilen çizgi; `U` son köşeyi alır, `K` kapatır, Enter bitirir. */
-export async function path(io: Io, first: string, next: string, o: { min?: number; close?: string; undo: string; sketch?: (points: P2[], p: P2 | null) => Sketch; start?: P2 }): Promise<{ points: P2[]; z: (number | null)[]; closed: boolean } | null> {
+export async function path(io: Io, first: string, next: string, o: { min?: number; /** bu sayıya varınca biter */ max?: number; close?: string; undo: string; sketch?: (points: P2[], p: P2 | null) => Sketch; start?: P2; /** başka yol: `option` ile döner */ more?: readonly FlowOption[] }): Promise<{ points: P2[]; z: (number | null)[]; closed: boolean; option?: string } | null> {
   const points: P2[] = o.start ? [o.start] : [];
   const z: (number | null)[] = o.start ? [null] : [];
   const min = o.min ?? 2;
   if (o.sketch) io.draw((p) => o.sketch!(points, p));
   for (;;) {
-    const options = [...(points.length ? [{ id: "undo", label: o.undo }] : []), ...(o.close && points.length > 2 ? [{ id: "close", label: o.close }] : [])];
+    const options = [...(points.length ? [{ id: "undo", label: o.undo }] : []), ...(o.close && points.length > 2 ? [{ id: "close", label: o.close }] : []), ...(points.length ? [] : (o.more ?? []))];
     const a = await io.point(points.length ? next : first, { options, from: points.at(-1) });
     if (!a || (chose(a) && a.option === "close")) {
       io.draw(null);
       return points.length >= min ? { points, z, closed: !!a } : null;
     }
+    if (chose(a) && a.option !== "undo") return io.draw(null), { points, z, closed: false, option: a.option };
     if (chose(a)) points.pop(), z.pop();
     else if (!points.length || points.at(-1)![0] !== a.p[0] || points.at(-1)![1] !== a.p[1]) points.push(a.p), z.push(a.z);
+    if (points.length === o.max) return io.draw(null), { points, z, closed: false };
   }
 }

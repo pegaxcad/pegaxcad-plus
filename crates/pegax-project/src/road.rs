@@ -41,6 +41,10 @@ pub enum Job {
         ids: Vec<u32>,
         tolerance: f64,
     },
+    /// Verilen some'lerin ekseni, zemin olmadan: çizilirken görünen önizleme
+    Axis {
+        road: Box<Road>,
+    },
     /// `at`. some'nin kurbunu `q`'dan geçiren yarıçap
     Through {
         road: Box<Road>,
@@ -101,6 +105,7 @@ impl Work {
             Job::Zero { a, b, grade } => return self.route_zero(a, b, grade),
             Job::Fit { ids, tolerance } => return self.route_fit(&ids, tolerance),
             Job::Through { road, at, q } => return self.route_through(&road, at, q),
+            Job::Axis { road } => return crate::route::axis(&road),
             Job::Split { road, s } => return self.route_split(&road, s),
             Job::Join { roads } => return self.route_join([&roads[0], &roads[1]]),
             Job::Bands { road } => return self.route_bands(road),

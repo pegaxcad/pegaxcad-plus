@@ -17,16 +17,16 @@ import { theme } from "./theme";
 import { withUnit } from "./units";
 import { middle, shapeAt, useActs, useLatest, useShapes } from "./Workspace";
 
-const AREA: DigArea = { name: "", kind: "foundation", ring: [], level: null, fall: 0, drain: 0, lean: 0, gap: 0.5, path: [], width: 0, slope: 0.5, fillSlope: 1.5, benchHeight: 0, benchWidth: 0, rules: [], edges: [], steps: [], ramps: [], levels: [], widths: null, cutShape: null, fillShape: null, right: { cut: null, fill: null } };
-const EDGE: DigEdge = { edge: 0, slope: null, benchHeight: null, benchWidth: null, shored: false, vertical: false };
+export const AREA: DigArea = { name: "", kind: "foundation", ring: [], level: null, fall: 0, drain: 0, lean: 0, gap: 0.5, path: [], width: 0, slope: 0.5, fillSlope: 1.5, benchHeight: 0, benchWidth: 0, rules: [], edges: [], steps: [], ramps: [], levels: [], widths: null, cutShape: null, fillShape: null, right: { cut: null, fill: null } };
+export const EDGE: DigEdge = { edge: 0, slope: null, benchHeight: null, benchWidth: null, shored: false, vertical: false };
 const BENCH: RoadBench = { road: null, from: null, to: null, width: null, depth: null, cut: 1, fill: 1.5 };
 const NONE: Area = { name: "", ring: [] };
-const stage = (name: string, backfill = false): DigStage => ({ name, backfill, areas: [], roads: [] });
+export const stage = (name: string, backfill = false): DigStage => ({ name, backfill, areas: [], roads: [] });
 export const newDig = (): DigSettings => ({
   stages: [stage(t("c_dig"))], parcel: NONE, soils: [], strata: [], surface: null, section: null, interval: 5, layer: "TEMEL_ALAN", prefix: "KK", measured: null, applied: null,
 });
 /** Eksik alanları doldurur; dosyadan gelen ayar kısmî olabilir. */
-const whole = (s: Partial<DigSettings> | undefined): DigSettings => {
+export const whole = (s: Partial<DigSettings> | undefined): DigSettings => {
   const d = { ...newDig(), ...s };
   return { ...d, stages: d.stages.map((k) => ({ ...stage(""), ...k, areas: (k.areas ?? []).map((a) => ({ ...AREA, ...a })), roads: k.roads ?? [] })) };
 };

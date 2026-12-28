@@ -42,6 +42,8 @@ export function useFlows(o: Options) {
   const running = useRef("");
   /** biten komutun Özellikler'de göstereceği */
   const shown = useRef<Thing | null | undefined>(undefined);
+  /** biten komutun seçili bırakacağı nesneler */
+  const picked = useRef<number[]>([]);
   const last = useRef<Record<string, number | string> | null>(null);
   const trail = () => {
     const { tab } = live.current;
@@ -90,8 +92,11 @@ export function useFlows(o: Options) {
       layer: () => live.current.now.current.layer,
       layers: () => live.current.layers(),
       pixel: () => live.current.canvas.current?.pixel() ?? 1,
-      select: (ids) => live.current.editPanel.current?.select([...ids]),
-      show: (x) => (running.current ? void (shown.current = x) : live.current.onThing(x)),
+      select: (ids) => void (picked.current = [...ids]),
+      show: (x) => {
+        if (running.current) shown.current = x;
+        live.current.onThing(x);
+      },
       thing: () => live.current.thing.current,
       showSurface: () => live.current.onSurface(),
       window: (id) => live.current.onWindow(id),
@@ -136,6 +141,7 @@ export function useFlows(o: Options) {
     live.current.onStart();
     running.current = id;
     shown.current = undefined;
+    picked.current = [];
     turn((n) => n + 1);
     const { opened } = live.current.now.current;
     const { site, keep, drop } = siteFor(at);
@@ -151,7 +157,8 @@ export function useFlows(o: Options) {
     } finally {
       running.current = "";
       turn((n) => n + 1);
-      if (shown.current !== undefined) live.current.onThing(shown.current);
+      if (picked.current.length) live.current.editPanel.current?.select(picked.current);
+      else if (shown.current !== undefined) live.current.onThing(shown.current);
       shown.current = undefined;
     }
   };

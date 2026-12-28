@@ -8,7 +8,7 @@ import {
   editPick, type RoadReport,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, STEP_OF, type RoadStep, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
+import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, STEP_OF, type RoadStep, ROAD_STEPS, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
 import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
 import { hex, PanelHead, useHold, type OnHold } from "./form";
@@ -303,7 +303,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const [page, setPage] = useState<SurfacePage>("");
   /** yol sekmesinde açık iş; uygunluk bantları ve şev şeridi */
   const [roadPage, setRoadPage] = useState<RoadPage>("");
-  const [roadStep, showRoadStep] = useState<RoadStep>(() => (localStorage.getItem("yolAdim") as RoadStep | null) ?? "project");
+  const [roadStep, showRoadStep] = useState<RoadStep>(() => (ROAD_STEPS as readonly string[]).includes(localStorage.getItem("yolAdim") ?? "") ? (localStorage.getItem("yolAdim") as RoadStep) : "project");
   /** Adımın alttaki bölmesi de gelir: profilde boy kesit, Brükner'de kütle eğrisi. */
   const setRoadStep = (s: RoadStep) => {
     showRoadStep(s);
@@ -419,9 +419,9 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
   const paint = useCallback(() => {
     const c = work.current;
     const s: Sketch = { shapes: [], marks: [] };
-    if (c.open) {
+    if (c.open || c.road) {
       const { section, station, half, boundary } = c.form;
-      if (boundary.length && c.tab === "surface") s.shapes.push({ points: boundary, color: BOUNDARY, closed: true, dashed: true });
+      if (c.open && boundary.length && c.tab === "surface") s.shapes.push({ points: boundary, color: BOUNDARY, closed: true, dashed: true });
       const at = c.at && ([c.at.x, c.at.y] as [number, number]);
       if (c.road && c.tool !== "road") {
         for (const points of c.road.benches) s.shapes.push({ points, color: BENCH, width: 1 });
@@ -435,28 +435,28 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
           s.marks.push({ at: [k.at[0] + across[0] * 1.5, k.at[1] + across[1] * 1.5], color: k.main ? HIGHLIGHT : AXIS, label: k.label, plain: true, mono: true, start: true, sparse: true, other: k.main ? [k.at[0] - across[0] * 1.5, k.at[1] - across[1] * 1.5] : undefined });
         }
         const start = c.form.road.base;
-        const p = c.tab === "road" && c.road.cross && parseNumber(c.form.road.station);
+        const p = c.open && c.tab === "road" && c.road.cross && parseNumber(c.form.road.station);
         const q = p === null || p === false || !Number.isFinite(p) ? null : along(c.road.axis, Math.max(start, p), c.road.stations);
         const d = c.road.cross?.referenceD;
         if (q && d?.length) s.shapes.push({ points: [aside(q, d[0]), aside(q, d[d.length - 1])], color: LINE });
       }
-      if (c.tab === "road" && c.tool !== "road") {
+      if (c.open && c.tab === "road" && c.tool !== "road") {
         const pis = c.form.road.pis.map((p, i): [number, number] => (i === c.moving && at ? at : [p.x, p.y]));
         s.shapes.push({ points: pis, color: TANGENT });
         pis.forEach((at, i) => s.marks.push({ at, color: i === c.moving ? HIGHLIGHT : TANGENT }));
         if (c.spot) s.marks.push({ at: c.spot, color: HIGHLIGHT });
       }
-      if (drawing(c.tool)) {
+      if (c.open && drawing(c.tool)) {
         s.shapes.push({ points: at ? [...c.draft, at] : c.draft, color: LINE });
         for (const at of c.draft) s.marks.push({ at, color: LINE });
-      } else if (section.length && c.tab === "surface") {
+      } else if (c.open && section.length && c.tab === "surface") {
         s.shapes.push({ points: section, color: LINE });
         const [d, h] = [parseNumber(station), parseNumber(half)];
         const p = d === null || !Number.isFinite(d) ? null : along(section, d);
         if (p && h && h > 0) s.shapes.push({ points: [aside(p, -h), aside(p, h)], color: LINE });
         if (c.spot) s.marks.push({ at: c.spot, color: HIGHLIGHT });
       }
-      if (c.tab === "surface") {
+      if (c.open && c.tab === "surface") {
         const g = parseSource(c.form.ground);
         const own = g.kind === "named" ? c.form.surfaces.find((s) => s.id === g.id) : undefined;
         if (own?.outer?.length) s.shapes.push({ points: own.outer, color: BOUNDARY, closed: true });
@@ -1297,7 +1297,7 @@ export function TerrainPanel({ epsg, ref, open, onClose, onHeight, onBrief, onVe
       )}
       {tab === "road" && s && !roadPage && (
         <RoadPanel form={form.road} report={report.road} road={road} working={working} tool={tool} choose={choose} table={table} onSave={() => save(true)}
-          onImport={importRoute} onView={() => onRoadView(true)} set={setRoadForm} step={roadStep} onStep={setRoadStep} act={(id) => (id === "roadCross" ? onSheets() : void roadAct(id))} />
+          onImport={importRoute} onView={() => onRoadView(true)} set={setRoadForm} step={roadStep} act={(id) => (id === "roadCross" ? onSheets() : void roadAct(id))} />
       )}
       {tab === "road" && s && road && report.road && <MoveDiff report={report.road} busy={working} key={form.roadId} />}
       {tab === "road" && note && <p className="warn" role="status">{note}</p>}

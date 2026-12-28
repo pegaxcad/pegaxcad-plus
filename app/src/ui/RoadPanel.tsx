@@ -262,7 +262,6 @@ interface Props {
   /** LandXML'den güzergâh al */
   onImport(): void;
   step: RoadStep;
-  onStep(s: RoadStep): void;
   /** Yol komutu (`road…`): ayrıntısı kendi sayfasında olan işler. */
   act(id: string): void;
   /** tam ekran yol ekranı */
@@ -270,7 +269,7 @@ interface Props {
   table(rows: [string, ReactNode][]): ReactNode;
 }
 
-export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, onView, step: at, onStep, act, table }: Props) {
+export function RoadPanel({ form, report, road, working, tool, choose, set, onSave, onImport, onView, step: at, act, table }: Props) {
   const used = report?.used;
   /** ikinci yarıçap alanları açılmış, henüz doldurulmamış some noktası */
   const [opened, setSecond] = useState<number | null>(null);
@@ -361,17 +360,10 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
   const on = (s: RoadStep) => at === "all" || at === s;
   /** Kendi sayfası olan işlerin düğmeleri. */
   const more = (...ids: string[]) => ids.map((id) => <button key={id} onClick={() => act(id)}>{t(`c_${id}` as MessageKey)}</button>);
-  /** Kullanıcının değer girdiği adım işaretlenir; önerilen değerler de geçerlidir. */
-  const done = (s: RoadStep) =>
-    s === "route" ? form.pis.length > 1 : s === "curve" ? form.pis.some((p) => p.r) : s === "profile" ? form.pvis.length > 0 : s === "platform" ? form.layers.length > 0 || !!form.numbers.lanes : (["cross", "volume", "mass"] as RoadStep[]).includes(s) && !!road;
 
   return (
     <>
-      <nav className="roadsteps" aria-label={t("roadSteps")}>
-        {ROAD_STEPS.map((s, i) => <button key={s} data-step={s} aria-current={at === s ? "step" : undefined} data-done={done(s) || undefined} onClick={() => onStep(s)}><i>{i + 1}</i>{stepName(s)}</button>)}
-        <button data-step="all" aria-current={at === "all" ? "step" : undefined} onClick={() => onStep("all")}>{stepName("all")}</button>
-      </nav>
-      {at !== "all" && <h2>{ROAD_STEPS.indexOf(at) + 1}. {stepName(at)}</h2>}
+      {at !== "all" && <h2>{stepName(at)}</h2>}
       {on("route") && <><div className="tools">
         <button aria-pressed={tool === "road"} onClick={() => choose(tool === "road" ? null : "road")}>{t("roadDraw")}</button>
         <button disabled={!form.pis.length} aria-pressed={tool === "movePi"} onClick={() => choose(tool === "movePi" ? null : "movePi")}>{t("roadMove")}</button>
@@ -644,13 +636,6 @@ export function RoadPanel({ form, report, road, working, tool, choose, set, onSa
         </>
       )}
       {!road && form.pis.length > 0 && <div className="tools"><button onClick={() => set(EMPTY_ROAD)}>{t("roadDelete")}</button></div>}
-      {at !== "all" && (() => {
-        const i = ROAD_STEPS.indexOf(at);
-        return <div className="tools steprow">
-          <button disabled={!i} onClick={() => onStep(ROAD_STEPS[i - 1])}>← {i ? stepName(ROAD_STEPS[i - 1]) : ""}</button>
-          <button className="primary" disabled={i === ROAD_STEPS.length - 1} onClick={() => onStep(ROAD_STEPS[i + 1])}>{i < ROAD_STEPS.length - 1 ? stepName(ROAD_STEPS[i + 1]) : ""} →</button>
-        </div>;
-      })()}
     </>
   );
 }

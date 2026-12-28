@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { FLOWS } from "./flows";
 import { useFlows } from "./flows/run";
+import { NOTHING_FOUND, Overlay, type Outcome, type OverlayHandle } from "./Overlay";
 import { ThingView } from "./ThingView";
 import type { Thing } from "./flows/site";
 import { getVersion } from "@tauri-apps/api/app";
@@ -11,7 +12,7 @@ import type { Box, Drawing } from "../drawing/wire";
 import { isMessage, formatCoord, formatCount, formatDegrees, formatNumber, formatSheet, formatTime, inOther, locale, LOCALES, parseNumber, searchKey, t, type MessageKey } from "../i18n";
 import { tagJob,
   change, confirmDiscard, crsConvergence, crsPoints, editAround, editPick, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, drawingGlimpse, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, confirmConvert, isPart, partRead, partsWaiting, pickPart, type DigSettings, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
+  projectSave, confirmConvert, isPart, partRead, partsWaiting, pickPart, type DigSettings, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainReport, type TerrainSettings,
   confirmRemove, type Attached, type SheetSetup, confirmDynamic, editInfo, layerLinetypes, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables, terrainHeights, terrainPick, type P2,
 } from "./api";
 import {
@@ -62,7 +63,7 @@ import { Palette } from "./Palette";
 import { Calibration, SETTING_GROUPS, settingTitle, SettingsView, ViewsDialog, type SettingName } from "./SettingsView";
 import { StatusBar } from "./StatusBar";
 import { Ribbon, type Look, type RibbonItem, type RibbonTab } from "./Ribbon";
-import { FILE_MORE, MODULE_TABS, QUICK, RENAMED, TABS, type Entry, type Item as SpecItem, type Tab as TabSpec } from "./ribbonTabs";
+import { FILE_MORE, MODULE_TABS, tabCommands, QUICK, RENAMED, TABS, type Entry, type Item as SpecItem, type Tab as TabSpec } from "./ribbonTabs";
 import { Tips } from "./Tips";
 import { EarthKey } from "./ViewHead";
 import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
@@ -178,13 +179,16 @@ const ROAD_ACTS = [
 const MENUS = {
   points: ["pointTable", "pointCheck", "taskImport", "tags"],
   point: ["pointRaise", "pointSame", "pointDrape", "pointNumber", "pointCode", "pointShift", "", "pointOriginal", "pointTable", "tags"],
-  surface: ["surfaceCheck", "surfaceRepair", "", "surfaceStyle", "surfaceSlope", "surfaceDraw", "taskVolume", "surfaceSave"],
+  surface: ["surfaceCheck", "surfaceRepair", "", "surfaceStyle", "surfaceSlope", "surfaceDraw", "surfaceSave"],
   road: ["roadIp", "roadSection", "roadSlopes", "roadLanes", "", "roadCheck", "roadSight", "roadOptions", "", "roadVolume", "roadSplit", "roadSave"],
   pi: ["roadIp", "roadCurve", "roadCurve2", "roadThrough", "roadSuper", "roadWidening"],
   pvi: ["roadVertical", "roadFixLevel", "roadGrade", "roadBalance", "", "roadCheck", "roadMass"],
   dig: ["digPick", "digCorners", "digSlope", "", "digCheck", "digTable", "digSection"],
   digArea: ["digCorners", "digSlope", "digEdge", "digRamp", "digRaise", "digMove", "", "digStages", "digSection", "digCheck", "digTable"],
   digEdge: ["digEdge", "digCorners", "digSlope", "digShored", "digRamp", "", "digSection"],
+  node: ["utilityNode", "utilityMove", "utilityTurn", "", "utilityDraw", "utilityDrawOut", "utility"],
+  pipe: ["utilityPipe", "utilityDraw", "", "utilityFlows", "utilityDrawOut", "utilityView", "utility"],
+  junction: ["junction"],
 } as const satisfies Record<string, readonly string[]>;
 /** Ayarları özellikler panelinde duran araçlar. */
 const PANEL_TOOLS: ReadonlySet<string> = new Set(["array", "hatch", "match", "pline", "insert", "define", "attribute", "symbol", "leader", "dim", "text", "mtext", "chamfer", "fillet", "offset", "parallel", "regular", "point"]);
@@ -236,6 +240,7 @@ const backedUp = new Map<number, string>();
 const EXT_DATA = "EKLENTI";
 const EXT_PLACE = "EKLENTI_YERI";
 
+const NO_CURVES: readonly { at: number; ts: number; st: number }[] = [];
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
@@ -1141,10 +1146,33 @@ export function App() {
     },
   });
   useEffect(() => setThing(null), [opened, tab]);
+  /** kazı, şebeke ve kavşağın son sonucu */
+  const [solution, setSolution] = useState<TerrainReport | null>(null);
+  useEffect(() => setSolution(terrainPanel.current?.report() ?? null), [solved, work, opened]);
+  const [outcome, setOutcome] = useState<Outcome>(NOTHING_FOUND);
+  useEffect(() => setOutcome(NOTHING_FOUND), [opened]);
+  const overlayer = useRef<OverlayHandle>(null);
   /** Tıklanan yerdeki modül nesnesi: planda görünen yüzeyin üçgen kenarı, eğrisi ya da dış sınırı. */
+  /** Seçili yolun tutamağı: some önce seçilir, yeniden tıklanınca taşınır; kurbun ortası yarıçapı değiştirir. */
+  const handleAt = (p: P2, max: number): (() => void) | null => {
+    const g = overlayer.current?.handle(p, max);
+    if (!g) return null;
+    const now = thingNow.current;
+    const same = now?.kind === "pi" && now.id === g.thing.id && now.at === g.thing.at;
+    return () => {
+      thingNow.current = g.thing;
+      setThing(g.thing);
+      if (g.middle) byId("roadThrough").run();
+      else if (same) runAt("roadIp", p);
+    };
+  };
   const thingAt = async (p: P2, max: number): Promise<(() => void) | null> => {
     const s = latest.current.work ? (JSON.parse(latest.current.work) as TerrainSettings) : null;
     const show = (v: Thing) => () => ((thingNow.current = v), setThing(v));
+    const own = overlayer.current?.pick(p, max);
+    if (own) {
+      return show(own);
+    }
     if (s?.ground.kind === "named" && surfaceOn) {
       const { id } = s.ground;
       const own = s.surfaces?.find((x) => x.id === id);
@@ -1203,7 +1231,7 @@ export function App() {
   /** Her iş buradan geçer: son komut, kullanım sayısı, makro kaydı, komut geçmişi. */
   const exec = (c: Command & { draws?: boolean }, open: () => void) => {
     const flow = FLOWS[c.id];
-    const start = flow ? () => void flows.start(c.id, c.title, flow, startAt.current).catch((x) => addLog(errorText(x), "error")) : open;
+    const start = flow ? () => void flows.start(c.id, c.title, flow, startAt.current).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")) : open;
     // geri alınacak adım olup olmadığını Rust bilir: arka arkaya basışta ekrandaki durum geridedir
     if (c.disabled && (off || !/^edit(Undo|Redo)$/.test(c.id))) return;
     const m = ran.current;
@@ -1410,6 +1438,8 @@ export function App() {
     ...(["explorer", "side", "layers", "command"] as const).map((p) => command([`panel:${p}`, () => t("panelToggle", panelTitle(p))], () => setLayout({ ...layout, hidden: layout.hidden.includes(p) ? layout.hidden.filter((q) => q !== p) : [...layout.hidden, p] }), { ...always, on: !layout.hidden.includes(p), names: "panel" })),
     ...PANEL_IDS.map((p) => command([`window:${p}`, () => t("panelWindow", panelTitle(p))], () => setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== p), windows: layout.windows.includes(p) ? layout.windows.filter((q) => q !== p) : [...layout.windows, p] }), { ...always, on: layout.windows.includes(p), names: "panel window ikinci ekran" })),
     command("layoutReset", () => setLayout(DEFAULT_LAYOUT), { ...always, names: "panel layout duzen" }),
+    own("spaceSite", () => setLayout(DEFAULT_LAYOUT), "standart duzen workspace calisma alani", always),
+    own("spaceDraw", () => setLayout({ ...DEFAULT_LAYOUT, hidden: [...new Set([...DEFAULT_LAYOUT.hidden, "side" as const])] }), "genis cizim alani workspace", always),
   ];
   const workspaceCommands = [
     ...WORKSPACES.map((w) => command(w.key, () => applyWorkspace({ ...w, name: "", layout: DEFAULT_LAYOUT }), { ...always, hint: t("workspace"), names: "calisma alani workspace" })),
@@ -1503,7 +1533,7 @@ export function App() {
       const off = how === "keep" ? [] : layers.filter((l, i) => visible[i] && !next[i] && l.count);
       const used = off.length ? await inUse(off) : [];
       if (used.length) await (how === "drop" ? freeze(used) : setDoubted(used));
-    })().catch((x) => addLog(errorText(x), "error"));
+    })().catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
   };
   /** Verilen (yoksa seçili nesnelerin, o da yoksa geçerli) katmandan başkasını gizler ya da soldurur. */
   const isolate = async (fade: boolean, name?: string) => {
@@ -1692,11 +1722,11 @@ export function App() {
   const watch = useWatch(`${opened}/${!!drawing}`, watched, chosen.watch && !!drawing);
   const setupCommands = [
     command("layerStateSave", () => setDialog("layerState"), { silent: true, names: "katman durumu layerstate las" }),
-    ...setups.map((s) => command([`layerState:${s.name}`, () => t("layerStateNamed", s.name)], () => void applySetup(s.name).catch((x) => addLog(errorText(x), "error")), { names: "katman durumu layerstate las" })),
+    ...setups.map((s) => command([`layerState:${s.name}`, () => t("layerStateNamed", s.name)], () => void applySetup(s.name).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")), { names: "katman durumu layerstate las" })),
   ];
   const standardCommands = [
     command("standardShow", () => ((layerView.current = odd ? "s:odd" : ""), setTool("layers")), { silent: true, names: "standart standards checkstandards" }),
-    command("standardFix", () => void conform().then((m) => m && setMessage(m), (x) => addLog(errorText(x), "error")), { disabled: off || !oddCount, names: "standart duzelt laytrans" }),
+    command("standardFix", () => void conform().then((m) => m && setMessage(m), (x) => addLog(typeof x === "string" ? x : errorText(x), "error")), { disabled: off || !oddCount, names: "standart duzelt laytrans" }),
     command("standardSelect", () => odd && found(odd.ids), { silent: true, disabled: off || !odd?.ids.length, names: "standart" }),
   ];
   const isolateCommands = [
@@ -1713,7 +1743,7 @@ export function App() {
     if (!ids.length) return addLog(t("editSelectFirst"), "error");
     const l = layers[(await layersOf(ids.slice(0, 1)))[0]];
     if (l) setLayer(l.name), addLog(`${t("editLayer")}: ${l.name}`, "result");
-  })().catch((x) => addLog(errorText(x), "error")), { silent: true, hint: t("layerOfSelectionHint"), names: "laymcur gecerli katman" });
+  })().catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")), { silent: true, hint: t("layerOfSelectionHint"), names: "laymcur gecerli katman" });
   const layerCommands = (name: string) => [
     command("layerCurrent", () => setLayer(name), { silent: true, names: "clayer gecerli katman" }),
     command("layerRename", () => (setTarget(name), setDialog("renameLayer")), { silent: true, disabled: off || name === "0", names: "rename" }),
@@ -1750,7 +1780,7 @@ export function App() {
       if (!own.length) return addLog(t("groupNone"), "error");
       void (async () => {
         for (const g of own) await runEdit({ cmd: "group", name: g.name, ids: [] });
-      })().catch((x) => addLog(errorText(x), "error"));
+      })().catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
     }, { names: "ungroup grup coz" }),
     ...groups.map((g) => command([`group:${g.name}`, () => t("groupNamed", g.name, formatCount(g.ids.length))], () => e()?.select(g.ids), { silent: true, names: `grup group ${g.name}` })),
   ];
@@ -1785,6 +1815,12 @@ export function App() {
     // panel ilk kez açılıyorsa önce kurulsun
     after(() => digPanel.current?.act(id, at));
   };
+  const openNetwork = () => (setTool("utility"), undefined);
+  const networkCommands = [
+    ...([["utilityDraw", "pipe manhole boru baca hat"], ["utilityMove", "baca tasi"], ["utilityTurn", "akis cikis outlet"], ["utilityNode", "manhole kapak akar"], ["utilityPipe", "cap egim diameter"], ["utilitySewer", "kanalizasyon sewer"],
+      ["utilityStorm", "yagmursuyu storm"], ["utilityWater", "icmesuyu water"], ["utilityFlows", "debi hiz hidrolik"], ["utilityDrawOut", "plan boy kesit ciz"]] as const).map(([id, names]) => own(id, openNetwork, names)),
+    own("utilityReport", () => (openNetwork(), after(() => utilityPanel.current?.report())), "metraj csv cizelge"),
+  ];
   const digCommands = [
     own("dig", () => openDig("dig"), "excavation kazi", { disabled: off, on: tool === "dig" }),
     ...DIG_ACTS.map(([id, names]) => own(id, () => openDig(id), names, { disabled: off })),
@@ -1810,7 +1846,7 @@ export function App() {
       const ids = e()?.selected() ?? [];
       if (!ids.length) return addLog(t("tagWriteNone"), "error");
       const height = looked.tagSize * canvas.current!.pixel();
-      void tagJob<{ ids: number[] }>({ do: "write", show: looked.tags, ids, height, layer }).then(async (r) => (await refresh(), addLog(t("tagWritten", formatCount(r.ids.length)), "result")), (x) => addLog(errorText(x), "error"));
+      void tagJob<{ ids: number[] }>({ do: "write", show: looked.tags, ids, height, layer }).then(async (r) => (await refresh(), addLog(t("tagWritten", formatCount(r.ids.length)), "result")), (x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
     }),
     own("thickPicked", () => setSettings({ thick: !settings().thick }), "", { on: looked.thick, silent: true }),
     own("cursor", () => setTool(tool === "cursor" ? "edit" : "cursor"), "imlec cursor crosshair", { on: tool === "cursor" }),
@@ -1819,7 +1855,7 @@ export function App() {
     own("cursorEndless", () => toggleEndless(settings()), "", { on: looked.cursor >= 100, silent: true }),
   ];
   const extra = [
-    ...pickedLayers, ...surfaceCommands, ...pointCommands, ...tagCommands, ...roadCommands, ...digCommands,
+    ...pickedLayers, ...surfaceCommands, ...pointCommands, ...tagCommands, ...roadCommands, ...networkCommands, ...digCommands,
     command("editTransform", () => openSurvey("fit"), { hint: t("editTransformHint"), names: "helmert" }),
     command("editStakeout", () => openSurvey("points"), { hint: t("editStakeoutHint"), names: "stakeout" }),
     command("sectionCut", () => {
@@ -1949,6 +1985,15 @@ export function App() {
     const c = registry.current.find((c) => c.id === ran.current.last);
     return c && !c.disabled ? [{ ...c, on: undefined, title: t("menuRepeat", c.title.replace(/…$/, "")) }, null] : [];
   };
+  /** Komut, tıklanan yer ilk tıklaması olarak başlar. */
+  const runAt = (id: string, p: P2) => {
+    startAt.current = p;
+    try {
+      byId(id).run();
+    } finally {
+      startAt.current = null;
+    }
+  };
   const listMenu = (at: { x: number; y: number }, title: string, ids: readonly string[], items: Item[] = []) => setMenu({ ...at, title, items: [...again(), ...items, ...(items.length ? [null] : []), ...ids.flatMap((id) => (id ? known(id) : [null]))] });
   /** Yüzey, yol, nokta ve kazı modüllerinin sağ tık menüleri: tıklanan yerdekine göre. */
   const moduleMenu = async (at: { x: number; y: number }, quick: boolean) => {
@@ -1973,9 +2018,15 @@ export function App() {
     listMenu(at, t("terrainTriangleCount"), MENUS.surface, [here("surfaceFlip", "menuFlip"), here("surfaceTriangleRemove", "menuDropTriangle"), here("surfacePointAdd", "menuAddPoint"), here("surfaceWater", "menuWater")]);
   };
   /** Sağ tık: süren komut, tutamak, seçim ya da boş alan menüsü. */
-  const openMenu = (at: { x: number; y: number }, shift: boolean, quick: boolean) => {
+  const openMenu = async (at: { x: number; y: number }, shift: boolean, quick: boolean) => {
     const e = editPanel.current;
     if (!drawing) return;
+    // boştayken sağ tık, altındaki modül nesnesini de seçer
+    if (editing && e && !quick && !shift && !e.busy() && !e.gathering() && !e.selected().length && cursor.current.at) {
+      const p = cursor.current.at;
+      const r = settings().pickBox * canvas.current!.pixel();
+      if ((await editPick(p.x, p.y, r, visible).catch(() => null)) === null) (await thingAt([p.x, p.y], r))?.();
+    }
     // modül ve arazi panellerinin araçlarında sağ tık bitirir
     if (tool === "refs" && held) return refsPanel.current?.finish();
     if (!editing || !e) return void moduleMenu(at, quick);
@@ -2004,16 +2055,30 @@ export function App() {
     const p = cursor.current.at;
     const tag = !ids.length && p && tags.find((g) => Math.hypot(g[2] - p.x, g[3] - p.y) <= 2 * settings().tagSize * canvas.current!.pixel());
     if (tag) return listMenu(at, t(`tag_${tag[1]}`), ["tags", "tagsDraw"], [{ ...byId("tags"), title: t("menuTagOff", t(`tag_${tag[1]}`)), run: () => setSettings({ tags: { ...settings().tags, [tag[1]]: false } }) }]);
+    /** Modül sekmelerinin bütün komutları; tıklanan yer ilk tıklama olur. */
+    const placed = (id: string, key?: MessageKey): Command[] => known(id).map((c) => ({ ...c, ...(key ? { title: t(key) } : {}), run: () => (p ? runAt(id, [p.x, p.y]) : c.run()) }));
+    const modules: Item[] = [null, ...TABS.filter((k) => MODULE_TABS.has(k.id)).map((k) => ({ title: t(k.title), sub: tabCommands(k).flatMap(known) }))];
+    if (!ids.length) {
+      const own = thingNow.current;
+      if (own) {
+        const list = (m: readonly string[], first: readonly string[] = []): Item[] => m.flatMap((id): Item[] => (id ? (first.includes(id) ? placed(id) : known(id)) : [null]));
+        const props: Command = { ...byId("panel:side"), title: t(own.kind === "surface" ? "menuSurfaceProps" : "properties"), on: undefined, run: () => setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") }) };
+        const items = own.kind === "surface"
+          ? [as("surfacePoints", "c_surfacePoints"), ...placed("surfaceSetZ"), ...placed("surfaceFlip"), null, as("surfaceContours", "menuInterval"), as("taskVolume", "menuVolume"), byId("sectionCut"), { title: t("menuMore"), sub: MENUS.surface.flatMap((id) => (id ? known(id) : [])) }]
+          : own.kind === "dig" ? list(MENUS.digArea, ["digCorners", "digEdge", "digRamp"]) : own.kind === "node" || own.kind === "pipe" ? list(MENUS[own.kind]) : list(MENUS[own.kind]);
+        return setMenu({ ...at, title: t(own.kind === "surface" ? "surfaceTab" : own.kind === "dig" ? "menuDigArea" : own.kind === "pi" ? "menuPi" : own.kind === "pvi" ? "menuPvi" : own.kind === "node" ? "utilNode" : own.kind === "pipe" ? "utilPipe" : own.kind === "junction" ? "junction" : "roadMenu"), items: [...items, null, props] });
+      }
+    }
     if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: mine("empty", [
       ...ran.current.recent.flatMap((id) => registry.current.find((c) => c.id === id) ?? []), ...(ran.current.recent.length ? [null] : []),
-      as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), view, byId("settings"),
+      as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), ...modules, null, view, byId("settings"),
     ]) });
     const { uses } = ran.current;
     const fit = ["editMove", "editCopy", "editRotate", "editOffset", "editMirror", "editScale", "editStretch", "editArray", "editHatch", "editExplode", "editJoin", "editList", "editLabelLengths", "editLabelArea"].map((id) => (id === "editCopy" ? as(id, "menuCopyTo") : byId(id === "editLabelArea" ? "quickArea" : id)));
     // eşitlikte yukarıdaki sıra kalır
     const often = [...fit].sort((a, b) => (uses[b.id] ?? 0) - (uses[a.id] ?? 0));
     setMenu({ ...at, title: t("menuSelection"), items: mine("selection", [
-      ...often.slice(0, 6), { title: t("menuMore"), sub: often.slice(6) }, null,
+      ...often.slice(0, 6), { title: t("menuMore"), sub: often.slice(6) }, ...modules, null,
       as("clipCopy", "menuCopy"), byId("clipCut"), byId("editDelete"), null,
       byId("selectSimilar"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), { title: t("menuNarrow"), sub: Object.keys(e.kinds()).map((k) => as(`narrow:${k}`, `kind_${k}` as MessageKey)) },
       as("veilOnly", "menuIsolate"), as("veilHide", "menuHide"), { title: t("groupOrder"), sub: orderCommands },
@@ -2149,8 +2214,8 @@ export function App() {
   const segments = drawing ? (drawing.segments.length + (edit.additions?.segments.length ?? 0) - 4 * edit.hidden.segments.reduce((n, r) => n + r[1], 0)) / 4 : 0;
   const settled = useMemo(() => (work ? (JSON.parse(work) as TerrainSettings) : null), [work]);
   const summary = thing ? (
-    <ThingView thing={thing} work={settled} modules={modules} report={terrainPanel.current?.report() ?? null} layers={layers.map((l) => l.name)} onRun={(id) => byId(id).run()} onThing={setThing}
-      apply={(title, f) => void flows.apply(title, f).catch((x) => addLog(errorText(x), "error"))} />
+    <ThingView thing={thing} work={settled} modules={modules} report={solution} found={outcome} layers={layers.map((l) => l.name)} onRun={(id) => byId(id).run()} onThing={setThing}
+      apply={(title, f) => void flows.apply(title, f).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"))} />
   ) : (
     <>
       <Idle key={edit.revision} layers={listed} layer={layer} look={current} onLayer={setLayer} onLook={(v) => setCurrent({ ...current, ...v })} facts={[
@@ -2301,6 +2366,7 @@ export function App() {
         {forced && <div className="peek" data-panel="side"><Slot id="side" hidden={false} /></div>}
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <Floats {...docking} area={() => stage} />
+        {drawing && <Overlay key={`o${opened}`} ref={overlayer} canvas={canvas} work={settled} modules={modules} road={() => terrainPanel.current?.road() ?? null} curves={solution?.road?.curves ?? NO_CURVES} thing={thing} revision={`${solved}/${edit.revision}`} ground={!!brief.ground} busy={tool} found={outcome} onFound={setOutcome} />}
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
         {drawing && <Panel id="terrain"><TerrainPanel onRun={(id) => byId(id).run()} key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} passive={!!tool} onArm={close} onHold={onHold} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
@@ -2317,7 +2383,7 @@ export function App() {
             setTool("cadastre");
             cadastrePanel.current?.split(name, at);
           }}
-          onEmpty={thingAt} onSelected={(kind, count, info) => {
+          onEmpty={thingAt} onHandle={handleAt} onSelected={(kind, count, info) => {
             if (count || !flows.running) setThing(null);
             setLook(info && { color: info.color, linetype: info.linetype, lineweight: info.lineweight });
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
@@ -2494,7 +2560,7 @@ export function App() {
       {doubted.length > 0 && <HiddenDialog names={doubted} onDone={(drop, always) => {
         if (always) setSettings({ hiddenLayer: drop ? "drop" : "keep" });
         setDoubted([]);
-        if (drop) void freeze(doubted).catch((x) => addLog(errorText(x), "error"));
+        if (drop) void freeze(doubted).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
       }} />}
       {dialog === "mergeLayer" && <MergeDialog names={[target]} layers={listed} onClose={() => setDialog("")} onMerge={(to) => void runEdit({ cmd: "mergeLayer", name: target, to }).then(() => layer === target && setLayer(to), (e) => setMessage({ kind: "error", title: t("layerMerge"), text: errorText(e) }))} />}
       {dialog === "packages" && <PackageDialog modules={modules} crs={epsg} onApply={applyPackage} onClose={() => setDialog("")} />}

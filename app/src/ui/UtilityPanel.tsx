@@ -56,6 +56,8 @@ export function withNode(list: readonly UtilityNodeEdit[], at: P2, c: Partial<Ut
 export interface UtilityHandle {
   /** baca ya da boru bulunduysa doğru */
   click(p: { x: number; y: number }): boolean;
+  /** çizelgeyi dosyaya yazar */
+  report(): void;
 }
 interface Props {
   ref: Ref<UtilityHandle>;
@@ -146,6 +148,7 @@ export function UtilityPanel({ ref, open, onClose, canvas, dock, path, layers, r
   }, [open, start, result]);
 
   useImperativeHandle(ref, () => ({
+    report: () => void report(),
     click: ({ x, y }) => {
       if (!r) return false;
       const most = REACH * (canvas.current?.pixel() ?? 0);

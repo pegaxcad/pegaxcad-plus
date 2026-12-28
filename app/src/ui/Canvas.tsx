@@ -42,7 +42,7 @@ export interface CanvasHandle {
   turn(angle: number): void;
   show(v: Pick<View, "x" | "y" | "scale" | "turn">): void;
   /** `layer`: 0 arazi, 1 çizim araçları, 2 öteki paneller. */
-  sketch(s: Sketch, layer?: 0 | 1 | 2 | 3): void;
+  sketch(s: Sketch, layer?: 0 | 1 | 2 | 3 | 4): void;
   /** Seçilen nesnelerin çizimi. */
   picked(d: Drawing | null): void;
   /** Üzerine gelinen nesnenin çizimi. */
@@ -208,7 +208,7 @@ export function Canvas(props: Props) {
     tagger: null as TagPainter | null,
     /** görünümün son oynadığı an: durunca etiketler yeniden yazılır */
     settle: 0,
-    sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch, Sketch],
+    sketches: [{ shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }, { shapes: [], marks: [] }] as [Sketch, Sketch, Sketch, Sketch, Sketch],
   });
   const c = s.current;
   c.props = props;

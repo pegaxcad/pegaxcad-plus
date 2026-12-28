@@ -171,3 +171,8 @@ export const RENAMED: Record<string, string> = { note: "annotate", draw: "home",
 export const FILE_MORE: Entry[] = [null, "settings", "customize", "extensions", "ext:*", "settingsExport", "settingsImport", null, "search", "helpShortcuts", "helpAbout"];
 /** Başlıktaki sabit düğmeler. */
 export const QUICK = ["open", "projectSave", "print", "editUndo", "editRedo"];
+/** Sekmedeki bütün komutların kimlikleri, bir kez. */
+export function tabCommands(k: Tab): string[] {
+  const of = (e: Entry | Item): string[] => (!e ? [] : typeof e === "string" ? [e] : "sub" in e ? e.sub : [...(e.id ? [e.id] : []), ...(e.more ?? []).flatMap(of)]);
+  return [...new Set(k.groups.flatMap((g) => [...g.items, ...(g.rest ?? [])].flatMap(of)))].filter((id) => !id.includes("*"));
+}
