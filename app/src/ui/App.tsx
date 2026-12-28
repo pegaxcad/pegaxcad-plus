@@ -1757,7 +1757,7 @@ export function App() {
     command("commandBack", () => e()?.back(), { silent: true }),
     command("commandCancel", () => e()?.cancel(), { silent: true }),
   ];
-  const optionCommands = OPTIONS.map((k) => command([`option:${k}`, () => t((["rotated", "radial", "diametral"] as string[]).includes(k) ? "optionDim" : "optionNamed", t(`option_${k}`))], () => e()?.optionOf(k), { silent: true }));
+  const optionCommands = OPTIONS.map((k) => command([`option:${k}`, () => k === "addTo" ? t("optionPickAdd") : k === "remove" ? t("optionPickRemove") : t((["rotated", "radial", "diametral"] as string[]).includes(k) ? "optionDim" : "optionNamed", t(`option_${k}`))], () => e()?.optionOf(k), { silent: true }));
   const pickCommands = PICKS.map((k) => command([`pick:${k}`, () => `${t("pickMode")}: ${t(`pick_${k}`)}`], () => setMode({ pick: k }), { silent: true, on: modes.pick === k, names: "pickadd secim" }));
   const fenceCommands = [
     draw("fenceRect", "fence cit"), draw("fencePolygon", "fence cit wp cp"), draw("fenceCircle", "fence cit"), draw("fenceLine", "fence cit"), draw("fenceObject", "fence cit parsel sinir"),
@@ -2329,7 +2329,7 @@ export function App() {
               own?.run();
               return !!own;
             })} onClick={(p, keys, turn) => void planClick(p, keys, turn)} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
-          {terrain && !!brief.volume && !sheetOpen && <EarthKey />}
+          {terrain && !!brief.volume && !sheetOpen && tool !== "solid" && <EarthKey />}
           {outdated && terrain && <p className="outdated" role="status"><Icon name="saat" />{t("terrainOutdated")}</p>}
           <div ref={setBar} className="quickplace" />
           {edit.opened && (

@@ -47,6 +47,13 @@ export function dxf(name, layers, entities, blocks = []) {
   writeFileSync(path, parts.join(""));
   return path;
 }
+/** Basılı tutulan sağ tık: menüyü açar (kısası Enter'dır). */
+export const held = async (page, x, y) => {
+  await page.mouse.move(x, y);
+  await page.mouse.down({ button: "right" });
+  await page.waitForTimeout(260);
+  await page.mouse.up({ button: "right" });
+};
 export const line = (layer, x0, y0, x1, y1) => [[0, "LINE"], [8, layer], [10, x0], [20, y0], [11, x1], [21, y1]];
 export const circle = (layer, x, y, r) => [[0, "CIRCLE"], [8, layer], [10, x], [20, y], [40, r]];
 export const text = (layer, x, y, h, s) => [[0, "TEXT"], [8, layer], [10, x], [20, y], [40, h], [1, s]];

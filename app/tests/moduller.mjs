@@ -361,6 +361,9 @@ export async function modules({ page, file, projectFile, readProject, writeProje
     await pick("Düğüm adları").selectOption("SU_NO");
     await panel.getByLabel("Nüfus").fill("4000");
     await panel.getByText(/^Şebekede depo yok/).waitFor();
+    // 20 m'lik boru düğümlerinden ayrı tıklanabilsin
+    const size = page.viewportSize();
+    await page.setViewportSize({ width: 1900, height: 1000 });
     await choose("Tümünü göster");
     // çizimdeki yer, imlecin iki yerde okunan koordinatından bulunur: tuvalin boyu yazı tipine göre değişir
     const at = async (e, n) => {
@@ -388,6 +391,7 @@ export async function modules({ page, file, projectFile, readProject, writeProje
     await row(/ pompa 0\.00 +-20\.00/).waitFor(); // uçta çeken yok: kapalı vana yükü 4/3·15
     await press("Çapları sabitle");
     await shot("altyapi-su");
+    await page.setViewportSize(size);
     await button("Projeyi kaydet");
     await page.waitForFunction(() => !document.querySelector(".dirty"));
     await button("Altyapı");
@@ -406,7 +410,7 @@ export async function modules({ page, file, projectFile, readProject, writeProje
     await title("kavsak.pegax");
     const panel = page.getByRole("complementary", { name: "Kavşak" });
     const row = (re) => panel.getByRole("row", { name: re });
-    await button("Kavşak");
+    await button("Kavşak çizelgesi");
     await panel.locator("label", { hasText: /^Yol eksenleri/ }).locator("select").selectOption("YOL");
     // elle: 7·60 + 7·26,5 + 2·100(1 − π/4); 7·120 − 49 + 4·100(1 − π/4)
     await row(/^K1 Eş düzey 3 648\.42/).waitFor();
@@ -437,7 +441,7 @@ export async function modules({ page, file, projectFile, readProject, writeProje
     await button("Aç");
     await panel.getByText(/^Kavşağa tıklayınca türü/).waitFor(); // panel baştan kuruldu, seçim yok
     await row(/^K2 Dönel kavşak 4 .* 602\.93/).waitFor();
-    await button("Kavşak");
+    await button("Kavşak çizelgesi");
     await panel.waitFor({ state: "hidden" });
   }
 }

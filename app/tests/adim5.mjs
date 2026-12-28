@@ -229,7 +229,7 @@ async function standard() {
 }
 
 async function properties() {
-  await session({ file: dxf("ozellik.dxf", LAYERS, SHEET) }, async (o) => {
+  await session({ file: dxf("ozellik.dxf", LAYERS, SHEET), viewport: { width: 1480, height: 980 } }, async (o) => {
     const { page, test, edit, info, see, type, click, move, calm, chosen } = o;
     const { aside, prop, pick, until, save, ink } = desk(o);
     const TOL = 1e-6;

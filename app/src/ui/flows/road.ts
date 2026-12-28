@@ -244,19 +244,27 @@ const vertical: SiteFlow = async (io, site) => {
       });
       const at = site.at;
       site.at = null;
-      const a = at ? { p: at, z: null } : await io.point(t("flPviPick"), { free: true, options: [{ id: "window", label: t("flWindow") }, ...(rounds.some ? [{ id: "undo", label: t("option_undo") }] : [])] });
+      const a = at ? { p: at, z: null } : await io.point(t("flPviPick"), { free: true, options: [{ id: "km", label: "Km" }, { id: "window", label: t("flWindow") }, ...(rounds.some ? [{ id: "undo", label: t("option_undo") }] : [])] });
       if (!a) return;
+      let spot: P2;
       if (chose(a)) {
         if (a.option === "window") return site.window(profileWindow);
-        s = rounds.pop()!;
-        own = roadsOf(s).find((r) => r.id === own.id)!;
-        await site.put(s);
-        continue;
-      }
-      i = marks.findIndex((m) => Math.hypot(m.at[0] - a.p[0], m.at[1] - a.p[1]) <= REACH * site.pixel());
+        if (a.option === "km") {
+          const v = await io.number(t("flStation"), null, { digits: 2 });
+          if (typeof v !== "number") continue;
+          const near = pvis.find((p) => Math.abs(p.s - v) < 1);
+          spot = place(line, near?.s ?? v);
+        } else {
+          s = rounds.pop()!;
+          own = roadsOf(s).find((r) => r.id === own.id)!;
+          await site.put(s);
+          continue;
+        }
+      } else spot = a.p;
+      i = marks.findIndex((m) => Math.hypot(m.at[0] - spot[0], m.at[1] - spot[1]) <= REACH * site.pixel());
       if (i < 0) {
         // eksenin boş yeri: oraya yeni some
-        const on = onAxis(line, a.p, REACH * site.pixel());
+        const on = onAxis(line, spot, REACH * site.pixel());
         if (!on) {
           io.log(t("flOffAxis"), true);
           continue;

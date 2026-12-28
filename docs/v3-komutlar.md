@@ -1,4 +1,4 @@
-# Komutların yeri, sürüm 0.3
+# Komutların yeri, sürüm 0.4
 
 Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmayan komut bulursa ya da tablo eskimişse kalır. Bütün komutlar ayrıca Ctrl+K ve komut satırından çalışır. “(açılan menü)” düğmenin ya da grup adının okudur.
 
@@ -10,257 +10,257 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Aç… | `open` | Başlık · Dosya (açılan menü) |
 | Projeyi kaydet | `projectSave` | Başlık · Dosya (açılan menü) |
 | Projeyi farklı adla kaydet… | `projectSaveAs` | Dosya (açılan menü) |
-| Proje şablonu ve paketler… | `packages` | Dosya (açılan menü) · Çizim › Yönet › Program · Harita › Yönet › Program |
-| Çizimi farklı kaydet… | `save` | Dosya (açılan menü) · Çizim › Çıktı › Dışa aktar · Harita › Yüzeyler › Çıktı (açılan menü) · Harita › Kazı ve şev › Çıktı (açılan menü) · Harita › Yol › Proje (açılan menü) · Harita › Çıktı › Dışa aktar |
-| Yazdır… | `print` | Başlık · Dosya (açılan menü) · Çizim › Çıktı › Çıktı · Harita › Çıktı › Çıktı |
-| Toplu çıktı… | `printAll` | Dosya (açılan menü) · Çizim › Çıktı › Çıktı · Harita › Çıktı › Çıktı |
-| Toplu çıktıyı durdur | `printStop` | Dosya (açılan menü) · Çizim › Çıktı › Çıktı · Harita › Çıktı › Çıktı |
-| Referanslar | `refs` | Dosya (açılan menü) · Çizim › Ekle › Referanslar · Harita › Ekle › Referanslar |
-| Referans ekle… | `refAttach` | Dosya (açılan menü) · Çizim › Ekle › Referanslar · Harita › Ekle › Referanslar |
-| Referansları yeniden yükle | `refReloadAll` | Dosya (açılan menü) · Çizim › Ekle › Referanslar · Harita › Ekle › Referanslar |
-| Revizyon karşılaştırma | `compare` | Dosya (açılan menü) · Çizim › Yönet › Karşılaştırma · Harita › Analiz › Karşılaştırma |
-| Dosyayı denetle… | `fileCheck` | Dosya (açılan menü) · Çizim › Yönet › Dosya bakımı · Harita › Yönet › Dosya bakımı |
-| Yedekler… | `backups` | Dosya (açılan menü) · Çizim › Yönet › Dosya bakımı · Harita › Yönet › Dosya bakımı |
+| Proje şablonu ve paketler… | `packages` | Dosya (açılan menü) · Yönet › Program |
+| Çizimi farklı kaydet… | `save` | Dosya (açılan menü) · Çıktı › Dışa aktar · Yüzey › Çıktı (açılan menü) · Yol › Proje (açılan menü) · Kazı › Çıktı (açılan menü) |
+| Yazdır… | `print` | Başlık · Dosya (açılan menü) · Çıktı › Çıktı |
+| Toplu çıktı… | `printAll` | Dosya (açılan menü) · Çıktı › Çıktı |
+| Toplu çıktıyı durdur | `printStop` | Dosya (açılan menü) · Çıktı › Çıktı |
+| Referanslar | `refs` | Dosya (açılan menü) · Ekle › Referanslar |
+| Referans ekle… | `refAttach` | Dosya (açılan menü) · Ekle › Referanslar |
+| Referansları yeniden yükle | `refReloadAll` | Dosya (açılan menü) · Ekle › Referanslar |
+| Revizyon karşılaştırma | `compare` | Dosya (açılan menü) · Yönet › Karşılaştırma |
+| Dosyayı denetle… | `fileCheck` | Dosya (açılan menü) · Yönet › Dosya bakımı |
+| Yedekler… | `backups` | Dosya (açılan menü) · Yönet › Dosya bakımı |
 | Sonraki sekme | `tabNext` | Dosya (açılan menü) |
 | Önceki sekme | `tabPrevious` | Dosya (açılan menü) |
 | Sekmeyi kapat | `tabClose` | Dosya (açılan menü) |
 | Geri al | `editUndo` | Başlık |
 | Yinele | `editRedo` | Başlık |
-| İşlem geçmişi… | `historyOpen` | Çizim › Yönet › Geçmiş · Harita › Yönet › Geçmiş |
-| İşlem günlüğü… | `journal` | Çizim › Yönet › Geçmiş · Harita › Yönet › Geçmiş |
-| Panoya kopyala | `clipCopy` | Çizim › Giriş › Pano · Harita › Giriş › Pano |
-| Kes | `clipCut` | Çizim › Giriş › Pano · Harita › Giriş › Pano |
-| Panodan yapıştır | `editPaste` | Çizim › Giriş › Pano · Harita › Giriş › Pano |
-| Seç | `editSelect` | Çizim › Giriş › Seç · Harita › Giriş › Seç |
-| Önceki seçim | `selectBack` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Sorguyla seç… | `selectQuery` | Çizim › Giriş › Seç · Harita › Giriş › Seç |
-| Benzerini seç | `selectSimilar` | Çizim › Giriş › Seç · Çizim › Giriş › Araçlar · Harita › Giriş › Seç |
-| Benzerini seç: ölçütler… | `similarChoose` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Grupla… | `groupMake` | Çizim › Giriş › Araçlar · Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Grubu çöz | `groupBreak` | Çizim › Giriş › Seç (açılan menü) · Çizim › Giriş › Araçlar (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Dikdörtgen çit | `editFenceRect` | Çizim › Giriş › Seç · Harita › Giriş › Seç |
-| Çokgen çit | `editFencePolygon` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Daire çit | `editFenceCircle` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çizgi çit | `editFenceLine` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Nesneden çit | `editFenceObject` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çitin aldıklarını kopyala | `editFenceCopy` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çitin aldıklarını taşı | `editFenceMove` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çitin aldıklarını sil | `fenceDelete` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çitin aldıklarını dışa aktar… | `fenceExport` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çitin aldıklarını seç | `fenceSelect` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çiti kaydet… | `fenceSave` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Çiti kaldır | `fenceClear` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Tümünü seç | `selectAll` | Çizim › Giriş › Seç (açılan menü) · Harita › Giriş › Seç (açılan menü) |
-| Sil | `editDelete` | Çizim › Giriş › Değiştir · Harita › Giriş › Pano · Harita › Değiştir › Biçim · Harita › Nokta: 3 seçili › Pano |
-| Makro kaydet | `macroRecord` | Çizim › Yönet › Makrolar · Harita › Yönet › Makrolar |
-| Görev veya komut ara | `search` | Başlık · Dosya (açılan menü) |
-| Tümünü göster | `zoomAll` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Pencereyle yakınlaştır | `zoomWindow` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Seçilene yakınlaştır | `zoomSelected` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Önceki görünüm | `zoomPrevious` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Sonraki görünüm | `zoomNext` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Ölçeğe göre yakınlaştır | `zoomScale` | Çizim › Görünüm › Yakınlaştırma (açılan menü) · Harita › Görünüm › Yakınlaştırma (açılan menü) |
-| Görünümü döndür… | `viewTurn` | Çizim › Görünüm › Yakınlaştırma (açılan menü) · Harita › Görünüm › Yakınlaştırma (açılan menü) |
-| Kuzey yukarı | `viewNorth` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Görünümü kaydet… | `viewSave` | Çizim › Görünüm › Kayıtlı görünümler · Harita › Görünüm › Kayıtlı görünümler |
-| Görünümleri düzenle… | `viewsManage` | Çizim › Görünüm › Kayıtlı görünümler · Harita › Görünüm › Kayıtlı görünümler |
-| Tek pencere | `panes_1` | Çizim › Görünüm › Pencereler · Harita › Görünüm › Pencereler |
-| İki pencere | `panes_2` | Çizim › Görünüm › Pencereler · Harita › Görünüm › Pencereler |
-| Üç pencere | `panes_3` | Çizim › Görünüm › Pencereler · Harita › Görünüm › Pencereler |
-| Dört pencere | `panes_4` | Çizim › Görünüm › Pencereler (açılan menü) · Harita › Görünüm › Pencereler (açılan menü) |
-| Çizgi kalınlığı | `show_weights` | Durum çubuğu · Çizim › Görünüm › Etiket ve kalınlık · Harita › Görünüm › Etiket ve kalınlık |
-| Dolgular | `show_fills` | Çizim › Görünüm › Gösterim · Harita › Görünüm › Gösterim |
-| Yazılar | `show_texts` | Çizim › Görünüm › Gösterim · Harita › Görünüm › Gösterim |
-| Nokta numaraları | `show_numbers` | Çizim › Görünüm › Gösterim · Harita › Görünüm › Gösterim |
-| Kot etiketleri | `show_heights` | Çizim › Görünüm › Gösterim · Harita › Analiz › Arazi · Harita › Görünüm › Gösterim |
-| Yalnız seçileni göster | `veilOnly` | Çizim › Giriş › Katman ve özellik (açılan menü) · Çizim › Görünüm › Yalıtma · Harita › Giriş › Katman ve özellik (açılan menü) · Harita › Görünüm › Yalıtma |
-| Seçileni gizle | `veilHide` | Çizim › Giriş › Katman ve özellik (açılan menü) · Çizim › Görünüm › Yalıtma · Harita › Giriş › Katman ve özellik (açılan menü) · Harita › Görünüm › Yalıtma |
-| Hepsini göster | `veilEnd` | Çizim › Giriş › Katman ve özellik (açılan menü) · Çizim › Görünüm › Yalıtma · Harita › Giriş › Katman ve özellik (açılan menü) · Harita › Görünüm › Yalıtma |
-| Öne getir | `orderFront` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Çizim sırası |
-| Arkaya gönder | `orderBack` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Çizim sırası |
-| Nesnenin üstüne | `editAbove` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Çizim sırası |
-| Taramaları arkaya | `orderHatches` | Çizim › Giriş › Çizim (açılan menü) · Çizim › Giriş › Değiştir (açılan menü) · Harita › Giriş › Çizim (açılan menü) · Harita › Değiştir › Çizim sırası |
-| Yazıları öne | `orderTexts` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Çizim sırası |
-| Harita kapalı | `mapNone` | Çizim › Görünüm › Arka plan · Harita › Görünüm › Arka plan |
-| Sokak haritası | `mapStreet` | Çizim › Görünüm › Arka plan · Harita › Görünüm › Arka plan |
-| Uydu görüntüsü | `mapSatellite` | Çizim › Görünüm › Arka plan · Harita › Görünüm › Arka plan |
-| Katmanlar | `layers` | Çizim › Giriş › Katman ve özellik · Harita › Giriş › Katman ve özellik |
-| Seçili nesnenin katmanını geçerli yap | `layerOfSelection` | Çizim › Giriş › Katman ve özellik · Harita › Giriş › Katman ve özellik |
-| Katmanı yalıt | `layerIsolate` | Çizim › Giriş › Katman ve özellik · Harita › Giriş › Katman ve özellik |
-| Katmanı yalıt, ötekileri soldur | `layerIsolateFade` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Katman yalıtmasını bitir | `layerIsolateEnd` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Katman durumunu kaydet… | `layerStateSave` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Standarda uymayan katmanları göster | `standardShow` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Katmanları standarda uydur | `standardFix` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Standarda uymayan nesneleri seç | `standardSelect` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| 3B görünüm | `solid` | Çizim › Görünüm › 3B bakış · Harita › Giriş › Veri · Harita › Yüzeyler › Görünüm · Harita › Kazı ve şev › Denetim · Harita › Yol › Çıktı · Harita › Görünüm › 3B bakış |
-| Yakalama | `modeSnap` | Durum çubuğu · Çizim › Görünüm › İmleç · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › İmleç · Harita › Görünüm › Kipler (açılan menü) |
-| İzleme | `modeTrack` | Durum çubuğu · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
-| Grup seçimi | `modeGroups` | Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
-| Izgarayı göster | `modeMesh` | Çizim › Görünüm › Gösterim · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Gösterim · Harita › Görünüm › Kipler (açılan menü) |
-| Orto | `modeOrtho` | Durum çubuğu · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
-| Izgara | `modeGrid` | Durum çubuğu · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
-| Kutupsal | `modePolar` | Durum çubuğu · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › Kipler (açılan menü) |
-| İmleç yanında istem | `modeTip` | Durum çubuğu · Çizim › Görünüm › İmleç · Çizim › Görünüm › Kipler (açılan menü) · Harita › Görünüm › İmleç · Harita › Görünüm › Kipler (açılan menü) |
-| Ekseni kenara hizala | `axis_align` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Ekseni imlece taşı | `axis_move` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Ekseni kaldır | `axis_clear` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Panel: Proje gezgini | `panel:explorer` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Panel: Özellikler | `panel:side` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Giriş › Ölç · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Panel: Komut satırı | `panel:command` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Proje gezgini: ayrı pencere | `window:explorer` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Arazi: ayrı pencere | `window:terrain` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Modül: ayrı pencere | `window:tool` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Özellikler: ayrı pencere | `window:side` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Komut satırı: ayrı pencere | `window:command` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Düzeni sıfırla | `layoutReset` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Harita düzeni | `workMap` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Kübaj düzeni | `workVolume` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Yol düzeni | `workRoad` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Altyapı düzeni | `workUtility` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Çalışma alanını kaydet… | `workspaceSave` | Çizim › Yönet › Çalışma alanları · Harita › Yönet › Çalışma alanları |
-| Ayarlar… | `settings` | Dosya (açılan menü) · Çizim › Yönet › Program · Harita › Yönet › Program |
-| Arayüzü düzenle… | `customize` | Dosya (açılan menü) · Çizim › Yönet › Program · Harita › Yönet › Program |
-| Ayarları dosyaya kaydet… | `settingsExport` | Dosya (açılan menü) · Çizim › Yönet › Program · Harita › Yönet › Program |
-| Ayarları dosyadan al… | `settingsImport` | Dosya (açılan menü) · Çizim › Yönet › Program · Harita › Yönet › Program |
-| Çizgi | `editSegment` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim |
-| Polyline | `editLine` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim · Harita › Kazı ve şev › Kazı alanı |
-| Poligon | `editPolygon` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Dikdörtgen | `editRect` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim · Harita › Kazı ve şev › Kazı alanı |
-| Düzgün çokgen | `editRegular` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Daire | `editCircle` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim |
-| Yay | `editArc` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim |
-| Eğri (spline) | `editSpline` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Elips | `editEllipse` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Revizyon bulutu | `editCloud` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Nokta | `editPoint` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim · Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Nokta: 3 seçili › Nokta |
-| Tarama | `editHatch` | Çizim › Giriş › Çizim · Harita › Giriş › Çizim |
-| Yardımcı doğru | `editXline` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Işın | `editRay` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Çizim (açılan menü) |
-| Yazı | `editText` | Çizim › Giriş › Açıklama · Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı |
-| Çok satırlı yazı | `editMtext` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı |
-| Akıllı ölçü | `editDim` | Çizim › Giriş › Açıklama · Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Ölçü: Yatay | `dim:horizontal` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Düşey | `dim:vertical` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Hizalı | `dim:aligned` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Döndürülmüş | `dim:rotated` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Açı | `dim:angular` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Yay boyu | `dim:arcLength` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Yarıçap | `dim:radial` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Çap | `dim:diametral` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Koordinat | `dim:ordinate` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Taban çizgisi | `dim:baseline` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Ölçü: Zincir | `dim:chain` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Bütün kenarları ölç | `dimEdges` | Çizim › Giriş › Açıklama · Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| İşaret çizgisi | `editLeader` | Çizim › Giriş › Açıklama · Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Kol ekle | `editLeg` | Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Akıllı sembol | `editSymbol` | Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı · Harita › Analiz › Arazi |
-| Tablo | `editTable` | Çizim › Giriş › Açıklama · Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı |
-| Tüm alanlara alan yaz | `labelAreas` | Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Tüm noktalara kot yaz | `labelLevels` | Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Toplu etiket… | `labelAll` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Çakışmaları gider | `declutter` | Çizim › Açıklama › Ölçü ve etiket · Harita › Açıklama › Ölçü ve etiket |
-| Kâğıt boylu yap… | `paperOn` | Çizim › Açıklama › Yazı (açılan menü) · Harita › Açıklama › Yazı (açılan menü) |
-| Kâğıt boyunu kaldır | `paperOff` | Çizim › Açıklama › Yazı (açılan menü) · Harita › Açıklama › Yazı (açılan menü) |
-| Çizimin ölçeği… | `drawingScale` | Çizim › Açıklama › Yazı (açılan menü) · Harita › Açıklama › Yazı (açılan menü) |
-| Bul ve değiştir… | `textFind` | Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı |
-| Yazım denetimi… | `textSpell` | Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı |
-| Yazı, ölçü ve etiket stilleri… | `styles` | Çizim › Giriş › Açıklama (açılan menü) · Çizim › Açıklama › Yazı · Harita › Açıklama › Yazı |
-| Bağı kopanları seç | `notesBroken` | Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Yeniden bağla | `noteReconnect` | Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Bloklar ve semboller | `blocks` | Çizim › Giriş › Blok · Çizim › Giriş › Blok (açılan menü) · Çizim › Ekle › Blok · Çizim › Ekle › Blok (açılan menü) · Harita › Ekle › Blok · Harita › Ekle › Blok (açılan menü) |
-| Blok ekle | `editInsert` | Çizim › Giriş › Blok · Çizim › Ekle › Blok · Harita › Ekle › Blok |
-| Blok tanımla | `editDefine` | Çizim › Giriş › Blok · Çizim › Ekle › Blok · Harita › Ekle › Blok |
-| Öznitelik | `editAttribute` | Çizim › Giriş › Blok · Çizim › Ekle › Blok · Harita › Ekle › Blok |
-| Bloğu yerinde düzenle | `blockOpen` | Çizim › Giriş › Blok (açılan menü) · Çizim › Ekle › Blok (açılan menü) · Harita › Ekle › Blok (açılan menü) |
-| Bloğu kaydet ve kapat | `blockClose` | Çizim › Ekle › Blok (açılan menü) · Harita › Ekle › Blok (açılan menü) |
-| Blok değişikliğinden vazgeç | `blockDiscard` | Çizim › Ekle › Blok (açılan menü) · Harita › Ekle › Blok (açılan menü) |
-| Nesneye bağla | `editPin` | Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Bağını çöz | `noteUnpin` | Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Öznitelik tablosu | `attributeTable` | Çizim › Ekle › Blok (açılan menü) · Harita › Ekle › Blok (açılan menü) |
-| Taşı | `editMove` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir · Harita › Değiştir › Taşıma · Harita › Nokta: 3 seçili › Pano |
-| Kopyala | `editCopy` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir · Harita › Değiştir › Taşıma · Harita › Nokta: 3 seçili › Pano |
-| Döndür | `editRotate` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir · Harita › Değiştir › Taşıma · Harita › Nokta: 3 seçili › Koordinat (açılan menü) |
-| Ölçekle | `editScale` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Taşıma · Harita › Nokta: 3 seçili › Koordinat (açılan menü) |
-| Aynala | `editMirror` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir · Harita › Değiştir › Taşıma |
-| Esnet | `editStretch` | Çizim › Giriş › Değiştir · Harita › Değiştir › Taşıma |
-| Hizala | `editAlign` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Taşıma |
-| Dizi | `editArray` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Taşıma |
-| Özellik eşle | `editMatch` | Çizim › Giriş › Katman ve özellik · Harita › Giriş › Katman ve özellik |
-| Ofset | `editOffset` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir · Harita › Değiştir › Biçim |
-| Paralel taşı | `editParallel` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Taşıma |
-| Uzat | `editExtend` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Kırp | `editTrim` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir · Harita › Değiştir › Biçim |
-| Köşede birleştir | `editCorner` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Köşe yuvarla | `editFillet` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Pah | `editChamfer` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Böl | `editSplit` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Kır | `editBreak` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Köşe ekle | `editAddVertex` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Çoklu çizgi düzenle | `editPline` | Çizim › Giriş › Çizim (açılan menü) · Çizim › Giriş › Değiştir (açılan menü) · Harita › Giriş › Çizim (açılan menü) · Harita › Değiştir › Biçim |
-| Patlat | `editExplode` | Çizim › Giriş › Değiştir · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Birleştir | `editJoin` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim |
-| Diziyi çöz | `arrayBreak` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Taşıma (açılan menü) |
-| Kilitle | `editLock` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim (açılan menü) |
-| Kilidi aç | `editUnlock` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Değiştir › Biçim (açılan menü) |
-| Çizim temizliği… | `cleanDrawing` | Çizim › Giriş › Değiştir (açılan menü) · Çizim › Yönet › Dosya bakımı · Harita › Değiştir › Biçim (açılan menü) · Harita › Yönet › Dosya bakımı |
-| Mesafe | `editMeasure` | Çizim › Giriş › Araçlar · Çizim › Yönet › Ölç · Harita › Giriş › Ölç · Harita › Ölçü › Ölç |
-| Alan | `editArea` | Çizim › Yönet › Ölç · Harita › Giriş › Ölç · Harita › Ölçü › Ölç |
-| Semt | `editAzimuth` | Çizim › Yönet › Ölç · Harita › Ölçü › Ölç |
-| Açı ölç | `editAngle` | Çizim › Yönet › Ölç · Harita › Ölçü › Ölç |
-| Hızlı ölç | `editAround` | Çizim › Yönet › Ölç · Harita › Ölçü › Ölç |
-| Koordinat oku | `editIdentify` | Çizim › Yönet › Ölç · Harita › Ölçü › Ölç |
-| Hesap makinesi | `calculator` | Çizim › Yönet › Ölç · Harita › Ölçü › Ölç |
-| Listele | `editList` | Çizim › Yönet › Ölç · Harita › Ölçü › Ölç |
-| Nokta / GNSS içe aktar | `taskImport` | Çizim › Giriş › Çizim (açılan menü) · Çizim › Ekle › Veri · Harita › Giriş › Veri · Harita › Giriş › Çizim (açılan menü) · Harita › Ekle › Veri · Harita › Ölçü › Veri · Harita › Nokta: 3 seçili › Nokta |
-| Parsel alanı hesapla | `taskArea` | Harita › Ölçü › Kadastro |
-| Kübaj hesapla | `taskVolume` | Harita › Giriş › Hesap ve tasarım · Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Hesap · Harita › Analiz › Kübaj |
-| Dışa aktar | `taskExport` | Dosya (açılan menü) · Çizim › Yönet › Karşılaştırma · Çizim › Çıktı › Dışa aktar · Harita › Yüzeyler › Çıktı (açılan menü) · Harita › Kazı ve şev › Çıktı (açılan menü) · Harita › Yol › Proje (açılan menü) · Harita › Analiz › Karşılaştırma · Harita › Çıktı › Dışa aktar · Harita › Nokta: 3 seçili › Nokta |
-| Aplikasyon listesi | `stakeList` | Harita › Giriş › Veri (açılan menü) · Harita › Yol › Çıktı · Harita › Ölçü › Ölçme |
-| Koordinat dönüşümü | `coords` | Çizim › Ekle › Veri · Harita › Giriş › Veri (açılan menü) · Harita › Ekle › Veri · Harita › Ölçü › Veri · Harita › Nokta: 3 seçili › Koordinat (açılan menü) |
-| Nokta grubu | `pointGroup` | Çizim › Giriş › Çizim (açılan menü) · Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Giriş › Çizim (açılan menü) · Harita › Ekle › Veri · Harita › Ölçü › Veri · Harita › Nokta: 3 seçili › Seç ve denetle |
-| Yol | `roadMenu` | Harita › Giriş › Hesap ve tasarım · Harita › Yol › Proje |
-| Altyapı ekranı | `utilityView` | Harita › Giriş › Veri · Harita › Analiz › Kübaj |
-| Temel kazısı | `pit` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Analiz › Kübaj |
-| Arazi düzenleme | `grading` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Analiz › Kübaj |
-| Arazi | `terrain` | Harita › Giriş › Hesap ve tasarım |
-| Ölçü | `survey` | Harita › Giriş › Veri (açılan menü) · Harita › Ölçü › Ölçme |
-| Kadastro | `cadastre` | Harita › Ölçü › Kadastro |
-| Altyapı | `utility` | Harita › Giriş › Veri (açılan menü) |
-| Kavşak | `junction` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Kavşak |
-| Pafta | `plot` | Çizim › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti |
-| Pafta ekle | `sheetNew` | Durum çubuğu · Çizim › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti |
-| Paftayı yeniden adlandır… | `sheetRename` | Çizim › Çıktı › Pafta seti (açılan menü) · Harita › Çıktı › Pafta seti (açılan menü) |
-| Paftayı kopyala | `sheetCopy` | Çizim › Çıktı › Pafta seti · Çizim › Çıktı › Pafta seti (açılan menü) · Harita › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti (açılan menü) |
-| Paftayı sola al | `sheetLeft` | Çizim › Çıktı › Pafta seti (açılan menü) · Harita › Çıktı › Pafta seti (açılan menü) |
-| Paftayı sağa al | `sheetRight` | Çizim › Çıktı › Pafta seti (açılan menü) · Harita › Çıktı › Pafta seti (açılan menü) |
-| Paftayı sil… | `sheetRemove` | Çizim › Çıktı › Pafta seti · Çizim › Çıktı › Pafta seti (açılan menü) · Harita › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti (açılan menü) |
-| Bölümleme paftaları… | `sheetTiles` | Çizim › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti |
-| Yol boyunca paftalar… | `sheetAlong` | Çizim › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti |
-| İçindekiler | `sheetContents` | Çizim › Çıktı › Pafta seti · Harita › Çıktı › Pafta seti |
-| Kesit şablonu | `template` | Çizim › Çıktı › Çıktı · Harita › Çıktı › Çıktı |
-| Eklentiler… | `extensions` | Dosya (açılan menü) · Çizim › Yönet › Program · Harita › Yönet › Program |
+| İşlem geçmişi… | `historyOpen` | Yönet › Geçmiş |
+| İşlem günlüğü… | `journal` | Yönet › Geçmiş |
+| Panoya kopyala | `clipCopy` | Giriş › Pano |
+| Kes | `clipCut` | Giriş › Pano |
+| Panodan yapıştır | `editPaste` | Giriş › Pano |
+| Seç | `editSelect` | Giriş › Araçlar (açılan menü) |
+| Önceki seçim | `selectBack` | Giriş › Araçlar (açılan menü) |
+| Sorguyla seç… | `selectQuery` | Giriş › Araçlar |
+| Benzerini seç | `selectSimilar` | Giriş › Araçlar |
+| Benzerini seç: ölçütler… | `similarChoose` | Giriş › Araçlar (açılan menü) |
+| Grupla… | `groupMake` | Giriş › Araçlar |
+| Grubu çöz | `groupBreak` | Giriş › Araçlar (açılan menü) |
+| Dikdörtgen çit | `editFenceRect` | Giriş › Araçlar (açılan menü) |
+| Çokgen çit | `editFencePolygon` | Giriş › Araçlar (açılan menü) |
+| Daire çit | `editFenceCircle` | Giriş › Araçlar (açılan menü) |
+| Çizgi çit | `editFenceLine` | Giriş › Araçlar (açılan menü) |
+| Nesneden çit | `editFenceObject` | Giriş › Araçlar (açılan menü) |
+| Çitin aldıklarını kopyala | `editFenceCopy` | Giriş › Araçlar (açılan menü) |
+| Çitin aldıklarını taşı | `editFenceMove` | Giriş › Araçlar (açılan menü) |
+| Çitin aldıklarını sil | `fenceDelete` | Giriş › Araçlar (açılan menü) |
+| Çitin aldıklarını dışa aktar… | `fenceExport` | Giriş › Araçlar (açılan menü) |
+| Çitin aldıklarını seç | `fenceSelect` | Giriş › Araçlar (açılan menü) |
+| Çiti kaydet… | `fenceSave` | Giriş › Araçlar (açılan menü) |
+| Çiti kaldır | `fenceClear` | Giriş › Araçlar (açılan menü) |
+| Tümünü seç | `selectAll` | Giriş › Araçlar (açılan menü) |
+| Sil | `editDelete` | Giriş › Değiştir |
+| Makro kaydet | `macroRecord` | Yönet › Makrolar |
+| Komut veya yardım ara | `search` | Başlık · Dosya (açılan menü) |
+| Tümünü göster | `zoomAll` | Görünüm › Yakınlaştırma |
+| Pencereyle yakınlaştır | `zoomWindow` | Görünüm › Yakınlaştırma |
+| Seçilene yakınlaştır | `zoomSelected` | Görünüm › Yakınlaştırma |
+| Önceki görünüm | `zoomPrevious` | Görünüm › Yakınlaştırma |
+| Sonraki görünüm | `zoomNext` | Görünüm › Yakınlaştırma |
+| Ölçeğe göre yakınlaştır | `zoomScale` | Görünüm › Yakınlaştırma (açılan menü) |
+| Görünümü döndür… | `viewTurn` | Görünüm › Yakınlaştırma (açılan menü) |
+| Kuzey yukarı | `viewNorth` | Görünüm › Yakınlaştırma |
+| Görünümü kaydet… | `viewSave` | Görünüm › Kayıtlı görünümler |
+| Görünümleri düzenle… | `viewsManage` | Görünüm › Kayıtlı görünümler · Görünüm › Kayıtlı görünümler (açılan menü) |
+| Tek pencere | `panes_1` | Görünüm › Pencereler |
+| İki pencere | `panes_2` | Görünüm › Pencereler |
+| Üç pencere | `panes_3` | Görünüm › Pencereler · Görünüm › Pencereler (açılan menü) |
+| Dört pencere | `panes_4` | Görünüm › Pencereler (açılan menü) |
+| Çizgi kalınlığı | `show_weights` | Durum çubuğu · Giriş › Özellikler (açılan menü) · Görünüm › Etiket ve kalınlık |
+| Dolgular | `show_fills` | Görünüm › Gösterim |
+| Yazılar | `show_texts` | Görünüm › Gösterim |
+| Nokta numaraları | `show_numbers` | Görünüm › Gösterim |
+| Kot etiketleri | `show_heights` | Görünüm › Gösterim |
+| Yalnız seçileni göster | `veilOnly` | Görünüm › Yalıtma |
+| Seçileni gizle | `veilHide` | Görünüm › Yalıtma |
+| Hepsini göster | `veilEnd` | Görünüm › Yalıtma |
+| Öne getir | `orderFront` | Giriş › Değiştir (açılan menü) · Açıklama › Çizim sırası |
+| Arkaya gönder | `orderBack` | Giriş › Değiştir (açılan menü) · Açıklama › Çizim sırası |
+| Nesnenin üstüne | `editAbove` | Giriş › Değiştir (açılan menü) · Açıklama › Çizim sırası |
+| Taramaları arkaya | `orderHatches` | Giriş › Çizim (açılan menü) · Giriş › Değiştir (açılan menü) · Açıklama › Çizim sırası |
+| Yazıları öne | `orderTexts` | Giriş › Değiştir (açılan menü) · Açıklama › Çizim sırası |
+| Harita kapalı | `mapNone` | Görünüm › Arka plan |
+| Sokak haritası | `mapStreet` | Görünüm › Arka plan |
+| Uydu görüntüsü | `mapSatellite` | Görünüm › Arka plan |
+| Katmanlar | `layers` | Giriş › Katmanlar |
+| Seçili nesnenin katmanını geçerli yap | `layerOfSelection` | Giriş › Katmanlar |
+| Katmanı yalıt | `layerIsolate` | Giriş › Katmanlar |
+| Katmanı yalıt, ötekileri soldur | `layerIsolateFade` | Giriş › Katmanlar (açılan menü) |
+| Katman yalıtmasını bitir | `layerIsolateEnd` | Giriş › Katmanlar (açılan menü) |
+| Katman durumunu kaydet… | `layerStateSave` | Giriş › Katmanlar (açılan menü) |
+| Standarda uymayan katmanları göster | `standardShow` | Giriş › Katmanlar (açılan menü) |
+| Katmanları standarda uydur | `standardFix` | Giriş › Katmanlar (açılan menü) |
+| Standarda uymayan nesneleri seç | `standardSelect` | Giriş › Katmanlar (açılan menü) |
+| 3B görünüm | `solid` | Görünüm › 3B bakış · Yüzey › Hesap · Yol › Çıktı · Kazı › Denetim · Altyapı › Çıktı |
+| Yakalama | `modeSnap` | Durum çubuğu · Görünüm › İmleç · Görünüm › Kipler (açılan menü) |
+| İzleme | `modeTrack` | Durum çubuğu · Görünüm › Kipler (açılan menü) |
+| Grup seçimi | `modeGroups` | Görünüm › Kipler (açılan menü) |
+| Izgarayı göster | `modeMesh` | Görünüm › Gösterim · Görünüm › Kipler (açılan menü) |
+| Orto | `modeOrtho` | Durum çubuğu · Görünüm › Kipler (açılan menü) |
+| Izgara | `modeGrid` | Durum çubuğu · Görünüm › Kipler (açılan menü) |
+| Kutupsal | `modePolar` | Durum çubuğu · Görünüm › Kipler (açılan menü) |
+| İmleç yanında istem | `modeTip` | Durum çubuğu · Görünüm › İmleç · Görünüm › Kipler (açılan menü) |
+| Ekseni kenara hizala | `axis_align` | Görünüm › 3B bakış (açılan menü) |
+| Ekseni imlece taşı | `axis_move` | Görünüm › 3B bakış (açılan menü) |
+| Ekseni kaldır | `axis_clear` | Görünüm › 3B bakış (açılan menü) |
+| Panel: Proje gezgini | `panel:explorer` | Görünüm › Paneller · Görünüm › Paneller (açılan menü) |
+| Panel: Özellikler | `panel:side` | Giriş › Özellikler (açılan menü) · Görünüm › Paneller · Görünüm › Paneller (açılan menü) |
+| Panel: Komut satırı | `panel:command` | Görünüm › Paneller (açılan menü) |
+| Proje gezgini: ayrı pencere | `window:explorer` | Görünüm › Paneller (açılan menü) |
+| Arazi: ayrı pencere | `window:terrain` | Görünüm › Paneller (açılan menü) |
+| Modül: ayrı pencere | `window:tool` | Görünüm › Paneller (açılan menü) |
+| Özellikler: ayrı pencere | `window:side` | Görünüm › Paneller (açılan menü) |
+| Komut satırı: ayrı pencere | `window:command` | Görünüm › Paneller (açılan menü) |
+| Düzeni sıfırla | `layoutReset` | Görünüm › Paneller (açılan menü) · Yönet › Çalışma alanları |
+| Harita düzeni | `workMap` | Yönet › Çalışma alanları (açılan menü) |
+| Kübaj düzeni | `workVolume` | Yönet › Çalışma alanları (açılan menü) |
+| Yol düzeni | `workRoad` | Yönet › Çalışma alanları (açılan menü) |
+| Altyapı düzeni | `workUtility` | Yönet › Çalışma alanları (açılan menü) |
+| Çalışma alanını kaydet… | `workspaceSave` | Yönet › Çalışma alanları |
+| Ayarlar… | `settings` | Dosya (açılan menü) · Yönet › Program |
+| Arayüzü düzenle… | `customize` | Dosya (açılan menü) · Yönet › Program |
+| Ayarları dosyaya kaydet… | `settingsExport` | Dosya (açılan menü) · Yönet › Program |
+| Ayarları dosyadan al… | `settingsImport` | Dosya (açılan menü) · Yönet › Program |
+| Çizgi | `editSegment` | Giriş › Çizim |
+| Polyline | `editLine` | Giriş › Çizim · Kazı › Kazı alanı |
+| Poligon | `editPolygon` | Giriş › Çizim (açılan menü) |
+| Dikdörtgen | `editRect` | Giriş › Çizim · Giriş › Çizim (açılan menü) · Kazı › Kazı alanı |
+| Düzgün çokgen | `editRegular` | Giriş › Çizim (açılan menü) |
+| Daire | `editCircle` | Giriş › Çizim · Giriş › Çizim (açılan menü) |
+| Yay | `editArc` | Giriş › Çizim · Giriş › Çizim (açılan menü) |
+| Eğri (spline) | `editSpline` | Giriş › Çizim (açılan menü) |
+| Elips | `editEllipse` | Giriş › Çizim (açılan menü) |
+| Revizyon bulutu | `editCloud` | Giriş › Çizim (açılan menü) |
+| Nokta | `editPoint` | Giriş › Çizim · Giriş › Çizim (açılan menü) · Nokta › Oluştur · Nokta › Oluştur (açılan menü) |
+| Tarama | `editHatch` | Giriş › Çizim · Giriş › Çizim (açılan menü) |
+| Yardımcı doğru | `editXline` | Giriş › Çizim (açılan menü) |
+| Işın | `editRay` | Giriş › Çizim (açılan menü) |
+| Yazı | `editText` | Giriş › Açıklama · Giriş › Açıklama (açılan menü) · Açıklama › Yazı |
+| Çok satırlı yazı | `editMtext` | Giriş › Açıklama (açılan menü) · Açıklama › Yazı |
+| Akıllı ölçü | `editDim` | Giriş › Açıklama · Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Yatay | `dim:horizontal` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Düşey | `dim:vertical` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Hizalı | `dim:aligned` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Döndürülmüş | `dim:rotated` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Açı | `dim:angular` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Yay boyu | `dim:arcLength` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Yarıçap | `dim:radial` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Çap | `dim:diametral` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Koordinat | `dim:ordinate` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Taban çizgisi | `dim:baseline` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Ölçü: Zincir | `dim:chain` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket (açılan menü) |
+| Bütün kenarları ölç | `dimEdges` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket · Açıklama › Ölçü ve etiket (açılan menü) |
+| İşaret çizgisi | `editLeader` | Giriş › Açıklama · Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket |
+| Kol ekle | `editLeg` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket |
+| Akıllı sembol | `editSymbol` | Giriş › Açıklama (açılan menü) · Açıklama › Yazı |
+| Tablo | `editTable` | Giriş › Açıklama · Açıklama › Yazı |
+| Tüm alanlara alan yaz | `labelAreas` | Açıklama › Ölçü ve etiket |
+| Tüm noktalara kot yaz | `labelLevels` | Açıklama › Ölçü ve etiket |
+| Toplu etiket… | `labelAll` | Giriş › Açıklama (açılan menü) · Açıklama › Ölçü ve etiket |
+| Çakışmaları gider | `declutter` | Açıklama › Ölçü ve etiket |
+| Kâğıt boylu yap… | `paperOn` | Açıklama › Yazı (açılan menü) |
+| Kâğıt boyunu kaldır | `paperOff` | Açıklama › Yazı (açılan menü) |
+| Çizimin ölçeği… | `drawingScale` | Açıklama › Yazı (açılan menü) |
+| Bul ve değiştir… | `textFind` | Giriş › Açıklama (açılan menü) · Açıklama › Yazı |
+| Yazım denetimi… | `textSpell` | Giriş › Açıklama (açılan menü) · Açıklama › Yazı |
+| Yazı, ölçü ve etiket stilleri… | `styles` | Giriş › Açıklama (açılan menü) · Açıklama › Yazı |
+| Bağı kopanları seç | `notesBroken` | Açıklama › Ölçü ve etiket (açılan menü) |
+| Yeniden bağla | `noteReconnect` | Açıklama › Ölçü ve etiket (açılan menü) |
+| Bloklar ve semboller | `blocks` | Giriş › Blok (açılan menü) · Ekle › Blok · Ekle › Blok (açılan menü) |
+| Blok ekle | `editInsert` | Giriş › Blok · Giriş › Blok (açılan menü) · Ekle › Blok · Ekle › Blok (açılan menü) |
+| Blok tanımla | `editDefine` | Giriş › Blok · Ekle › Blok |
+| Öznitelik | `editAttribute` | Giriş › Blok · Giriş › Blok (açılan menü) · Ekle › Blok |
+| Bloğu yerinde düzenle | `blockOpen` | Giriş › Blok · Giriş › Blok (açılan menü) · Ekle › Blok (açılan menü) |
+| Bloğu kaydet ve kapat | `blockClose` | Giriş › Blok (açılan menü) · Ekle › Blok (açılan menü) |
+| Blok değişikliğinden vazgeç | `blockDiscard` | Giriş › Blok (açılan menü) · Ekle › Blok (açılan menü) |
+| Nesneye bağla | `editPin` | Açıklama › Ölçü ve etiket (açılan menü) |
+| Bağını çöz | `noteUnpin` | Açıklama › Ölçü ve etiket (açılan menü) |
+| Öznitelik tablosu | `attributeTable` | Giriş › Blok (açılan menü) · Ekle › Blok (açılan menü) |
+| Taşı | `editMove` | Giriş › Değiştir |
+| Kopyala | `editCopy` | Giriş › Değiştir |
+| Döndür | `editRotate` | Giriş › Değiştir |
+| Ölçekle | `editScale` | Giriş › Değiştir |
+| Aynala | `editMirror` | Giriş › Değiştir |
+| Esnet | `editStretch` | Giriş › Değiştir |
+| Hizala | `editAlign` | Giriş › Değiştir (açılan menü) |
+| Dizi | `editArray` | Giriş › Değiştir · Giriş › Değiştir (açılan menü) |
+| Özellik eşle | `editMatch` | Giriş › Özellikler |
+| Ofset | `editOffset` | Giriş › Değiştir |
+| Paralel taşı | `editParallel` | Giriş › Değiştir (açılan menü) |
+| Uzat | `editExtend` | Giriş › Değiştir (açılan menü) |
+| Kırp | `editTrim` | Giriş › Değiştir · Giriş › Değiştir (açılan menü) |
+| Köşede birleştir | `editCorner` | Giriş › Değiştir (açılan menü) |
+| Köşe yuvarla | `editFillet` | Giriş › Değiştir · Giriş › Değiştir (açılan menü) |
+| Pah | `editChamfer` | Giriş › Değiştir (açılan menü) |
+| Böl | `editSplit` | Giriş › Değiştir (açılan menü) |
+| Kır | `editBreak` | Giriş › Değiştir (açılan menü) |
+| Köşe ekle | `editAddVertex` | Giriş › Değiştir (açılan menü) |
+| Çoklu çizgi düzenle | `editPline` | Giriş › Çizim (açılan menü) · Giriş › Değiştir (açılan menü) |
+| Patlat | `editExplode` | Giriş › Değiştir |
+| Birleştir | `editJoin` | Giriş › Değiştir (açılan menü) |
+| Diziyi çöz | `arrayBreak` | Giriş › Değiştir (açılan menü) |
+| Kilitle | `editLock` | Giriş › Değiştir (açılan menü) |
+| Kilidi aç | `editUnlock` | Giriş › Değiştir (açılan menü) |
+| Çizim temizliği… | `cleanDrawing` | Giriş › Değiştir (açılan menü) · Yönet › Dosya bakımı |
+| Mesafe | `editMeasure` | Giriş › Araçlar · Giriş › Araçlar (açılan menü) |
+| Alan | `editArea` | Giriş › Araçlar (açılan menü) |
+| Semt | `editAzimuth` | Giriş › Araçlar (açılan menü) |
+| Açı ölç | `editAngle` | Giriş › Araçlar (açılan menü) |
+| Hızlı ölç | `editAround` | Giriş › Araçlar (açılan menü) |
+| Koordinat oku | `editIdentify` | Giriş › Araçlar (açılan menü) |
+| Hesap makinesi | `calculator` | Giriş › Araçlar (açılan menü) |
+| Listele | `editList` | Giriş › Araçlar (açılan menü) |
+| Nokta / GNSS içe aktar | `taskImport` | Ekle › Veri · Nokta › Oluştur |
+| Parsel alanı hesapla | `taskArea` | Nokta › Kadastro |
+| Kübaj hesapla | `taskVolume` | Yüzey › Hesap · Yüzey › Hesap (açılan menü) |
+| Dışa aktar | `taskExport` | Dosya (açılan menü) · Çıktı › Dışa aktar · Nokta › Oluştur · Yüzey › Çıktı (açılan menü) · Yol › Proje (açılan menü) · Kazı › Çıktı (açılan menü) |
+| Aplikasyon listesi | `stakeList` | Nokta › Ölçü · Yol › Çıktı |
+| Koordinat dönüşümü | `coords` | Ekle › Veri · Nokta › Koordinat (açılan menü) |
+| Nokta grubu | `pointGroup` | Ekle › Veri · Nokta › Seç ve denetle · Nokta › Seç ve denetle (açılan menü) |
+| Yol | `roadMenu` | Yol › Proje |
+| Altyapı ekranı | `utilityView` | Altyapı › Hesap |
+| Temel kazısı | `pit` | Yüzey › Hesap (açılan menü) |
+| Arazi düzenleme | `grading` | Yüzey › Hesap (açılan menü) |
+| Arazi | `terrain` | Yüzey › Oluştur (açılan menü) |
+| Ölçü | `survey` | Nokta › Ölçü |
+| Kadastro | `cadastre` | Nokta › Kadastro |
+| Altyapı | `utility` | Altyapı › Hesap |
+| Kavşak | `junction` | Yol › Kavşak |
+| Pafta | `plot` | Çıktı › Pafta seti |
+| Pafta ekle | `sheetNew` | Durum çubuğu · Çıktı › Pafta seti |
+| Paftayı yeniden adlandır… | `sheetRename` | Çıktı › Pafta seti (açılan menü) |
+| Paftayı kopyala | `sheetCopy` | Çıktı › Pafta seti · Çıktı › Pafta seti (açılan menü) |
+| Paftayı sola al | `sheetLeft` | Çıktı › Pafta seti (açılan menü) |
+| Paftayı sağa al | `sheetRight` | Çıktı › Pafta seti (açılan menü) |
+| Paftayı sil… | `sheetRemove` | Çıktı › Pafta seti · Çıktı › Pafta seti (açılan menü) |
+| Bölümleme paftaları… | `sheetTiles` | Çıktı › Pafta seti |
+| Yol boyunca paftalar… | `sheetAlong` | Çıktı › Pafta seti |
+| İçindekiler | `sheetContents` | Çıktı › Pafta seti |
+| Kesit şablonu | `template` | Çıktı › Çıktı |
+| Eklentiler… | `extensions` | Dosya (açılan menü) · Yönet › Program |
 | Kısayollar… | `helpShortcuts` | Dosya (açılan menü) |
 | Hakkında | `helpAbout` | Dosya (açılan menü) |
-| Dönüştür | `editTransform` | Çizim › Giriş › Değiştir (açılan menü) · Harita › Ekle › Veri · Harita › Değiştir › Biçim (açılan menü) · Harita › Ölçü › Veri · Harita › Nokta: 3 seçili › Koordinat |
-| Aplikasyon | `editStakeout` | Harita › Ölçü › Ölçme |
-| Kaydır | `pan` | Çizim › Görünüm › Yakınlaştırma · Harita › Görünüm › Yakınlaştırma |
-| Üstten bak | `solidView_top` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Kuzeyden bak | `solidView_north` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Doğudan bak | `solidView_east` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Güneyden bak | `solidView_south` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Batıdan bak | `solidView_west` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Kuzeydoğudan izometrik | `solidView_northEast` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Güneydoğudan izometrik | `solidView_southEast` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Güneybatıdan izometrik | `solidView_southWest` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Kuzeybatıdan izometrik | `solidView_northWest` | Çizim › Görünüm › 3B bakış (açılan menü) · Harita › Görünüm › 3B bakış (açılan menü) |
-| Alan yaz | `quickArea` | Çizim › Yönet › Ölç (açılan menü) · Harita › Ölçü › Ölç (açılan menü) |
-| Seçilen alanı kübaj sınırı yap | `quickVolume` | Çizim › Yönet › Ölç (açılan menü) · Harita › Ölçü › Ölç (açılan menü) |
-| Kenar uzunlukları | `editLabelLengths` | Çizim › Açıklama › Ölçü ve etiket (açılan menü) · Harita › Açıklama › Ölçü ve etiket (açılan menü) |
-| Parseli böl | `quickSplit` | Harita › Ölçü › Kadastro |
-| Katmanı geçerli yap | `layerCurrent` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Katmanı yeniden adlandır… | `layerRename` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
-| Katmanı birleştir… | `layerMerge` | Çizim › Giriş › Katman ve özellik (açılan menü) · Harita › Giriş › Katman ve özellik (açılan menü) |
+| Dönüştür | `editTransform` | Giriş › Değiştir (açılan menü) · Ekle › Veri · Nokta › Koordinat · Nokta › Koordinat (açılan menü) |
+| Aplikasyon | `editStakeout` | Nokta › Ölçü |
+| Kaydır | `pan` | Görünüm › Yakınlaştırma |
+| Üstten bak | `solidView_top` | Görünüm › 3B bakış (açılan menü) |
+| Kuzeyden bak | `solidView_north` | Görünüm › 3B bakış (açılan menü) |
+| Doğudan bak | `solidView_east` | Görünüm › 3B bakış (açılan menü) |
+| Güneyden bak | `solidView_south` | Görünüm › 3B bakış (açılan menü) |
+| Batıdan bak | `solidView_west` | Görünüm › 3B bakış (açılan menü) |
+| Kuzeydoğudan izometrik | `solidView_northEast` | Görünüm › 3B bakış (açılan menü) |
+| Güneydoğudan izometrik | `solidView_southEast` | Görünüm › 3B bakış (açılan menü) |
+| Güneybatıdan izometrik | `solidView_southWest` | Görünüm › 3B bakış (açılan menü) |
+| Kuzeybatıdan izometrik | `solidView_northWest` | Görünüm › 3B bakış (açılan menü) |
+| Alan yaz | `quickArea` | Giriş › Araçlar (açılan menü) |
+| Seçilen alanı kübaj sınırı yap | `quickVolume` | Giriş › Araçlar (açılan menü) |
+| Kenar uzunlukları | `editLabelLengths` | Açıklama › Ölçü ve etiket (açılan menü) |
+| Parseli böl | `quickSplit` | Nokta › Kadastro |
+| Katmanı geçerli yap | `layerCurrent` | Giriş › Katmanlar (açılan menü) |
+| Katmanı yeniden adlandır… | `layerRename` | Giriş › Katmanlar (açılan menü) |
+| Katmanı birleştir… | `layerMerge` | Giriş › Katmanlar (açılan menü) |
 | Bitir | `commandFinish` | Süren komuta sağ tık |
 | Son girdiyi geri al | `commandBack` | Süren komuta sağ tık |
 | İptal | `commandCancel` | Süren komuta sağ tık |
@@ -355,7 +355,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Yaya çevir | `grip_arc` | Tutamağa sağ tık |
 | Düz çizgiye çevir | `grip_line` | Tutamağa sağ tık |
 | Seçimi daralt: Çizgi | `narrow:Line` | Seçime sağ tık › Seçimi daralt |
-| Seçimi daralt: Poligon | `narrow:Polygon` | Seçime sağ tık › Seçimi daralt |
+| Seçimi daralt: Kapalı polyline | `narrow:Polygon` | Seçime sağ tık › Seçimi daralt |
 | Seçimi daralt: Polyline | `narrow:LwPolyline` | Seçime sağ tık › Seçimi daralt |
 | Seçimi daralt: Polyline (3B/ağ) | `narrow:Polyline` | Seçime sağ tık › Seçimi daralt |
 | Seçimi daralt: Daire | `narrow:Circle` | Seçime sağ tık › Seçimi daralt |
@@ -376,7 +376,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Seçimi daralt: 3B yüz | `narrow:Face3d` | Seçime sağ tık › Seçimi daralt |
 | Seçimi daralt: Gömülü nesne | `narrow:Ole2Frame` | Seçime sağ tık › Seçimi daralt |
 | Seçimi daralt: Öteki | `narrow:Other` | Seçime sağ tık › Seçimi daralt |
-| Komut geçmişi | `commandHistory` | Çizim › Yönet › Geçmiş · Harita › Yönet › Geçmiş |
+| Komut geçmişi | `commandHistory` | Yönet › Geçmiş |
 | Tema | `setting:theme` | Yönet › Ayarlar |
 | Dil | `setting:language` | Yönet › Ayarlar |
 | İmleç kolu | `setting:cursor` | Yönet › Ayarlar |
@@ -415,172 +415,194 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Günlükteki ad | `setting:who` | Yönet › Ayarlar |
 | Kritik ayar bildirimi | `setting:watch` | Yönet › Ayarlar |
 
-## 0.2 ve 0.3 sürümünde eklenenler (165)
+## 0.2 ve 0.3 sürümünde eklenenler (187)
 
 | Komut | Kimlik | Yeri |
 |---|---|---|
-| Panel: Katmanlar | `panel:layers` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Katmanlar: ayrı pencere | `window:layers` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Harita ve inşaat | `spaceSite` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Çizim | `spaceDraw` | Çizim › Yönet › Çalışma alanları (açılan menü) · Harita › Yönet › Çalışma alanları (açılan menü) |
-| Yüzeyi göster | `surfaceShow` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Görünüm |
-| Yeni yüzey | `surfaceNew` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Oluştur |
-| Veri ekle | `surfaceAdd` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Oluştur |
-| Kırık hat ekle | `surfaceBreak` | Harita › Yüzeyler › Oluştur |
-| Eklenen kırık hatları sil | `surfaceBreakClear` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| Dış sınır | `surfaceOuter` | Harita › Yüzeyler › Oluştur |
-| Dış sınırı kaldır | `surfaceOuterClear` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| En uzun kenar sınırı | `surfaceEdge` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| Delik | `surfaceHole` | Harita › Yüzeyler › Oluştur |
-| Gizli bölge | `surfaceHide` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| Delik ve gizli bölgeleri kaldır | `surfaceHoleClear` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| Düz üçgenlere ara nokta | `surfaceFit` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| Yüzeyi sil | `surfaceDelete` | Harita › Yüzeyler › Oluştur (açılan menü) |
-| Kenar çevir | `surfaceFlip` | Harita › Yüzeyler › Üçgen düzelt |
-| Üçgen ekle | `surfaceTriangleAdd` | Harita › Yüzeyler › Üçgen düzelt |
-| Üçgen sil | `surfaceTriangleRemove` | Harita › Yüzeyler › Üçgen düzelt |
-| Sadeleştir | `surfaceSimplify` | Harita › Yüzeyler › Üçgen düzelt |
-| Kot düzelt | `surfaceSetZ` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Nokta ekle | `surfacePointAdd` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Nokta sil | `surfacePointRemove` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Nokta taşı | `surfacePointMove` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Yükselt, alçalt | `surfaceRaise` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Kırık hat kotu | `surfaceGrade` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Yüzeyleri birleştir | `surfaceMerge` | Harita › Yüzeyler › Nokta ve kot düzelt |
-| Otomatik düzelt | `surfaceRepair` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Denetim |
-| Yüzeyi denetle | `surfaceCheck` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Denetim |
-| Şüpheli kotlar | `surfaceSuspect` | Harita › Yüzeyler › Denetim (açılan menü) |
-| Ölçüyle karşılaştır | `surfaceCompare` | Harita › Yüzeyler › Denetim (açılan menü) |
-| Yüzey düzeltmeleri | `surfaceEdits` | Harita › Yüzeyler › Üçgen düzelt · Harita › Yüzeyler › Denetim (açılan menü) |
-| Eğri geçir | `surfaceContours` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Eşyükselti |
-| Yüzey görünümü | `surfaceStyle` | Harita › Yüzeyler › Eşyükselti · Harita › Yüzeyler › Eşyükselti (açılan menü) |
-| Yarım eğri | `surfaceHalf` | Harita › Yüzeyler › Eşyükselti (açılan menü) |
-| Eğri kotu yaz | `surfaceLabels` | Harita › Yüzeyler › Eşyükselti |
-| Yumuşat | `surfaceSmooth` | Harita › Yüzeyler › Eşyükselti |
-| Çizime işle | `surfaceDraw` | Harita › Yüzeyler › Eşyükselti |
-| Eğim | `surfaceSlope` | Harita › Yüzeyler › Analiz · Harita › Analiz › Arazi |
-| Bakı | `surfaceAspect` | Harita › Yüzeyler › Analiz · Harita › Analiz › Arazi (açılan menü) |
-| Kot renkleri | `surfaceLevels` | Harita › Yüzeyler › Analiz · Harita › Analiz › Arazi (açılan menü) |
-| Kot göstergesi ekle | `surfaceLegend` | Harita › Yüzeyler › Analiz (açılan menü) |
-| Su akışı | `surfaceWater` | Harita › Yüzeyler › Analiz · Harita › Analiz › Arazi |
-| İstatistik | `surfaceStats` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Hesap · Harita › Analiz › Arazi |
-| Yüzeye git | `surfaceGo` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yüzeyler › Görünüm |
-| Yüzeyi kaydet | `surfaceSave` | Harita › Yüzeyler › Çıktı |
-| Toplu nokta işlemi | `points` | Harita › Giriş › Hesap ve tasarım |
-| Nokta tablosu | `pointTable` | Harita › Giriş › Veri · Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Nokta: 3 seçili › Nokta |
-| Noktaları denetle | `pointCheck` | Harita › Nokta: 3 seçili › Seç ve denetle |
-| Özgün değere dön | `pointOriginal` | Harita › Ölçü › Veri · Harita › Nokta: 3 seçili › Nokta |
-| Y ile X'i değiştir | `pointSwap` | Harita › Nokta: 3 seçili › Koordinat |
-| Noktaları ötele | `pointShift` | Harita › Nokta: 3 seçili › Koordinat |
-| Yuvarla | `pointRound` | Harita › Nokta: 3 seçili › Koordinat |
-| Ekle, çıkar | `pointRaise` | Harita › Nokta: 3 seçili › Kot |
-| Yüzeyden al | `pointDrape` | Harita › Nokta: 3 seçili › Kot |
-| Aynı kotu ver | `pointSame` | Harita › Nokta: 3 seçili › Kot |
-| Yazıdan al | `pointLevelText` | Harita › Nokta: 3 seçili › Kot |
-| Kotu çarp | `pointTimes` | Harita › Nokta: 3 seçili › Kot (açılan menü) |
-| Kotu sil | `pointNoLevelSet` | Harita › Nokta: 3 seçili › Kot (açılan menü) |
-| Yeniden numarala | `pointNumber` | Harita › Nokta: 3 seçili › Ad ve kod |
-| Önek, sonek | `pointAffix` | Harita › Nokta: 3 seçili › Ad ve kod |
-| Bul, değiştir | `pointReplace` | Harita › Nokta: 3 seçili › Ad ve kod |
-| Adı yazıdan al | `pointNameText` | Harita › Nokta: 3 seçili › Ad ve kod |
-| Kod ver | `pointCode` | Harita › Nokta: 3 seçili › Ad ve kod |
-| Çizgi köşelerinden nokta | `pointCorners` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Nokta: 3 seçili › Nokta (açılan menü) |
-| Çizgi boyunca nokta | `pointAlong` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Nokta: 3 seçili › Nokta (açılan menü) |
-| Yüzeyden ızgara nokta | `pointGrid` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Nokta: 3 seçili › Nokta (açılan menü) |
-| Aynı yerdekiler | `pointTwins` | Harita › Nokta: 3 seçili › Seç ve denetle |
-| Aynı adlılar | `pointSameName` | Harita › Nokta: 3 seçili › Seç ve denetle (açılan menü) |
-| Kotsuzlar | `pointNoLevel` | Harita › Nokta: 3 seçili › Seç ve denetle |
-| Yüzeye uymayan kot | `pointOdd` | Harita › Nokta: 3 seçili › Seç ve denetle (açılan menü) |
-| Etiketler | `tags` | Çizim › Açıklama › Etiket ve kalınlık · Çizim › Görünüm › Etiket ve kalınlık · Harita › Açıklama › Etiket ve kalınlık · Harita › Görünüm › Etiket ve kalınlık · Harita › Nokta: 3 seçili › Görünüm |
-| Etiket takımı: Sade | `tagSet:tagSetPlain` | Çizim › Açıklama › Etiket ve kalınlık (açılan menü) · Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Açıklama › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Nokta: 3 seçili › Görünüm (açılan menü) |
-| Etiket takımı: Arazi | `tagSet:tagSetLand` | Çizim › Açıklama › Etiket ve kalınlık (açılan menü) · Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Açıklama › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Nokta: 3 seçili › Görünüm (açılan menü) |
-| Etiket takımı: Parsel | `tagSet:tagSetParcel` | Çizim › Açıklama › Etiket ve kalınlık (açılan menü) · Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Açıklama › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Nokta: 3 seçili › Görünüm (açılan menü) |
-| Etiket takımı: Kontrol | `tagSet:tagSetCheck` | Çizim › Açıklama › Etiket ve kalınlık (açılan menü) · Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Açıklama › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Nokta: 3 seçili › Görünüm (açılan menü) |
-| Nokta adı | `tag_name` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Nokta: 3 seçili › Görünüm |
-| Nokta kotu | `tag_level` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Nokta: 3 seçili › Görünüm |
-| Nokta kodu | `tag_code` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Kenar uzunluğu | `tag_length` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Köşe kotu | `tag_corner` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Semt ve eğim | `tag_bearing` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Alan adı | `tag_areaName` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Alan (m²) | `tag_area` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Üçgen köşe kotu | `tag_triangle` | Çizim › Görünüm › Etiket ve kalınlık (açılan menü) · Harita › Görünüm › Etiket ve kalınlık (açılan menü) |
-| Çizime yaz | `tagsDraw` | Çizim › Açıklama › Etiket ve kalınlık · Harita › Açıklama › Etiket ve kalınlık · Harita › Nokta: 3 seçili › Görünüm |
-| Seçileni kalın göster | `thickPicked` | Çizim › Görünüm › Etiket ve kalınlık · Harita › Görünüm › Etiket ve kalınlık |
-| İmleç | `cursor` | Çizim › Görünüm › İmleç · Harita › Görünüm › İmleç |
-| Küçük | `cursorSet:cursorSmall` | Çizim › Görünüm › İmleç (açılan menü) · Harita › Görünüm › İmleç (açılan menü) |
-| Orta | `cursorSet:cursorMedium` | Çizim › Görünüm › İmleç (açılan menü) · Harita › Görünüm › İmleç (açılan menü) |
-| Sonsuz | `cursorSet:cursorWhole` | Çizim › Görünüm › İmleç (açılan menü) · Harita › Görünüm › İmleç (açılan menü) |
-| Büyük ekran | `cursorSet:cursorBig` | Çizim › Görünüm › İmleç (açılan menü) · Harita › Görünüm › İmleç (açılan menü) |
-| Sonsuz imleç | `cursorEndless` | Çizim › Görünüm › İmleç · Harita › Görünüm › İmleç |
-| Yeni yol | `roadNew` | Harita › Yol › Proje |
-| Yol çiz | `roadDraw` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Güzergâh |
-| Some taşı | `roadIp` | Harita › Yol › Güzergâh |
-| Çizimdeki çizgiden al | `roadFromLines` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Güzergâh |
-| Sıfır çizgisi | `roadZero` | Harita › Yol › Güzergâh (açılan menü) |
-| Ölçüden eksen | `roadFit` | Harita › Yol › Güzergâh (açılan menü) |
-| LandXML’den al | `roadImport` | Harita › Yol › Proje (açılan menü) · Harita › Ekle › Veri |
-| Yolu sil | `roadDelete` | Harita › Yol › Proje (açılan menü) |
-| Kurp ve klotoid | `roadCurve` | Harita › Yol › Yatay geometri |
-| Bileşik kurp | `roadCurve2` | Harita › Yol › Yatay geometri (açılan menü) |
-| Noktadan geçen kurp | `roadThrough` | Harita › Yol › Yatay geometri (açılan menü) |
-| Dever | `roadSuper` | Harita › Yol › Dever |
-| Kurpta genişletme | `roadWidening` | Harita › Yol › Dever |
-| Kırmızı çizgi | `roadGrade` | Harita › Yol › Profil |
-| Düşey kurp | `roadVertical` | Harita › Yol › Profil |
-| Boy kesit | `roadProfile` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Profil |
-| Kot sabitle | `roadFixLevel` | Harita › Yol › Profil |
-| Kazı–dolgu dengele | `roadBalance` | Harita › Yol › Profil |
-| Tip kesit | `roadSection` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Platform |
-| Kaldırım ve otopark | `roadParts` | Harita › Yol › Platform (açılan menü) |
-| Şev kuralları | `roadSlopes` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Şev ve hendek |
-| Ek şerit ve cep | `roadLanes` | Harita › Yol › Platform |
-| Hendek ve palye | `roadDitch` | Harita › Yol › Şev ve hendek |
-| Tipi km’ye ata | `roadTypes` | Harita › Yol › Platform |
-| Yolu bağla | `roadLink` | Harita › Yol › Kavşak |
-| Yolu böl | `roadSplit` | Harita › Yol › Kavşak |
-| Yolları birleştir | `roadJoin` | Harita › Yol › Kavşak (açılan menü) |
-| Km ayarla | `roadStations` | Harita › Yol › Güzergâh (açılan menü) |
-| KGM denetimi | `roadCheck` | Harita › Yol › Denetim |
-| Görüş mesafesi | `roadSight` | Harita › Yol › Denetim |
-| Seçenek karşılaştır | `roadOptions` | Harita › Yol › Denetim |
-| Yapılmış yol (as-built) | `roadAsBuilt` | Harita › Yol › Denetim (açılan menü) |
-| Yol kübajı | `roadVolume` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Yol › Kübaj · Harita › Analiz › Kübaj |
-| Depo, ariyet, sınıf | `roadDepots` | Harita › Yol › Kübaj |
-| Kütle eğrisi | `roadMass` | Harita › Yol › Kübaj |
-| Üstyapı metrajı | `roadPavement` | Harita › Yol › Platform (açılan menü) |
-| Kamulaştırma | `roadExpropriate` | Harita › Yol › Çıktı |
-| Yolu kaydet | `roadSave` | Harita › Yol › Proje |
-| Kazı ve şev | `dig` | Harita › Giriş › Hesap ve tasarım · Harita › Kazı ve şev › Kazı alanı · Harita › Analiz › Kübaj |
-| Çizgi ya da alan göster | `digPick` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Kazı ve şev › Kazı alanı |
-| Köşe kotları | `digCorners` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Kazı ve şev › Kot |
-| Boru, duvar hendeği | `digTrench` | Harita › Kazı ve şev › Kazı alanı (açılan menü) |
-| Kademeli temel | `digStep` | Harita › Kazı ve şev › Şev ve kenar (açılan menü) |
-| Parsel sınırını göster | `digParcel` | Harita › Kazı ve şev › Kazı alanı (açılan menü) |
-| Alanı taşı | `digMove` | Harita › Kazı ve şev › Kazı alanı |
-| Alanı yükselt, alçalt | `digRaise` | Harita › Kazı ve şev › Kot |
-| Dengele | `digBalance` | Harita › Kazı ve şev › Kot |
-| Yol terasmanı | `digRoad` | Harita › Kazı ve şev › Aşama |
-| Şev tanımı | `digSlope` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Kazı ve şev › Şev ve kenar |
-| Kazı şev kuralları | `digRules` | Harita › Kazı ve şev › Şev ve kenar (açılan menü) |
-| Kenar düzenle | `digEdge` | Harita › Kazı ve şev › Şev ve kenar |
-| Palye | `digBench` | Harita › Kazı ve şev › Şev ve kenar |
-| İksalı dik kenar | `digShored` | Harita › Kazı ve şev › Şev ve kenar |
-| Rampa | `digRamp` | Harita › Kazı ve şev › Şev ve kenar |
-| Aşamalar | `digStages` | Harita › Kazı ve şev › Aşama |
-| Geri dolgu | `digBackfill` | Harita › Kazı ve şev › Aşama |
-| Kesişenler | `digCommon` | Harita › Kazı ve şev › Aşama |
-| Ara alım | `digInterim` | Harita › Kazı ve şev › Aşama · Harita › Analiz › Hakediş |
-| Denetle | `digCheck` | Harita › Kazı ve şev › Denetim |
-| Kübaj | `digTable` | Harita › Giriş › Hesap ve tasarım (açılan menü) · Harita › Kazı ve şev › Denetim |
-| Kesit | `digSection` | Harita › Kazı ve şev › Denetim |
-| Zemin sınıfı | `digSoils` | Harita › Kazı ve şev › Denetim |
-| Kesit paftaları | `digSheets` | Harita › Kazı ve şev › Çıktı |
-| Kazı planı paftası | `digPlan` | Harita › Kazı ve şev › Çıktı (açılan menü) |
-| Kazı aplikasyonu | `digStakes` | Harita › Kazı ve şev › Çıktı |
-| Sade üçgen model | `digMesh` | Harita › Kazı ve şev › Çıktı |
-| Kaydet | `digSave` | Harita › Kazı ve şev › Çıktı |
-| Taşıma | `digHaul` | Harita › Kazı ve şev › Aşama |
-| Tek temel raporu | `digOne` | Harita › Kazı ve şev › Denetim (açılan menü) |
-| Yol, yüzey ya da kazı ekle | `partAdd` | Harita › Kazı ve şev › Çıktı (açılan menü) |
-| Kesit al | `sectionCut` | Harita › Giriş › Hesap ve tasarım · Harita › Yüzeyler › Hesap · Harita › Analiz › Arazi |
+| Panel: Katmanlar | `panel:layers` | Görünüm › Paneller · Görünüm › Paneller (açılan menü) |
+| Katmanlar: ayrı pencere | `window:layers` | Görünüm › Paneller (açılan menü) |
+| Standart düzen | `spaceSite` | Yönet › Çalışma alanları (açılan menü) |
+| Geniş çizim alanı | `spaceDraw` | Yönet › Çalışma alanları (açılan menü) |
+| Bütün katmanları aç | `layerOn` | Giriş › Katmanlar · Giriş › Katmanlar (açılan menü) |
+| Nesnenin katmanını dondur | `layerFreezePick` | Giriş › Katmanlar · Giriş › Katmanlar (açılan menü) |
+| Nesnenin katmanını kilitle | `layerLockPick` | Giriş › Katmanlar · Giriş › Katmanlar (açılan menü) |
+| Katmanı eşle | `layerMatch` | Giriş › Katmanlar |
+| Yüzeyi göster | `surfaceShow` | Yüzey › Hesap · Yüzey › Hesap (açılan menü) |
+| Üçgen oluştur | `surfaceNew` | Yüzey › Oluştur |
+| Veri ekle | `surfaceAdd` | Yüzey › Oluştur · Yüzey › Oluştur (açılan menü) |
+| Noktaları düzenle | `surfacePoints` | Yüzey › Oluştur (açılan menü) |
+| Kırık hat ekle | `surfaceBreak` | Yüzey › Oluştur · Yüzey › Oluştur (açılan menü) |
+| Eklenen kırık hatları sil | `surfaceBreakClear` | Yüzey › Oluştur (açılan menü) |
+| Dış sınır | `surfaceOuter` | Yüzey › Oluştur · Yüzey › Oluştur (açılan menü) |
+| Dış sınırı kaldır | `surfaceOuterClear` | Yüzey › Oluştur (açılan menü) |
+| En uzun kenar sınırı | `surfaceEdge` | Yüzey › Oluştur (açılan menü) |
+| Delik | `surfaceHole` | Yüzey › Oluştur · Yüzey › Oluştur (açılan menü) |
+| Gizli bölge | `surfaceHide` | Yüzey › Oluştur (açılan menü) |
+| Delik ve gizli bölgeleri kaldır | `surfaceHoleClear` | Yüzey › Oluştur (açılan menü) |
+| Düz üçgenlere ara nokta | `surfaceFit` | Yüzey › Oluştur (açılan menü) |
+| Yüzeyi sil | `surfaceDelete` | Yüzey › Oluştur (açılan menü) |
+| Kenar çevir | `surfaceFlip` | Yüzey › Üçgen düzelt |
+| Üçgen ekle | `surfaceTriangleAdd` | Yüzey › Üçgen düzelt |
+| Üçgen sil | `surfaceTriangleRemove` | Yüzey › Üçgen düzelt |
+| Sadeleştir | `surfaceSimplify` | Yüzey › Üçgen düzelt |
+| Kot düzelt | `surfaceSetZ` | Yüzey › Nokta ve kot düzelt |
+| Nokta ekle | `surfacePointAdd` | Yüzey › Nokta ve kot düzelt |
+| Nokta sil | `surfacePointRemove` | Yüzey › Nokta ve kot düzelt |
+| Nokta taşı | `surfacePointMove` | Yüzey › Nokta ve kot düzelt |
+| Yükselt, alçalt | `surfaceRaise` | Yüzey › Nokta ve kot düzelt |
+| Kırık hat kotu | `surfaceGrade` | Yüzey › Nokta ve kot düzelt |
+| Yüzeyleri birleştir | `surfaceMerge` | Yüzey › Nokta ve kot düzelt |
+| Otomatik düzelt | `surfaceRepair` | Yüzey › Denetim |
+| Yüzeyi denetle | `surfaceCheck` | Yüzey › Denetim · Yüzey › Denetim (açılan menü) |
+| Şüpheli kotlar | `surfaceSuspect` | Yüzey › Denetim (açılan menü) |
+| Ölçüyle karşılaştır | `surfaceCompare` | Yüzey › Denetim (açılan menü) |
+| Yüzey düzeltmeleri | `surfaceEdits` | Yüzey › Üçgen düzelt · Yüzey › Nokta ve kot düzelt · Yüzey › Denetim (açılan menü) |
+| Eğri geçir | `surfaceContours` | Yüzey › Eşyükselti · Yüzey › Eşyükselti (açılan menü) |
+| Yüzey görünümü | `surfaceStyle` | Yüzey › Eşyükselti · Yüzey › Eşyükselti (açılan menü) |
+| Yarım eğri | `surfaceHalf` | Yüzey › Eşyükselti (açılan menü) |
+| Eğri kotu yaz | `surfaceLabels` | Yüzey › Eşyükselti · Yüzey › Eşyükselti (açılan menü) |
+| Yumuşat | `surfaceSmooth` | Yüzey › Eşyükselti |
+| Çizime işle | `surfaceDraw` | Yüzey › Eşyükselti |
+| Eğim | `surfaceSlope` | Yüzey › Analiz · Yüzey › Analiz (açılan menü) |
+| Bakı | `surfaceAspect` | Yüzey › Analiz · Yüzey › Analiz (açılan menü) |
+| Kot renkleri | `surfaceLevels` | Yüzey › Analiz · Yüzey › Analiz (açılan menü) |
+| Kot göstergesi ekle | `surfaceLegend` | Yüzey › Analiz · Yüzey › Analiz (açılan menü) |
+| Su akışı | `surfaceWater` | Yüzey › Analiz |
+| İstatistik | `surfaceStats` | Yüzey › Hesap |
+| Yüzeye git | `surfaceGo` | Yüzey › Hesap · Yüzey › Hesap (açılan menü) |
+| Yüzeyi kaydet | `surfaceSave` | Yüzey › Çıktı · Yüzey › Çıktı (açılan menü) |
+| Toplu nokta işlemi | `points` | Nokta › Oluştur |
+| Nokta tablosu | `pointTable` | Nokta › Oluştur |
+| Noktaları denetle | `pointCheck` | Nokta › Seç ve denetle |
+| Özgün değere dön | `pointOriginal` | Nokta › Oluştur |
+| Y ile X'i değiştir | `pointSwap` | Nokta › Koordinat |
+| Noktaları ötele | `pointShift` | Nokta › Koordinat |
+| Yuvarla | `pointRound` | Nokta › Koordinat |
+| Ekle, çıkar | `pointRaise` | Nokta › Kot |
+| Yüzeyden al | `pointDrape` | Nokta › Kot |
+| Aynı kotu ver | `pointSame` | Nokta › Kot |
+| Yazıdan al | `pointLevelText` | Nokta › Kot |
+| Kotu çarp | `pointTimes` | Nokta › Kot (açılan menü) |
+| Kotu sil | `pointNoLevelSet` | Nokta › Kot (açılan menü) |
+| Yeniden numarala | `pointNumber` | Nokta › Ad ve kod |
+| Önek, sonek | `pointAffix` | Nokta › Ad ve kod |
+| Bul, değiştir | `pointReplace` | Nokta › Ad ve kod |
+| Adı yazıdan al | `pointNameText` | Nokta › Ad ve kod |
+| Kod ver | `pointCode` | Nokta › Ad ve kod |
+| Çizgi köşelerinden nokta | `pointCorners` | Giriş › Çizim (açılan menü) · Nokta › Oluştur (açılan menü) |
+| Çizgi boyunca nokta | `pointAlong` | Giriş › Çizim (açılan menü) · Nokta › Oluştur (açılan menü) |
+| Yüzeyden ızgara nokta | `pointGrid` | Giriş › Çizim (açılan menü) · Nokta › Oluştur (açılan menü) |
+| Aynı yerdekiler | `pointTwins` | Nokta › Seç ve denetle |
+| Aynı adlılar | `pointSameName` | Nokta › Seç ve denetle (açılan menü) |
+| Kotsuzlar | `pointNoLevel` | Nokta › Seç ve denetle |
+| Yüzeye uymayan kot | `pointOdd` | Nokta › Seç ve denetle (açılan menü) |
+| Etiketler | `tags` | Açıklama › Etiket ve kalınlık · Açıklama › Etiket ve kalınlık (açılan menü) · Görünüm › Etiket ve kalınlık · Görünüm › Etiket ve kalınlık (açılan menü) |
+| Etiket takımı: Sade | `tagSet:tagSetPlain` | Açıklama › Etiket ve kalınlık (açılan menü) · Görünüm › Etiket ve kalınlık (açılan menü) |
+| Etiket takımı: Arazi | `tagSet:tagSetLand` | Açıklama › Etiket ve kalınlık (açılan menü) · Görünüm › Etiket ve kalınlık (açılan menü) |
+| Etiket takımı: Parsel | `tagSet:tagSetParcel` | Açıklama › Etiket ve kalınlık (açılan menü) · Görünüm › Etiket ve kalınlık (açılan menü) |
+| Etiket takımı: Kontrol | `tagSet:tagSetCheck` | Açıklama › Etiket ve kalınlık (açılan menü) · Görünüm › Etiket ve kalınlık (açılan menü) |
+| Nokta adı | `tag_name` | Görünüm › Etiket ve kalınlık (açılan menü) · Nokta › Etiket ve kalınlık |
+| Nokta kotu | `tag_level` | Görünüm › Etiket ve kalınlık (açılan menü) · Nokta › Etiket ve kalınlık |
+| Nokta kodu | `tag_code` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Kenar uzunluğu | `tag_length` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Köşe kotu | `tag_corner` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Semt ve eğim | `tag_bearing` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Alan adı | `tag_areaName` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Alan (m²) | `tag_area` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Üçgen köşe kotu | `tag_triangle` | Görünüm › Etiket ve kalınlık (açılan menü) |
+| Çizime yaz | `tagsDraw` | Açıklama › Etiket ve kalınlık · Nokta › Etiket ve kalınlık |
+| Seçileni kalın göster | `thickPicked` | Görünüm › Etiket ve kalınlık |
+| İmleç | `cursor` | Görünüm › İmleç · Görünüm › İmleç (açılan menü) |
+| Küçük | `cursorSet:cursorSmall` | Görünüm › İmleç (açılan menü) |
+| Orta | `cursorSet:cursorMedium` | Görünüm › İmleç (açılan menü) |
+| Sonsuz | `cursorSet:cursorWhole` | Görünüm › İmleç (açılan menü) |
+| Büyük ekran | `cursorSet:cursorBig` | Görünüm › İmleç (açılan menü) |
+| Sonsuz imleç | `cursorEndless` | Görünüm › İmleç |
+| Yeni yol | `roadNew` | Yol › Proje |
+| Yol çiz | `roadDraw` | Yol › Güzergâh |
+| Some taşı | `roadIp` | Yol › Güzergâh |
+| Çizimdeki çizgiden al | `roadFromLines` | Yol › Güzergâh |
+| Sıfır çizgisi | `roadZero` | Yol › Güzergâh (açılan menü) |
+| Ölçüden eksen | `roadFit` | Yol › Güzergâh (açılan menü) |
+| LandXML’den al | `roadImport` | Ekle › Veri · Yol › Proje (açılan menü) |
+| Yolu sil | `roadDelete` | Yol › Proje (açılan menü) |
+| Kurp ve klotoid | `roadCurve` | Yol › Yatay geometri |
+| Bileşik kurp | `roadCurve2` | Yol › Yatay geometri (açılan menü) |
+| Noktadan geçen kurp | `roadThrough` | Yol › Yatay geometri (açılan menü) |
+| Dever | `roadSuper` | Yol › Dever |
+| Kurpta genişletme | `roadWidening` | Yol › Dever |
+| Kırmızı çizgi | `roadGrade` | Yol › Profil |
+| Düşey kurp | `roadVertical` | Yol › Profil |
+| Boy kesit | `roadProfile` | Yol › Profil |
+| Kot sabitle | `roadFixLevel` | Yol › Profil |
+| Kazı–dolgu dengele | `roadBalance` | Yol › Profil |
+| Tip kesit | `roadSection` | Yol › Platform |
+| Kaldırım ve otopark | `roadParts` | Yol › Platform (açılan menü) |
+| Şev kuralları | `roadSlopes` | Yol › Şev ve hendek |
+| Ek şerit ve cep | `roadLanes` | Yol › Platform |
+| Hendek ve palye | `roadDitch` | Yol › Şev ve hendek |
+| Tipi km’ye ata | `roadTypes` | Yol › Platform |
+| Yolu bağla | `roadLink` | Yol › Kavşak |
+| Yolu böl | `roadSplit` | Yol › Kavşak · Yol › Kavşak (açılan menü) |
+| Yolları birleştir | `roadJoin` | Yol › Kavşak (açılan menü) |
+| Km ayarla | `roadStations` | Yol › Güzergâh (açılan menü) |
+| KGM denetimi | `roadCheck` | Yol › Denetim |
+| Görüş mesafesi | `roadSight` | Yol › Denetim |
+| Seçenek karşılaştır | `roadOptions` | Yol › Denetim · Yol › Denetim (açılan menü) |
+| Yapılmış yol (as-built) | `roadAsBuilt` | Yol › Denetim (açılan menü) |
+| Yol kübajı | `roadVolume` | Yol › Kübaj |
+| Depo, ariyet, sınıf | `roadDepots` | Yol › Kübaj |
+| Kütle eğrisi | `roadMass` | Yol › Kübaj |
+| Üstyapı metrajı | `roadPavement` | Yol › Platform (açılan menü) |
+| Kamulaştırma | `roadExpropriate` | Yol › Çıktı |
+| Yolu kaydet | `roadSave` | Yol › Proje |
+| Boru çiz | `utilityDraw` | Altyapı › Hesapla ve tasarla |
+| Baca taşı | `utilityMove` | Altyapı › Hesapla ve tasarla |
+| Akış yönü | `utilityTurn` | Altyapı › Hesapla ve tasarla |
+| Baca | `utilityNode` | Altyapı › Hesapla ve tasarla |
+| Boru | `utilityPipe` | Altyapı › Hesapla ve tasarla |
+| Atıksu | `utilitySewer` | Altyapı › Hat türü |
+| Yağmur suyu | `utilityStorm` | Altyapı › Hat türü |
+| İçme suyu | `utilityWater` | Altyapı › Hat türü |
+| Debi ve hız | `utilityFlows` | Altyapı › Hesap |
+| Çizime işle | `utilityDrawOut` | Altyapı › Çıktı |
+| Şebeke raporu | `utilityReport` | Altyapı › Çıktı |
+| Kazı ve şev | `dig` | Kazı › Kazı alanı · Kazı › Kazı alanı (açılan menü) |
+| Çizgi ya da alan göster | `digPick` | Kazı › Kazı alanı |
+| Köşe kotları | `digCorners` | Kazı › Kot |
+| Boru, duvar hendeği | `digTrench` | Kazı › Kazı alanı (açılan menü) |
+| Kademeli temel | `digStep` | Kazı › Şev ve kenar (açılan menü) |
+| Parsel sınırını göster | `digParcel` | Kazı › Kazı alanı (açılan menü) |
+| Alanı taşı | `digMove` | Kazı › Kazı alanı |
+| Alanı yükselt, alçalt | `digRaise` | Kazı › Kot |
+| Dengele | `digBalance` | Kazı › Kot |
+| Yol terasmanı | `digRoad` | Kazı › Aşama |
+| Şev tanımı | `digSlope` | Kazı › Şev ve kenar · Kazı › Şev ve kenar (açılan menü) |
+| Kazı şev kuralları | `digRules` | Kazı › Şev ve kenar (açılan menü) |
+| Kenar düzenle | `digEdge` | Kazı › Şev ve kenar |
+| Palye | `digBench` | Kazı › Şev ve kenar |
+| İksalı dik kenar | `digShored` | Kazı › Şev ve kenar |
+| Rampa | `digRamp` | Kazı › Şev ve kenar |
+| Aşamalar | `digStages` | Kazı › Aşama |
+| Geri dolgu | `digBackfill` | Kazı › Aşama |
+| Kesişenler | `digCommon` | Kazı › Aşama |
+| Ara alım | `digInterim` | Kazı › Aşama |
+| Denetle | `digCheck` | Kazı › Denetim |
+| Kübaj | `digTable` | Kazı › Denetim · Kazı › Denetim (açılan menü) |
+| Kesit | `digSection` | Kazı › Denetim |
+| Zemin sınıfı | `digSoils` | Kazı › Denetim |
+| Kesit paftaları | `digSheets` | Kazı › Çıktı · Kazı › Çıktı (açılan menü) |
+| Kazı planı paftası | `digPlan` | Kazı › Çıktı (açılan menü) |
+| Kazı aplikasyonu | `digStakes` | Kazı › Çıktı |
+| Sade üçgen model | `digMesh` | Kazı › Çıktı |
+| Kaydet | `digSave` | Kazı › Çıktı · Kazı › Çıktı (açılan menü) |
+| Taşıma | `digHaul` | Kazı › Aşama |
+| Tek temel raporu | `digOne` | Kazı › Denetim (açılan menü) |
+| Yol, yüzey ya da kazı ekle | `partAdd` | Ekle › Veri · Kazı › Çıktı (açılan menü) |
+| Kesit al | `sectionCut` | Yüzey › Hesap |
+| Seçenek: Katman | `option:layer` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçenek: Çit | `option:fencePoly` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçenek: Çizgi | `option:fenceRun` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçenek: Çıkar | `option:remove` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçenek: Ekle | `option:addTo` | Süren komutun seçeneği: komut satırı, sağ tık |
+| Seçenek: Tümü | `option:all` | Süren komutun seçeneği: komut satırı, sağ tık |

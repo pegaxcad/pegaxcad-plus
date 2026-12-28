@@ -8,7 +8,7 @@ const csv = (n) => readFileSync(from(n), "utf8").trim().split(/\r?\n/).slice(1).
 const [raw, want] = [csv("ham.csv"), csv("beklenen.csv")];
 const MANY = 100_000;
 
-await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, calm, screen }) => {
+await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height: 1000 }, plain: true }, async ({ page, test, type, env, calm, screen }) => {
   const panel = page.locator("aside.points");
   const table = page.locator(".pointtable");
   const list = async () => (await env.ask({ cmd: "task", task: { module: "points", job: { do: "list", visible: Array(40).fill(true) } } }));

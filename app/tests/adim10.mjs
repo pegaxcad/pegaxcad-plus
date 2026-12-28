@@ -21,7 +21,7 @@ const med = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
 
 async function session(file, terrain, f, { modules = {}, settings } = {}) {
   // tuval 587 × 663 pikseldir: ölçüler bu boyda yapılır, panellerin ölçüsünden bağımsızdır
-  const env = await start({ file, port: PORT, viewport: { width: 1441, height: 917 } });
+  const env = await start({ file, port: PORT, viewport: { width: 1565, height: 953 } });
   const { page, ask, projectFile } = env;
   page.setDefaultTimeout(15000);
   const path = "C:\\x\\uc.pegax";
@@ -207,6 +207,7 @@ async function colours() {
       await o.lift(5);
       need((await written.innerText()).includes("×5"), "oran");
       const five = await run();
+      if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/bes.png` });
       need(one > 20 && Math.abs(five - 5 * one) <= 5, `${one} → ${five} piksel`);
       // okunan kot abartılmamıştır
       await o.view("Güneydoğudan izometrik");

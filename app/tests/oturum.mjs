@@ -1,6 +1,6 @@
 /** Şartname testlerinin (Adım 3, Adım 4) ortak oturumu: açılmış çizim, tıklama ve yazma, sonuçlar. */
 import { screen } from "./ekran.mjs";
-import { frames, need, table, tools } from "./adim1-arac.mjs";
+import { frames, held, need, table, tools } from "./adim1-arac.mjs";
 import { plain, start } from "./ortam.mjs";
 
 const PORT = Number(process.env.PORT ?? 4391);
@@ -113,7 +113,7 @@ export async function session(options, f) {
     screen: (name, more) => screen(page, name, more),
     /** uzun sağ tık: modül menüsü */
     right: async (x, y) => { await o.move(x, y); await page.mouse.down({ button: "right" }); await page.waitForTimeout(260); await page.mouse.up({ button: "right" }); const m = page.locator(".menu.context"); await m.waitFor(); return m; },
-    menu: async (x, y, more = {}) => { view = await t.glance(); await page.mouse.click(...view.screen(ox + x, oy + y), { button: "right", ...more }); const m = page.locator(".menu.context"); await m.waitFor(); return m; },
+    menu: async (x, y, more = {}) => { view = await t.glance(); for (const k of more.modifiers ?? []) await page.keyboard.down(k); await held(page, ...view.screen(ox + x, oy + y)); for (const k of more.modifiers ?? []) await page.keyboard.up(k); const m = page.locator(".menu.context"); await m.waitFor(); return m; },
   };
   try {
     await o.open();

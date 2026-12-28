@@ -145,7 +145,8 @@ kbd { font: 10px var(--mono); color: var(--muted); }
 .views input { flex: 1; }
 
 /* paneller */
-.dockgroup { flex: none; display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+/* çizime yer kalmayınca paneller daralır */
+.dockgroup { flex: 0 1 auto; min-width: 0; overflow: hidden; display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
 .dockgroup.left { border-right: 1px solid var(--gap); }
 
 .slot, .host { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
@@ -464,7 +465,7 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 
 
 /* çizim alanı */
-.center { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.center { flex: 1; min-width: 160px; display: flex; flex-direction: column; }
 .dock { flex: none; display: flex; background: var(--surface); }
 /* alttaki kesit ve metraj bölmeleri */
 .bottom { flex: none; }

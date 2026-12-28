@@ -54,20 +54,21 @@ async function interfaceTests() {
     const parcel = () => click(E + 20, N);
 
     await test("T1.01", "Çalışma düzeni", async () => {
-      await tab("Değiştir").click();
-      // alan seçmek sekme açmaz: nesne çizgidir, parsel değil
+      const names = async () => (await tabs.getByRole("tab").allInnerTexts()).join(" ");
+      const all = "Giriş Ekle Açıklama Görünüm Yönet Çıktı Nokta Yüzey Yol Kazı Altyapı";
+      need((await names()) === all, `sekmeler: ${await names()}`);
+      const on = () => tabs.locator('[role=tab][aria-selected="true"]').innerText();
+      await tab("Görünüm").click();
+      // seçim sekme açmaz, değiştirmez: ne kapalı çizgi ne nokta
       await parcel();
-      const context = tabs.locator(".context");
-      need((await context.count()) === 0, "kapalı çizgi seçilince sekme açıldı");
+      need((await names()) === all && (await on()) === "Görünüm", `kapalı çizgi seçilince: ${await on()}`);
       await escape();
       await click(E + 70, N + 20);
-      need(/^Nokta/.test(await context.innerText()) && (await context.getAttribute("aria-selected")) === "true", "Nokta sekmesi açılmadı");
-      const color = await context.evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
-      need(/76, 201, 240/.test(color), `mavi alt çizgi yok: ${color}`);
+      need((await names()) === all && (await on()) === "Görünüm", `nokta seçilince: ${await on()}`);
+      const color = await tab("Görünüm").evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
       await escape();
-      need((await context.count()) === 0 && (await tab("Değiştir").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
       await tab("Giriş").click();
-      return { value: "Nokta sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Değiştir sekmesine dönüldü" };
+      return { value: `on bir sekme hep durur, seçim sekmeyi değiştirmez (${color})` };
     });
 
     await test("T1.02", "Komut arama", async () => {
@@ -192,10 +193,10 @@ async function interfaceTests() {
         };
       };
       const dark = await sample();
-      const want = { serit: "#17181b", panel: "#1e2024", metin: "#e4e6ea", ikincil: "#9ba1ab", kenar: "#0e0f11", cizim: "#111316" };
+      const want = { serit: "#1b2229", panel: "#262e37", metin: "#e4e6ea", ikincil: "#a9b3be", kenar: "#35404b", cizim: "#161b21" };
       const off = Object.entries(want).filter(([k, v]) => far(rgb(dark[k]), rgb(v)) > 1).map(([k, v]) => `${k} ${dark[k]} ≠ ${v}`);
       const vars = await page.evaluate(() => ["--ground", "--accent", "--select", "--good"].map((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim().toLowerCase()));
-      need(String(vars) === "#17181b,#f5a524,#4cc9f0,#5fb36e", `${vars}`);
+      need(String(vars) === "#1b2229,#f5a524,#4cc9f0,#5fb36e", `${vars}`);
       need(!off.length, off.join(", "));
       const set = async (theme) => {
         await run("Ayarlar");
@@ -210,7 +211,7 @@ async function interfaceTests() {
       const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
       const ratios = [contrast(light.metin, light.panel), contrast(light.ikincil, light.panel)];
       need(lum(light.panel) > 0.7 && light.cizim === want.cizim && Math.min(...ratios) >= 4.5, `açık tema ${JSON.stringify(light)} ${ratios}`);
-      return { value: `koyu temada tokens.css'in on rengi aynı; açık temada panel ${light.panel}, metin ${light.metin} (karşıtlık ${ratios.map((r) => r.toFixed(1)).join(" ve ")})`, note: "README açık tema rengi vermez" };
+      return { value: `koyu temada renkler sürüm 0.4 şartnamesinin; açık temada panel ${light.panel}, metin ${light.metin} (karşıtlık ${ratios.map((r) => r.toFixed(1)).join(" ve ")})`, note: "README açık tema rengi vermez" };
     });
 
     await test("T1.11", "Dil", async () => {

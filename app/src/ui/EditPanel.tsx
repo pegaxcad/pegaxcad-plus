@@ -2526,7 +2526,14 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
   /** İstemdeki seçenekler, iki dildeki harfleriyle. */
   const option = (letter: string) => {
     const l = letter.toLocaleLowerCase(locale);
-    const list = l.length === 1 ? ask()?.options : undefined;
+    // tam adı da yazılabilir; serbest yazı isteminde yazılan yazıdır
+    if (l.length > 1) {
+      if (req()?.kind === "text") return false;
+      const whole = ask()?.options.find((o) => fold(o.label.split(":")[0].trim()) === fold(letter.trim()));
+      if (whole) applyOption(whole.id as OptionId);
+      return !!whole;
+    }
+    const list = ask()?.options;
     const has = (o: { id: string; letter: string }, f: (s: string) => string) => f(`${c.tool === "flow" ? o.letter : ""}${LETTERS[o.id as OptionId] ?? ""}`).includes(f(l));
     const o = list?.find((o) => o.letter.toLocaleLowerCase(locale) === l) ?? list?.find((o) => has(o, (s) => s.toLocaleLowerCase(locale))) ?? list?.find((o) => has(o, fold));
     if (o) applyOption(o.id as OptionId);

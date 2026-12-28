@@ -2,7 +2,7 @@
  * Şartname T2.01–T2.19 (komut sistemi, kısayollar, fare, sağ tık) ve T17.04 (güncel değil işareti).
  * T17.01, T17.03, T17.05, T17.06 `crates/pegax-project/tests/gerial.rs`'de, T17.02 `crates/pegax-graph`'tadır.
  */
-import { circle, dxf, frames, high, line, need, pixels, poly, table, tools } from "./adim1-arac.mjs";
+import { circle, dxf, frames, held, high, line, need, pixels, poly, table, tools } from "./adim1-arac.mjs";
 import { layersOpen, start } from "./ortam.mjs";
 
 const PORT = Number(process.env.PORT ?? 4381);
@@ -65,7 +65,9 @@ async function session(options, f) {
     menu: async (x, y, options = {}) => {
       await page.mouse.move(x, y);
       await page.waitForTimeout(60);
-      await page.mouse.click(x, y, { button: "right", ...options });
+      for (const k of options.modifiers ?? []) await page.keyboard.down(k);
+      await held(page, x, y);
+      for (const k of options.modifiers ?? []) await page.keyboard.up(k);
       const m = page.locator(".menu.context");
       await m.waitFor().catch((e) => { throw new Error(`menü açılmadı (${new Error().stack.split("\n")[4].trim()}): ${e.message}`); });
       // bütün iç öbekler açılır
@@ -194,8 +196,7 @@ async function commandTests() {
     await test("T2.04", "İki dil", async () => {
       need(registry.length, "önce T2.01");
       // geri alınacak ve yinelenecek adım olsun
-      for (const s of ["PO", `${E},${N + 50}`, `${E},${N + 55}`]) await type(s);
-      await calm();
+      for (const y of [50, 55]) { for (const s of ["PO", `${E},${N + y}`]) await type(s); await calm(); }
       await page.keyboard.press("Control+z");
       await page.waitForTimeout(150);
       const wrong = [];
@@ -233,7 +234,7 @@ async function commandTests() {
       };
       need((await (async () => { for (const s of ["PL", `${E},${N + 50}`, "@20,0", "@0,10"]) await type(s); return prompt(); })()).includes("[Yay/Kapat/Geri al]"), "seçenekler istemde yok");
       const badge = await page.locator(".badge").innerText();
-      need(badge.includes("[Yay/Kapat/Geri al]"), `imleç yanında yok: ${badge}`);
+      need(badge.includes("Sonraki nokta"), `imleç yanında yok: ${badge}`);
       await calm();
       const a = await result(() => page.locator(".command .ask button", { hasText: "Kapat" }).click());
       const b = await result(() => type("K"));
@@ -267,7 +268,6 @@ async function commandTests() {
       await type("C");
       await type(`${E + 20},${N + 60}`);
       await type("7.5");
-      await type("");
       need(!(await prompt()), `daire bitmedi: ${await prompt()}`);
       await calm();
       await page.keyboard.press("Enter");
@@ -310,7 +310,7 @@ async function commandTests() {
       // beş adım: polyline, daire, seç–taşı, ölçekle, sil
       const steps = async () => {
         for (const s of ["PL", `${E},${N + 50}`, "@20,0", "@0,10*1.5", "K"]) await type(s);
-        for (const s of ["C", `${E + 40},${N + 60}`, "4", ""]) await type(s);
+        for (const s of ["C", `${E + 40},${N + 60}`, "4"]) await type(s);
         await click(E + 70, N + 20); // daire
         for (const s of ["M", `${E},${N}`, "@3.3,1/3"]) await type(s);
         await click(E + 20, N); // parsel
@@ -524,19 +524,19 @@ async function commandTests() {
       for (const s of ["L", "C", "A", "REC", "PO", "PL"]) { await type(s); await calm(); }
       const a = await menu(...(await empty()));
       await page.keyboard.press("Escape");
-      same(a.names, ["Polyline", "Nokta", "Dikdörtgen", "Yay", "Daire", "Yapıştır", "Tümünü seç", "Sorguyla seç", "Görünüm", "Ayarlar…"], "boş");
-      same(a.subs, { Görünüm: ["Yakınlaştır", "Kaydır", "Tümünü göster"] }, "görünüm");
+      same(a.names, ["Polyline", "Nokta", "Dikdörtgen", "Yay", "Daire", "Yapıştır", "Tümünü seç", "Sorguyla seç", "Nokta", "Yüzey", "Yol", "Kazı", "Altyapı", "Görünüm", "Ayarlar…"], "boş");
+      same(a.subs.Görünüm, ["Yakınlaştır", "Kaydır", "Tümünü göster"], "görünüm");
       await page.keyboard.press("Control+a");
       await page.waitForTimeout(120);
       const b = await menu(...(await empty()));
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/sagtik.png` });
       await page.keyboard.press("Escape");
-      need(b.names.length === 6 + 1 + 9, `seçim: ${b.names}`);
-      same(b.names.slice(7), ["Kopyala", "Kes", "Sil", "Benzerini seç", "Seçimi daralt", "Yalıt", "Gizle", "Çizim sırası", "Özellikler"], "seçim");
+      same(b.names.slice(6, 12), ["Öteki komutlar", "Nokta", "Yüzey", "Yol", "Kazı", "Altyapı"], "modüller");
+      same(b.names.slice(12), ["Kopyala", "Kes", "Sil", "Benzerini seç", "Seçimi daralt", "Yalıt", "Gizle", "Çizim sırası", "Özellikler"], "seçim");
       need(b.subs["Seçimi daralt"].length === 3 && b.subs["Çizim sırası"].length >= 4, JSON.stringify(b.subs));
       await calm();
       for (const s of ["PL", `${E},${N + 50}`, "@10,0", "@0,10"]) await type(s);
-      const c = await menu(400, 300);
+      const c = await menu(1000, 300);
       await page.keyboard.press("Escape");
       same(c.names, ["Bitir", "Son girdiyi geri al", "Yay", "Kapat", "Tek seferlik yakalama", "İptal"], "komut");
       same(c.subs["Tek seferlik yakalama"], ["Uç", "Orta", "Merkez", "Nokta", "Çeyrek", "Kesişim", "Dik", "En yakın", "Teğet", "Görünen kesişim", "Ekleme noktası", "Ağırlık merkezi", "Parsel köşesi", "Eksende km", "Yüzey kotu", "Uzantı", "Paralel"], "yakalama");

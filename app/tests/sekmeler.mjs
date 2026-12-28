@@ -19,7 +19,7 @@ const settle = async (n) => {
 };
 const type = async (...lines) => {
   for (const s of lines) {
-    await page.getByLabel("Komut satırı").fill(s);
+    await page.getByLabel("Komut satırı", { exact: true }).fill(s);
     await page.keyboard.press("Enter");
   }
 };

@@ -7,7 +7,9 @@ const want = JSON.parse(readFileSync(new URL("../../tasarim/v3/referans/yuzey/be
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 const shot = async (page, name) => process.env.EKRAN && page.screenshot({ path: `${process.env.EKRAN}/${name}.png`, timeout: 20000 });
 
-await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, see, right, move, screen, calm }) => {
+await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 }, plain: true }, async (o) => {
+  const { page, test, type, env, see, right, move, screen, calm } = o;
+  o.clean = calm; // yüzey sonraki testte de kalır
   const panel = page.locator("aside.terrain");
   const until = async (f, what) => { let v; for (let k = 0; k < 100; k++) { if ((v = await f().catch(() => null))) return v; await page.waitForTimeout(80); } throw new Error(what); };
   const sent = () => page.evaluate(() => window.ayarlar.at(-1));
@@ -24,7 +26,12 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
   });
 
   await test("S.01", "Yeni yüzey: noktalar ve kırık hatlar", async () => {
-    await type("Yeni yüzey");
+    // bütün noktalar ve kırık hatlar seçilir, dış kenar sınırı kapatılır
+    await type("UCGEN");
+    await type("Tümü");
+    await type("Kenar sınırı");
+    await type("Kapalı");
+    await type("");
     const s = await until(async () => { const s = await sent(); return s?.surfaces?.length === 1 && s; }, "yüzey açılmadı");
     await shot(page, "yuzey-yeni");
     same(s.ground.kind, "named", "seçili zemin");
@@ -36,12 +43,9 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
   });
 
   await test("S.10", "Yeni yüzey plandadır: üçgenler, hazır yazısı, panel kapanınca da kalır, gizlenir", async () => {
-    await type("Veri ekle");
-    const ready = panel.locator(".ready");
-    await ready.getByText("Yüzey hazır").waitFor();
-    need(await ready.getByLabel("Üçgenleri göster").isChecked(), "üçgenler kapalı geldi");
+    need((await sent()).surfaces[0].style.triangles, "üçgenler kapalı geldi");
     const look = async () => { await page.mouse.move(5, 5); await page.waitForTimeout(300); return page.locator(".stage").screenshot(); };
-    await panel.getByRole("button", { name: "Arazi panelini kapat" }).click();
+    if (await panel.first().isVisible()) await page.getByRole("button", { name: "Arazi panelini kapat" }).click();
     await page.keyboard.press("Escape");
     const on = await look();
     await type("Yüzeyi göster");
@@ -49,8 +53,8 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     need(!on.equals(off), "panel kapanınca yüzey plandan kalktı");
     await type("Yüzeyi göster");
     need((await look()).equals(on), "yüzey geri gelmedi");
+    // seçilince değerleri Özellikler'dedir
     await type("Yüzeye git");
-    await panel.first().waitFor();
     return { value: (await sent()).surfaces[0].style.triangles ? "üçgenler açık" : "" };
   });
 
@@ -97,7 +101,7 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     await page.keyboard.press("Escape");
     // referanstaki şüpheli nokta ve 1 m yanı
     const [px, py] = [421231.241 - E, 4182109.074 - N];
-    await see(px + E, py + N, 40);
+    await see(px + E + 3, py + N, 40); // Arazi penceresi noktanın üstüne gelmesin
     const menu = await right(px, py);
     same(await menu.getAttribute("aria-label"), "Yüzey noktası", "nokta menüsü");
     need(/^Yinele/.test(await menu.locator("button").first().innerText()), "ilk satır");

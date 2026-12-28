@@ -1,13 +1,13 @@
 /** Yol modülü, ekrandan: `tasarim/v3/referans/yol` durumları (`testdata/yol/dere.dxf`). Hesap `crates/pegax-calc/tests/referans.rs` ve `pegax-project/tests/yollar.rs`'dedir. */
 import { existsSync, readFileSync } from "node:fs";
-import { need } from "./adim1-arac.mjs";
+import { held, need } from "./adim1-arac.mjs";
 import { all, near, problems, same, session } from "./oturum.mjs";
 
 const read = (n) => JSON.parse(readFileSync(new URL(`../../tasarim/v3/referans/yol/${n}.json`, import.meta.url), "utf8"));
 const [want, fresh] = [read("beklenen"), read("yeni")];
 const num = (s) => Number(s.replace("−", "-").replace(/[^\d.-]/g, ""));
 
-await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, click, see, right, screen, ids, info, chosen }) => {
+await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } }, async ({ page, test, type, env, click, see, right, screen, ids, info, chosen, calm }) => {
   const panel = page.locator("aside.terrain");
   const path = "C:\\x\\dere.pegax";
   const ground = (await env.ask({ cmd: "choices" })).find((c) => c.layer === "ZEMIN").source;
@@ -74,7 +74,8 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     same(await m.getAttribute("aria-label"), "Yol", "yol");
     need(/^Yinele/.test(await m.locator("button").first().innerText()), "ilk satır");
     await page.keyboard.press("Escape");
-    await page.locator("svg .point").nth(1).click({ button: "right" });
+    const spot = await page.locator("svg .point:not(.end)").nth(1).boundingBox();
+    await held(page, spot.x + spot.width / 2, spot.y + spot.height / 2);
     same(await page.locator(".menu.context").getAttribute("aria-label"), "Düşey some", "düşey some");
     await page.keyboard.press("Escape");
     await see(421165, 4182195, 2000);
@@ -82,28 +83,33 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
   });
 
   await test("Y.07", "K ile kurp, kot sabitleme, depo", async () => {
-    const back = () => panel.locator(".surfacepage .pagehead button").first().click();
-    const road = async () => { const s = await page.evaluate(() => window.ayarlar.at(-1)); return s.road ?? s.roads?.[0]?.road; };
+    const road = async () => { const s = await page.evaluate(() => window.ayarlar.at(-1)); return s.roads?.length ? (s.roads.find((r) => r.id === s.roadId) ?? s.roads[0]).road : s.road; };
+    await calm();
     // K yazılınca kurbun boyu eğim farkından bulunur: L = K · |g2 − g1|
     await type("Düşey kurp");
-    await panel.getByLabel("Some", { exact: false }).first().selectOption("1");
-    await panel.getByLabel("K", { exact: true }).fill("20");
-    await page.keyboard.press("Tab");
-    const grades = async () => (await panel.locator(".surfacepage table tr td:last-child").allInnerTexts()).map(num);
-    const l = await until(async () => { const v = num(await panel.getByLabel(/^Kurp boyu/).getAttribute("placeholder")); const [a, b] = await grades(); return Math.abs(v - 20 * Math.abs(b - a)) < 0.3 && v; }, "K ile boy bulunmadı");
-    // R = 100 K
-    same(await panel.getByLabel(/^R/).first().inputValue(), "2000", "R");
-    await back();
+    await type("Km");
+    const p = (await road()).pvis;
+    await type(String(p[1].s));
+    await type("");
+    await type("K");
+    await type("20");
+    await until(async () => (await road()).pvis[1].k === 20, "K yazılmadı");
+    await type("");
+    const r = (await env.ask({ cmd: "update", settings: await page.evaluate(() => window.ayarlar.at(-1)) })).road.pvis;
+    const g = (i) => ((r[i + 1].z - r[i].z) / (r[i + 1].s - r[i].s)) * 100;
+    near([r[1].l], [20 * Math.abs(g(1) - g(0))], 0.3, "K ile boy");
+    // eski panelin işleri penceresinde sürer
     await type("Kot sabitle");
-    await panel.getByLabel("Kot", { exact: true }).fill("125");
-    await panel.getByRole("button", { name: "Kotu sabitle" }).click();
+    await type("Km");
+    await type("600");
+    await type("125");
     await until(async () => (await road()).fixed?.length === 1, "kot sabitlenmedi");
-    await back();
+    same((await road()).fixed[0], [600, 125], "sabit kot");
+    await type("");
     await type("Depo, ariyet, sınıf");
     await panel.getByRole("button", { name: "Yer ekle" }).click();
     await until(async () => (await road()).depots?.[0]?.volume === -1000, "depo eklenmedi");
-    await back();
-    return { value: `K 20 → L ${l} m` };
+    return { value: `K 20 → L ${r[1].l.toFixed(2)} m` };
   });
 
   await test("Y.03", "Çizimdeki çizgiden al: ikinci yol", async () => {
@@ -111,6 +117,7 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     const n = (await lines()).length;
     await type("Çizimdeki çizgiden al");
     await click(421165 - 500000, 4182195 - 4400000);
+    await type("");
     const v = await until(async () => { const v = await lines(); return v.length === n + 1 && v.at(-1).length > 0 && v; }, "yol kurulmadı");
     // düz kesimler ve yaylar, klotoidsiz: kapalı formül
     near([v.at(-1).length], [1191.839], 0.06, "boy");
@@ -124,9 +131,9 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     const two = await until(async () => { const v = await lines(); return v.length === before.length + 1 && v.every((l) => l.length > 0) && v; }, "seçenek eklenmedi");
     near([two.at(-1).cut], [own.cut], 1, "kopya aynı değil");
     await type("Yolu böl");
-    await panel.getByLabel("İstasyon").first().fill("0+600");
-    await panel.getByLabel("İstasyon").first().press("Enter");
-    await panel.locator(".surfacepage .applyrow button").click();
+    await type(""); // birden çok yol var: geçerli olan
+    await type("Km");
+    await type("600");
     const three = await until(async () => { const v = await lines(); return v.length === before.length + 2 && v.every((l) => l.length > 0) && v; }, "bölünmedi");
     const parts = three.filter((l) => / [12]$/.test(l.name) && l.length < 700);
     near([parts.reduce((a, l) => a + l.length, 0)], [own.length], 0.2, "boylar");
@@ -134,8 +141,7 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
   });
 
   await test("Y.08", "Yol paneli açıkken nesne seçilir, silinir, geri alınır", async () => {
-    await panel.locator(".surfacepage .crumb, .surfacepage .pagehead button").first().click();
-    await panel.locator('.roadsteps [data-step="route"]').waitFor();
+    await calm();
     const all = await ids();
     const [x, y] = (await info([all.at(-1)])).single.vertices[0];
     await type("Tümünü göster");
@@ -147,26 +153,6 @@ await session({ file: "yol/dere.dxf", viewport: { width: 1680, height: 1000 } },
     await until(async () => (await ids()).length === all.length, "geri alınmadı");
     need(await panel.first().isVisible(), "panel kapandı");
     return { value: "seç, sil, geri al" };
-  });
-
-  await test("Y.09", "Yol adımları: Netpro sırası, adımlar arası geçiş, kesit tablosu", async () => {
-    const back = panel.locator(".surfacepage .crumb, .surfacepage .pagehead button");
-    if (await back.count()) await back.first().click();
-    await panel.locator('.roadsteps [data-step="route"]').waitFor();
-    const steps = await panel.locator(".roadsteps [data-step]").evaluateAll((l) => l.map((e) => e.dataset.step));
-    same(steps, ["project", "route", "curve", "profile", "platform", "super", "slope", "cross", "volume", "mass", "check", "all"], "sıra");
-    const go = (s) => panel.locator(`.roadsteps [data-step="${s}"]`).click();
-    await go("route");
-    need((await panel.getByRole("table", { name: "Some noktaları" }).locator("tbody tr").count()) >= 2, "some tablosu");
-    await go("cross");
-    const rows = panel.locator(".stationtable tbody tr.pick");
-    await rows.nth(3).click();
-    need(/sel/.test(await rows.nth(3).getAttribute("class")), "satır kesiti değiştirmedi");
-    const km = await rows.nth(3).locator("td").first().innerText();
-    await page.getByText(new RegExp(`En kesit.*${km.replace("+", "\\+")}`)).first().waitFor();
-    await panel.locator(".steprow .primary").click();
-    same(await panel.locator('.roadsteps [aria-current="step"]').getAttribute("data-step"), "volume", "sonraki adım");
-    return { value: `${steps.length - 1} adım; ${km}` };
   });
 
   await test("Y.05", ".pegaxyol: ayrı kaydet, geri al", async () => {

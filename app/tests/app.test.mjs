@@ -128,8 +128,9 @@ try {
   await pick.blur();
   // dar pencerede uzun durum çubuğu çizim alanını taşırmaz
   await page.setViewportSize({ width: 800, height: 800 });
-  const edges = await page.evaluate(() => [".stage", ".dockgroup.right:not([hidden])"].map((q) => (({ left, right }) => ({ left, right }))(document.querySelector(q).getBoundingClientRect())));
-  assert.ok(edges[1].right === 800 && edges[0].right <= edges[1].left && edges[1].left - edges[0].right <= 2 /* aradaki çizgi */ && edges[0].left < edges[0].right, JSON.stringify(edges));
+  const edges = await page.evaluate(() => [".stage", ".dockgroup.left:not([hidden])"].map((q) => (({ left, right }) => ({ left, right }))([...document.querySelectorAll(q)].at(-1).getBoundingClientRect())));
+  // çizim sağ kenara kadar uzanır; aradaki çizgi 2 pikseldir
+  assert.ok(edges[0].right === 800 && edges[1].right <= edges[0].left && edges[0].left - edges[1].right <= 2 && edges[0].left < edges[0].right, JSON.stringify(edges));
   await page.setViewportSize({ width: 1280, height: 800 });
 
   // tümünü göster: başlangıç görünümüne döner
@@ -857,7 +858,7 @@ try {
     const info = async (ids) => ask({ cmd: "edit", request: { cmd: "info", ids } });
     const edit = page.getByRole("complementary", { name: "Özellikler", exact: true });
     const mark = page.getByRole("img", { name: "Kaydedilmemiş değişiklik var" });
-    const command = page.getByLabel("Komut satırı");
+    const command = page.getByLabel("Komut satırı", { exact: true });
     /** Aracı komut satırından seçer. */
     const tool = async (n) => {
       await command.fill(n);
@@ -1005,6 +1006,7 @@ try {
     assert.deepEqual(points, [["P9", 101.5], ["P10", 99.25]]);
     // yazı
     await tool("Yazı");
+    await settled(++n); // iki nokta, komut bitince tek adım oldu
     await edit.getByLabel("Yazı", { exact: true }).first().fill("Ada 101");
     await edit.getByLabel("Yazı yüksekliği").first().fill("3");
     await click(4, 24);
