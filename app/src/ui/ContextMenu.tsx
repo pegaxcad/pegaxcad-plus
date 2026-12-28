@@ -5,7 +5,7 @@ import { Icon } from "./icons";
 
 const Row = ({ c }: { c: Command }) => (
   <>
-    <span className="tick">{c.on ? "✓" : ""}</span>
+    <span className="tick" aria-hidden="true">{c.on ? "✓" : ""}</span>
     {c.icon ? <Icon name={c.icon} /> : <span className="ico" />}
     <span className="name">{c.title}</span>
     {c.keys && <kbd>{c.keys.split(" ")[0]}</kbd>}
@@ -17,7 +17,7 @@ export function MenuItems({ items, onDone }: { items: readonly Item[]; onDone():
   return items.flatMap((c): Item[] => (c && "sub" in c ? [c, ...(sub === c.title ? c.sub : [])] : [c])).map((c, k) =>
     !c ? <hr key={k} /> : "sub" in c ? (
       <button key={k} role="menuitem" className="into" aria-expanded={sub === c.title} onClick={() => setSub(sub === c.title ? "" : c.title)}>
-        <span className="tick">{sub === c.title ? "▾" : "▸"}</span><span className="name">{c.title}</span>
+        <span className="tick" aria-hidden="true">{sub === c.title ? "▾" : "▸"}</span><span className="name">{c.title}</span>
       </button>
     ) : (
       <button key={k} role={c.on === undefined ? "menuitem" : "menuitemcheckbox"} aria-checked={c.on} data-command={c.id} disabled={c.disabled} title={c.hint} onClick={() => {

@@ -4,6 +4,7 @@ import { change, type Change, type EditState, type Modules, type P2, type Terrai
 import type { CanvasHandle } from "../Canvas";
 import type { EditHandle } from "../EditPanel";
 import { Cancelled } from "../flow";
+import type { Result } from "../ResultPanel";
 import type { TerrainHandle } from "../TerrainPanel";
 import type { Site, SiteFlow, Thing } from "./site";
 import { t } from "../../i18n";
@@ -25,6 +26,7 @@ interface Options {
   onThing(t: Thing | null): void;
   onSurface(): void;
   onWindow(id: string): void;
+  onResult(r: Result): void;
   visible(): readonly boolean[];
   layers(): readonly string[];
   /** çizim ekranı açık değilse açar */
@@ -100,6 +102,7 @@ export function useFlows(o: Options) {
       thing: () => live.current.thing.current,
       showSurface: () => live.current.onSurface(),
       window: (id) => live.current.onWindow(id),
+      result: (r) => live.current.onResult(r),
       last: last.current,
       at,
     };
@@ -213,6 +216,7 @@ export function useFlows(o: Options) {
   const q = trails.current.get(o.tab);
   return {
     start, apply, step, running: running.current,
+    at: q?.at ?? 0,
     canUndo: !!q && q.steps[q.at - 1]?.after.revision === o.revision,
     canRedo: !!q && q.steps[q.at]?.before.revision === o.revision,
   };

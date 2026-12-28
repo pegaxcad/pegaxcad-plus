@@ -3,6 +3,7 @@ import { flushSync } from "react-dom";
 import { FLOWS } from "./flows";
 import { useFlows } from "./flows/run";
 import { NOTHING_FOUND, Overlay, type Outcome, type OverlayHandle } from "./Overlay";
+import { ResultPanel, type Result } from "./ResultPanel";
 import { ThingView } from "./ThingView";
 import type { Thing } from "./flows/site";
 import { getVersion } from "@tauri-apps/api/app";
@@ -156,7 +157,7 @@ const SELECTED_FILL = 0.8;
 const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "points", "dig", "tags", "cursor", "solid", "blocks", "refs", "sheet", "compare", "ext"];
 
 /** Bunlar açıkken planda nesne seçilir, çizilir ve değiştirilir; ötekiler planın yerini alır. */
-const BESIDE: readonly string[] = ["edit", "tags", "cursor", "blocks", "compare", "ext", "points", "dig", "plot", "refs", "survey", "cadastre", "utility", "junction"];
+const BESIDE: readonly string[] = ["edit", "tags", "cursor", "blocks", "compare", "ext", "points", "dig", "plot", "refs", "survey", "cadastre", "utility", "junction", "result"];
 
 /** Yüzey sekmesinin komutları ve öteki programlardaki adları. */
 const SURFACE_ACTS = [
@@ -203,7 +204,7 @@ const after = (f: () => void) => void setTimeout(f);
 
 /** Bir nokta grubundan ekranda renklenen en çok üye. */
 const GROUPED = 5000;
-type ToolName = "" | "edit" | "dig" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks" | "refs" | "sheet" | "compare" | "ext" | "points" | "tags" | "cursor";
+type ToolName = "" | "edit" | "dig" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "result" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks" | "refs" | "sheet" | "compare" | "ext" | "points" | "tags" | "cursor";
 
 /** Arkada duran sekme: dönülünce ekran bıraktığı gibi gelir. Çizimin kendisi ve geri alma geçmişi Rust'tadır (`pegax_project::tabs`). */
 interface Parked {
@@ -1133,12 +1134,13 @@ export function App() {
   /** Modül komutları (`flows/`): istemleri çizim komutlarınınki, bütünü tek adım. */
   const [thing, setThing] = useState<Thing | null>(null);
   const thingNow = useRef(thing);
+  const [result, setResult] = useState<Result | null>(null);
   thingNow.current = thing;
   const startAt = useRef<P2 | null>(null);
   const opens = useRef(new Map<string, () => void>());
   const flows = useFlows({
     tab, revision: edit.revision, now: latest, editPanel, terrainPanel, canvas, run: runEdit, refresh, setModules, thing: thingNow,
-    onThing: (v) => ((thingNow.current = v), setThing(v)), onSurface: () => setSurfaceOn(true), onWindow: (id) => windowOf(id),
+    onThing: (v) => ((thingNow.current = v), setThing(v)), onSurface: () => setSurfaceOn(true), onWindow: (id) => windowOf(id), onResult: (r) => (setResult(r), setTool("result")),
     visible: () => latest.current.panes[latest.current.active]?.visible ?? [], layers: () => latest.current.layers.map((l) => l.name),
     onStart: () => {
       held?.();
@@ -2299,7 +2301,7 @@ export function App() {
         {drawing && !working && <button className="filenew" aria-label={t("fileNew")} title={t("fileNew")} data-command="new" onClick={() => byId("new").run()}>+</button>}
       </div>
       <div className="work" ref={main}>
-      <main>
+      <main data-steps={flows.at}>
         <Dock side="left" {...docking} />
         {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} points={points} pointTotal={points.reduce((n, p) => n + p[1], 0)} onPoints={() => byId("pointTable").run()} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief}
           focus={ribbonTab === "road" ? { kind: "road", id: brief.roadId } : ribbonTab === "surface" ? { kind: "surface", id: brief.surfaceId } : null} onSurface={(id, part) => {
@@ -2383,7 +2385,7 @@ export function App() {
             setTool("cadastre");
             cadastrePanel.current?.split(name, at);
           }}
-          onEmpty={thingAt} onHandle={handleAt} onSelected={(kind, count, info) => {
+          onEmpty={thingAt} onHandle={handleAt} onNothing={() => ((thingNow.current = null), setThing(null))} onSelected={(kind, count, info) => {
             if (count || !flows.running) setThing(null);
             setLook(info && { color: info.color, linetype: info.linetype, lineweight: info.lineweight });
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
@@ -2430,6 +2432,7 @@ export function App() {
           onDrawn={refresh} onTerrain={() => openTerrain(false, true)} onMessage={setMessage} /></Panel>}
         {drawing && <Panel id="tool"><JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={listed} revision={edit.revision} results={overlay} settings={modules.junction}
           onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
+        {drawing && tool === "result" && result && <Panel id="tool"><ResultPanel result={result} onClose={close} onMore={(id) => windowOf(id)} /></Panel>}
         {drawing && tool === "solid" && <Panel id="tool"><SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
           layers={listed.map((l) => l.name)} buildings={modules.buildings} onBuildings={changeModule("buildings")} section={sectionLine} onSection={(path) => terrainPanel.current?.section(path)}
           onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} /></Panel>}

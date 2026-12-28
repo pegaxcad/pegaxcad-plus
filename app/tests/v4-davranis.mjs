@@ -142,7 +142,131 @@ async function modules() {
     });
   });
 }
-const PARTS = { yuzey: surface, modul: modules };
+/** Modül komutlarının kaydı: kaynaktan, Vite ile yüklenir. */
+async function registry() {
+  const { createServer } = await import("vite");
+  const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => "" : any), apply: () => any, construct: () => any, set: () => true });
+  Object.assign(globalThis, { document: any, window: globalThis, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, matchMedia: () => any });
+  const s = await createServer({ root: new URL("..", import.meta.url).pathname, server: { middlewareMode: true, hmr: false }, logLevel: "silent", appType: "custom", optimizeDeps: { noDiscovery: true } });
+  try {
+    const load = (p) => s.ssrLoadModule(`/src/${p}`);
+    const [{ FLOWS }, { TABS, MODULE_TABS, tabCommands }, { bindings }, i18n] = await Promise.all([load("ui/flows/index.ts"), load("ui/ribbonTabs.ts"), load("ui/keymap.ts"), load("i18n.ts")]);
+    const flows = Object.keys(FLOWS);
+    const tab = Object.fromEntries(TABS.flatMap((k) => tabCommands(k).map((id) => [id, k.id])).reverse());
+    const module = Object.fromEntries(TABS.filter((k) => MODULE_TABS.has(k.id)).flatMap((k) => tabCommands(k).map((id) => [id, k.id])));
+    return { flows, tab, module, title: Object.fromEntries(TABS.map((k) => [k.id, i18n.t(k.title)])), short: Object.fromEntries(Object.keys(tab).map((id) => [id, bindings(id).short])) };
+  } finally {
+    await s.close();
+  }
+}
+/** Yazılınca çakışma: aynı kısa ad iki komutta olamaz; her modül komutunun kısa adı ve şeritte yeri vardır. */
+async function names() {
+  const r = await registry();
+  const seen = new Map();
+  const twice = Object.entries(r.short).flatMap(([id, s]) => (s && seen.has(s) ? [`${s}: ${seen.get(s)}, ${id}`] : (seen.set(s, id), [])));
+  const bad = [...twice, ...r.flows.filter((id) => !r.short[id]).map((id) => `kısa adı yok: ${id}`), ...r.flows.filter((id) => !r.tab[id]).map((id) => `şeritte yeri yok: ${id}`)];
+  console.log(bad.length ? `✗ T3.20 kısa adlar\n${bad.join("\n")}` : `✓ T3.20 kısa adlar: ${r.flows.length} modül komutu, ${seen.size} ad`);
+  all.push({ id: "T3.20", title: "Kısa adlar çakışmaz, her komutun yeri var", ok: !bad.length, value: `${r.flows.length} komut`, note: "" });
+}
+
+/** Her modül komutu `way` yolundan başlar; sağda panel açılmaz; Esc çizimi ve projeyi eski haline döndürür. */
+const everyCommand = (way) => async () => {
+  const r = await registry();
+  const [part, of] = (process.env.PARCA ?? "0/1").split("/").map(Number);
+  await session({ file: "yuzey/vadi.dxf", base: VALLEY, plain: true }, async (o) => {
+    const { page, type, prompt, log, click, edit, right } = o;
+    await o.see(VALLEY[0] + 200, VALLEY[1] + 66, 1500);
+    page.on("pageerror", (e) => console.log("!!", e.stack?.slice(0, 400)));
+    await built(o);
+    const save = async () => {
+      const path = "C:\\x\\komut.pegax";
+      await page.evaluate((p) => (window.kayitYolu = p), path);
+      await page.keyboard.press("Control+s");
+      await page.waitForTimeout(900);
+      const p = await o.env.readProject(path);
+      return { terrain: p.terrain, dig: p.modules.dig, utility: p.modules.utility, junction: p.modules.junction };
+    };
+    const before = await save();
+    const start = (await edit({ cmd: "state" })).revision;
+    const steps = () => page.locator("[data-steps]").getAttribute("data-steps");
+    const at = await steps();
+    const drops = {};
+    const list = (process.env.KOMUT?.split(",") ?? r.flows).filter((id) => way !== "sag" || r.module[id]).filter((_, i) => i % of === part);
+    const wrong = [];
+    const seen = [];
+    for (const id of list) {
+      await o.calm();
+      const lines = (await log()).length;
+      if (way === "yazi") await type(r.short[id]);
+      else if (way === "serit") {
+        await page.locator(`.ribbon [data-tab="${r.tab[id]}"]`).click();
+        const own = page.locator(`.ribbon .items [data-command="${id}"], .ribbon button.rest[data-command="${id}"]`).first();
+        if (await own.count()) await own.click();
+        else {
+          const doors = page.locator(".ribbon .groups [aria-haspopup=menu]");
+          if (!drops[r.tab[id]]) {
+            drops[r.tab[id]] = {};
+            for (let k = 0; k < (await doors.count()); k++) {
+              await doors.nth(k).click();
+              for (const x of await page.locator(".menu [data-command]").evaluateAll((l) => l.map((e) => e.dataset.command))) drops[r.tab[id]][x] ??= k;
+              await page.keyboard.press("Escape");
+            }
+          }
+          const k = drops[r.tab[id]][id];
+          if (k === undefined) { wrong.push(`${id}: şeritte yok`); continue; }
+          await doors.nth(k).click();
+          await page.locator(`.menu [data-command="${id}"]`).first().click();
+        }
+      } else {
+        const m = await right(200, -48);
+        await m.getByRole("menuitem", { name: r.title[r.module[id]], exact: true }).click();
+        await m.locator(`[data-command="${id}"]`).first().click();
+      }
+      await page.waitForTimeout(120);
+      for (let k = 0; k < 20 && !(await prompt()) && (await log()).length === lines; k++) await page.waitForTimeout(50);
+      const asked = await prompt();
+      const tail = (await log()).slice(-2).join(" | ");
+      if (await page.locator("aside.terrain:visible, .floatwin:visible").count()) wrong.push(`${id}: pencere açıldı (${tail})`);
+      if (!asked && tail.includes("Anlaşılmadı")) wrong.push(`${id}: tanınmadı`);
+      if (!asked && tail.includes("Beklenmeyen")) wrong.push(`${id}: ${tail}`);
+      seen.push([id, asked || tail]);
+      // ilk tıklamadan sonra da bırakılabilir
+      if (asked) await click(265, 100);
+      const still = await prompt();
+      await o.calm();
+      await page.waitForTimeout(80);
+      const now = (await edit({ cmd: "state" })).revision;
+      const mark = await steps();
+      // bir değer ya da bir tıkla biten komut (`asked` kalmadı) ve hemen biten komut tek adımdır: Ctrl+Z geri alır
+      if (still && (now !== start || mark !== at)) wrong.push(`${id}: Esc çizimi döndürmedi`);
+      if (mark !== at || now !== start) { await page.keyboard.press("Control+z"); await page.waitForTimeout(400); }
+      if ((await steps()) !== at || (await edit({ cmd: "state" })).revision !== start) { wrong.push(`${id}: Ctrl+Z eski haline döndürmedi`); break; }
+    }
+    await o.calm();
+    const after = await save();
+    for (const k of Object.keys(before)) if (JSON.stringify(before[k]) !== JSON.stringify(after[k])) wrong.push(`${k} değişti: ${difference(before[k], after[k])}`);
+    if (process.env.DOKUM) for (const [id, s] of seen) console.log("  ", id, "›", s);
+    console.log(wrong.length ? `✗ ${way}: ${list.length} komut\n   ${wrong.join("\n   ")}` : `✓ ${way}: ${list.length} komut başladı, Esc eski hale döndürdü`);
+    all.push({ id: `T3.2 ${way}`, title: `Modül komutları: ${way}`, ok: !wrong.length, value: `${list.length} komut`, note: wrong.join("; ") });
+  });
+};
+const difference = (a, b, at = "") => {
+  if (JSON.stringify(a) === JSON.stringify(b)) return "";
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return `${at}: ${JSON.stringify(a)?.slice(0, 80)} → ${JSON.stringify(b)?.slice(0, 80)}`;
+  return [...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => difference(a[k], b[k], `${at}.${k}`)).filter(Boolean).slice(0, 4).join(", ");
+};
+/** Üzerinde komutların deneneceği proje: yüzey, yol, kazı, şebeke, kavşak. */
+async function built(o) {
+  const { type, click, page } = o;
+  const wait = (ms = 500) => page.waitForTimeout(ms);
+  await type("UCGEN"); await type("K"); await click(371.35, 108.83); await type("T"); await type(""); await wait(1000);
+  await type("YOLCIZ"); for (const p of [[40, 60], [200, 40], [350, 100]]) await click(...p); await type(""); await wait(900);
+  await type("REC"); await click(250, 100); await click(280, 120); await wait(200);
+  await type("KAZI"); await click(250, 110); await type(""); await type("100"); await type("1"); await wait(900);
+  await type("BORU"); await type(""); for (const p of [[60, 140], [100, 130], [150, 125]]) await click(...p); await type(""); await wait(900);
+  await o.calm();
+}
+const PARTS = { yuzey: surface, modul: modules, adlar: names, yazi: everyCommand("yazi"), serit: everyCommand("serit"), sag: everyCommand("sag") };
 for (const [k, f] of Object.entries(PARTS)) if (!process.env.BOLUM || process.env.BOLUM.split(",").includes(k)) await f();
 console.log(`\n${all.filter((r) => r.ok).length} geçti, ${all.filter((r) => !r.ok).length} kaldı`);
 for (const p of problems) console.log("sayfa hatası:", p);

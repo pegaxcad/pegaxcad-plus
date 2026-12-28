@@ -94,7 +94,7 @@ export async function session(options, f) {
       await box.press("Enter");
       await page.waitForTimeout(110);
     },
-    prompt: async () => ((await page.locator(".command .ask").count()) ? page.locator(".command .ask").innerText() : ""),
+    prompt: async () => page.evaluate(() => document.querySelector(".command .ask")?.innerText ?? ""),
     log: async () => page.locator(".command .log > *").allInnerTexts(),
     badge: async () => page.locator(".canvas .badge").innerText(),
     /** Seçilenler, seçildikleri sırayla. */

@@ -5178,6 +5178,11 @@ const tr = {
   menuSurfaceProps: "Yüzey özellikleri",
   menuVolume: "Hacim",
   menuModules: "Modüller",
+  resultCopy: "Kopyala",
+  resultMore: "Ayrıntılı hesap",
+  flVolumeWithin: "Sınır",
+  flVolumeCommon: "Ortak alan",
+  flVolumeRing: "Seçilen kapalı çizgi",
 };
 
 export type Messages = typeof tr;
@@ -10360,6 +10365,11 @@ const en: Messages = {
   menuSurfaceProps: "Surface properties",
   menuVolume: "Volume",
   menuModules: "Modules",
+  resultCopy: "Copy",
+  resultMore: "Detailed calculation",
+  flVolumeWithin: "Boundary",
+  flVolumeCommon: "Common area",
+  flVolumeRing: "Selected closed line",
 };
 
 const dictionaries = { tr, en };

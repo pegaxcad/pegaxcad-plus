@@ -34,7 +34,11 @@ const taskVolume: SiteFlow = async (io, site) => {
   if (!r?.volume) throw t("flVolumeNone");
   const v = r.volume;
   io.log(t("flVolumeDone", withUnit("volume", v.cut, 1), withUnit("volume", v.fill, 1), withUnit("area", v.area, 1)));
-  site.window("taskVolume");
+  const name = (id: string) => names.find((x) => x.id === id)?.label ?? t("terrainGround");
+  site.result({ title: t("taskVolume"), more: "taskVolume", rows: [
+    [t("flVolumeFirst"), name(first)], [t("flVolumeSecond"), reference.kind === "level" ? formatNumber(reference.z, 2) : name(second)], [t("flVolumeWithin"), t(boundary.length ? "flVolumeRing" : "flVolumeCommon")],
+    [t("terrainCut"), withUnit("volume", v.cut, 1)], [t("terrainFill"), withUnit("volume", v.fill, 1)], [t("terrainNet"), withUnit("volume", v.cut - v.fill, 1)], [t("terrainArea"), withUnit("area", v.area, 2)],
+  ] });
 };
 
 const gap = (a: P2, b: P2) => Math.hypot(a[0] - b[0], a[1] - b[1]);

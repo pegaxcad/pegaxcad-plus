@@ -1,4 +1,5 @@
 /** Modül komutlarının programla bağı: arazi ayarları, proje modülleri, çizim. Komut bunlardan başkasına dokunmaz. */
+import type { Result } from "../ResultPanel";
 import type { Change, EditState, Modules, P2, Road, TerrainReport, TerrainSettings } from "../api";
 import type { Sketch } from "../Canvas";
 import { Cancelled, type Io } from "../flow";
@@ -37,6 +38,8 @@ export interface Site {
   showSurface(): void;
   /** Komutun penceresi (tablo, denetim, çıktı). */
   window(id: string): void;
+  /** Sonuç penceresi. */
+  result(r: Result): void;
   /** Sağ tıklanan yer: komutun ilk tıklaması; bir kez kullanılır. */
   at: P2 | null;
   /** Son girilen değerler: bir sonraki komutun varsayılanı. */

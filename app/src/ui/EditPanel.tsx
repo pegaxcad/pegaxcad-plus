@@ -168,6 +168,8 @@ interface Props {
   onEmpty(p: P2, max: number): Promise<(() => void) | null>;
   /** seçili modül nesnesinin tutamağı: altındaki çizimden önce gelir */
   onHandle(p: P2, max: number): (() => void) | null;
+  /** seçim bırakıldı: Esc ya da boş yere tıklama */
+  onNothing(): void;
   /** araç ve seçim yokken gösterilenler */
   summary: ReactNode;
   /** yazı, ölçü ve etiket stilleri */
@@ -271,7 +273,7 @@ function insideOf(p: P2[]): P2 {
 /** Nokta alınınca çözülenler. */
 const LOOSENED = { track: null, acquired: [] as Acquired[], lock: FREE, tentative: null, snaps: [] as Snap[], snapKey: "", snapAt: 0 };
 
-export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, current, onLayer, onTool, onLog, onOnly, bar, measure: measured, commandInput: input, surface, summary, onEmpty, onHandle, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
+export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, current, onLayer, onTool, onLog, onOnly, bar, measure: measured, commandInput: input, surface, summary, onEmpty, onHandle, onNothing, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -2079,7 +2081,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
     if (c.fencing) return ([c.fencing, c.points] = ["", []]), paint();
     if (c.layerPick) return (c.layerPick = false), paint();
     if (c.tool === "select") {
-      if (c.grip < 0 && c.fenceGrip < 0) return void select([]);
+      if (c.grip < 0 && c.fenceGrip < 0) return onNothing(), void select([]);
       reset();
       return paint();
     }
@@ -2272,7 +2274,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
     }
     // boş yer: seçim kalkar ve pencerenin ilk köşesi olur
     if (!settings().clickNew || c.tool === "stretch") c.corner = { a: p, had: keys.shift || c.tool !== "select" || c.modes.pick !== "new" ? c.ids : [], turn };
-    if (!keys.shift && c.tool === "select") await select([]);
+    if (!keys.shift && c.tool === "select") onNothing(), await select([]);
     paint();
   };
   /** Çekilen yolun değdiği nesneler kırpılır (uzatılır) ya da yol bulut olur. */
