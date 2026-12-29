@@ -55,7 +55,7 @@ fn a_killed_process_loses_only_the_last_step() {
         let reader = std::thread::spawn(move || {
             let told =
                 BufReader::new(out).lines().map_while(Result::ok).filter_map(|l| l.split("yazıldı ").nth(1)?.trim().parse::<u32>().ok());
-            told.inspect(|_| drop(first.send(()))).last().unwrap_or(0)
+            told.inspect(|_| _ = first.send(())).last().unwrap_or(0)
         });
         // yavaş makinede sürecin açılması uzun sürer: süre ilk kopyadan sonra sayılır
         started.recv_timeout(Duration::from_secs(30)).expect("çocuk hiç yazamadı");
