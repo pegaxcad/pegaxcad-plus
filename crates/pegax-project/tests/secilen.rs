@@ -85,10 +85,12 @@ fn only_the_chosen_points() {
         let e = w.editor();
         let t = &e.doc().entities;
         // ortadaki nokta
-        *ids.iter().min_by(|a, b| {
-            let far = |i: u32| (t.get(i as usize).f()[0] - 421330.0).hypot(t.get(i as usize).f()[1] - 4182110.0);
-            far(**a).total_cmp(&far(**b))
-        }).unwrap()
+        *ids.iter()
+            .min_by(|a, b| {
+                let far = |i: u32| (t.get(i as usize).f()[0] - 421330.0).hypot(t.get(i as usize).f()[1] - 4182110.0);
+                far(**a).total_cmp(&far(**b))
+            })
+            .unwrap()
     };
     let rest: Vec<u32> = ids.iter().copied().filter(|i| *i != inner).collect();
     let left = take(&w, json!({ "do": "take", "ids": rest }))["left"].clone();
@@ -101,6 +103,17 @@ fn only_the_chosen_points() {
     assert_eq!(own.m.x.len(), 94);
     assert!(own.m.z.iter().all(|z| *z < 130.0), "pafta çizelgesinin noktaları girmez");
     assert_eq!(own.m.triangle_count(), seen["triangles"].as_u64().unwrap() as usize);
+    // seçilince kalın çizilen sınırın alanı, üçgenlerin alanlarının toplamıdır
+    let rings: Vec<Vec<[f64; 2]>> = serde_json::from_value(take(&w, json!({ "do": "outline", "id": 1 }))).unwrap();
+    let cross = |o: [f64; 2], a: [f64; 2], b: [f64; 2]| ((a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0])) / 2.0;
+    let ring: f64 = rings.iter().map(|r| r.windows(2).map(|w| cross(r[0], w[0], w[1])).sum::<f64>()).sum();
+    let whole: f64 = (0..own.m.triangle_count())
+        .map(|k| {
+            let [a, b, c] = own.m.corners(k).map(|i| [own.m.x[i], own.m.y[i]]);
+            cross(a, b, c).abs()
+        })
+        .sum();
+    assert!((ring.abs() - whole).abs() < 1e-5, "{ring} {whole}");
 
     // yalnız o noktaları taşıyan dosyada katmandan kurulanla aynı
     let other = Work::open(file("vadi_94.dxf")).unwrap().0;
@@ -144,7 +157,8 @@ fn only_the_chosen_points() {
 fn zero_levels_lines_and_faces() {
     let w = Work::blank().0;
     let grid = |k: usize| [(k % 5) as f64 * 10.0, (k / 5) as f64 * 10.0];
-    let list: Vec<Entity> = (0..25).map(|k| point([grid(k)[0], grid(k)[1], if k == 12 || k == 7 { 0.0 } else { 100.0 + k as f64 / 10.0 }], "N")).collect();
+    let list: Vec<Entity> =
+        (0..25).map(|k| point([grid(k)[0], grid(k)[1], if k == 12 || k == 7 { 0.0 } else { 100.0 + k as f64 / 10.0 }], "N")).collect();
     let mut ids = w.editor().commit(vec![], &list).unwrap();
     // ötekiler 100 m'deyken 0,000 şüphelidir; sorulmadan alınmaz
     let seen = take(&w, json!({ "do": "take", "ids": ids }));

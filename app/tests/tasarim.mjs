@@ -74,6 +74,7 @@ try {
   const cut = [await at(421345, 4182560), await at(421520, 4182680)];
   await page.getByLabel("Komut satırı", { exact: true }).fill("Kesit al");
   await page.getByLabel("Komut satırı", { exact: true }).press("Enter");
+  await page.locator(".command .ask", { hasText: /ilk noktası/ }).waitFor();
   for (const q of cut) await page.mouse.click(...q);
   // kesitin yeri sorulur; Enter kendi penceresinde açar
   await page.locator(".command .ask", { hasText: /pencere/i }).waitFor();

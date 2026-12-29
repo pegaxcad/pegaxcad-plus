@@ -41,6 +41,8 @@ pub enum Job {
         #[serde(default)]
         lines: bool,
     },
+    /// Yüzeyin sınır halkaları
+    Outline { id: Option<u32> },
     /// Bütün sorunlar; şüpheli kotlar en şüpheliden
     Problems { id: Option<u32>, angle: f64 },
     /// Otomatik düzeltmeyi dener, değiştirmez
@@ -208,11 +210,16 @@ impl Work {
                     let r = doc.entities.get(*i);
                     let level = || line(&r).is_some_and(|(_, v)| v.len() > 1 && v.iter().all(|p| !p[2].is_nan()));
                     let fits = if matches!(r.kind(), Kind::Point | Kind::Face3d) { !r.f()[2].is_nan() } else { lines && level() };
-                    fits && !r.is_hidden() && !r.is_deleted() && !r.is_paper() && layer.is_none_or(|l| doc.layers.get(l as usize).is_some_and(|l| Some(&l.name[..]) == doc.name(r.layer())))
+                    fits && !r.is_hidden()
+                        && !r.is_deleted()
+                        && !r.is_paper()
+                        && layer.is_none_or(|l| doc.layers.get(l as usize).is_some_and(|l| Some(&l.name[..]) == doc.name(r.layer())))
                 };
                 value((0..doc.entities.len()).filter(own).collect::<Vec<_>>())
             }
-            Job::Members { group: Some(group), .. } => value(self.editor().groups().into_iter().find(|g| g.name == group).map_or(vec![], |g| g.ids)),
+            Job::Members { group: Some(group), .. } => {
+                value(self.editor().groups().into_iter().find(|g| g.name == group).map_or(vec![], |g| g.ids))
+            }
             Job::Take { ids, zero, edge, draw, visible } => {
                 let e = self.editor();
                 let taken = taken(e.doc(), &ids);
@@ -233,7 +240,8 @@ impl Work {
                 let built = if edge > 0.0 { m.build(zero, edge) } else { plain };
                 let (mut lines, mut lonely, mut left) = (vec![], 0, vec![]);
                 if let Some((t, _)) = &built {
-                    let used: std::collections::HashSet<[i64; 2]> = (0..t.m.x.len()).map(|i| spot(t.m.x[i] + t.m.origin[0], t.m.y[i] + t.m.origin[1])).collect();
+                    let used: std::collections::HashSet<[i64; 2]> =
+                        (0..t.m.x.len()).map(|i| spot(t.m.x[i] + t.m.origin[0], t.m.y[i] + t.m.origin[1])).collect();
                     let points = m.points.iter().filter(|p| zero || p[2] != 0.0);
                     lonely = points.filter(|p| !used.contains(&spot(p[0], p[1]))).count();
                     let at = |i: u32| [t.m.x[i as usize] + t.m.origin[0], t.m.y[i as usize] + t.m.origin[1]];
@@ -265,6 +273,7 @@ impl Work {
                     "removed": built.as_ref().map_or(0, |b| b.1), "lonely": lonely, "left": left, "edges": lines,
                 }))
             }
+            Job::Outline { id } => value(t.outlines(id).ok_or_else(none)?),
             Job::Problems { id, angle } => value(t.problems(id, angle.clamp(0.1, 30.0), 200).ok_or_else(none)?),
             Job::Propose { id, repair } => value(t.propose(id, &repair).ok_or_else(none)?),
             Job::Compare { id, points } => {

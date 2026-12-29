@@ -424,7 +424,7 @@ export async function terrainCross(s: number): Promise<{ cross: Section; strippe
 /** `pegax_project::Task` */
 const task = <T>(module: string, rest: object) => invoke<T>("task", { task: { module, ...rest } });
 /** `pegax_project::surface::Job`; `id` null: zemin */
-export const surfaceJob = <T>(job: { do: "take" | "members" | "problems" | "propose" | "compare" | "water" | "rings" | "lines" | "grade" | "contours" | "legend" | "simplify" } & Record<string, unknown>) => task<T>("surface", { job });
+export const surfaceJob = <T>(job: { do: "take" | "members" | "problems" | "outline" | "propose" | "compare" | "water" | "rings" | "lines" | "grade" | "contours" | "legend" | "simplify" } & Record<string, unknown>) => task<T>("surface", { job });
 /** Seçilenlerden kurulacak yüzey: alınanlar, alınmayanlar ve sonucu. */
 export interface Taken {
   points: number; lines: number; faces: number; /** kotsuz nesne, uymayan tür */ flat: number; unfit: number; zeros: number; zeroIds: number[]; /** 0 kotlular ötekilerden belirgin uzak */ doubtful: boolean; zero: boolean;

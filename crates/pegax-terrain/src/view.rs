@@ -432,6 +432,11 @@ fn edit_of(f: Fix) -> Edit {
 }
 
 impl Terrain {
+    /// Yüzeyin dış ve iç sınır halkaları (seçilince kalın çizilir).
+    pub fn outlines(&self, id: Option<u32>) -> Option<Vec<Vec<[f64; 2]>>> {
+        Some(pegax_tin::shape::outlines(&surface_of(&self.grounded(id)?.tin.m)))
+    }
+
     /// Yüzeyin bütün sorunları; şüpheli kotlar en şüpheliden başlar (en çok `doubts`).
     pub fn problems(&self, id: Option<u32>, angle: f64, doubts: usize) -> Option<Vec<Problem>> {
         let g = self.grounded(id)?;

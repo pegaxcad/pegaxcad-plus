@@ -85,7 +85,8 @@ pub(crate) fn axis(r: &Road) -> Result<Value, TaskError> {
     let level = |a: &Alignment| vec![[0.0, 0.0], [a.length, 0.0]];
     let a = Design::new(r, level).map_err(|_| fail("road_problem"))?.alignment;
     let points: Vec<P2> = a.stations(0.02).into_iter().map(|s| a.at(s).p).collect();
-    let curves: Vec<Value> = a.curves.iter().map(|c| json!({ "at": c.at, "r": c.r, "ls": c.ls, "mid": a.at((c.ts + c.st) / 2.0).p })).collect();
+    let curves: Vec<Value> =
+        a.curves.iter().map(|c| json!({ "at": c.at, "r": c.r, "ls": c.ls, "mid": a.at((c.ts + c.st) / 2.0).p })).collect();
     Ok(json!({ "axis": points, "length": a.length, "curves": curves }))
 }
 

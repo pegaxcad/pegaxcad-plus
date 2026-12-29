@@ -103,6 +103,8 @@ export function tools(page) {
   const stage = async () => (await page.locator(".stage .canvas").boundingBox()) ?? page.locator(".canvas").boundingBox();
   /** Ekran–dünya bağı, çizilen görünümden; `pane`: pencere. İmleç oynamaz. */
   const glance = async (pane = 0) => {
+    // büyük çizim açılırken görünüm henüz yoktur
+    await page.waitForFunction((i) => JSON.parse(document.querySelector(".decor")?.dataset.marks ?? "null")?.[i], pane, { timeout: 60000 });
     const b = await stage();
     const [x, y, scale, turn, left, top, w, h] = JSON.parse(await page.locator(".decor").getAttribute("data-marks"))[pane].view;
     const [c, s] = [Math.cos(turn), Math.sin(turn)];

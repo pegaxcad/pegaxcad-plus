@@ -1,7 +1,7 @@
 /** Projedeki yol, kazı, şebeke ve kavşak: pencereleri kapalıyken de planda çizilir, tıklanınca seçilir. Hesap Rust'tadır. */
 import { useEffect, useImperativeHandle, useMemo, type Ref, type RefObject } from "react";
 import { formatNumber } from "../i18n";
-import type { DigResult, JunctionResult, Modules, P2, Road, TerrainSettings, UtilityNet, UtilityResult } from "./api";
+import { surfaceJob, type DigResult, type JunctionResult, type Modules, type P2, type Road, type TerrainSettings, type UtilityNet, type UtilityResult } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { cornersOf, isRun, levelsOf } from "./DigParts";
 import { whole } from "./DigPanel";
@@ -63,6 +63,9 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
   const axes = modules.junction?.layer ? { ...JUNCTION_DEFAULTS, ...modules.junction } : null;
   const { result: cross } = useLatest(axes ? JSON.stringify([revision, axes]) : null, () => solveJunctions(axes!));
   useEffect(() => onFound((f) => ({ ...f, junctions: axes ? cross : null })), [cross, !axes]);
+
+  const surface = thing?.kind === "surface" ? thing.id : null;
+  const { result: rims } = useLatest(surface === null ? null : JSON.stringify([revision, surface]), () => surfaceJob<P2[][]>({ do: "outline", id: surface }).catch(() => []));
 
   const roads = useMemo(() => (work ? roadsOf(work) : []), [work]);
   const line = road();
@@ -135,6 +138,7 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
       });
     }
     if (busy !== "junction" && found.junctions) put(junctionSketch(found.junctions, thing?.kind === "junction" ? thing.at : null));
+    if (surface !== null) for (const points of rims ?? []) out.shapes.push({ points, closed: true, color: "#4cc9f0", width: 2.2 });
     if (thing && chosen) {
       const own = chosen;
       {
@@ -147,7 +151,7 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
       }
     }
     return out;
-  }, [dig, found, busy, thing, roads, line, middles]);
+  }, [dig, found, busy, thing, surface, rims, roads, line, middles]);
   useEffect(() => {
     canvas.current?.sketch(sketch, 4);
   }, [sketch]);
