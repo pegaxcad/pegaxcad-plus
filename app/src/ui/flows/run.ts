@@ -183,8 +183,18 @@ export function useFlows(o: Options) {
     return job;
   };
   /** Geri al (−1) ve yinele (+1): sırada projedeki bir adım varsa o, yoksa çizimin adımı. */
-  const step = (by: -1 | 1) => {
-    if (running.current) return false;
+  const step = (by: -1 | 1): boolean => {
+    if (running.current) {
+      const { editPanel } = live.current;
+      if (editPanel.current?.asks()) return false;
+      // komutun hesabı sürüyor: basılan tuş yitmez, komut bitince onu geri alır; yeni bir şey sorarsa son girdiyi
+      void (async () => {
+        while (running.current && !editPanel.current?.asks()) await new Promise((r) => setTimeout(r, 30));
+        if (running.current) return by < 0 && editPanel.current?.back();
+        if (!step(by)) editPanel.current?.act(by < 0 ? "undo" : "redo");
+      })();
+      return true;
+    }
     const q = trail();
     if (!q.steps.length) return false;
     end.current = end.current.then(async () => {

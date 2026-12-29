@@ -61,6 +61,8 @@ export interface EditHandle {
   cancel(): void;
   /** Araç çalışıyor ya da tutamak taşınıyor. */
   busy(): boolean;
+  /** Modül komutu şimdi bir girdi bekliyor; değilse hesap sürüyordur. */
+  asks(): boolean;
   /** Araç şimdi nokta bekliyor: tek seferlik yakalama anlamlıdır. */
   wantsPoint(): boolean;
   /** Sıradaki noktada yalnız bu tür yakalanır. */
@@ -2662,6 +2664,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
       if (ask()?.options.some((o) => o.id === id)) applyOption(id as OptionId);
     },
     flow: runFlow,
+    asks: () => !!c.flow?.req,
     enter: (s) => void (clicks.current = clicks.current.then(() => enter(s)).catch((e) => setNote(errorText(e)))),
     option,
     inverse,

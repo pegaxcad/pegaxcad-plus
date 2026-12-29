@@ -60,6 +60,16 @@ async function surface() {
       same((await info()).vertices, 94, "geri alınca");
       return {};
     });
+    await test("T3.07", "Hesap sürerken basılan Ctrl+Z yitmez: biten komutu geri alır", async () => {
+      const steps = () => page.locator("[data-steps]").getAttribute("data-steps");
+      const now = async () => [await steps(), JSON.stringify((await settings()).surfaces)];
+      const before = await now();
+      for (const ms of [0, 60]) {
+        await type("aranokta"); await page.waitForTimeout(ms); await page.keyboard.press("Control+z"); await page.waitForTimeout(1500);
+        same(await now(), before, `${ms} ms sonra`);
+      }
+      return {};
+    });
     await test("T3.03", "Yalnız o 94 noktayı içeren dosyadan aynı üçgenler ve hacim", async () => {
       const s = await settings();
       const level = { ...s, reference: { kind: "level", z: 100 } };
@@ -514,8 +524,16 @@ const everyCommand = (way) => async () => {
       const mark = await steps();
       // bir değer ya da bir tıkla biten komut (`asked` kalmadı) ve hemen biten komut tek adımdır: Ctrl+Z geri alır
       if (still && (now !== start || mark !== at)) wrong.push(`${id}: Esc çizimi döndürmedi`);
-      if (mark !== at || now !== start) { await page.keyboard.press("Control+z"); await page.waitForTimeout(400); }
-      if ((await steps()) !== at || (await edit({ cmd: "state" })).revision !== start) { wrong.push(`${id}: Ctrl+Z eski haline döndürmedi`); break; }
+      // yavaş makinede hesap, dolayısıyla adım geç gelir: durum oturana dek beklenir, Ctrl+Z yalnız bir kez basılır
+      const home = async () => (await steps()) === at && (await edit({ cmd: "state" })).revision === start;
+      if (!still) await page.waitForTimeout(300);
+      let [undone, calmFor] = [false, 0];
+      for (let k = 0; k < 100 && calmFor < 3; k++) {
+        if (await home()) calmFor++;
+        else if (((calmFor = 0), !undone)) (undone = true), await page.keyboard.press("Control+z");
+        await page.waitForTimeout(100);
+      }
+      if (calmFor < 3) { wrong.push(`${id}: Ctrl+Z eski haline döndürmedi`); break; }
     }
     await o.calm();
     const after = await save();
