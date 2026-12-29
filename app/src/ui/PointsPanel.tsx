@@ -131,9 +131,14 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
   }, [open, revision, visible]);
 
   // plandaki seçim tabloya da geçer
+  const sent = useRef<number[][]>([]);
   useEffect(() => {
     if (!open || !rows.length) return;
     const now = picked();
+    // tablodan art arda yapılan seçimlerin geç gelen yankısı yeni seçimin üstüne yazılmaz
+    const k = sent.current.findLastIndex((l) => l.length === now.length && same([...l].sort((a, b) => a - b), [...now].sort((a, b) => a - b)));
+    sent.current = k < 0 ? [] : sent.current.slice(k + 1);
+    if (sent.current.length) return;
     const have = now.length ? new Set(rows.map((r) => r[0])) : null;
     const next = have ? now.filter((i) => have.has(i)) : [];
     if (now.length && !next.length) return;
@@ -161,6 +166,7 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
   });
   const choose = (list: number[] | null) => {
     setIds(list);
+    sent.current.push(list ?? []);
     onPick(list ?? []);
   };
 

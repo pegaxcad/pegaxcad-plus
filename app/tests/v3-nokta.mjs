@@ -49,7 +49,11 @@ await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height:
     await put(raw.length);
     await type("Nokta tablosu");
     await table.waitFor();
-    for (const [i, w] of want.entries()) await table.locator("tbody tr", { has: page.locator(`td:first-child span:text-is("${w[0]}")`) }).first().click(i ? { modifiers: ["Control"] } : {});
+    // ara vermeden: tablonun seçimi, plandan geç dönen yankıyla eskiye dönmez
+    await page.evaluate(async (names) => {
+      const row = (n) => [...document.querySelectorAll("tr[data-id]")].find((r) => r.querySelector("td span, td").textContent.trim() === n);
+      for (const [i, n] of names.entries()) row(n).dispatchEvent(new MouseEvent("click", { bubbles: true, ctrlKey: i > 0 })), await new Promise((r) => requestAnimationFrame(r));
+    }, want.map((w) => w[0]));
     await type("Toplu nokta işlemi");
     await step("Y ile X'i değiştir");
     await step("Noktaları ötele", { "ΔY, doğuya (m)": "0.120", "ΔX, kuzeye (m)": "-0.085" });
