@@ -420,7 +420,7 @@ export const ROAD_FLOWS: Record<string, SiteFlow> = {
     await io.wait(site.put(s));
     const line = site.road();
     if (!line || !line.profile.d.length) throw t("flRoadNoGround");
-    await placeChart(io, site, line.profile, `${roadName(own)} – ${t("roadStepProfile")}`, 10, profileWindow, km);
+    await placeChart(io, site, line.profile, `${roadName(own)} – ${t("roadStepProfile")}`, 10, "roadProfile", km);
   },
   roadVertical: vertical,
   roadFixLevel: async (io, site) => {

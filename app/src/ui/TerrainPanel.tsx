@@ -243,7 +243,7 @@ type Sections = Awaited<ReturnType<typeof terrainSections>>;
 const CROSS = ["profile", "grade", "template", "layers", "ditch", "parts", "slopes"] as const;
 
 export function TerrainPanel({ ref, open, onHeight, onBrief, onVertical, onSection, onSpot, revision, frozen, canvas, dock, onOverlay, onRun, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
-  const on = useParts();
+  const on = useParts("");
   const show = useShow();
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);

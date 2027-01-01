@@ -8,7 +8,7 @@ const env = await start({ file: "yol/baglanti.dxf", port: Number(process.env.POR
 const { page, projectFile, ask, problems } = env;
 const shots = process.env.EKRAN;
 const run = menu(page);
-const space = page.getByRole("region", { name: "Şablon düzenleyici" });
+const space = page.getByRole("dialog", { name: "Şablon düzenleyici" });
 const paper = space.locator("svg.paper");
 const line = (layer) => paper.locator(`text[data-layer="${layer}"]`).allTextContents();
 const until = async (read, ok, what) => {
@@ -102,21 +102,31 @@ try {
   await page.keyboard.press("Control+o");
   await page.getByText("Yol.pegax").first().waitFor();
   await run("Pafta");
-  const panel = page.getByRole("complementary", { name: "Pafta" });
-  await panel.getByRole("button", { name: "En kesit" }).click();
+  const panel = page.locator(".jobwin:visible");
+  const cross = async () => {
+    await panel.getByLabel("Paftanın türü").selectOption({ label: "En kesit" });
+    await until(() => panel.locator("p[role=status]").allTextContents(), (v) => /^\d+ sayfa/.test(v[0] ?? ""), "sayfa sayısı");
+  };
+  const ok = () => panel.locator("[data-ok]").click();
+  await cross();
   assert.equal(await panel.getByLabel("Şablon").locator("option:checked").innerText(), "Müşteri A — Yol en kesiti");
-  await until(() => panel.locator("p[role=status]").allTextContents(), (v) => /^\d+ sayfa/.test(v[0] ?? ""), "sayfa sayısı");
   await page.evaluate(() => (window.kayitYolu = "C:\\x\\enkesit.dwg"));
-  await panel.getByRole("button", { name: "DWG yaz…" }).click();
+  await panel.getByLabel("DWG olarak yaz").check();
+  await ok();
   await page.getByRole("status").getByText("enkesit.dwg kaydedildi").waitFor();
   await dismiss();
   assert.ok(existsSync(projectFile("enkesit.dwg")));
   await page.evaluate(() => (window.kayitYolu = "C:\\x\\enkesit.pdf"));
-  await panel.getByRole("button", { name: "PDF yaz…" }).click();
+  await run("Pafta");
+  await cross();
+  if (await panel.getByLabel("DWG olarak yaz").isChecked()) await panel.getByLabel("DWG olarak yaz").uncheck();
+  await ok();
   await page.getByRole("status").getByText("enkesit.pdf kaydedildi").waitFor();
   await dismiss();
   if (shots) (await import("node:fs")).copyFileSync(projectFile("enkesit.pdf"), join(shots, "enkesit.pdf"));
 
+  await run("Pafta");
+  await cross();
   await panel.getByRole("button", { name: "Şablon düzenleyici…" }).click();
   await until(() => space.locator(".strip output").innerText(), (v) => v === "Yol · km 0+000", "yolun kesiti");
   await space.getByRole("button", { name: "Sonraki kesit" }).click();

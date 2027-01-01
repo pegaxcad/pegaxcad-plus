@@ -13,16 +13,17 @@ import { junctionSketch, solveJunctions } from "./flows/volume";
 import { JUNCTION_DEFAULTS } from "./JunctionPanel";
 import { along, nearest } from "./TerrainPanel";
 import { utilitySettings } from "./UtilityPanel";
-import { useLatest } from "./Workspace";
+import { shapeAt, useLatest } from "./Workspace";
 
 /** Modüllerin son sonucu; Özellikler buradan okur. */
-export interface Outcome { dig: DigResult | null; nets: Partial<Record<UtilityNet, UtilityResult>>; junctions: JunctionResult | null }
+export interface Outcome { dig: DigResult | null; /** kazı hesabı sürüyor: gösterilen sayı eskidir */ digging?: boolean; nets: Partial<Record<UtilityNet, UtilityResult>>; junctions: JunctionResult | null }
 export const NOTHING_FOUND: Outcome = { dig: null, nets: {}, junctions: null };
 export interface OverlayHandle {
   /** Tıklanan yerdeki modül nesnesi. */
-  pick(p: P2, reach: number): Thing | null;
+  /** `inside`: kazı alanının içi de sayılır (sağ tık); tıklamada altındaki çizim seçilsin diye yalnız kenarı. */
+  pick(p: P2, reach: number, inside?: boolean): Thing | null;
   /** Seçili yolun tutamağı: some ya da kurbun ortası. */
-  handle(p: P2, reach: number): { thing: Thing & { kind: "pi" | "pvi"; at: number }; middle: boolean } | null;
+  handle(p: P2, reach: number): { thing: Thing; middle: boolean } | null;
 }
 interface Props {
   ref: Ref<OverlayHandle>;
@@ -50,8 +51,8 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
   const dig = useMemo(() => (modules.dig ? whole(modules.dig) : null), [modules.dig]);
   const some = !!dig?.stages.some((q) => q.areas.some((a) => levelsOf(a).some((z) => z !== null)) || q.roads.length);
   const digKey = some && ground ? JSON.stringify([revision, dig]) : null;
-  const { result: digs } = useLatest(digKey, () => solveDig(dig!));
-  useEffect(() => onFound((f) => ({ ...f, dig: digKey ? digs : null })), [digs, digKey === null]);
+  const { result: digs, busy: digging } = useLatest(digKey, () => solveDig(dig!));
+  useEffect(() => onFound((f) => ({ ...f, dig: digKey ? digs : null, digging })), [digs, digging, digKey === null]);
   const nets = useMemo(() => (modules.utility ? utilitySettings(modules.utility) : null), [modules.utility]);
   const own = nets ? NETS.filter((n) => nets[n].layer) : [];
   const { result: solved } = useLatest(own.length ? JSON.stringify([revision, nets]) : null, async () => {
@@ -79,6 +80,13 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
   }) : []), [chosen, line, curves]);
   useImperativeHandle(ref, () => ({
     handle(p, reach) {
+      // baca, çizgisinin köşesindedir: çizgiden önce gelir
+      if (busy !== "utility" && busy !== "sewer") for (const net of NETS) {
+        const n = found.nets[net] && nodeAt(found.nets[net], p, reach);
+        if (n) return { thing: { kind: "node", net, at: n.at }, middle: false };
+      }
+      const j = busy !== "junction" && found.junctions?.junctions.find((v) => Math.hypot(v.at[0] - p[0], v.at[1] - p[1]) <= reach);
+      if (j) return { thing: { kind: "junction", at: j.at }, middle: false };
       if (!chosen) return null;
       const near = (q: P2) => Math.hypot(q[0] - p[0], q[1] - p[1]) <= reach;
       const pi = chosen.road.pis.findIndex((q) => near([q.x, q.y]));
@@ -86,7 +94,10 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
       const m = middles.find((q) => near(q.p));
       return m ? { thing: { kind: "pi", id: chosen.id, at: m.at }, middle: true } : null;
     },
-    pick(p, reach) {
+    pick(p, reach, inside) {
+      // seçili yolun someleri görünür: sağ tıkta someninki açılır
+      const pi = inside && chosen ? chosen.road.pis.findIndex((q) => Math.hypot(q.x - p[0], q.y - p[1]) <= reach) : -1;
+      if (pi >= 0) return { kind: "pi", id: chosen!.id, at: pi };
       for (const net of NETS) {
         const r = found.nets[net];
         const n = r && nodeAt(r, p, reach);
@@ -98,8 +109,9 @@ export function Overlay({ ref, canvas, work, modules, road, curves, thing, revis
       if (j) return { kind: "junction", at: j.at };
       if (line?.axis.length && [line.axis, ...line.edges].some((l) => (nearest(l, { x: p[0], y: p[1] })?.far ?? Infinity) <= reach)) return { kind: "road", id: now };
       const d = dig && digAt(dig, p, reach, "area");
-      // geniş alanın içi seçilmez: altındaki çizim tıklanabilsin; yalnız kenarı ve şev ucu
-      if (d && d.edge >= 0) return { kind: "dig", stage: d.stage, at: d.at };
+      const open = inside && !d && found.dig?.stages.flatMap((q, stage) => q.parts.map((v, at) => ({ v, stage, at }))).find(({ v }) => shapeAt(v.mouth.map((ring) => ({ ring })), p));
+      if (open) return { kind: "dig", stage: open.stage, at: rowOf(open.stage, open.at) };
+      if (d && (inside || d.edge >= 0)) return { kind: "dig", stage: d.stage, at: d.at };
       const top = found.dig?.stages.flatMap((q, stage) => q.parts.map((v, at) => ({ v, stage, at }))).find(({ v }) => v.mouth.some((k) => (nearest(k, { x: p[0], y: p[1] })?.far ?? Infinity) <= reach));
       if (top) return { kind: "dig", stage: top.stage, at: rowOf(top.stage, top.at) };
       return null;

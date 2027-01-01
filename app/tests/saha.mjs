@@ -22,16 +22,18 @@ async function open(file, port, viewport, ground, modules, more = {}) {
   await page.keyboard.press("Control+o");
   await page.locator(".explorer").waitFor({ timeout: 30000 }); // üç oturum birden açılır
   const choose = menu(page);
-  /** Kübaj komut akışıdır: tasarım kotu, sınır (Enter: ortak alan); ekranı sonuç penceresinden açılır. */
+  /** Kübaj komut akışıdır; ekranı “Ayrıntılı” seçeneğinden açılır. */
   const pick = async (item) => {
     await choose(item);
-    if (item !== "Kübaj hesapla") return;
     const line = page.getByLabel("Komut satırı", { exact: true });
+    const answer = async (v) => { const was = await page.locator(".command .ask").innerText(); await line.fill(v); await line.press("Enter"); await page.waitForFunction((w) => document.querySelector(".command .ask")?.innerText !== w, was); };
+    // platformlar projede hazırdır: seçim ve kamyon kapısı boş geçilir
+    if (item === "Arazi düzenleme") return void (await answer(""), await answer(""));
+    if (item !== "Kübaj hesapla") return;
+    // tasarım kotu sorulur; sınır sorusundaki seçenek ayrıntılı ekranı açar
     await line.fill("920");
     await line.press("Enter");
-    await page.waitForTimeout(150);
-    await line.press("Enter");
-    await page.getByRole("button", { name: "Ayrıntılı hesap" }).click();
+    await page.locator(".command .ask button", { hasText: "Ayrıntılı kübaj" }).click();
     const design = space.getByLabel("Proje yüzeyi").first();
     await design.selectOption({ label: await design.locator("option", { hasText: "Yatay" }).textContent() });
   };
@@ -88,7 +90,7 @@ async function open(file, port, viewport, ground, modules, more = {}) {
       await f();
     } catch (e) {
       if (shots) await page.screenshot({ path: join(shots, `saha-hata-${port}.png`) });
-      console.error(env.problems);
+      console.error(e, env.problems);
       await env.stop();
       throw e;
     }
@@ -136,12 +138,19 @@ const pit = async () => {
   await e.guard(async () => {
     const { page, pick, space, total, near, type, fact, shot, report, clean } = e;
     await pick("Temel kazısı");
-    const list = space.getByLabel("Temel", { exact: true });
-    await list.locator("option", { hasText: "TEMEL" }).waitFor({ state: "attached" });
-    await list.selectOption({ label: await list.locator("option", { hasText: "TEMEL" }).textContent() });
+    // alan çizimden gösterilir, sonra kotu yazılır
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    await page.mouse.click(648, 617);
+    await page.locator(".properties").getByText("Kapalı polyline (1)").waitFor();
+    await line.press("Enter");
+    await page.locator(".command .ask", { hasText: /kot/i }).waitFor();
+    await line.fill("921.2");
+    await line.press("Enter");
+    await space.waitFor();
+    assert.match(await space.getByLabel("Temel", { exact: true }).locator("option:checked").innerText(), /TEMEL/);
     const parcel = space.getByLabel("Parsel sınırı", { exact: true });
     await parcel.selectOption({ label: await parcel.locator("option", { hasText: "101/1" }).textContent() });
-    await type("Temel alt kotu", "921.2");
+    assert.equal(await space.getByLabel("Temel alt kotu, değer").inputValue(), "921.20");
     // tasarımdaki örnek
     await near(total("cut"), 1709.7, 3, "kazı");
     await near(fact("Kazı taban alanı"), 468, 0.01, "taban");

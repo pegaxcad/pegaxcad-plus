@@ -135,7 +135,7 @@ export function SolidView({ ref, stage, revision, visible, work, utility, layers
       localStorage.setItem(KEY, JSON.stringify(next));
       return next;
     });
-  const on = useParts();
+  const on = useParts("solid");
   useRestore(on("setup"), s, set);
   const [scene, setScene] = useState<Scene | null | undefined>(undefined);
   const [working, setWorking] = useState(false);

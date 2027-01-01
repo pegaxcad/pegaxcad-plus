@@ -23,11 +23,13 @@ export interface Job {
 const dialog = (tool: string, parts: readonly string[], more: Partial<Job> = {}): Job => ({ way: "dialog", tool, parts, ...more });
 const result = (tool: string, parts: readonly string[], more: Partial<Job> = {}): Job => ({ way: "result", tool, parts, ...more });
 const WIDE = { chart: true, size: [900, 620] } as const;
+/** tek çizgeli pencere */
+const FLAT = { ...WIDE, size: [900, 400] as [number, number] };
 
 /** Komut → penceresi. Burada olmayan komut akıştır, hemen çalışır ya da kendi dosya penceresini açar. */
 export const JOBS: Record<string, Job> = {
   terrain: dialog("", ["ground"]),
-  sectionCut: result("", ["section"], WIDE),
+  sectionCut: result("", ["section"], FLAT),
   roadRoutes: dialog("", ["routes"]),
   roadGrade: dialog("", ["grade"], WIDE),
   roadSection: dialog("", ["template", "layers"], WIDE),
@@ -37,7 +39,7 @@ export const JOBS: Record<string, Job> = {
   roadDepots: dialog("", ["depots"], WIDE),
   roadProfile: result("", ["profile"], WIDE),
   roadSight: result("", ["sight"], WIDE),
-  roadMass: result("", ["mass"], WIDE),
+  roadMass: result("", ["mass"], FLAT),
   points: dialog("points", ["steps"]),
   pointTable: result("points", ["table"], { chart: true, size: [860, 520] }),
   digRules: dialog("dig", ["rules"]),
@@ -78,6 +80,7 @@ const PLAIN: Record<string, string> = { points: "pointTable", dig: "digRules", s
 export const jobOf = (id: string, tool: string): string => (JOBS[id]?.tool === tool ? id : (PLAIN[tool] ?? ""));
 
 interface Shared {
+  /** `bileşen/bölüm` */
   parts: ReadonlySet<string>;
   /** Tamam'ın işi: yanlış dönerse pencere açık kalır */
   confirm: RefObject<(() => unknown) | null>;
@@ -87,10 +90,10 @@ interface Shared {
 }
 const Context = createContext<Shared>({ parts: new Set(), confirm: { current: null }, show: () => Promise.resolve(), kept: { current: false } });
 export const JobProvider = Context.Provider;
-/** Bileşenin şu an gösterilen bölümleri. */
-export function useParts(): (...any: string[]) => boolean {
+/** Bileşenin şu an gösterilen bölümleri; iki bileşende aynı adlı bölüm olabilir. */
+export function useParts(tool: string): (...any: string[]) => boolean {
   const { parts } = useContext(Context);
-  return (...any) => any.some((p) => parts.has(p));
+  return (...any) => any.some((p) => parts.has(`${tool}/${p}`));
 }
 /** “Göster”: kutu çekilir, komut satırı sorar, yanıt verilince ya da Esc'de kutu döner. */
 export const useShow = () => useContext(Context).show;
@@ -160,12 +163,14 @@ interface Props {
   /** bileşenlerin çizimlerinin yerleri; hepsi hep durur */
   docks: readonly (readonly [tool: string, set: (e: HTMLDivElement | null) => void])[];
   onOk(): void;
+  /** Tamam'a basıldı, işi sürüyor */
+  busy?: boolean;
   onClose(): void;
   /** çizimde süren iş ve seçim yok: Esc sonuç penceresini kapatır */
   idle(): boolean;
 }
 /** Açık işin penceresi: iletişim kutusu (Tamam, Vazgeç) ya da taşınan sonuç penceresi. */
-export function JobWindow({ id, title, away, docks, onOk, onClose, idle }: Props) {
+export function JobWindow({ id, title, away, docks, onOk, onClose, idle, busy }: Props) {
   const job = JOBS[id] as Job | undefined;
   const box = useRef<HTMLDivElement>(null);
   const modal = job?.way === "dialog";
@@ -192,8 +197,8 @@ export function JobWindow({ id, title, away, docks, onOk, onClose, idle }: Props
       if (modal && from?.isConnected) from.focus?.({ preventScroll: true });
     };
   }, [open, id]);
-  const latest = useRef({ onOk, onClose, idle });
-  latest.current = { onOk, onClose, idle };
+  const latest = useRef({ onOk, onClose, idle, busy });
+  latest.current = { onOk, onClose, idle, busy };
   useEffect(() => {
     if (!open) return;
     const key = (e: KeyboardEvent) => {
@@ -220,7 +225,8 @@ export function JobWindow({ id, title, away, docks, onOk, onClose, idle }: Props
   useEffect(() => {
     const own = box.current!;
     const key = (e: KeyboardEvent) => {
-      // çizimin kısayolları pencerenin içindeyken çalışmaz
+      // çizimin harf tuşları pencerenin içindeyken çalışmaz; sonuç penceresinde Ctrl'li ve F tuşları programındır
+      if (!modal && (e.ctrlKey || e.metaKey || /^F\d+$/.test(e.key)) && !/^(INPUT|TEXTAREA|SELECT)$/.test((e.target as HTMLElement).tagName)) return;
       e.stopPropagation();
       if (e.defaultPrevented) return;
       if (e.key === "Escape") return e.preventDefault(), latest.current.onClose();
@@ -229,7 +235,7 @@ export function JobWindow({ id, title, away, docks, onOk, onClose, idle }: Props
       e.preventDefault();
       // alan, yazılanı çıkışta verir
       at.blur?.();
-      setTimeout(() => latest.current.onOk());
+      setTimeout(() => !latest.current.busy && latest.current.onOk());
     };
     own.addEventListener("keydown", key);
     return () => own.removeEventListener("keydown", key);
@@ -267,7 +273,7 @@ export function JobWindow({ id, title, away, docks, onOk, onClose, idle }: Props
           <Host id="tool" hidden={!job || job.tool === ""} />
           {docks.map(([tool, set]) => <div key={tool} ref={set} className={`dock ${tool || "ground"}dock`} hidden={!job?.chart || job.tool !== tool} />)}
         </div>
-        {modal && <div className="acts"><button onClick={onClose}>{t("dialogCancel")}</button><button className="primary" data-ok onClick={onOk}>{t("dialogOk")}</button></div>}
+        {modal && <div className="acts" aria-busy={busy || undefined}>{busy && <span className="muted" role="status">{t("terrainWorking")}</span>}<button onClick={onClose}>{t("dialogCancel")}</button><button className="primary" data-ok disabled={busy} onClick={onOk}>{t("dialogOk")}</button></div>}
         {free && <i className="grow" onPointerDown={drag(true)} aria-hidden="true" />}
       </div>
     </div>

@@ -59,7 +59,7 @@ interface Props {
 }
 
 export function PlotPanel({ canvas, path, system, visible, layers, settings: given, onChange, revision, results, onMessage, map, convert, utility, onTemplate }: Props) {
-  const on = useParts();
+  const on = useParts("plot");
   const open = on("plan", "cross");
   const show = useShow();
   const [library] = useLibrary(open);
@@ -149,7 +149,8 @@ export function PlotPanel({ canvas, path, system, visible, layers, settings: giv
     }
   };
   const drawing = dwg && view === "cross" && !!s.template;
-  useConfirm(open, () => !!found && write(drawing));
+  // önizleme bitmeden de basılabilir; bilinen engel varsa kutuda yazılıdır
+  useConfirm(open, () => !fault && write(drawing));
 
   const scale = (k: "scale" | "profileScale" | "profileHeight" | "crossScale") => (
     <Num label={t(`plot${capital(k)}` as MessageKey)} value={s[k]} min={1} max={1e6} list={SCALES} onChange={(v) => v && set({ [k]: v })} />

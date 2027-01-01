@@ -1187,7 +1187,13 @@ export function App() {
   const shownJob = drawing ? jobOf(job, tool) : "";
   const shownNow = useRef(shownJob);
   shownNow.current = shownJob;
+  /** 3B görünümdeyken açılan kutu ve sonuç penceresi, görünümü kapatmaz */
+  const [beneath, setBeneath] = useState(false);
+  const in3d = tool === "solid" || (beneath && !!shownJob && JOBS[shownJob].tool === tool);
+  const in3dNow = useRef(in3d);
+  in3dNow.current = in3d;
   /** Tamam'dan önce bileşenin yapacağı iş. */
+  const [closing, setClosing] = useState(false);
   const confirmJob = useRef<(() => unknown) | null>(null);
   const session = useRef<Session | null>(null);
   const keptJob = useRef(false);
@@ -1197,8 +1203,9 @@ export function App() {
     const own = JOBS[shownNow.current]?.tool ?? "";
     flushSync(() => {
       setJob("");
-      // 3B görünüm ve pafta, ayar kutuları kapanınca da durur
-      if (own && own !== "solid" && own !== "sheet") setTool("");
+      // 3B görünüm ve pafta, üstlerinde açılan kutu kapanınca da durur
+      if (in3dNow.current) setTool("solid");
+      else if (own && own !== "sheet") setTool("");
     });
   };
   /** Açık pencereyi kapatır: `ok` iken kutudaki değerler tek adım olur, değilse hiçbiri kalmaz. */
@@ -1207,7 +1214,8 @@ export function App() {
     keptJob.current = false;
     let then: unknown;
     if (own && ok) {
-      then = await confirmJob.current?.();
+      setClosing(true);
+      then = await Promise.resolve(confirmJob.current?.()).finally(() => setClosing(false));
       if (then === false) return;
       if (!(await own.keep())) return void addLog(t("error_invalid"), "error");
       keptJob.current = true;
@@ -1242,6 +1250,7 @@ export function App() {
       if (own.tool === "" || NEEDS_GROUND.has(own.tool)) flushSync(() => setTerrain(true));
       if (own.way === "dialog") session.current = await flows.begin(id === "ext" ? (latest.current.extAt?.title ?? id) : (registry.current.find((c) => c.id === id)?.title.replace(/…$/, "") ?? id));
       flushSync(() => {
+        setBeneath(in3dNow.current);
         if (own.tool || latest.current.tool !== "edit") setTool(own.tool as ToolName);
         setJob(id);
       });
@@ -1277,7 +1286,7 @@ export function App() {
     const g = overlayer.current?.handle(p, max);
     if (!g) return null;
     const now = thingNow.current;
-    const same = now?.kind === "pi" && now.id === g.thing.id && now.at === g.thing.at;
+    const same = now?.kind === "pi" && g.thing.kind === "pi" && now.id === g.thing.id && now.at === g.thing.at;
     return () => {
       thingNow.current = g.thing;
       setThing(g.thing);
@@ -1285,10 +1294,10 @@ export function App() {
       else if (same) runAt("roadIp", p);
     };
   };
-  const thingAt = async (p: P2, max: number): Promise<(() => void) | null> => {
+  const thingAt = async (p: P2, max: number, inside = false): Promise<(() => void) | null> => {
     const s = latest.current.work ? (JSON.parse(latest.current.work) as TerrainSettings) : null;
     const show = (v: Thing) => () => ((thingNow.current = v), setThing(v));
-    const own = overlayer.current?.pick(p, max);
+    const own = overlayer.current?.pick(p, max, inside);
     if (own) {
       return show(own);
     }
@@ -1380,7 +1389,7 @@ export function App() {
     setTool("road");
   };
   const openSolid = () => {
-    if (tool === "solid") return setTool("");
+    if (in3d) return close();
     setTool("solid");
     // yüzey, arazi paneli ilk açıldığında kurulur
     if (!brief.ground) setTerrain(true);
@@ -1404,7 +1413,9 @@ export function App() {
   };
   /** Her iş buradan geçer: son komut, kullanım sayısı, makro kaydı, komut geçmişi. */
   const exec = (c: Command & { draws?: boolean }, open: () => void) => {
-    const flow = FLOWS[c.id];
+    // 3B'de nokta gösterilmez: var olan kesit hattının penceresi görünümün üstünde açılır
+    const cut = c.id === "sectionCut" && in3dNow.current && !!latest.current.work && (JSON.parse(latest.current.work) as TerrainSettings).section.path.length > 1;
+    const flow = cut ? undefined : FLOWS[c.id];
     const at = startAt.current;
     const begin = flow ? () => void flows.start(c.id, c.title, flow, at).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")) : JOBS[c.id] ? () => void openJob(c.id, open) : open;
     // aynı anda tek iletişim kutusu durur: başka komut öncekini vazgeçerek kapatır
@@ -2020,8 +2031,8 @@ export function App() {
     command("editStakeout", plain("editStakeout"), { hint: t("editStakeoutHint"), names: "stakeout" }),
     command("sectionCut", () => {}, { hint: t("sectionCutHint"), names: "kesit hatti section line" }),
     command("pan", () => canvas.current?.pan(), { names: "kaydir" }),
-    own("solidSetup", () => {}, "3b ayar gorunum isik", { disabled: off || tool !== "solid" }), own("solidWindow", () => solidView.current?.window(), "3b ayri pencere", { disabled: off || tool !== "solid" }),
-    ...VIEW_NAMES.map((v) => command(`solidView_${v}`, () => solidView.current?.view(v), { silent: true, disabled: off || tool !== "solid" })),
+    own("solidSetup", () => {}, "3b ayar gorunum isik", { disabled: off || !in3d }), own("solidWindow", () => solidView.current?.window(), "3b ayri pencere", { disabled: off || !in3d }),
+    ...VIEW_NAMES.map((v) => command(`solidView_${v}`, () => solidView.current?.view(v), { silent: true, disabled: off || !in3d })),
     ...quickCommands, ...layerCommands(layer), ...inCommand, ...optionCommands, ...pickCommands, ...snapCommands, ...gripCommands, ...narrowCommands,
     command(["commandHistory", () => t("commandLog")], () => setTall((v) => !v), { ...always, anywhere: true, silent: true }),
   ];
@@ -2084,7 +2095,7 @@ export function App() {
       null,
       command("layers", () => ((layerView.current = ""), go("layers")), { hint: t("layersHint"), on: tool === "layers", names: "layer katman tabaka" }),
       { title: t("layerTools"), sub: [ofSelection, ...isolateCommands, ...setupCommands, ...standardCommands] },
-      command("solid", openSolid, { hint: t("solidTitle"), on: tool === "solid", names: "3b 3d solid uc boyut" }),
+      command("solid", openSolid, { hint: t("solidTitle"), on: in3d, names: "3b 3d solid uc boyut" }),
       null,
       ...modeCommands,
       { title: t("axis"), sub: axisCommands },
@@ -2161,7 +2172,11 @@ export function App() {
     if (beside && e && !quick && !shift && !e.busy() && !e.gathering() && !e.selected().length && cursor.current.at) {
       const p = cursor.current.at;
       const r = settings().pickBox * canvas.current!.pixel();
-      if ((await editPick(p.x, p.y, r, visible).catch(() => null)) === null) (await thingAt([p.x, p.y], r))?.();
+      // yüzeyin köşesi, kurulduğu noktanın tam altındadır
+      const under = await editPick(p.x, p.y, r, visible).catch(() => null);
+      // seçili yolun görünen somesi, baca ve boru, altındaki çizgiden öncedir
+      const corner = ["pi", "node", "pipe", "junction"].includes(overlayer.current?.pick([p.x, p.y], r, true)?.kind ?? "");
+      if (under === null || corner || (await editInfo([under])).kinds.Point) (await thingAt([p.x, p.y], r, true))?.();
     }
     if (!beside || !e) return;
     const once = SNAPS.map(([k]) => as(`snap:${k}`, `snap_${k}`));
@@ -2193,9 +2208,9 @@ export function App() {
         const list = (m: readonly string[], first: readonly string[] = []): Item[] => m.flatMap((id): Item[] => (id ? (first.includes(id) ? placed(id) : known(id)) : [null]));
         const props: Command = { ...byId("panel:side"), title: t(own.kind === "surface" ? "menuSurfaceProps" : "properties"), on: undefined, run: () => setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") }) };
         const items = own.kind === "surface"
-          ? [as("surfacePoints", "c_surfacePoints"), ...placed("surfaceSetZ"), ...placed("surfaceFlip"), null, as("surfaceContours", "menuInterval"), as("taskVolume", "menuVolume"), byId("sectionCut"), { title: t("menuMore"), sub: MENUS.surface.flatMap((id) => (id ? known(id) : [])) }]
+          ? [as("surfacePoints", "c_surfacePoints"), ...placed("surfaceSetZ"), ...placed("surfacePointRemove"), null, ...placed("surfaceFlip"), ...placed("surfaceTriangleRemove"), null, as("surfaceContours", "menuInterval"), as("taskVolume", "menuVolume"), byId("sectionCut"), { title: t("menuMore"), sub: MENUS.surface.flatMap((id) => (id ? known(id) : [])) }]
           : own.kind === "dig" ? list(MENUS.digArea, ["digCorners", "digEdge", "digRamp"]) : own.kind === "node" || own.kind === "pipe" ? list(MENUS[own.kind]) : list(MENUS[own.kind]);
-        return setMenu({ ...at, title: t(own.kind === "surface" ? "surfaceTab" : own.kind === "dig" ? "menuDigArea" : own.kind === "pi" ? "menuPi" : own.kind === "pvi" ? "menuPvi" : own.kind === "node" ? "utilNode" : own.kind === "pipe" ? "utilPipe" : own.kind === "junction" ? "junction" : "roadMenu"), items: [...items, null, props] });
+        return setMenu({ ...at, title: t(own.kind === "surface" ? "surfaceTab" : own.kind === "dig" ? "menuDigArea" : own.kind === "pi" ? "menuPi" : own.kind === "pvi" ? "menuPvi" : own.kind === "node" ? "utilNode" : own.kind === "pipe" ? "utilPipe" : own.kind === "junction" ? "junction" : "roadMenu"), items: [...again(), ...items, null, props] });
       }
     }
     if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: mine("empty", [
@@ -2298,6 +2313,7 @@ export function App() {
     if (!text) return beside ? e?.enter("") : repeat();
     if (drawing && beside) {
       if (e?.option(text)) return;
+      if (e?.wantsText()) return e.enter(text);
       const once = e?.wantsPoint() && SNAPS.find(([, words]) => (words as readonly string[]).includes(searchKey(text)));
       if (once) return e!.once(once[0]);
     }
@@ -2350,7 +2366,7 @@ export function App() {
       <p className="hint">{t("editSelectHint")}</p>
     </>
   );
-  const close = () => setTool("");
+  const close = () => (setBeneath(false), setTool(""));
   const exchanging = { path: project || path, epsg, visible, selection: chosenIds(), shifts: modules.shifts ?? [], onMessage: setMessage, onClose: () => setDialog("") };
   /** arazi çalışmasının sınırı ve karşılaştırması: kübajın başlangıç değerleri */
   const limits = useMemo(() => {
@@ -2394,7 +2410,7 @@ export function App() {
   );
   // kısa adı: kutunun başlığı komutun adıdır
   const jobTitle = shownJob === "ext" ? (extAt?.title ?? "") : shownJob && shownJob !== "result" ? (registry.current.find((c) => c.id === shownJob)?.title ?? "").replace(/…$/, "") : (shownResult?.title ?? "");
-  const shared = useMemo(() => ({ parts: new Set(JOBS[shownJob]?.parts ?? []), confirm: confirmJob, show: showFrom, kept: keptJob }), [shownJob]);
+  const shared = useMemo(() => ({ parts: new Set(JOBS[shownJob]?.parts.map((p) => `${JOBS[shownJob].tool}/${p}`) ?? []), confirm: confirmJob, show: showFrom, kept: keptJob }), [shownJob]);
   const calculation = { path: project || path, revision: `${solved}/${edit.revision}`, onClose: close, onDrawn: refresh, onMessage: setMessage, onTerrain: openTerrain };
 
   return (
@@ -2454,7 +2470,7 @@ export function App() {
               own?.run();
               return !!own;
             })} onClick={(p, keys, turn) => void planClick(p, keys, turn)} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} /></Guard>
-          {surfaceOn && !!work && !!brief.volume && !sheetOpen && tool !== "solid" && <EarthKey />}
+          {surfaceOn && !!work && !!brief.volume && !sheetOpen && !in3d && <EarthKey />}
           {outdated && <p className="outdated" role="status"><Icon name="saat" />{t("terrainOutdated")}</p>}
           <div ref={setBar} className="quickplace" />
           {edit.opened && (
@@ -2488,7 +2504,7 @@ export function App() {
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
         <Floats {...docking} area={() => stage} />
         {drawing && <Overlay key={`o${opened}`} ref={overlayer} canvas={canvas} work={settled} modules={modules} road={() => terrainPanel.current?.road() ?? null} curves={solution?.road?.curves ?? NO_CURVES} thing={thing} revision={`${solved}/${edit.revision}`} ground={!!brief.ground} busy={tool} found={outcome} onFound={setOutcome} />}
-        <JobWindow id={shownJob} title={jobTitle} away={asking} idle={() => !editPanel.current?.busy() && !editPanel.current?.gathering() && !editPanel.current?.selected().length} docks={dockings} onOk={() => void closeJob(true)} onClose={() => void closeJob()} />
+        <JobWindow busy={closing} id={shownJob} title={jobTitle} away={asking} idle={() => !editPanel.current?.busy() && !editPanel.current?.gathering() && !editPanel.current?.selected().length} docks={dockings} onOk={() => void closeJob(true)} onClose={() => void closeJob()} />
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
         {drawing && <JobPanel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onRun={(id) => byId(id).run()} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)}
@@ -2546,7 +2562,7 @@ export function App() {
         {drawing && tool === "junction" && <JobPanel id="tool"><JunctionPanel key={`j${opened}`} layers={listed} settings={modules.junction} onChange={changeModule("junction")} /></JobPanel>}
         {drawing && tool === "result" && shownResult && <JobPanel id="tool"><ResultPanel result={shownResult} path={project || path} onGo={(p) => canvas.current?.reveal(p)}
           apply={(title, f) => void flows.apply(title, f).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"))} /></JobPanel>}
-        {drawing && tool === "solid" && <JobPanel id="tool"><SolidView key={`b${opened}`} ref={solidView} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
+        {drawing && in3d && <JobPanel id="tool"><SolidView key={`b${opened}`} ref={solidView} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
           layers={listed.map((l) => l.name)} buildings={modules.buildings} onBuildings={changeModule("buildings")} section={sectionLine} onSection={(path) => terrainPanel.current?.section(path)}
           onPoint={showPoint} onTerrain={openTerrain} onMessage={setMessage} /></JobPanel>}
         {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
@@ -2596,7 +2612,7 @@ export function App() {
       </div>
       <StatusBar sheets={drawing ? (
             <div className="sheets" role="group" aria-label={t("sheets")}>
-              <button aria-pressed={!sheetOpen && tool !== "solid"} onClick={() => (sheetOpen || tool === "solid") && close()}>{t("model")}</button>
+              <button aria-pressed={!sheetOpen && !in3d} onClick={() => (sheetOpen || in3d) && close()}>{t("model")}</button>
               {sheets.map((s, i) => (
                 <button key={i} aria-pressed={sheetOpen && i === sheetAt} onClick={() => openSheet(i)} onDoubleClick={() => setDialog("sheetName")} onContextMenu={(e) => {
                   e.preventDefault();
@@ -2606,7 +2622,7 @@ export function App() {
                 }}>{nameOf(sheets, i)}{scaleOf(s) ? ` · 1:${scaleOf(s)}` : ""}</button>
               ))}
               <button aria-label={t("sheetNew")} title={t("sheetNew")} data-command="sheetNew" onClick={() => byId("sheetNew").run()}>+</button>
-              <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
+              <button aria-pressed={in3d} title={t("solidTitle")} onClick={() => !in3d && openSolid()}>{t("solidTab")}</button>
             </div>
       ) : null} weights={byId("show_weights")} picked={beside ? selected.count : 0} batch={batch.state} onStop={() => byId("printStop").run()} changedRefs={refs.changed.length} onRefs={() => refs.reload(refs.changed)} angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} odd={odd && oddCount} onOdd={() => byId("standardShow").run()} onLayer={() => !off && byId("layers").run()} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
         place={<span className="coord">

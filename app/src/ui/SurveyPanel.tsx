@@ -31,7 +31,7 @@ const COLOR = "#4fb3d9";
 
 export function SurveyPanel({ canvas, path, epsg, visible, settings: given, onChange, onDrawn, onMessage }: Props) {
   const s = { ...SURVEY_DEFAULTS, ...given };
-  const on = useParts();
+  const on = useParts("survey");
   const show = useShow();
   const [separator, setSeparator] = useState<(typeof SEPARATORS)[number]>("space");
   const [decimals, setDecimals] = useState(3);
@@ -95,7 +95,9 @@ export function SurveyPanel({ canvas, path, epsg, visible, settings: given, onCh
     if (rows.length) set({ pairs: [s.pairs.trimEnd(), ...rows].filter(Boolean).join("\n") });
   });
   useConfirm(on("fit"), async () => {
-    if (!fit?.fit) return !s.pairs.trim();
+    if (!s.pairs.trim()) return true;
+    // önizleme bitmeden de basılabilir
+    if (!(fit ?? (await survey<SurveyFit>({ do: "fit", settings: s }).catch(() => null)))?.fit) return false;
     const r = await survey<SurveyDrawn>({ do: "apply", settings: s, visible }).catch((e) => problem(e));
     if (!r) return false;
     await onDrawn();

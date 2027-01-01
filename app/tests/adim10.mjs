@@ -7,6 +7,7 @@ import { writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { need, table } from "./adim1-arac.mjs";
+import { jobs } from "./kutu.mjs";
 import { menu, start } from "./ortam.mjs";
 
 const PORT = Number(process.env.PORT ?? 4571);
@@ -21,7 +22,7 @@ const med = (l) => [...l].sort((a, b) => a - b)[l.length >> 1];
 
 async function session(file, terrain, f, { modules = {}, settings } = {}) {
   // tuval 587 × 663 pikseldir: ölçüler bu boyda yapılır, panellerin ölçüsünden bağımsızdır
-  const env = await start({ file, port: PORT, viewport: { width: 1565, height: 953 } });
+  const env = await start({ file, port: PORT, viewport: { width: 1157, height: 953 } });
   const { page, ask, projectFile } = env;
   page.setDefaultTimeout(15000);
   const path = "C:\\x\\uc.pegax";
@@ -33,7 +34,8 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
   await page.keyboard.press("Control+o");
   await page.locator(".explorer").getByText("TIN", { exact: true }).first().waitFor({ timeout: 60000 }); // bir milyon üçgende uzun sürer
   await menu(page)("3B görünüm");
-  const panel = page.getByRole("complementary", { name: "3B görünüm" });
+  const panel = page.locator(".solid");
+  const setup = async (f) => { await jobs(page).fill("3B görünüm ayarları", f); await settled(); };
   const canvas = page.locator(".solid canvas");
   const settled = async (where = page) => {
     await page.waitForTimeout(150);
@@ -43,7 +45,7 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
   await settled();
   if (process.env.OLCU) console.log("tuval", await canvas.boundingBox());
   const o = {
-    env, page, ask, panel, canvas, settled,
+    env, page, ask, panel, setup, canvas, settled,
     box: () => canvas.boundingBox(),
     /** İmlecin altında okunan yer ve kot (yazıldığı basamakla). */
     read: async (x, y) => {
@@ -81,19 +83,18 @@ async function session(file, terrain, f, { modules = {}, settings } = {}) {
       }, [png, c, off]);
     },
     only: async (on) => {
-      for (const k of ["Gölgelendirme", "Eşyükselti çizgileri", "Çizimi araziye ser", "Kotlu nesneler", "Üçgen kenarları", "Yapılar", "Kesit düzlemi"]) await panel.getByLabel(k, { exact: true }).setChecked(on.includes(k));
-      await settled();
+      await setup(async (box) => { for (const k of ["Gölgelendirme", "Eşyükselti çizgileri", "Çizimi araziye ser", "Kotlu nesneler", "Üçgen kenarları", "Yapılar", "Kesit düzlemi"]) await box.getByLabel(k, { exact: true }).setChecked(on.includes(k)); });
     },
     /** Hazır bakış, komut paletinden. */
-    view: async (name) => {
+    view: async (name, wait = true) => {
       await page.keyboard.press("Control+k");
       await page.locator(".palette input").fill(name);
       await page.locator(".palette [role=option]").filter({ has: page.getByText(name, { exact: true }) }).first().click();
-      await settled();
+      if (wait) await settled();
     },
     /** Küpün o an görünen yüzünden ya da köşesinden. */
     cube: async (name) => { await page.locator(`.viewcube button[title="${name}"]`).first().click(); await settled(); },
-    lift: async (v) => { await panel.getByLabel("Düşey abartma").fill(String(v)); await settled(); },
+    lift: async (v) => { await setup((box) => box.getByLabel("Düşey abartma").fill(String(v))); },
   };
   const { test, rows } = table(async (id) => {
     if (process.env.EKRAN) await page.screenshot({ path: join(process.env.EKRAN, `adim10-${id}.png`) });
@@ -113,15 +114,15 @@ const grid = (b, n, from = 0.25, to = 0.75) => Array.from({ length: n * n }, (_,
 
 async function colours() {
   await session("uc_boyut/nesneler.dxf", { ground: "ZEMIN", reference: "TASARIM", kind: "points" }, async (o) => {
-    const { page, panel, test } = o;
+    const { page, panel, setup, test } = o;
     await test("T16.02", "Kota göre renk, ölçekle birebir", async () => {
-      await panel.getByLabel("Zemin rengi").selectOption("height");
+      await setup((box) => box.getByLabel("Zemin rengi").selectOption("height"));
       await o.only([]);
       await o.view("Üstten bak");
       const ramp = await o.colors(["height-0", "height-1", "height-2", "height-3"]);
       const [low, high] = [rise(0, 0), rise(200, 160)];
       // ölçekte yazan kotlar
-      const legend = (await page.locator(".solid .legend li").allInnerTexts()).map((s) => parseFloat(s));
+      const legend = (await page.locator(".solid .legend:not(.parts) li").allInnerTexts()).map((s) => parseFloat(s));
       close(legend, [high, low + (2 * (high - low)) / 3, low + (high - low) / 3, low], 0.051, "ölçek");
       let [worst, n] = [0, 0];
       const spots = grid(await o.box(), 5);
@@ -140,22 +141,24 @@ async function colours() {
       return { value: `${n} yerde piksel, ölçekten hesaplanan renkle aynı: en büyük kanal farkı ${worst.toFixed(1)}/255` };
     });
     await test("T16.02b", "Eğime göre renk", async () => {
-      await panel.getByLabel("Zemin rengi").selectOption("slope");
+      await setup((box) => box.getByLabel("Zemin rengi").selectOption("slope"));
       await o.settled();
       // düzlemin eğimi √(0,05² + 0,02²) = %5,4: ikinci sınıf
       const [want] = await o.colors(["slope-1"]);
       for (const c of await o.pixels(grid(await o.box(), 3))) close(c, want, 1, "eğim rengi");
-      need((await page.locator(".solid .legend li").allInnerTexts()).includes("%5–15"), "ölçek");
+      need((await page.locator(".solid .legend:not(.parts) li").allInnerTexts()).includes("%5–15"), "ölçek");
       return { value: "%5,4 eğimli düzlemin her yeri %5–15 renginde" };
     });
     await test("T16.03", "Kazı-dolgu farkının renk eşikleri", async () => {
-      await panel.getByLabel("Zemin rengi").selectOption("difference");
-      await panel.getByLabel("Eşik aralığı (m)").fill("1,5");
+      await setup(async (box) => {
+        await box.getByLabel("Zemin rengi").selectOption("difference");
+        await box.getByLabel("Eşik aralığı (m)").fill("1,5");
+      });
       await o.settled();
       const names = Array.from({ length: 7 }, (_, i) => `diff-${i}`);
       const bands = await o.colors(names);
       const s = 1.5;
-      const legend = await page.locator(".solid .legend li").allInnerTexts();
+      const legend = await page.locator(".solid .legend:not(.parts) li").allInnerTexts();
       need(legend.length === 7 && legend[0].includes("Kazı > 3") && legend[3].includes("±0.2") && legend[6].includes("Dolgu > 3"), legend.join(" | "));
       const b = await o.box();
       const spots = Array.from({ length: 41 }, (_, k) => [Math.round(b.x + b.width * (0.2 + 0.015 * k)) + 0.5, Math.round(b.y + b.height / 2) + 0.5]);
@@ -178,7 +181,7 @@ async function colours() {
       return { value: `${n} yerde piksel, hesaplanan farkın sınıfında; 7 sınıfın hepsi görüldü (kesin hacim: sahne.rs)` };
     });
     await test("T16.04", "Düşey abartma 5×", async () => {
-      await panel.getByLabel("Zemin rengi").selectOption("height");
+      await setup((box) => box.getByLabel("Zemin rengi").selectOption("height"));
       await o.only(["Kotlu nesneler"]);
       await o.lift(1);
       await o.view("Güneyden bak");
@@ -226,7 +229,7 @@ async function colours() {
 
 async function views() {
   await session("uc_boyut/nesneler.dxf", { ground: "ZEMIN", kind: "points" }, async (o) => {
-    const { page, panel, test } = o;
+    const { page, panel, setup, test } = o;
     const b = await o.box();
     const mid = [b.x + b.width / 2, b.y + b.height / 2];
     await test("16.1", "Fare: Shift+orta tuş döndürür, orta tuş kaydırır, tekerlek yaklaştırır", async () => {
@@ -283,7 +286,7 @@ async function views() {
     });
     await test("16.3", "Üçgen kenarları, gölgelendirme", async () => {
       await o.view("Üstten bak");
-      await panel.getByLabel("Zemin rengi").selectOption("plain");
+      await setup((box) => box.getByLabel("Zemin rengi").selectOption("plain"));
       await o.only([]);
       const flat = await o.count("solid-ground", 1);
       await o.only(["Üçgen kenarları"]);
@@ -310,8 +313,10 @@ async function views() {
     });
     await test("16.5", "Yükseltilmiş yapılar", async () => {
       await o.only(["Yapılar"]);
-      await panel.getByLabel("Yapı katmanı").selectOption("BINA");
-      await panel.getByText("1 yapının altında zemin yok").waitFor();
+      await setup(async (box) => {
+        await box.getByLabel("Yapı katmanı").selectOption("BINA");
+        await box.getByText("1 yapının altında zemin yok").waitFor();
+      });
       await o.settled();
       // kat yazısı "B+3K": çatı, en yüksek köşedeki zeminden 9 m yukarıda
       const roof = rise(40, 30) + 9;
@@ -324,7 +329,7 @@ async function views() {
       return { value: `“B+3K” yazılı yapının çatısı ${roof.toFixed(2)} m; zemini olmayan yapı söylendi` };
     });
     await test("16.6", "Ayrı pencere", async () => {
-      const [popup] = await Promise.all([page.waitForEvent("popup"), panel.getByRole("button", { name: "Ayrı pencere" }).click()]);
+      const [popup] = await Promise.all([page.waitForEvent("popup"), o.view("3B ayrı pencere", false)]);
       await o.settled(popup);
       need((await page.locator(".solid").count()) === 0, "ana pencerede kaldı");
       need((await popup.locator(".solid canvas").count()) === 1 && /3B görünüm/.test(await popup.title()), `pencere: ${await popup.locator(".solid canvas").count()} tuval, “${await popup.title()}”`);
@@ -334,11 +339,11 @@ async function views() {
       const r = (await page.locator("footer .coord output").allInnerTexts()).map((v) => Number(v.replace(/\s/g, "")));
       need(!Number.isNaN(r[2]), "ayrı pencerede kot okunmadı");
       if (process.env.EKRAN) await popup.screenshot({ path: join(process.env.EKRAN, "adim10-pencere.png") });
-      await panel.getByRole("button", { name: "Ana pencereye al" }).click();
+      await o.view("3B ayrı pencere");
       await o.settled();
       need(popup.isClosed(), "pencere kapanmadı");
       // pencerenin kendisi kapatılınca da görünüm geri gelir
-      const [again] = await Promise.all([page.waitForEvent("popup"), panel.getByRole("button", { name: "Ayrı pencere" }).click()]);
+      const [again] = await Promise.all([page.waitForEvent("popup"), o.view("3B ayrı pencere", false)]);
       await o.settled(again);
       await again.close({ runBeforeUnload: false });
       await o.settled();
@@ -349,7 +354,7 @@ async function views() {
 
 async function sections() {
   await session("uc_boyut/nesneler.dxf", { ground: "ZEMIN", reference: "TASARIM", kind: "points" }, async (o) => {
-    const { page, panel, test } = o;
+    const { page, panel, setup, test } = o;
     const path = () => page.evaluate(() => window.ayarlar.at(-1).section.path);
     const grip = (name) => page.locator(".grips").getByRole("button", { name, exact: true });
     const drag = async (name, dx, dy) => {
@@ -365,6 +370,12 @@ async function sections() {
       await o.only(["Kesit düzlemi"]);
       await grip("Kesit düzlemini taşı").waitFor();
       close((await path()).flat(), [X, Y + 80, X + 200, Y + 80], 0.01, "ilk düzlem");
+      // kesit penceresi görünümün üstünde açılır; düzlemi örtmesin diye köşeye çekilir
+      await jobs(page).open("Kesit al");
+      const head = await page.locator(".jobwin:visible > header").boundingBox();
+      await page.mouse.move(head.x + 150, head.y + 12); await page.mouse.down(); await page.mouse.move(160, 30, { steps: 5 }); await page.mouse.up();
+      const all = await page.locator(".jobwin:visible").boundingBox();
+      await page.mouse.move(all.x + all.width - 5, all.y + all.height - 5); await page.mouse.down(); await page.mouse.move(560, 500, { steps: 5 }); await page.mouse.up();
       const chart = page.getByRole("region", { name: "Boy kesit" });
       const scenes = async () => page.evaluate(() => window.sahneler ?? 0);
       const before = await scenes();
@@ -388,17 +399,18 @@ async function sections() {
       // kesmeden önce, aynı bakışta: kenar yumuşatması tek tük pikseli bu renge yaklaştırabilir
       await o.view("Güneyden bak");
       const plain = await o.count("solid-earth", 2);
-      await panel.getByLabel("Öndeki tarafı gizle").check();
+      await setup((box) => box.getByLabel("Öndeki tarafı gizle").check());
       await o.settled();
       const earth = await o.count("solid-earth", 2);
       need(plain < 10 && earth > 1500, `kesit yüzü ${plain} → ${earth}`);
-      await panel.getByLabel("Öndeki tarafı gizle").uncheck();
+      await setup((box) => box.getByLabel("Öndeki tarafı gizle").uncheck());
       await o.settled();
       // yavaş makinede yeni kare gecikebilir
       let left = earth;
       for (let k = 0; k < 20 && left !== plain; k++) { left = await o.count("solid-earth", 2); if (left !== plain) await page.waitForTimeout(150); }
       need(left === plain, `yüz kaldı: ${plain} → ${left}`);
       // kesit penceresinde gezen imleç düzlemde düşey çizgidir
+      await jobs(page).open("Kesit al");
       const none = await o.count("accent", 125);
       const g = await page.getByRole("region", { name: "Boy kesit" }).locator("svg, canvas").first().boundingBox();
       await page.mouse.move(g.x + g.width / 2, g.y + g.height / 2);

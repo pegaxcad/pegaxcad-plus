@@ -85,7 +85,7 @@ export function SheetPanel({ ref, open, side, onRun, onStep, stage, canvas, list
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const past = useRef({ back: [] as Past[], ahead: [] as Past[] });
-  const on = useParts();
+  const on = useParts("sheet");
   const setting = on("setup", "titles");
 
   const [w, h] = s ? sizeOf(s.setup) : [1, 1];

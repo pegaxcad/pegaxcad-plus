@@ -65,6 +65,8 @@ export interface EditHandle {
   asks(): boolean;
   /** Araç şimdi nokta bekliyor: tek seferlik yakalama anlamlıdır. */
   wantsPoint(): boolean;
+  /** Serbest yazı isteniyor: yazılan bir komut adı değildir. */
+  wantsText(): boolean;
   /** Sıradaki noktada yalnız bu tür yakalanır. */
   once(kind: SnapKind): void;
   /** Komut nesne topluyor ve seçili nesne var: sağ tık bitirir. */
@@ -2528,9 +2530,8 @@ export function EditPanel({ ref, open, covered, canvas, layers, fields, onFields
   /** İstemdeki seçenekler, iki dildeki harfleriyle. */
   const option = (letter: string) => {
     const l = letter.toLocaleLowerCase(locale);
-    // tam adı da yazılabilir; serbest yazı isteminde yazılan yazıdır
-    if (l.length > 1) {
-      if (req()?.kind === "text") return false;
+    // tam adı da yazılabilir; serbest yazı isteminde tek harf yazının kendisidir
+    if (l.length > 1 || req()?.kind === "text") {
       const whole = ask()?.options.find((o) => fold(o.label.split(":")[0].trim()) === fold(letter.trim()));
       if (whole) applyOption(whole.id as OptionId);
       return !!whole;
@@ -2672,6 +2673,7 @@ export function EditPanel({ ref, open, covered, canvas, layers, fields, onFields
     cancel: () => void (clicks.current = clicks.current.then(cancel)),
     busy: () => c.open && (c.tool !== "select" || c.grip >= 0 || c.fenceGrip >= 0 || !!c.confirm || !!c.corner),
     wantsPoint: () => c.open && wants() === "point",
+    wantsText: () => c.open && req()?.kind === "text",
     once(kind) {
       c.once = kind;
       paint();

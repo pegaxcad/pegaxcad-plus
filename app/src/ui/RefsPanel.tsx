@@ -38,7 +38,7 @@ interface Props {
 
 export function RefsPanel({ ref, canvas, epsg, systems, list, onChange, rows, changed, onReload, onBound, onMessage }: Props) {
   const [picked, setPicked] = useState<number | null>(null);
-  const open = useParts()("list");
+  const open = useParts("refs")("list");
   const show = useShow();
   const [fitting, setFitting] = useState<Fitting | null>(null);
   /** gösterilirken çizilen şekil */

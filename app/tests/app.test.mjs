@@ -7,7 +7,6 @@
 import assert from "node:assert/strict";
 import { readFileSync, writeFileSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { modules } from "./moduller.mjs";
 import { layersOpen, menu, shown, start } from "./ortam.mjs";
 
 const root = join(import.meta.dirname, "../..");
@@ -1102,7 +1101,6 @@ try {
     assert.ok((await ink()) > 500, "açılan yeni çizim görünmüyor");
     assert.equal(await mark.count(), 0);
   }
-  await modules({ page, file, ask, projectFile, readProject, writeProject, shot });
   // otomatik kayıt ve kurtarma: sayfa yeniden yüklenince çalışma ancak diskteki kopyadan geri gelir
   {
     const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);

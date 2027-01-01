@@ -40,7 +40,7 @@ interface Props {
 }
 /** Çizimin blokları, harita sembolleri ve kütüphane klasörleri; ada göre aranır, çizime sürüklenir. */
 export function BlockPanel({ revision, onPick, onDrop, run, selection, layer, rules, onRules, onTable, onSaid }: Props) {
-  const on = useParts();
+  const on = useParts("blocks");
   const { blockFolders } = useSettings();
   const here = useBlocks(true, revision, true);
   const [symbols, setSymbols] = useState<MapSymbol[]>([]);

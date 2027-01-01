@@ -1,6 +1,7 @@
 /** Yüzey modülü, etiketler ve imleç, ekrandan: `tasarim/v3/referans/yuzey` (`testdata/yuzey/dere_yolu.dxf`). Hesap `pegax-tin/tests/onarim.rs` ve `pegax-terrain/tests/yuzeyler.rs`'dedir. */
 import { existsSync, readFileSync } from "node:fs";
 import { need } from "./adim1-arac.mjs";
+import { jobs } from "./kutu.mjs";
 import { all, E, N, near, problems, same, session } from "./oturum.mjs";
 
 const want = JSON.parse(readFileSync(new URL("../../tasarim/v3/referans/yuzey/beklenen.json", import.meta.url), "utf8"));
@@ -10,12 +11,30 @@ const shot = async (page, name) => process.env.EKRAN && page.screenshot({ path: 
 await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 1000 }, plain: true }, async (o) => {
   const { page, test, type, env, see, right, move, screen, calm } = o;
   o.clean = calm; // yüzey sonraki testte de kalır
-  const panel = page.locator("aside.terrain");
+  const { box: win, open, ok, close } = jobs(page);
+  /** Komut satırındaki son iletiler. */
+  const said = async (re) => (await o.log()).findLast((l) => re.test(l));
+  const wants = (text, what) => until(async () => (await o.prompt()).includes(text), what);
   const until = async (f, what) => { let v; for (let k = 0; k < 100; k++) { if ((v = await f().catch(() => null))) return v; await page.waitForTimeout(80); } throw new Error(what); };
   const sent = () => page.evaluate(() => window.ayarlar.at(-1));
   const ink = () => page.locator("canvas.tags").evaluate((c) => (c.width ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 60).length : 0));
-  /** otomatik düzeltmenin karşılaştırma satırı: [şimdi, sonra] */
-  const rowOf = async (name) => (await panel.getByRole("table", { name: "Uygulanınca" }).locator("tr", { hasText: name }).locator("td").allInnerTexts()).map(num);
+  /** yüzeyin kendi sayıları, istatistik penceresinden */
+  const stats = async () => {
+    await open("İstatistik");
+    const r = Object.fromEntries((await win.locator("dt, dd").allInnerTexts()).flatMap((v, k, l) => (k % 2 ? [] : [[v, num(l[k + 1])]])));
+    await close();
+    return r;
+  };
+  /** Otomatik düzelt: dış kenar 30 m, düz yerde ara nokta yok. Onay sorusunda durur. */
+  const repair = async () => {
+    await type("Otomatik düzelt");
+    await wants("Düzelt", "sorunlar gezilmiyor");
+    await type("Dış kenar"); await type("30"); await wants("Dış kenar: 30", "sınır yazılmadı");
+    if ((await o.prompt()).includes("Ara nokta: Açık")) await type("Ara nokta");
+    await wants("Ara nokta: Kapalı", "ara nokta kapanmadı");
+    await type("Hepsini düzelt");
+    await wants("yapılsın mı?", "onay sorulmadı");
+  };
 
   await test("S.00", "Ana ekran ve Giriş sekmesi", async () => {
     // ilk açılıştaki düzen: Özellikler ve Katmanlar sağ kenarda kapalı
@@ -35,17 +54,16 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     const s = await until(async () => { const s = await sent(); return s?.surfaces?.length === 1 && s; }, "yüzey açılmadı");
     await shot(page, "yuzey-yeni");
     same(s.ground.kind, "named", "seçili zemin");
-    await type("Otomatik düzelt");
-    const n = await until(async () => { const r = await rowOf("Üçgen"); return r[0] && r; }, "öneri gelmedi");
-    same(n[0], want.ham.ucgen, "üçgen");
-    near([(await rowOf("alan"))[0]], [want.ham.alan], 0.6, "alan");
-    return { value: `${n[0]} üçgen` };
+    const r = await stats();
+    same(r["Üçgen"], want.ham.ucgen, "üçgen");
+    near([r["Plan alanı"]], [want.ham.alan], 0.6, "alan");
+    same([r["Uzun dış kenar"], r["İnce üçgen"], r["Sivri nokta"], r["Eğimi %300 üstü"], r["Üç köşesi aynı kotta"]], ["uzun", "ince", "sivri", "dik", "duz"].map((k) => want.ham[k]), "sorunlar");
+    return { value: `${r["Üçgen"]} üçgen` };
   });
 
   await test("S.10", "Yeni yüzey plandadır: üçgenler, hazır yazısı, panel kapanınca da kalır, gizlenir", async () => {
     need((await sent()).surfaces[0].style.triangles, "üçgenler kapalı geldi");
     const look = async () => { await page.mouse.move(5, 5); await page.waitForTimeout(300); return page.locator(".stage").screenshot(); };
-    if (await panel.first().isVisible()) await page.getByRole("button", { name: "Arazi panelini kapat" }).click();
     await page.keyboard.press("Escape");
     const on = await look();
     await type("Yüzeyi göster");
@@ -59,57 +77,59 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
   });
 
   await test("S.02", "Otomatik düzelt: beklenen.json, tek tek geri alma", async () => {
-    await type("Otomatik düzelt");
-    await panel.getByLabel("Dış kenar sınırı (m)").fill("30");
-    await panel.getByLabel("Düz yere ara nokta koy").uncheck();
     const last = want.adim4_ince;
-    await until(async () => (await rowOf("Üçgen"))[1] === last.ucgen, "önizleme beklenen değil");
-    near([(await rowOf("alan"))[1]], [last.alan], 0.6, "alan");
-    await screen("15-yuzey");
-    await screen("16-yuzey-menuleri", { menus: true });
-    const before = (await sent()).edits.length;
-    await panel.getByRole("button", { name: "Uygula", exact: true }).click();
-    const s = await until(async () => { const s = await sent(); return s.edits.length > before && s; }, "uygulanmadı");
+    const before = await sent();
+    await repair();
+    need((await said(/Üçgen .* → /)).includes(`${last.ucgen.toLocaleString("en").replace(",", "\u202f")}`.slice(-3)), "etkisi yazılmadı");
+    same((await sent()).edits.length, before.edits.length, "onaysız düzeltildi");
+    await type("Hayır"); same((await sent()).edits.length, before.edits.length, "Hayır deyince düzeltildi");
+    await type("Hepsini düzelt"); await wants("yapılsın mı?", "ikinci onay");
+    await type("Evet");
+    const s = await until(async () => { const s = await sent(); return s.edits.length > before.edits.length && s; }, "uygulanmadı");
+    await type("Bitir");
     const r = await env.ask({ cmd: "update", settings: s });
     same(r.surface.triangles ?? r.surfaces[0].info.triangles, last.ucgen, "üçgen");
+    near([r.surface.area], [last.alan], 0.6, "alan");
+    await screen("15-yuzey");
+    await screen("16-yuzey-menuleri", { menus: true });
     // listeden biri geri alınır, ötekiler kalır
-    const drop = panel.locator(".surfacepage, .panelpage").getByRole("button", { name: /geri al|sil/i }).first();
-    await drop.click();
+    await open("Yüzey düzeltmeleri");
+    await win.getByRole("button", { name: "Geri al" }).first().click();
     await until(async () => (await sent()).edits.length === s.edits.length - 1, "tek düzeltme geri alınmadı");
+    await close();
     // yeniden uygulanınca liste tamamlanır
-    await type("Otomatik düzelt");
-    await panel.getByLabel("Dış kenar sınırı (m)").fill("30");
-    await panel.getByLabel("Düz yere ara nokta koy").uncheck();
-    await until(async () => (await rowOf("Üçgen"))[1] === last.ucgen, "yeniden öneri");
-    await panel.getByRole("button", { name: "Uygula", exact: true }).click();
+    await repair(); await type("Evet");
     await until(async () => (await sent()).edits.length === s.edits.length, "yeniden uygulanmadı");
+    await type("Bitir");
     return { value: `${s.edits.length} düzeltme, ${last.ucgen} üçgen` };
   });
 
   await test("S.03", "Şüpheli kot: ilk sırada, 108.18", async () => {
     await type("Şüpheli kotlar");
-    const box = panel.locator(".problem");
-    await panel.getByRole("button", { name: "Sonraki" }).click();
-    const said = await box.innerText();
+    const said = await until(async () => { const p = await o.prompt(); return /^1 \/ /.test(p) && p; }, "sıra gelmedi");
     need(/106\.199/.test(said) && /108\.18/.test(said), said);
+    // beklenen kot bir düzeltmedir: gösterilir, kendiliğinden verilmez
+    const n = (await sent()).edits.length;
     await shot(page, "yuzey-supheli");
+    await type("Sonraki"); await wants("2 / ", "sonrakine geçilmedi"); await type("Bitir");
+    same((await sent()).edits.length, n, "gezerken değişti");
     return { value: said.replace(/\s+/g, " ").slice(0, 90) };
   });
 
   await test("S.08", "Sağ tık: nokta, üçgen; ilk satır son komut", async () => {
-    await type("Yüzey düzeltmeleri");
-    await page.keyboard.press("Escape");
     // referanstaki şüpheli nokta ve 1 m yanı
     const [px, py] = [421231.241 - E, 4182109.074 - N];
-    await see(px + E + 3, py + N, 40); // Arazi penceresi noktanın üstüne gelmesin
+    await see(px + E + 3, py + N, 40);
     const menu = await right(px, py);
-    same(await menu.getAttribute("aria-label"), "Yüzey noktası", "nokta menüsü");
+    same(await menu.getAttribute("aria-label"), "Yüzey", "noktada yüzeyin menüsü");
     need(/^Yinele/.test(await menu.locator("button").first().innerText()), "ilk satır");
-    await page.keyboard.press("Escape");
+    // tıklanan yer ilk tıklamadır: nokta için yalnız kot sorulur
+    await menu.getByRole("menuitem", { name: "Kot düzelt" }).click();
+    await wants("Kot", "kot sorulmadı"); await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
     await right(px + 1.5, py + 1.2);
-    same(await menu.getAttribute("aria-label"), "Üçgen", "üçgen menüsü");
+    same(await menu.getAttribute("aria-label"), "Yüzey", "üçgende yüzeyin menüsü");
     const n = (await sent()).edits.length;
-    await menu.getByRole("menuitem", { name: "Bu üçgeni sil" }).click();
+    await menu.getByRole("menuitem", { name: "Üçgen sil" }).click();
     await until(async () => (await sent()).edits.length === n + 1, "üçgen silinmedi");
     await page.keyboard.press("Escape");
     return { value: "nokta ve üçgen menüsü, üçgen silindi" };
@@ -125,21 +145,22 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     await type("Çizime işle");
     await until(async () => (await env.ask({ cmd: "edit", request: { cmd: "state" } })).canUndo, "eğriler çizilmedi");
     // üçgenlerin köşe kotu etiketi
-    await type("Etiketler");
-    const looks = page.getByRole("complementary", { name: "Etiketler" });
-    await looks.getByRole("button", { name: "Sade", exact: true }).click();
+    const looks = win;
+    await open("Etiketler");
+    await looks.getByRole("button", { name: "Sade", exact: true }).click(); await ok();
     await see(421150, 4182045, 150);
     await until(async () => (await ink()) === 0, "sade takımda yazı var");
+    await open("Etiketler");
     await looks.getByRole("switch", { name: /^Üçgen köşe kotu/ }).click();
     await until(ink, "üçgen kotu çizilmedi");
-    await looks.getByRole("switch", { name: /^Üçgen köşe kotu/ }).click();
+    await looks.getByRole("switch", { name: /^Üçgen köşe kotu/ }).click(); await ok();
     // imlecin yanında yüzeyin kotu
-    await type("İmleç");
-    const aim = page.getByRole("complementary", { name: "İmleç" });
-    await aim.getByRole("switch", { name: /^Yanında kot/ }).click();
+    const aim = win;
+    await open("İmleç");
+    await aim.getByRole("switch", { name: /^Yanında kot/ }).click(); await ok();
     await move(421150 - E, 4182045 - N);
     await until(async () => /\d{2,3}\.\d/.test(await page.locator(".atlevel").innerText()), "imlecin yanında kot yok");
-    await aim.getByRole("button", { name: "Varsayılana dön" }).click();
+    await open("İmleç"); await aim.getByRole("button", { name: "Varsayılana dön" }).click(); await ok();
     return { value: out.join(", ") };
   });
 
@@ -156,28 +177,24 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
 
   await test("S.06", "İmleç: komut, sonsuz, eski boya dönme", async () => {
     const arm = () => page.locator("svg.cursor > path").first().evaluate((p) => p.getBBox().width);
-    await type("İMLEÇ");
-    const looks = page.getByRole("complementary", { name: "İmleç" });
-    await looks.waitFor();
-    await looks.getByRole("button", { name: "Orta", exact: true }).click();
+    const looks = win;
+    await open("İMLEÇ");
+    await looks.getByRole("button", { name: "Orta", exact: true }).click(); await ok();
     const medium = await arm();
     await type("Sonsuz imleç");
     const endless = await arm();
     need(endless > page.viewportSize().width, `sonsuz ${endless}`);
     await type("Sonsuz imleç");
     near([await arm()], [medium], 1, "eski boy");
-    await looks.getByRole("button", { name: "Büyük ekran", exact: true }).click();
+    await open("İmleç"); await looks.getByRole("button", { name: "Büyük ekran", exact: true }).click();
     same(await page.locator("svg.cursor").evaluate((e) => e.style.strokeWidth), "2.5", "kalınlık");
     await screen("26-imlec");
-    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
+    await looks.getByRole("button", { name: "Varsayılana dön" }).click(); await ok();
     return { value: `${medium.toFixed(0)} px → ${endless.toFixed(0)} px → ${medium.toFixed(0)} px` };
   });
 
   await test("S.09", "İmlecin bütün ayarları ekrana yansır, takım kaydedilir", async () => {
-    const looks = page.getByRole("complementary", { name: "İmleç" });
-    if (!(await looks.isVisible())) await type("İmleç");
-    await looks.waitFor();
-    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
+    const looks = win;
     const svg = page.locator("svg.cursor"), cross = svg.locator("> path").first(), box = svg.locator("> rect").first();
     const css = (l, k) => l.evaluate((e, k) => e.style[k], k);
     const slide = (name, v) => looks.getByRole("slider", { name }).fill(String(v));
@@ -185,6 +202,8 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
     const flip = (name) => looks.getByRole("switch", { name }).click();
     const [px, py] = [421231.241 - E, 4182109.074 - N];
     await see(px + E, py + N, 100);
+    await open("İmleç");
+    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
     // boy, kalınlık, görünürlük, renkler, kutu
     await slide(/^Boy/, 20);
     await slide(/^Kalınlık/, 3);
@@ -219,45 +238,43 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
         x0 = Math.min(x0, x); x1 = Math.max(x1, x); }
       return x1 < 0 ? 0 : (x1 - x0 + 1) / devicePixelRatio;
     });
-    await color("İşaretin rengi", "#5bd778");
+    await color("İşaretin rengi", "#5bd778"); await ok();
     const sizes = [];
     for (const size of [12, 30]) {
-      await slide(/^İşaret boyu/, size);
+      await open("İmleç"); await slide(/^İşaret boyu/, size); await ok();
       await type("Çizgi");
       await move(px + 0.1, py + 0.05);
       sizes.push(await until(mark, "yakalama işareti yok"));
       await page.keyboard.press("Escape");
-      if (!(await looks.isVisible())) await type("İmleç");
     }
     near([2 * (sizes[1] - sizes[0])], [18], 5, `işaretin boyu ${sizes}`);
     // döndürülmüş görünümde kollar ekranla değil çizimle döner
     const turn = async (g) => { await type("Görünümü döndür…"); const f = page.locator(".dialog input[name=name], [role=dialog] input[name=name]").first(); await f.fill(g); await f.press("Enter"); await calm(); };
     await turn("50");
     need(/^rotate\(-?0\.785/.test(await css(cross, "transform")), `dönmedi: ${await css(cross, "transform")}`);
-    await flip(/^Döndürülmüş/);
+    await open("İmleç"); await flip(/^Döndürülmüş/); await ok();
     same(await css(cross, "transform"), "", "uyma kapalı");
     await turn("0");
-    await looks.getByRole("button", { name: "Varsayılana dön" }).click();
+    await open("İmleç"); await looks.getByRole("button", { name: "Varsayılana dön" }).click(); await ok();
     return { value: `yakalama işareti ${sizes.map((v) => (2 * v).toFixed(0)).join(" → ")} px` };
   });
 
   await test("S.07", "Etiketler: takım, sabit boy, çizime karışmaz", async () => {
-    await type("Etiketler");
-    const looks = page.getByRole("complementary", { name: "Etiketler" });
-    await looks.waitFor();
+    const looks = win;
+    await open("Etiketler");
     await looks.getByRole("button", { name: "Sade", exact: true }).click();
     await until(async () => (await ink()) === 0, "sade takımda yazı var");
     const state = await env.ask({ cmd: "edit", request: { cmd: "state" } });
     await looks.getByRole("button", { name: "Arazi", exact: true }).click();
     const full = await until(ink, "etiket çizilmedi");
-    await page.getByRole("button", { name: "Kapat", exact: true }).first().click({ timeout: 500 }).catch(() => {});
+    await ok();
     await type("Tümünü göster");
     await calm();
-    await screen("24-etiketler-kalinlik");
+    await open("Etiketler"); await screen("24-etiketler-kalinlik");
     same((await env.ask({ cmd: "edit", request: { cmd: "state" } })).canUndo, state.canUndo, "çizim değişti");
     await looks.getByRole("button", { name: "Sade", exact: true }).click();
-    await until(async () => (await ink()) === 0, "etiket kalktı mı");
-    await see(421150, 4182045, 150);
+    await until(async () => (await ink()) === 0, "etiket kalktı mı"); await ok();
+    await see(421150, 4182045, 150); await open("Etiketler");
     // her tür tek başına açılır ve kapanır
     const found = [];
     for (const name of ["Nokta kotu", "Kenar uzunluğu", "Köşe kotu", "Semt ve eğim"]) {
@@ -279,12 +296,14 @@ await session({ file: "yuzey/dere_yolu.dxf", viewport: { width: 1680, height: 10
       }, png);
     };
     const thick = looks.getByRole("switch", { name: /^Seçileni kalın göster/ });
+    const bold = async (on) => { await open("Etiketler"); await thick.setChecked(on); await ok(); };
     if (await thick.isChecked()) await thick.click();
+    await ok();
     await type("Tümünü seç");
     const thin = await until(blue, "seçim görünmüyor");
-    await thick.click();
+    await bold(true);
     await until(async () => (await blue()) > 1.5 * thin, `kalınlaşmadı: ${thin}`);
-    await thick.click();
+    await bold(false);
     return { value: `${full} piksel yazı` };
   });
 });

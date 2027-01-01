@@ -13,7 +13,7 @@ interface Props { layers: readonly Layer[]; settings: CadastreSettings | undefin
 
 export function CadastrePanel({ layers, settings: given, onChange }: Props) {
   const s = { ...CADASTRE_DEFAULTS, ...given };
-  const on = useParts();
+  const on = useParts("cadastre");
   const set = (c: Partial<CadastreSettings>) => onChange({ ...s, ...c });
   const names = [...new Set([...layers.map((l) => l.name)])];
   /** Kayıtlı katman çizimde yoksa da görünür. */

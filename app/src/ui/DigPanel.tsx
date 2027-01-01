@@ -101,7 +101,7 @@ interface Props {
 }
 
 export function DigPanel({ dock, canvas, settings, onChange, revision, ground, surfaces, thing, plot, system, path, onDrawn, onMessage }: Props) {
-  const on = useParts();
+  const on = useParts("dig");
   const s = useMemo(() => whole(settings), [settings]);
   const set = (c: Partial<DigSettings>) => onChange({ ...s, ...c });
   const first = thing?.stage ?? Math.max(0, s.stages.findIndex((q) => q.areas.length));
@@ -114,7 +114,8 @@ export function DigPanel({ dock, canvas, settings, onChange, revision, ground, s
   const own = useMemo(() => sound(s).settings, [s]);
   const some = own.stages.some((q) => q.areas.length || q.roads.length);
   const { result, fault } = useLatest(ground && some ? JSON.stringify([revision, own]) : null, () => digJob<DigResult>({ do: "solve", settings: own }));
-  const r = result?.stages.length === s.stages.length ? result : null;
+  const current = result?.stages.length === s.stages.length ? result : null;
+  const r = current;
 
   // kesit hattı planda da görünür
   const ends = on("section") ? (s.section ?? r?.section.ends) : undefined;
@@ -129,6 +130,8 @@ export function DigPanel({ dock, canvas, settings, onChange, revision, ground, s
   /** Tamam: çıktı yazılır; dosya seçilmezse kutu açık kalır. */
   const write = async (): Promise<boolean> => {
     setError("");
+    // Tamam'a hesap bitmeden basılabilir
+    const r = current ?? (ground && some ? await digJob<DigResult>({ do: "solve", settings: own }) : null);
     if (!r) return setError(fault || t("digNoResult")), false;
     const done = (title: string, text: string) => (onMessage({ kind: "done", title, text }), true);
     if (on("sheets") || (on("plan") && out.to === "file")) {

@@ -63,7 +63,7 @@ interface Props {
 const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
 export function PointsPanel({ canvas, dock, picked, onPick, picks, visible, surfaces, revision, path, onDrawn, onMessage }: Props) {
-  const on = useParts();
+  const on = useParts("points");
   const open = on("steps", "table");
   const [cards, setCards] = useState<Card[]>([]);
   const [rows, setRows] = useState<Row[]>([]);

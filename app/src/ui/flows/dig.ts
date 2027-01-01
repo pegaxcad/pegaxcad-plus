@@ -1,6 +1,6 @@
 /** Kazı sekmesinin komutları: çizgiden kazı, köşe ve kenar işleri, aşamalar. Hesap `pegax_project::dig`'dedir, tanımlar projede (`Modules::dig`). */
 import { formatCount, formatNumber, t } from "../../i18n";
-import { digJob, surfaceJob, type DigArea, type DigEdge, type DigPart, type DigResult, type DigSettings, type Interim, type P2 } from "../api";
+import { digJob, editAround, editInfo, editPick, surfaceJob, type DigArea, type DigEdge, type DigPart, type DigResult, type DigSettings, type Interim, type P2 } from "../api";
 import type { Sketch } from "../Canvas";
 import { chose, optionIn, type FlowOption, type Io } from "../flow";
 import { cornersOf, isRun, levelsOf, relevel, shapeOf, withShape } from "../DigParts";
@@ -121,12 +121,33 @@ export async function taken(ids: readonly number[], s: DigSettings, stage: numbe
   return { s: { ...s, stages: s.stages.map((g, i) => (i === stage ? { ...g, areas } : g)) }, at, other: q.other };
 }
 
-const dig: SiteFlow = async (io, site) => {
+/** İçine tıklanan kapalı çizgiler ve üstüne tıklanan çizgiler; yeniden tıklanan bırakılır. */
+async function pointed(io: Io, site: Site): Promise<number[]> {
+  let ids: number[] = [];
+  for (;;) {
+    const a = await io.point(t("flDigInside"), { free: true });
+    if (!a || chose(a)) return ids;
+    const near = await editPick(a.p[0], a.p[1], REACH * site.pixel(), site.visible());
+    // alanın içindeki nokta ve yazı çizgi değildir
+    const on = near !== null && (LINES as readonly string[]).includes((await editInfo([near])).single?.kind ?? "");
+    const id = on ? near : await editAround(a.p[0], a.p[1]);
+    if (id === null) io.log(t("digNoLine"), true);
+    else {
+      ids = ids.includes(id) ? ids.filter((v) => v !== id) : [...ids, id];
+      io.flash(ids);
+    }
+  }
+}
+const digBy = (inside: boolean): SiteFlow => async (io, site) => {
   let s = await start(site);
   let stage = stageOf(s, site);
   const free = s.stages.filter((q) => !q.backfill).length > 1;
   let ids: number[];
   for (;;) {
+    if (inside) {
+      ids = await pointed(io, site);
+      break;
+    }
     const got = await io.objects(t("flDigPick"), { kinds: LINES, options: free ? [{ id: "stage", label: t("flStage", s.stages[stage].name) }] : [] });
     if (!got.option) {
       ids = got.ids;
@@ -195,6 +216,7 @@ const dig: SiteFlow = async (io, site) => {
   }
   await finish(io, site, s, stage, at[0]);
 };
+const dig = digBy(false);
 /** Palyenin yüksekliği, genişliği ve eğimi. */
 async function bench(io: Io, site: Site) {
   const slope = await io.number(t("flSlope"), Number(site.last.digSlope ?? 1), { digits: 2 });
@@ -319,7 +341,7 @@ export const pickedRings = async (io: Io, text: string) => {
 
 export const DIG_FLOWS: Record<string, SiteFlow> = {
   dig,
-  digPick: dig,
+  digPick: digBy(true),
   digCorners: onPart("corner", () => t("flCornerPick"), async (io, _site, s, h) => {
     const a = s.stages[h.stage].areas[h.at];
     const now = levelsOf(a)[h.corner];

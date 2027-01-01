@@ -357,7 +357,7 @@ const compared = (site: Site) => (): Result | null => {
   return {
     title: t("c_roadOptions"),
     table: {
-      head: [t("roadName"), t("roadLength"), t("terrainCut"), t("terrainFill"), t("flErrors"), t("flWarnings"), t("roadMostGrade"), t("roadLeastR")], digits: [null, 1, 0, 0, 0, 0, 2, 0],
+      head: [t("roadName"), t("roadLength"), t("terrainCut"), t("terrainFill"), t("flErrors"), t("flWarnings"), t("roadMostGrade"), t("roadLeastR")], digits: [null, 1, 1, 1, 0, 0, 2, 0],
       rows: r.roads.map((l) => [`${l.id === (s.roadId ?? 0) ? "● " : ""}${roadName(l)}`, l.length, l.cut, l.fill, l.errors, l.warnings, l.grade, l.radius]), warn: (i) => r.roads[i].errors > 0 || r.roads[i].problems.length > 0,
       async pick(site, i) {
         const now: TerrainSettings = await site.terrain();
@@ -386,8 +386,9 @@ export const ROAD_JOBS: Record<string, SiteFlow> = {
   roadVolume: shown(volumes),
   roadPavement: shown(pavement),
   roadOptions: async (io, site) => {
-    const { s, own } = await current(io, site);
+    if (!roadsOf(await site.terrain()).length) throw t("flNoRoad");
     if ((await io.choice(t("flOptions"), [{ id: "table", label: t("flCompareRoads") }, { id: "copy", label: t("flCopyRoad") }], "table")) === "copy") {
+      const { s, own } = await current(io, site);
       const list = roadsOf(s);
       const id = Math.max(...list.map((r) => r.id)) + 1;
       const r = await io.wait(site.put(withRoads(s, [...list, { ...own, id, name: t("roadCopyName", roadName(own), String(id + 1)) }], id)));

@@ -73,7 +73,7 @@ interface Props {
 /** Ayarlar kutusu ve boy kesit penceresi. Öteki işler akıştır (`flows/network.ts`), baca ve borunun değerleri Özellikler'dedir. */
 export function UtilityPanel({ dock, layers, revision, results, thing, settings: given, onChange }: Props) {
   const s = utilitySettings(given);
-  const on = useParts();
+  const on = useParts("utility");
   const [net, setNet] = useState<UtilityNet>(thing?.net ?? NETS.find((n) => s[n].layer) ?? "sewer");
   useEffect(() => void (thing && setNet(thing.net)), [thing?.net]);
   const [profile, setProfile] = useState<UtilityProfile | null>(null);

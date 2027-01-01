@@ -325,11 +325,11 @@ function DigThing({ thing, modules, found, apply, onRun, onWindow, onThing }: Th
           <Gone label={t("digRampDrop")} onClick={() => put({ ramps: a.ramps.filter((_, n) => n !== i) })} />
         </Rows>;
       })}
-      {part && <Rows title={t("thResult")}>
+      {part && <div aria-busy={!!found.digging || undefined}><Rows title={t("thResult")}>
         <Row label={t("terrainCut")}>{withUnit("volume", part.cut, 1)}</Row><Row label={t("terrainFill")}>{withUnit("volume", part.fill, 1)}</Row>
         <Row label={t("digBaseArea")}>{withUnit("area", part.baseArea, 2)}</Row><Row label={t("digTopArea")}>{withUnit("area", part.topArea, 2)}</Row>
         {part.over.length > 0 && <Row label={t("thOver")}>{withUnit("length", Math.max(...part.over.map((o) => o.distance)), 2)}</Row>}
-      </Rows>}
+      </Rows></div>}
       <Acts ids={["digCorners", "digEdge", "digTable"]} onRun={onRun} />
       <div className="tools">
         <button onClick={() => onWindow("digLevels")}>{t("c_digLevels")}</button><button onClick={() => onWindow("digShape")}>{t("c_digShape")}</button>

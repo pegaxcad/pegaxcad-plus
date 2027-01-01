@@ -40,16 +40,20 @@ const shown = (v: Value, digits?: number | null) => (v === null ? "–" : typeof
 export function Output({ title, path, rows = [], head = [], body, digits, more = [] }: { more?: readonly ExtraTable[]; title: string; path: string; head?: readonly string[]; rows?: readonly (readonly Value[])[]; /** tablodan önceki ad ve değer satırları */ body?: readonly (readonly [string, string])[]; digits?: readonly (number | null)[] }) {
   const [error, setError] = useState("");
   const pairs = body ?? [];
-  const copy = () => {
-    const cells = (l: readonly (readonly Value[])[], d?: readonly (number | null)[]) => l.map((r) => r.map((v, k) => (v === null ? "" : typeof v === "number" ? formatSheet(v, d?.[k] ?? 3) : sheet(v))));
-    const lines = [...pairs.map((r) => r.map(sheet)), ...(head.length ? [head.map(sheet), ...cells(rows, digits)] : []), ...more.flatMap((m) => [[""], [sheet(m.title)], m.head.map(sheet), ...cells(m.rows, m.digits)])];
-    void navigator.clipboard.writeText(lines.map((r) => r.join("\t")).join("\n"));
+  /** Yazılacak satırlar: sayının ondalığı dilin ayracıyla, ad ve açıklama olduğu gibi. */
+  const lines = () => {
+    const cells = (l: readonly (readonly Value[])[], d?: readonly (number | null)[]) => l.map((r) => r.map((v, k) => (v === null ? "" : typeof v === "number" ? formatSheet(v, d?.[k] ?? 3) : v)));
+    return [
+      ...pairs.map(([name, v]) => [name, /^[-+]?\d/.test(v) ? sheet(v) : v]), ...(pairs.length && head.length ? [[]] : []),
+      ...(head.length ? [[...head], ...cells(rows, digits)] : []), ...more.flatMap((m) => [[], [m.title], [...m.head], ...cells(m.rows, m.digits)]),
+    ];
   };
+  const copy = () => void navigator.clipboard.writeText(lines().map((r) => r.join("\t")).join("\n"));
   const save = async () => {
     setError("");
     try {
       const file = await pickOutput(path, title.toLocaleLowerCase("tr").replace(/[^\p{L}\p{N}]+/gu, "-").replace(/^-|-$/g, ""), ["csv"]);
-      if (file) await writeText(file, csv([...pairs.map((r) => [...r]), ...(pairs.length && head.length ? [[]] : []), ...(head.length ? [[...head], ...rows.map((r) => [...r])] : []), ...more.flatMap((m) => [[], [m.title], [...m.head], ...m.rows.map((r) => [...r])])]));
+      if (file) await writeText(file, csv(lines()));
     } catch (e) {
       setError(errorText(e));
     }

@@ -29,8 +29,8 @@ const PLACES = {
 };
 /** Şeritten ya da Dosya menüsünden bir iş. */
 export const menu = (page) => async (item) => {
-  // şeritte düğmesi olmayanlar komut satırından: arazi paneli, tek temel raporu, taşıma ve simülasyon
-  const typed = { Arazi: "Arazi", "Temel kazısı": "Tek temel raporu", "Arazi düzenleme": "Taşıma" }[item];
+  // şeritte düğmesi olmayanlar komut satırından: arazi paneli, temel kazısı ve arazi düzenleme ekranları
+  const typed = { Arazi: "Arazi", "Temel kazısı": "Temel kazısı", "Arazi düzenleme": "Arazi düzenleme" }[item];
   if (typed) {
     const line = page.getByLabel("Komut satırı", { exact: true });
     await line.fill(typed);

@@ -12,7 +12,8 @@ export const jobs = (page) => {
     need((await box.count()) === 1, `${name}: ${await box.count()} pencere`);
     return box;
   };
-  const gone = () => box.waitFor({ state: "hidden" });
+  // Tamam'ın işi (hesap, çizim, dosya) sürerken kutu durur
+  const gone = () => box.waitFor({ state: "hidden", timeout: 30_000 });
   const ok = async () => { await box.locator("[data-ok]").click(); await gone(); };
   const cancel = async () => { await box.locator(".acts button").first().click(); await gone(); };
   const close = async () => { await box.locator("header .quit").click(); await gone(); };

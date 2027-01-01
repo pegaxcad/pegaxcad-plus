@@ -292,9 +292,16 @@ async function linkedPanes() {
     await page.locator(".empty").waitFor();
     await page.keyboard.press("Control+o");
     await page.locator(".explorer").waitFor();
-    const terrain = page.locator('.host[data-panel="terrain"]');
-    if (!(await terrain.isVisible())) await menu(page)("Arazi");
-    await terrain.getByRole("tab", { name: "Yol" }).or(terrain.getByRole("button", { name: "Yol", exact: true })).first().click();
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    await line.fill("Boy kesit"); await line.press("Enter");
+    await page.locator(".command .ask", { hasText: "Pencere" }).waitFor();
+    await line.press("Enter");
+    // pencere planı örtmesin diye köşeye çekilir ve küçültülür
+    const box = page.locator(".jobwin:visible");
+    const head = await box.locator(":scope > header").boundingBox();
+    await page.mouse.move(head.x + 150, head.y + 12); await page.mouse.down(); await page.mouse.move(160, 30, { steps: 5 }); await page.mouse.up();
+    const all = await box.boundingBox();
+    await page.mouse.move(all.x + all.width - 5, all.y + all.height - 5); await page.mouse.down(); await page.mouse.move(540, 600, { steps: 5 }); await page.mouse.up();
     await page.locator(".section .hair.link").first().waitFor({ state: "attached", timeout: 20000 });
     await page.waitForTimeout(500);
 
@@ -372,11 +379,11 @@ async function background() {
       need(off < 1, `sapma ${off}`);
       const credit = await page.locator(".credit").innerText();
       // haritalı pafta: resim PDF'e girer
-      const panel = page.getByRole("complementary", { name: "Pafta" });
+      const panel = page.locator(".jobwin:visible");
       await menu(page)("Pafta");
       await panel.waitFor();
       await page.evaluate(() => (window.kayitYolu = "C:\\x\\harita.pdf"));
-      await panel.getByRole("button", { name: /PDF/ }).click();
+      await panel.locator("[data-ok]").click();
       await page.getByRole("status").getByText("harita.pdf kaydedildi").waitFor({ timeout: 30000 });
       const pdf = readFileSync(projectFile("harita.pdf"), "latin1");
       const image = pdf.match(/\/Width (\d+)[^>]*\/Height (\d+)[^>]*\/DCTDecode|\/DCTDecode[^>]*/);
