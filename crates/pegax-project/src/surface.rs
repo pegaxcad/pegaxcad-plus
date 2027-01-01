@@ -391,7 +391,8 @@ impl Work {
                 if !(most.is_finite() && most > 0.0) {
                     return Err(TaskError::new("invalid", most));
                 }
-                let before = t.surface(id).ok_or_else(none)?.m.triangle_count();
+                let was = t.surface(id).ok_or_else(none)?;
+                let (before, points) = (was.m.triangle_count(), was.m.x.len());
                 let (tin, far) = t.simplified(id, most).ok_or_else(none)?;
                 let after = tin.m.triangle_count();
                 match path {
@@ -408,7 +409,7 @@ impl Work {
                     }
                     None => drop(self.place_document(&pegax_terrain::model_document(&tin, &layer))?),
                 }
-                Ok(json!({ "before": before, "after": after, "deviation": far }))
+                Ok(json!({ "before": before, "after": after, "points": [points, tin.m.x.len()], "deviation": far }))
             }
         }
     }

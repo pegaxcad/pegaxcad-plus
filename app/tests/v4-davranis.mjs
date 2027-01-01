@@ -5,6 +5,7 @@
 import { dxf, line, need, poly } from "./adim1-arac.mjs";
 import { start } from "./ortam.mjs";
 import { all, E, N, near, only, problems, same, session, sorted } from "./oturum.mjs";
+import { built } from "./proje.mjs";
 
 const VALLEY = [421000, 4182000];
 /** 34 ve 63 noktayı içine alan pencereler */
@@ -274,7 +275,7 @@ async function drawing() {
 }
 /** Özellikler paletindeki satırlar: ad → değer. */
 const facts = (o) => o.page.evaluate(() => Object.fromEntries([...document.querySelectorAll(".properties dl.kv dt")].map((r) => [r.textContent.trim(), r.nextElementSibling.querySelector("input:not([type=checkbox]),select")?.value ?? r.nextElementSibling.textContent.trim()])));
-const noPanel = async (o, what) => need(!(await o.page.locator("aside.terrain:visible, aside.dig:visible, aside.points:visible, aside.utility:visible").count()), `${what}: sağda panel açıldı`);
+const noPanel = async (o, what) => need(!(await o.page.locator(".jobwin:visible, .floatwin:visible").count()), `${what}: sağda panel açıldı`);
 
 /** Bütün modül akışları arka arkaya: 401 noktalı çizimde yüzey, yol, kazı, boru, kesit, kübaj, kavşak. */
 async function modules() {
@@ -370,7 +371,8 @@ async function modules() {
       const c = await one();
       need(c.z > b.z && c.l === b.l, `kot ${JSON.stringify([b, c, text])}`);
       need(text[2].includes("K ") && text[2].includes("%") && text[2].includes("Kot"), text[2]);
-      await page.locator('.floatwin:visible .panelhead button').first().click(); await wait(300);
+      await page.locator(".jobwin [data-ok]").click(); await page.locator(".jobwin").waitFor({ state: "hidden" }); await wait(300);
+      need((await one()).z === c.z, "Tamam değişikliği saklamadı");
       return { value: text.join(" | ") };
     });
     await test("T4.05", "Boy kesit çizimde yerine konur", async () => {
@@ -415,7 +417,7 @@ async function modules() {
     await test("T4.10", "Kübaj: yüzey, kot, ortak alan", async () => {
       await type("KUBAJ"); const a = await prompt(); await type("100"); const b = await prompt(); await type(""); await wait(1800);
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/kubaj.png` });
-      need(await page.locator("aside.result").isVisible(), "sonuç penceresi"); await page.locator("aside.result .panelhead button").click();
+      need(await page.locator(".resultwin .result").isVisible(), "sonuç penceresi"); await page.locator(".resultwin > header button").click();
       return { value: [a, b, await said()].join(" > ") };
     });
     await test("T4.11", "Kavşak: iki yol, yarıçap", async () => {
@@ -511,7 +513,7 @@ const everyCommand = (way) => async () => {
       for (let k = 0; k < 20 && !(await prompt()) && (await log()).length === lines; k++) await page.waitForTimeout(50);
       const asked = await prompt();
       const tail = (await log()).slice(-2).join(" | ");
-      if (await page.locator("aside.terrain:visible, .floatwin:visible").count()) wrong.push(`${id}: pencere açıldı (${tail})`);
+      if (await page.locator(".jobwin:visible, .floatwin:visible").count()) wrong.push(`${id}: pencere açıldı (${tail})`);
       if (!asked && tail.includes("Anlaşılmadı")) wrong.push(`${id}: tanınmadı`);
       if (!asked && tail.includes("Beklenmeyen")) wrong.push(`${id}: ${tail}`);
       seen.push([id, asked || tail]);
@@ -548,17 +550,6 @@ const difference = (a, b, at = "") => {
   if (!a || !b || typeof a !== "object" || typeof b !== "object") return `${at}: ${JSON.stringify(a)?.slice(0, 80)} → ${JSON.stringify(b)?.slice(0, 80)}`;
   return [...new Set([...Object.keys(a), ...Object.keys(b)])].map((k) => difference(a[k], b[k], `${at}.${k}`)).filter(Boolean).slice(0, 4).join(", ");
 };
-/** Üzerinde komutların deneneceği proje: yüzey, yol, kazı, şebeke, kavşak. */
-async function built(o) {
-  const { type, click, page } = o;
-  const wait = (ms = 500) => page.waitForTimeout(ms);
-  await type("UCGEN"); await type("K"); await click(371.35, 108.83); await type("T"); await type(""); await wait(1000);
-  await type("YOLCIZ"); for (const p of [[40, 60], [200, 40], [350, 100]]) await click(...p); await type(""); await wait(900);
-  await type("REC"); await click(250, 100); await click(280, 120); await wait(200);
-  await type("KAZI"); await click(250, 110); await type(""); await type("100"); await type("1"); await wait(900);
-  await type("BORU"); await type(""); for (const p of [[60, 140], [100, 130], [150, 125]]) await click(...p); await type(""); await wait(900);
-  await o.calm();
-}
 const PARTS = { cizim: drawing, yuzey: surface, modul: modules, adlar: names, yazi: everyCommand("yazi"), serit: everyCommand("serit"), sag: everyCommand("sag") };
 for (const [k, f] of Object.entries(PARTS)) if (!process.env.BOLUM || process.env.BOLUM.split(",").includes(k)) await f();
 console.log(`\n${all.filter((r) => r.ok).length} geçti, ${all.filter((r) => !r.ok).length} kaldı`);

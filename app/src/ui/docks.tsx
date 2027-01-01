@@ -3,9 +3,9 @@ import { createPortal } from "react-dom";
 import { t } from "../i18n";
 import { Guard } from "./faults";
 
-/** Taşınabilen paneller. `side`: özellikler, `tool`: açık modülün paneli. */
-export type PanelId = "explorer" | "terrain" | "tool" | "side" | "layers" | "command";
-export const PANEL_IDS: readonly PanelId[] = ["explorer", "terrain", "tool", "side", "layers", "command"];
+/** Taşınabilen paneller; `side`: Özellikler. Modül komutlarının paneli yoktur, pencereleri `jobs.tsx`'tedir. */
+export type PanelId = "explorer" | "side" | "layers" | "command";
+export const PANEL_IDS: readonly PanelId[] = ["explorer", "side", "layers", "command"];
 export type Side = "left" | "bottom";
 const SIDES: readonly Side[] = ["left", "bottom"];
 /** Yüzen pencerenin yeri ve boyu, çizim alanının sol üstünden CSS pikseli. */
@@ -24,16 +24,18 @@ export interface Layout {
   hidden: PanelId[];
   /** ayrı pencerede duranlar; kenardaki yerleri korunur */
   windows: PanelId[];
-  /** düzenin sürümü; 3: Özellikler solda, modüller yüzen pencerede, sağ kenar boş */
+  /** düzenin sürümü; 4: modül panelleri kalktı */
   rev?: number;
 }
-const REV = 3;
-export const DEFAULT_LAYOUT: Layout = { left: [["side"], ["explorer"]], bottom: [["command"]], floats: ["terrain", "tool", "layers"], spots: {}, front: [], hidden: ["explorer", "layers"], windows: [], rev: REV };
+const REV = 4;
+/** Bundan eski düzen alınmaz; 3'ünkinden yalnız kalkan paneller (`terrain`, `tool`) atılır. */
+const SHAPE = 3;
+export const DEFAULT_LAYOUT: Layout = { left: [["side"], ["explorer"]], bottom: [["command"]], floats: ["layers"], spots: {}, front: [], hidden: ["explorer", "layers"], windows: [], rev: REV };
 
 const spot = (v: unknown): v is Spot => !!v && (["x", "y", "w", "h"] as const).every((k) => Number.isFinite((v as Spot)[k]));
 /** Kayıttan gelen düzen: önceki sürümünki yeni düzene geçer; bilinmeyen ve yinelenen panel atılır, eksik olan yerine konur. */
 export function normal(l: Partial<Layout> | null | undefined): Layout {
-  if (!l || typeof l !== "object" || (l.rev ?? 0) < REV) return structuredClone(DEFAULT_LAYOUT);
+  if (!l || typeof l !== "object" || (l.rev ?? 0) < SHAPE) return structuredClone(DEFAULT_LAYOUT);
   const seen = new Set<PanelId>();
   const known = (p: unknown): p is PanelId => PANEL_IDS.includes(p as PanelId);
   const once = (g: unknown) => (Array.isArray(g) ? g.filter((p): p is PanelId => known(p) && !seen.has(p) && !!seen.add(p)) : []);
@@ -80,7 +82,7 @@ export function hostOf(id: PanelId): HTMLDivElement {
 /** Panelin içeriği; nerede durduğu `Dock`'un işidir. */
 export const Panel = ({ id, children }: { id: PanelId; children: ReactNode }) => createPortal(<Guard part="panel">{children}</Guard>, hostOf(id));
 
-export const panelTitle = (id: PanelId) => t(({ explorer: "explorer", terrain: "terrain", tool: "panelTool", side: "properties", layers: "layers", command: "command" } as const)[id]);
+export const panelTitle = (id: PanelId) => t(({ explorer: "explorer", side: "properties", layers: "layers", command: "command" } as const)[id]);
 
 export function Slot({ id, hidden }: { id: PanelId; hidden: boolean }) {
   const ref = useRef<HTMLDivElement>(null);
@@ -115,7 +117,7 @@ export function Dock({ side, layout, present, onLayout }: DockProps) {
 /** Yüzen pencerenin ilk ölçüsü ve en küçüğü. */
 const [WIDE, HIGH, LEAST_W, LEAST_H] = [350, 560, 260, 160];
 /** Çizimin üstünde duran pencereler: başlığından taşınır, köşesinden boyutlanır, yeri hatırlanır. */
-export function Floats({ layout, present, onLayout, area, snug = [] }: Omit<DockProps, "side"> & { area: () => HTMLElement | null; /** boyu içeriği kadar olan pencereler */ snug?: readonly PanelId[] }) {
+export function Floats({ layout, present, onLayout, area }: Omit<DockProps, "side"> & { area: () => HTMLElement | null }) {
   const shown = layout.floats.filter((p) => present.has(p) && !layout.hidden.includes(p) && !layout.windows.includes(p));
   const [room, setRoom] = useState({ w: 0, h: 0 });
   const some = shown.length > 0;
@@ -153,7 +155,7 @@ export function Floats({ layout, present, onLayout, area, snug = [] }: Omit<Dock
     };
     const on = shown.includes(id);
     return (
-      <div key={id} className="floatwin" data-float={id} role="dialog" aria-label={panelTitle(id)} hidden={!on} style={{ left: x, top: y, width: w, height: snug.includes(id) ? "auto" : h, maxHeight: h, zIndex: 8 + Math.max(0, layout.front.indexOf(id)) }}
+      <div key={id} className="floatwin" data-float={id} role="dialog" aria-label={panelTitle(id)} hidden={!on} style={{ left: x, top: y, width: w, height: h, zIndex: 8 + Math.max(0, layout.front.indexOf(id)) }}
         onPointerDownCapture={() => layout.front.at(-1) !== id && onLayout({ ...layout, front: [...layout.front.filter((q) => q !== id), id] })}>
         <Slot id={id} hidden={false} />
         <i className="grow" onPointerDown={size} aria-hidden="true" />

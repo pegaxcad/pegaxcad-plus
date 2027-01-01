@@ -120,6 +120,9 @@ const PARTS: Record<PartKind, string> = { road: "pegaxyol", surface: "pegaxyuzey
 export const isPart = (path: string) => Object.values(PARTS).some((e) => path.toLowerCase().endsWith(`.${e}`));
 export const pickPartPath = (kind: PartKind, name: string) =>
   save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${PARTS[kind]}`, filters: [{ name: t(`part_${kind}`), extensions: [PARTS[kind]] }] });
+/** Yüzeyin ya da yolun kaydedileceği yer: kendi dosyası, LandXML, DWG ya da NCZ. Hangisi olduğunu uzantı söyler. */
+export const pickCalcPath = (kind: "road" | "surface", name: string) =>
+  save({ defaultPath: `${name.replace(/[\\/:*?"<>|]/g, "-")}.${PARTS[kind]}`, filters: [{ name: t(`part_${kind}`), extensions: [PARTS[kind]] }, { name: "LandXML", extensions: ["xml"] }, { name: t("dwg2000"), extensions: ["dwg"] }, { name: t("ncz"), extensions: ["ncz"] }, { name: "DXF R2000", extensions: ["dxf"] }] });
 export const pickPart = () => open({ title: t("c_partAdd"), multiple: false, filters: [{ name: t("partFiles"), extensions: Object.values(PARTS) }] });
 export const partSave = (path: string, kind: PartKind, name: string, epsg: number, value: unknown, surface: number | null = null) => invoke<null>("task", { task: { module: "part", job: { do: "save", path, kind, name, epsg, value, surface } } });
 export const partRead = (path: string, epsg: number, convert: boolean, shifts: readonly number[]) => invoke<PartFile>("task", { task: { module: "part", job: { do: "read", path, epsg, convert, shifts } } });
@@ -838,7 +841,8 @@ const CODES = ["point_clash", "point_original", "point_many", "water_none", "clo
 export function errorText(e: unknown): string {
   // arayüzün kendi hatası kullanıcıya söylenir ama izi de kalsın
   if (e instanceof Error) report("yakalandı", e, { quiet: true });
-  const { code, detail } = (e ?? {}) as { code?: string; detail?: string };
+  const { code, detail, text } = (e ?? {}) as { code?: string; detail?: string; /** kullanıcıya söylenecek söz: hata değil, yapılamayan iş */ text?: string };
+  if (text) return text;
   if (code === "edit") return t(`edit_${detail}` as MessageKey);
   return code && CODES.includes(code) ? t(`error_${code}` as MessageKey, detail) : t("error_unknown", e instanceof Error ? e.message : String(e));
 }
@@ -1255,3 +1259,10 @@ type SheetsJob =
   | { do: "take"; path: string };
 export const sheetsJob = <T>(job: SheetsJob) => task<T>("sheets", { job });
 export const pickProject = (title: string) => open({ title, multiple: false, filters: [{ name: t("projectFiles"), extensions: [PROJECT] }] });
+
+/** `pegax_calc::bands` */
+export type Band = "curve" | "superelevation" | "vertical" | "sight" | "water";
+export type Fix = { kind: "length"; pvi: number; l: number } | { kind: "radius"; pi: number; r: number };
+export interface BandCell { s0: number; s1: number; severity: "info" | "warning" | "error" | null; issues: number[]; value: number | null; fix: Fix | null }
+export type Bands = { band: Band; cells: BandCell[] }[];
+export interface Strip { rows: { s: number; rules: [number[], number[]]; walls: [number, number]; cut: [boolean, boolean] }[]; classes: number[]; rules: SlopeRule[] }

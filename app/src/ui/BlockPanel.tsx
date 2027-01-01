@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { formatCount, locale, searchKey, t } from "../i18n";
 import { confirmReplace, errorText, fileName, noteAsk, notesJob, pickBlockPath, pickFolder, SYMBOL_GROUPS, type BlockFrom, type BlockRow, type LibraryFile, type MapSymbol, type Modules, type P2 } from "./api";
-import { Check, Num, PanelHead } from "./form";
+import { Check, Num } from "./form";
+import { useConfirm, useParts } from "./jobs";
 import type { NoteRun } from "./NoteDialogs";
 import { useBlocks } from "./NoteParts";
 import { setSettings, useSettings } from "./settings";
@@ -36,10 +37,10 @@ interface Props {
   onRules(r: Modules["codeRules"]): void;
   onTable(name: string): void;
   onSaid(text: string, error?: boolean): void;
-  onClose(): void;
 }
 /** Çizimin blokları, harita sembolleri ve kütüphane klasörleri; ada göre aranır, çizime sürüklenir. */
-export function BlockPanel({ revision, onPick, onDrop, run, selection, layer, rules, onRules, onTable, onSaid, onClose }: Props) {
+export function BlockPanel({ revision, onPick, onDrop, run, selection, layer, rules, onRules, onTable, onSaid }: Props) {
+  const on = useParts();
   const { blockFolders } = useSettings();
   const here = useBlocks(true, revision, true);
   const [symbols, setSymbols] = useState<MapSymbol[]>([]);
@@ -69,13 +70,11 @@ export function BlockPanel({ revision, onPick, onDrop, run, selection, layer, ru
       const d = drag.current;
       if (!d || d.moved || Math.hypot(e.clientX - d.x, e.clientY - d.y) < 6) return;
       d.moved = true;
+      // kutu çekilir, bırakılan yer çizimde aranır: dinleyici kutudan sonra da yaşar
+      addEventListener("pointerup", (u) => onDrop(u.target instanceof Element && !!u.target.closest(".canvas")), { once: true });
       onPick(d.pick, true);
     };
-    const up = (e: PointerEvent) => {
-      const d = drag.current;
-      drag.current = null;
-      if (d?.moved) onDrop(e.target instanceof Element && !!e.target.closest(".canvas"));
-    };
+    const up = () => void (drag.current = null);
     addEventListener("pointermove", move);
     addEventListener("pointerup", up);
     return () => (removeEventListener("pointermove", move), removeEventListener("pointerup", up));
@@ -109,8 +108,8 @@ export function BlockPanel({ revision, onPick, onDrop, run, selection, layer, ru
     }
   };
   return (
-    <aside className="terrain blocks" aria-label={t("blocks")}>
-      <PanelHead title={t("blocks")} onClose={onClose} />
+    <>
+      {on("library") && <section className="jobform blocks" aria-label={t("blocks")}>
       <input className="find" type="search" aria-label={t("blocksFind")} placeholder={t("blocksFind")} value={find} onChange={(e) => setFind(e.target.value)} />
       {groups.map((g) => {
         const items = g.items.filter(ok);
@@ -143,20 +142,20 @@ export function BlockPanel({ revision, onPick, onDrop, run, selection, layer, ru
       </div>
       {blockFolders.length > 0 && <ul className="folders">{blockFolders.map((f) => <li key={f}><span title={f}>{f}</span><button aria-label={t("libraryRemove", f)} onClick={() => setSettings({ blockFolders: blockFolders.filter((x) => x !== f) })}>×</button></li>)}</ul>}
       {note && <p className="warn" role="alert">{note}</p>}
-      <Codes symbols={symbols} here={here} revision={revision} rules={rules} onRules={onRules} run={run} selection={selection} layer={layer} onSaid={onSaid} />
-    </aside>
+      </section>}
+      {on("codes") && <Codes symbols={symbols} here={here} revision={revision} rules={rules} onRules={onRules} run={run} selection={selection} layer={layer} onSaid={onSaid} />}
+    </>
   );
 }
 
 /** Nokta koduna göre sembol: hazır kodlar ve projenin kuralları. */
 function Codes({ symbols, here, revision, rules = [], onRules, run, selection, layer, onSaid }: { symbols: MapSymbol[]; here: BlockRow[]; revision: number; rules: Modules["codeRules"]; onRules: Props["onRules"]; run: NoteRun; selection: Props["selection"]; layer: string; onSaid: Props["onSaid"] }) {
   const [codes, setCodes] = useState<Record<string, number>>({});
-  const [open, setOpen] = useState(false);
   const [scale, setScale] = useState(1);
   const [inside, setInside] = useState(false);
   useEffect(() => {
-    if (open) noteAsk<Record<string, number>>({ op: "codeList" }).then(setCodes, () => {});
-  }, [open, revision]);
+    noteAsk<Record<string, number>>({ op: "codeList" }).then(setCodes, () => {});
+  }, [revision]);
   // projedeki kural hazır kodun önündedir
   const ready = useMemo(() => symbols.flatMap((s) => s.codes.map((code) => ({ code, block: s.name }))), [symbols]);
   const all = [...rules, ...ready];
@@ -172,11 +171,12 @@ function Codes({ symbols, here, revision, rules = [], onRules, run, selection, l
     const used = new Set(list.map(([c]) => of(c)).filter(Boolean));
     const from = symbols.filter((s) => used.has(s.name) && !here.some((b) => b.name === s.name)).map((s): BlockFrom => ({ symbol: s.name }));
     const s = await run({ op: "codes", rules: list.flatMap(([code]) => (of(code) ? [{ code, block: of(code) }] : [])), scale, ids: inside ? selection() : [], layer }, from);
-    if (s) onSaid(t("codesDone", formatCount(s.report?.count ?? 0), formatCount(s.report?.left ?? 0)));
+    if (!s) return false;
+    onSaid(t("codesDone", formatCount(s.report?.count ?? 0), formatCount(s.report?.left ?? 0)));
   };
+  useConfirm(true, () => (list.some(([c]) => of(c)) ? apply() : true));
   return (
-    <details className="codes" onToggle={(e) => setOpen(e.currentTarget.open)}>
-      <summary>{t("codes")}</summary>
+    <section className="jobform codes" aria-label={t("codes")}>
       <p className="hint">{t("codesHint")}</p>
       {!list.length ? <p className="hint">{t("codesNone")}</p> : (
         <>
@@ -189,9 +189,8 @@ function Codes({ symbols, here, revision, rules = [], onRules, run, selection, l
           ))}</ul>
           <div className="pair"><Num label={t("blockScale")} value={scale} min={1e-6} onChange={(v) => v && setScale(v)} /></div>
           <Check label={t("codesInside")} value={inside} onChange={setInside} />
-          <div className="tools"><button data-command="codesPlace" disabled={!list.some(([c]) => of(c))} onClick={() => void apply()}>{t("codesPlace")}</button></div>
         </>
       )}
-    </details>
+    </section>
   );
 }

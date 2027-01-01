@@ -1,5 +1,5 @@
 /** Modül komutlarının programla bağı: arazi ayarları, proje modülleri, çizim. Komut bunlardan başkasına dokunmaz. */
-import type { Result } from "../ResultPanel";
+import type { ResultOf } from "../ResultPanel";
 import type { Change, EditState, Modules, P2, Road, TerrainReport, TerrainSettings } from "../api";
 import type { Sketch } from "../Canvas";
 import { Cancelled, type Io } from "../flow";
@@ -20,6 +20,9 @@ export interface Site {
   put(s: TerrainSettings, again?: boolean): Promise<TerrainReport | null>;
   /** çalışılan yolun son hesabı */
   road(): Road | null;
+  /** son hesap ve onun ayarları; hesap yoksa null */
+  report(): TerrainReport | null;
+  now(): TerrainSettings | null;
   modules(): Modules;
   set<K extends keyof Modules>(k: K, v: Modules[K]): void;
   /** Çizim düzenlemesi. */
@@ -38,8 +41,12 @@ export interface Site {
   showSurface(): void;
   /** Komutun penceresi (tablo, denetim, çıktı). */
   window(id: string): void;
-  /** Sonuç penceresi. */
-  result(r: Result): void;
+  /** Sonuç penceresi; işlev verilirse hesap yenilendikçe yeniden kurulur. */
+  result(r: ResultOf): void;
+  /** Yer görünmüyorsa görünüme gelir. */
+  reveal(p: P2): void;
+  /** Tıklanan yerdeki modül nesnesi. */
+  pick(p: P2): Thing | null;
   /** Sağ tıklanan yer: komutun ilk tıklaması; bir kez kullanılır. */
   at: P2 | null;
   /** Son girilen değerler: bir sonraki komutun varsayılanı. */

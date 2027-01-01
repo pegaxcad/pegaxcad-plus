@@ -7,7 +7,8 @@ import { niceStep } from "../render/decor";
 import { axes, HEAVY, orbitLook, project, RAMP, ray, SAME, SolidRenderer, type Look, type Orbit, type Paint, type Show, type V3 } from "../render/solid";
 import { errorText, solidScene, type Buildings, type Message, type TerrainSettings, type UtilitySettings } from "./api";
 import { childWindow } from "./docks";
-import { Check, Choice, Num, PanelHead } from "./form";
+import { Check, Choice, Num } from "./form";
+import { useParts, useRestore } from "./jobs";
 import { kmAt } from "./RoadPanel";
 import { Stations } from "./stations";
 import { along, type SectionLine } from "./TerrainPanel";
@@ -26,10 +27,11 @@ export interface SolidHandle {
   view(v: ViewName): void;
   /** kesit penceresinde gezen imlecin yeri */
   spot(p: V3 | null): void;
+  /** Ayrı pencereye alır ya da geri getirir. */
+  window(): void;
 }
 interface Props {
   ref: Ref<SolidHandle>;
-  onClose(): void;
   /** görünümün yeri (planın üstü) */
   stage: HTMLElement | null;
   /** sonuçların numarası: arazi, yol ya da çizim değişince artar */
@@ -125,7 +127,7 @@ function Cube({ ref, onView }: { ref: Ref<HTMLDivElement>; onView(v: ViewName): 
 }
 
 /** Üç boyutlu görünüm: planın üstünü örten tuval ve sağdaki ayarları. */
-export function SolidView({ ref, onClose, stage, revision, visible, work, utility, layers, buildings, onBuildings, section, onSection, onPoint, onTerrain, onMessage }: Props) {
+export function SolidView({ ref, stage, revision, visible, work, utility, layers, buildings, onBuildings, section, onSection, onPoint, onTerrain, onMessage }: Props) {
   const [s, setSettings] = useState(saved);
   const set = (c: Partial<Settings>) =>
     setSettings((v) => {
@@ -133,6 +135,8 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
       localStorage.setItem(KEY, JSON.stringify(next));
       return next;
     });
+  const on = useParts();
+  useRestore(on("setup"), s, set);
   const [scene, setScene] = useState<Scene | null | undefined>(undefined);
   const [working, setWorking] = useState(false);
   /** yol boyunca sürüş: yolun başından uzaklık; yörüngede null */
@@ -141,6 +145,8 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
   /** ayrı penceredeki yeri; yoksa planın üstü */
   const [away, setAway] = useState<HTMLElement | null>(null);
   const place3d = away ?? stage;
+  /** ekran kartının bağlamı kaç kez yeniden kuruldu */
+  const [lives, setLives] = useState(0);
   const canvas = useRef<HTMLCanvasElement>(null);
   const cube = useRef<HTMLDivElement>(null);
   const grips = useRef<HTMLDivElement>(null);
@@ -265,7 +271,7 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
     const y = o[1] + (min[1] + max[1]) / 2;
     onSection([[o[0] + min[0], y], [o[0] + max[0], y]]);
   }, [s.plane, scene, !section]);
-  useImperativeHandle(ref, () => ({ fit, view, spot: (p) => ((c.spot = p), plane()) }));
+  useImperativeHandle(ref, () => ({ fit, view, window: () => windowed(), spot: (p) => ((c.spot = p), plane()) }));
 
   // ayrı pencere: açıkken görünüm ondadır, kapanınca planın üstüne döner
   const shut = useRef<(() => void) | null>(null);
@@ -288,8 +294,8 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
     const lost = (e: Event) => {
       e.preventDefault();
       c.renderer = null;
-      onMessage({ kind: "error", title: t("solid"), text: t("solidLost") });
-      onClose();
+      // ekran kartı uykudan dönünce ya da sıfırlanınca tuval yeniden kurulur
+      setLives((n) => n + 1);
     };
     el.addEventListener("webglcontextlost", lost);
     const size = new ResizeObserver(paint);
@@ -312,7 +318,7 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
       c.renderer = null;
       onPoint(null);
     };
-  }, [place3d]);
+  }, [place3d, lives]);
 
   // veri değişince yeniden alınır; bakış korunur
   const raised = s.buildings && buildings?.layer ? buildings : null;
@@ -342,7 +348,7 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
       live = false;
       clearTimeout(timer);
     };
-  }, [place3d, wanted]);
+  }, [place3d, wanted, lives]);
   useEffect(paint);
 
   useEffect(() => {
@@ -459,7 +465,7 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
     <>
       {place3d && createPortal(
         <div className="solid">
-          <canvas ref={canvas} tabIndex={0} aria-label={t("solidCanvas")} data-triangles={scene ? scene.meshes.filter((m) => m.part === Part.ground).reduce((n, m) => n + m.index.length / 3, 0) : undefined} data-ready={scene ? (working ? "hesap" : "hazır") : undefined}
+          <canvas key={lives} ref={canvas} tabIndex={0} aria-label={t("solidCanvas")} data-triangles={scene ? scene.meshes.filter((m) => m.part === Part.ground).reduce((n, m) => n + m.index.length / 3, 0) : undefined} data-ready={scene ? (working ? "hesap" : "hazır") : undefined}
             onPointerDown={down} onPointerMove={move} onPointerUp={() => (drag.current = null)} onPointerCancel={() => (drag.current = null)}
             onPointerLeave={() => ((c.at = null), paint())} onContextMenu={(e) => e.preventDefault()}
             onDoubleClick={(e) => {
@@ -508,9 +514,18 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
             </ul>
           )}
           {drive !== null && <output className="drive">{km(drive)}</output>}
+          {!!scene && <ul className="legend parts" aria-label={t("solidLegend")}>{([[Part.platform, "solid-road", "solidRoad"], [Part.cut, "solid-cut", "solidCut"], [Part.fill, "solid-fill", "solidFill"], [Part.reference, "solid-reference", "solidReference"], [Part.sewer, "solid-sewer", "solidSewer"],
+            [Part.storm, "solid-storm", "solidStorm"], [Part.water, "solid-water", "solidWater"], [Part.manhole, "solid-manhole", "solidManhole"], [Part.building, "solid-building", "solidBuildings"]] as const).filter(([p]) => has(p)).map(([, name, text]) => swatch(name, t(text)))}</ul>}
+          {!!scene?.road[1] && (
+            <div className="drivebar" role="group" aria-label={t("solidDrive")}>
+              <button className={playing ? "" : "primary"} onClick={keys[" "]}>{t(playing ? "solidPause" : "solidPlay")}</button>
+              <input type="range" aria-label={t("solidDrivePlace")} min={0} max={scene.road[1]} step={1} value={drive ?? 0} onChange={(e) => (setPlaying(false), setDrive(Number(e.target.value)))} />
+              <select aria-label={t("solidSpeed")} value={s.speed} onChange={(e) => set({ speed: e.target.value as Settings["speed"] })}>{SPEEDS.map((v) => <option key={v}>{v}</option>)}</select>
+              <button disabled={drive === null} onClick={() => (setPlaying(false), setDrive(null))}>{t("solidLeave")}</button>
+            </div>
+          )}
         </div>, place3d)}
-      <aside className="terrain solidpanel" aria-label={t("solid")}>
-        <PanelHead title={t("solid")} onClose={onClose} />
+      {on("setup") && <section className="jobform solidpanel" aria-label={t("solid")}>
         <section>
           <Choice label={t("solidPaint")} value={s.paint} onChange={(paint) => set({ paint })} options={[["height", t("solidHeight")], ["slope", t("solidSlope")], ["difference", t("solidDifference")], ["plain", t("solidPlain")]]} />
           {s.paint === "difference" && (compared ? <Num label={t("solidStep")} value={s.step} min={0.001} hint={formatPlain(step, 3)} onChange={(step) => set({ step })} /> : <p className="warn">{t("solidNoCompare")}</p>)}
@@ -537,29 +552,12 @@ export function SolidView({ ref, onClose, stage, revision, visible, work, utilit
           <Check label={t("solidReference")} value={s.reference} disabled={!has(Part.reference)} onChange={(reference) => set({ reference })} />
           <Check label={t("solidPipes")} value={s.pipes} onChange={(pipes) => set({ pipes })} />
           <Check label={t("solidThrough")} title={t("solidThroughTitle")} value={s.through} onChange={(through) => set({ through })} />
-          <div className="row"><button onClick={fit}>{t("zoomAll")}</button><button onClick={windowed}>{t(away ? "solidWindowBack" : "solidWindow")}</button></div>
+          
           {scene?.partial && <p className="hint">{t("solidPartial")}</p>}
         </section>
-        <h2>{t("solidDrive")}</h2>
-        {scene?.road[1] ? (
-          <section>
-            <label className="field">{drive === null ? t("solidDrivePlace") : km(drive)}
-              <input type="range" aria-label={t("solidDrivePlace")} min={0} max={scene.road[1]} step={1} value={drive ?? 0} onChange={(e) => (setPlaying(false), setDrive(Number(e.target.value)))} />
-            </label>
-            <Choice label={t("solidSpeed")} value={s.speed} onChange={(speed) => set({ speed })} options={SPEEDS.map((v) => [v, v] as const)} />
-            <div className="row">
-              <button className={playing ? "" : "primary"} onClick={keys[" "]}>{t(playing ? "solidPause" : "solidPlay")}</button>
-              <button disabled={drive === null} onClick={() => (setPlaying(false), setDrive(null))}>{t("solidLeave")}</button>
-            </div>
-          </section>
-        ) : <p className="hint">{t("solidNoRoad")}</p>}
-        <h2>{t("solidLegend")}</h2>
-        <ul className="legend">
-          {([[Part.platform, "solid-road", "solidRoad"], [Part.cut, "solid-cut", "solidCut"], [Part.fill, "solid-fill", "solidFill"], [Part.reference, "solid-reference", "solidReference"], [Part.sewer, "solid-sewer", "solidSewer"],
-            [Part.storm, "solid-storm", "solidStorm"], [Part.water, "solid-water", "solidWater"], [Part.manhole, "solid-manhole", "solidManhole"], [Part.building, "solid-building", "solidBuildings"]] as const).filter(([p]) => has(p)).map(([, name, text]) => swatch(name, t(text)))}
-        </ul>
+        {!scene?.road[1] && <p className="hint">{t("solidNoRoad")}</p>}
         <p className="hint">{t("solidHint")}</p>
-      </aside>
+      </section>}
     </>
   );
 }

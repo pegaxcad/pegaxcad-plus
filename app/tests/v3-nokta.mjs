@@ -9,7 +9,7 @@ const [raw, want] = [csv("ham.csv"), csv("beklenen.csv")];
 const MANY = 100_000;
 
 await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height: 1000 }, plain: true }, async ({ page, test, type, env, calm, screen }) => {
-  const panel = page.locator("aside.points");
+  const panel = page.locator(".jobwin .points");
   const table = page.locator(".pointtable");
   const list = async () => (await env.ask({ cmd: "task", task: { module: "points", job: { do: "list", visible: Array(40).fill(true) } } }));
   const until = async (f, what) => { let v; for (let k = 0; k < 100; k++) { if ((v = await f().catch(() => null))) return v; await page.waitForTimeout(80); } throw new Error(what); };
@@ -62,7 +62,8 @@ await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height:
     await page.waitForTimeout(500);
     await screen("23-nokta-islemleri");
     await screen("25-nokta-gorunum-menuleri", { menus: true });
-    await panel.getByRole("button", { name: "56 noktaya uygula" }).click();
+    await panel.getByText("56 noktaya uygula").waitFor();
+    await page.locator(".jobwin [data-ok]").click();
     const now = await until(async () => { const l = await list(); return l.some((r) => r[1] === "P.101") && l; }, "uygulanmadı");
     for (const w of want) {
       const r = now.find((h) => h[1] === w[1]);
@@ -84,7 +85,11 @@ await session({ file: "kadastro/duzenleme.dxf", viewport: { width: 1680, height:
         await step("Yeniden numarala", { "Önek": "", "Başlangıç": "7", "Sıra": "listedeki" });
     const said = await panel.getByRole("alert").innerText();
     need(/7/.test(said), said);
-    need(await panel.getByRole("button", { name: /noktaya uygula/ }).isDisabled(), "düğme açık");
+    // Tamam uygulamaz: kutu açık, adlar yerinde kalır
+    const names = JSON.stringify((await list()).map((r) => r[1]));
+    await page.locator(".jobwin [data-ok]").click();
+    await page.waitForTimeout(300);
+    need(await panel.isVisible() && JSON.stringify((await list()).map((r) => r[1])) === names, "çakışan ad uygulandı");
     return { value: said };
   });
 

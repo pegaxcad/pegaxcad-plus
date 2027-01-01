@@ -123,8 +123,8 @@ export type Selected = "" | "closed" | "line" | "point" | "other";
 interface Props {
   ref: Ref<EditHandle>;
   open: boolean;
-  /** Tıklamalar başka panelin aracındayken de panel yerinde durur: çizim alanı kaymaz. */
-  held: boolean;
+  /** paleti pafta kullanıyor; değilse hep durur: çizim alanı kaymaz */
+  covered: boolean;
   canvas: RefObject<CanvasHandle | null>;
   layers: { name: string; color: number }[];
   /** ek veri alanları */
@@ -279,7 +279,7 @@ function insideOf(p: P2[]): P2 {
 /** Nokta alınınca çözülenler. */
 const LOOSENED = { track: null, acquired: [] as Acquired[], lock: FREE, tentative: null, snaps: [] as Snap[], snapKey: "", snapAt: 0 };
 
-export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, current, onLayer, onTool, onLog, onOnly, bar, measure: measured, commandInput: input, surface, summary, onEmpty, onHandle, onNothing, onProperties, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
+export function EditPanel({ ref, open, covered, canvas, layers, fields, onFields, linetypeScale, visible, modes, layer, current, onLayer, onTool, onLog, onOnly, bar, measure: measured, commandInput: input, surface, summary, onEmpty, onHandle, onNothing, onProperties, tables, broken, onBoundary, onSplitArea, onSelected, onStakeout, onMeasured, onPrompt, onFault, onRepeat, onStep, revision, run, onModes, angles, epsg, fence, onFence, areas, groups }: Props) {
   const [tool, setTool] = useState<Tool>("select");
   const [ids, setIds] = useState<number[]>([]);
   const [info, setInfo] = useState<Info | null>(null);
@@ -2947,7 +2947,7 @@ export function EditPanel({ ref, open, held, canvas, layers, fields, onFields, l
   };
 
   return (
-    <aside className="properties edit" data-count={ids.length} data-ids={ids.slice(0, 50).join(" ")} aria-label={t("properties")} hidden={!open && !held}>
+    <aside className="properties edit" data-count={ids.length} data-ids={ids.slice(0, 50).join(" ")} aria-label={t("properties")} hidden={covered}>
       {open && bar && tool === "select" && createPortal(<>{!!info?.count && selectionBar}{fence && fenceBar}</>, bar)}
       {boxHost && createPortal(<AccuBox ref={boxes} onHold={hold} onAccept={(s) => then(() => accept(s))} onCancel={() => ((c.lock = FREE), paint())} onSwap={() => ((c.box2 = c.box2 === "rect" ? "polar" : "rect"), (c.lock = FREE), paint())} onAxis={(what) => then(() => axis(what))} />, boxHost)}
       {stack && createPortal(

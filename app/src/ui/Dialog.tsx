@@ -1,19 +1,27 @@
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { t } from "../i18n";
 import { Icon } from "./icons";
 
-/** Ortada açılan pencere; Esc ve dışına basmak kapatır. */
-export function Dialog({ title, onClose, children, wide }: { title: string; onClose(): void; children: ReactNode; wide?: boolean }) {
+interface DialogProps { title: string; onClose(): void; children: ReactNode; wide?: boolean }
+/** Ortada açılan pencere; Esc ve dışına basmak kapatır. Açanı gizli dursa da görünsün diye sayfanın köküne konur. */
+export function Dialog(props: DialogProps) {
+  const mark = useRef<HTMLSpanElement>(null);
+  const [root, setRoot] = useState<HTMLElement | null>(null);
+  useLayoutEffect(() => setRoot(mark.current!.ownerDocument.body), []);
+  return root ? createPortal(<Box {...props} />, root) : <span ref={mark} hidden />;
+}
+function Box({ title, onClose, children, wide }: DialogProps) {
   const box = useRef<HTMLDivElement>(null);
   useEffect(() => {
     const from = document.activeElement as HTMLElement | null;
     (box.current!.querySelector<HTMLElement>("[autofocus], input, select") ?? box.current!).focus();
     return () => from?.focus?.();
   }, []);
-  // odaktaki düğme kapanınca odak belgeye düşer; tuşlar yine pencerenindir
+  // odaktaki düğme kapanınca odak belgeye düşer, kapanan menü de odağı düğmesine verir; tuşlar yine pencerenindir
   useEffect(() => {
     const back = (e: KeyboardEvent) => {
-      if (document.activeElement !== document.body) return;
+      if (document.activeElement?.closest("[role=dialog], .menu")) return;
       e.stopImmediatePropagation();
       box.current!.focus();
       if (e.key === "Escape") onClose();

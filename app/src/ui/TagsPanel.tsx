@@ -1,7 +1,7 @@
 /** Ekran etiketleri ile çizgi kalınlığı ve imleç panelleri. Değişiklik anında görünür; ikisi de kullanıcının ayarlarındadır, çizime yazılmaz. */
 import { useState, type ReactNode } from "react";
 import { t, type MessageKey } from "../i18n";
-import { Num, PanelHead } from "./form";
+import { Num } from "./form";
 import { CURSOR_START, setSettings, tagShow, TAGS, useSettings, type Settings, type TagKind, type TagShow } from "./settings";
 
 /** Hazır etiket takımları. */
@@ -67,13 +67,12 @@ function Colors({ label, value, auto, onChange }: { label: string; value: string
 }
 
 /** Etiketler ve kalınlık. */
-export function TagsPanel({ weights, onWeights, picked, onWrite, onClose }: { weights: boolean; onWeights(): void; picked: number; onWrite(): void; onClose(): void }) {
+export function TagsPanel({ weights, onWeights, picked, onWrite }: { weights: boolean; onWeights(): void; picked: number; onWrite(): void }) {
   const s = useSettings();
   const one = (k: TagKind, note?: MessageKey) => <Switch key={k} label={t(`tag_${k}`)} note={note && t(note)} value={s.tags[k]} onChange={(v) => setSettings({ tags: { ...s.tags, [k]: v } })} />;
   const part = (title: MessageKey, children: ReactNode) => <section aria-label={t(title)}><h3>{t(title)}</h3>{children}</section>;
   return (
-    <aside className="terrain looks" aria-label={t("tagsTitle")}>
-      <PanelHead title={t("tagsTitle")} onClose={onClose} />
+    <section className="jobform looks" aria-label={t("tagsTitle")}>
       <div className="panelpage">
         <Chips label={t("tagSets")} onSave={(name) => setSettings({ tagSets: [...s.tagSets.filter((o) => o.name !== name), { name, show: s.tags }] })} list={[
           ...TAG_SETS.map((k) => ({ name: t(k.name), on: tagSetOn(s, k.show), run: () => setSettings({ tags: k.show }) })),
@@ -95,21 +94,20 @@ export function TagsPanel({ weights, onWeights, picked, onWrite, onClose }: { we
             <Switch label={t("tagApart")} note={t("tagApartNote")} value={s.tagsApart} onChange={(tagsApart) => setSettings({ tagsApart })} />
           </>
         ))}
-        <div className="applyrow"><button className="primary" disabled={!picked || !TAGS.some((k) => k !== "triangle" && s.tags[k])} onClick={onWrite}>{t("tagWrite")}</button></div>
+        <div className="tools"><button disabled={!picked || !TAGS.some((k) => k !== "triangle" && s.tags[k])} onClick={onWrite}>{t("tagWrite")}</button></div>
         <p className="hint">{t("tagNote")}</p>
       </div>
-    </aside>
+    </section>
   );
 }
 
 /** İmleç. */
-export function CursorPanel({ onClose }: { onClose(): void }) {
+export function CursorPanel() {
   const s = useSettings();
   const own = Object.fromEntries(Object.keys(CURSOR_START).map((k) => [k, s[k as keyof Settings]])) as Partial<Settings>;
   const px = (v: number) => `${v} px`;
   return (
-    <aside className="terrain looks" aria-label={t("c_cursor")}>
-      <PanelHead title={t("c_cursor")} onClose={onClose} />
+    <section className="jobform looks" aria-label={t("c_cursor")}>
       <div className="panelpage">
         <Chips label={t("cursorSets")} onSave={(name) => setSettings({ cursorSets: [...s.cursorSets.filter((o) => o.name !== name), { name, set: own }] })} list={[
           ...CURSOR_SETS.map((k) => ({ name: t(k.name), on: holds(s, k.set), run: () => setSettings(k.set) })),
@@ -136,6 +134,6 @@ export function CursorPanel({ onClose }: { onClose(): void }) {
         </section>
         <div className="tools"><button onClick={() => setSettings(CURSOR_START)}>{t("cursorReset")}</button></div>
       </div>
-    </aside>
+    </section>
   );
 }

@@ -2,11 +2,11 @@
 import { formatNumber, t, type MessageKey } from "../../i18n";
 import { editOutline, junction, surfaceJob, type Junction, type JunctionEdit, type JunctionResult, type JunctionSettings, type P2, type TerrainReport, type TerrainSettings } from "../api";
 import type { Sketch } from "../Canvas";
-import { chose, optionIn, type FlowOption } from "../flow";
+import { chose, optionIn, type FlowOption, type Io } from "../flow";
 import { JUNCTION_DEFAULTS } from "../JunctionPanel";
 import { nearest } from "../TerrainPanel";
 import { withUnit } from "../units";
-import { latest, type SiteFlow } from "./site";
+import { latest, type Site, type SiteFlow } from "./site";
 
 const RINGS = ["Polyline", "LwPolyline", "Polygon", "Circle"] as const;
 const AXES = ["Line", "Polyline", "LwPolyline", "Polygon", "Arc", "Spline"] as const;
@@ -28,14 +28,15 @@ const taskVolume: SiteFlow = async (io, site) => {
     if (typeof z !== "number") throw t("flGiveLevel");
     reference = { kind: "level", z };
   }
-  const limit = await io.objects(t("flVolumeLimit"), { kinds: RINGS });
+  const limit = await io.objects(t("flVolumeLimit"), { kinds: RINGS, options: [{ id: "detail", label: t("flVolumeDetail") }] });
   const boundary = limit.ids.length ? (await surfaceJob<P2[][]>({ do: "rings", ids: limit.ids }))[0] : [];
   const r: TerrainReport | null = await io.wait(site.put({ ...s, ground: first ? { kind: "named", id: Number(first) } : s.ground, reference, boundary }));
   if (!r?.volume) throw t("flVolumeNone");
   const v = r.volume;
   io.log(t("flVolumeDone", withUnit("volume", v.cut, 1), withUnit("volume", v.fill, 1), withUnit("area", v.area, 1)));
   const name = (id: string) => names.find((x) => x.id === id)?.label ?? t("terrainGround");
-  site.result({ title: t("taskVolume"), more: "taskVolume", rows: [
+  if (limit.option) return site.window("taskVolume");
+  site.result({ title: t("taskVolume"), rows: [
     [t("flVolumeFirst"), name(first)], [t("flVolumeSecond"), reference.kind === "level" ? formatNumber(reference.z, 2) : name(second)], [t("flVolumeWithin"), t(boundary.length ? "flVolumeRing" : "flVolumeCommon")],
     [t("terrainCut"), withUnit("volume", v.cut, 1)], [t("terrainFill"), withUnit("volume", v.fill, 1)], [t("terrainNet"), withUnit("volume", v.cut - v.fill, 1)], [t("terrainArea"), withUnit("area", v.area, 2)],
   ] });
@@ -58,9 +59,9 @@ export const junctionProblem = (v: Junction) => (v.problem ? t(`junP_${v.problem
 
 const make: SiteFlow = async (io, site) => {
   let s: JunctionSettings = { ...JUNCTION_DEFAULTS, ...site.modules().junction };
-  const a = await io.object(t("flJunctionFirst"), { kinds: AXES, options: [{ id: "table", label: t("flTable") }] });
+  const a = await io.object(t("flJunctionFirst"), { kinds: AXES, options: [{ id: "setup", label: t("flSettings") }] });
   if (!a) throw t("flNothing");
-  if (chose(a)) return site.window("junction");
+  if (chose(a)) return site.window("junctionSetup");
   const b = await io.object(t("flJunctionSecond"), { kinds: AXES, fresh: true });
   if (!b || chose(b) || b.id === a.id) throw t("flNothing");
   if (a.layer !== b.layer) {
@@ -96,4 +97,39 @@ const make: SiteFlow = async (io, site) => {
   if (done) io.log(done.problem ? junctionProblem(done) : t("flJunctionDone", done.name, withUnit("area", done.area ?? 0, 2)), !!done.problem);
   site.show({ kind: "junction", at: found.at });
 };
-export const VOLUME_FLOWS: Record<string, SiteFlow> = { taskVolume, junction: make };
+/** Katmanı belli kavşakların son hesabı. */
+async function junctions(io: Io, site: Site): Promise<{ s: JunctionSettings; r: JunctionResult }> {
+  const s: JunctionSettings = { ...JUNCTION_DEFAULTS, ...site.modules().junction };
+  if (!s.layer) throw t("flNoJunctions");
+  const r = await io.wait(solveJunctions(s));
+  if (!r.junctions.length) throw t("flNoJunctions");
+  return { s, r };
+}
+const junctionTable: SiteFlow = async (io, site) => {
+  const { r } = await junctions(io, site);
+  const list = r.junctions;
+  const tabs = list.find((v) => v.layers)?.layers ?? [];
+  const total = (f: (v: Junction) => number | undefined) => list.reduce((n, v) => n + (f(v) ?? 0), 0);
+  site.result({
+    title: t("c_junctionTable"),
+    rows: [
+      [t("junArea"), withUnit("area", total((v) => v.area), 2)], [t("junSight"), `${formatNumber(r.sight, 1)} m`],
+      ...tabs.map((l, i) => [l.name || String(i + 1), `${withUnit("volume", total((v) => v.layers?.[i].volume), 2)}${l.mass === null ? "" : ` · ${formatNumber(total((v) => v.layers?.[i].mass ?? 0), 2)} t`}`] as const),
+    ],
+    notes: tabs.length ? [t("junLayersHint")] : [],
+    table: {
+      head: [t("junction"), t("junKind"), t("junX"), t("junY"), t("junArms"), t("junArea"), t("junIslands"), ...tabs.map((l, i) => `${l.name || i + 1} (m³)`), t("utilNote")],
+      digits: [null, null, 3, 3, 0, 2, 2, ...tabs.map(() => 3), null],
+      rows: list.map((v) => [v.name, t(`junKind_${v.kind}` as MessageKey), v.at[0], v.at[1], v.arms.length, v.area ?? null, v.islandArea ?? null, ...tabs.map((_, i) => v.layers?.[i].volume ?? null), junctionProblem(v)]),
+      warn: (i) => !!list[i].problem, at: (i) => list[i].at, pick: async (site, i) => site.show({ kind: "junction", at: list[i].at }),
+    },
+  });
+};
+const junctionDraw: SiteFlow = async (io, site) => {
+  const { s, r } = await junctions(io, site);
+  io.draw(() => junctionSketch(r, null));
+  const layer = (await io.text(t("flDrawLayer"), t("junLayer"))).trim() || t("junLayer");
+  await site.task(() => junction({ do: "solve", settings: s, draw: layer }));
+  io.log(t("utilDrawn", `${layer}_…`));
+};
+export const VOLUME_FLOWS: Record<string, SiteFlow> = { taskVolume, junction: make, junctionTable, junctionDraw };

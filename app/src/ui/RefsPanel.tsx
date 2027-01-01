@@ -1,38 +1,31 @@
 /** Referans yöneticisi: dış çizimler, projeler, görüntüler ve PDF. */
 import { useEffect, useImperativeHandle, useState, type Ref, type RefObject } from "react";
 import { formatCoord, formatCount, formatNumber, parseNumber, t, type MessageKey } from "../i18n";
-import { confirmRemove, editSnaps, errorText, fileName, pickReference, refsJob, type Attached, type Crs, type Message, type P2, type RefFit, type RefRow } from "./api";
+import { confirmRemove, errorText, fileName, pickReference, refsJob, type Attached, type Crs, type Message, type P2, type RefFit, type RefRow } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
 import { CrsPicker } from "./CrsPicker";
-import { Cell, Check, Choice, PanelHead, useHold, type OnHold } from "./form";
+import { Cell, Check, Choice } from "./form";
 import { Icon } from "./icons";
+import { useConfirm, useParts, useShow } from "./jobs";
 import { Checks } from "./rows";
 
 const MARK = "#ff8a3d";
 const TARGET = "#3fb950";
-/** yakalama uzaklığı, piksel */
-const REACH = 10;
 /** Yeri bilinmeyen görüntü ilk açılışta görünümün bu kadarını kaplar. */
 const FIRST = 0.6;
-const SNAPS = ["end", "node", "mid", "center", "intersection", "insertion"] as const;
 
-type Doing = { kind: "" } | { kind: "box"; at: P2 | null } | { kind: "ring"; points: P2[] } | { kind: "fit"; pairs: [P2, P2][]; from: P2 | null; affine: boolean };
+/** Yerine oturtma: gösterilen nokta çiftleri. */
+interface Fitting { pairs: [P2, P2][]; affine: boolean }
 
 export interface RefsHandle {
-  click(p: { x: number; y: number }, turn: number): void;
-  finish(): void;
   /** Dosya sorar ve ekler. */
   attach(): void;
 }
 interface Props {
   ref: Ref<RefsHandle>;
-  open: boolean;
-  onClose(): void;
-  onHold: OnHold;
   canvas: RefObject<CanvasHandle | null>;
   epsg: number;
   systems: Crs[];
-  visible: readonly boolean[];
   list: readonly Attached[];
   onChange(l: Attached[]): void;
   rows: readonly RefRow[];
@@ -43,9 +36,13 @@ interface Props {
   onMessage(m: Message | null): void;
 }
 
-export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, visible, list, onChange, rows, changed, onReload, onBound, onMessage }: Props) {
+export function RefsPanel({ ref, canvas, epsg, systems, list, onChange, rows, changed, onReload, onBound, onMessage }: Props) {
   const [picked, setPicked] = useState<number | null>(null);
-  const [doing, setDoing] = useState<Doing>({ kind: "" });
+  const open = useParts()("list");
+  const show = useShow();
+  const [fitting, setFitting] = useState<Fitting | null>(null);
+  /** gösterilirken çizilen şekil */
+  const [sketch, setSketch] = useState<Sketch | null>(null);
   const [fit, setFit] = useState<RefFit | null>(null);
   const [fault, setFault] = useState("");
   const [busy, setBusy] = useState(false);
@@ -87,63 +84,84 @@ export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, v
   }, [rows]);
 
   // yerine oturtma: her yeni noktada artıklar
-  const pairs = doing.kind === "fit" ? doing.pairs : [];
-  const fitKey = JSON.stringify([r?.id, pairs, doing.kind === "fit" && doing.affine]);
+  const pairs = fitting?.pairs ?? [];
+  const fitKey = JSON.stringify([r?.id, pairs, fitting?.affine]);
   useEffect(() => {
     if (pairs.length < 2) return setFit(null), setFault("");
     let live = true;
-    refsJob<RefFit>({ do: "fit", id: r.id, pairs, affine: doing.kind === "fit" && doing.affine && pairs.length > 2 }).then((f) => live && (setFit(f), setFault("")), (e) => live && (setFit(null), setFault(errorText(e))));
+    refsJob<RefFit>({ do: "fit", id: r.id, pairs, affine: !!fitting?.affine && pairs.length > 2 }).then((f) => live && (setFit(f), setFault("")), (e) => live && (setFit(null), setFault(errorText(e))));
     return () => void (live = false);
   }, [fitKey]);
-  useEffect(() => setDoing({ kind: "" }), [r?.id, open]);
+  useEffect(() => (setFitting(null), setSketch(null)), [r?.id, open]);
 
   useEffect(() => {
     if (!open) return;
-    const s: Sketch = { shapes: [], marks: [] };
-    if (doing.kind === "ring" && doing.points.length) s.shapes.push({ points: doing.points, closed: doing.points.length > 2, color: MARK });
-    else if (doing.kind === "" && r?.clip?.length) s.shapes.push({ points: r.clip, closed: true, color: MARK });
-    if (doing.kind === "box" && doing.at) s.marks.push({ at: doing.at, color: MARK });
-    if (doing.kind === "fit") {
-      doing.pairs.forEach(([a, b], i) => {
-        s.shapes.push({ points: [a, b], closed: false, color: TARGET });
-        s.marks.push({ at: a, color: MARK, label: String(i + 1) }, { at: b, color: TARGET });
-      });
-      if (doing.from) s.marks.push({ at: doing.from, color: MARK, label: String(doing.pairs.length + 1) });
-    }
-    canvas.current?.sketch(s, 2);
+    const s: Sketch = sketch ?? { shapes: r?.clip?.length ? [{ points: r.clip, closed: true, color: MARK }] : [], marks: [] };
+    const all = pairs.flatMap(([a, b], i) => [{ at: a, color: MARK, label: String(i + 1) }, { at: b, color: TARGET }]);
+    canvas.current?.sketch({ shapes: [...s.shapes, ...pairs.map(([a, b]) => ({ points: [a, b], closed: false, color: TARGET }))], marks: [...s.marks, ...all] }, 2);
     return () => canvas.current?.sketch({ shapes: [], marks: [] }, 2);
-  }, [open, doing, r?.clip]);
+  }, [open, sketch, fitting, r?.clip]);
 
-  const clipped = (clip: P2[]) => (set(r.id, { clip }), setDoing({ kind: "" }));
-  const near = async (p: { x: number; y: number }): Promise<P2> => {
-    const [s] = await editSnaps({ x: p.x, y: p.y, max: REACH * canvas.current!.pixel(), from: null, visible, kinds: SNAPS, order: SNAPS, only: null, surface: false }).catch(() => []);
-    return s ? [s.x, s.y] : [p.x, p.y];
-  };
-  const finish = () => {
-    if (doing.kind === "ring" && doing.points.length > 2) clipped(doing.points);
-    else setDoing({ kind: "" });
-  };
-  useHold(open && doing.kind !== "", () => setDoing({ kind: "" }), onHold);
-  useImperativeHandle(ref, () => ({
-    attach: () => void attach(),
-    finish,
-    click(p, turn) {
-      if (doing.kind === "box") {
-        if (!doing.at) return setDoing({ kind: "box", at: [p.x, p.y] });
+  const clipBox = () => show(async (io) => {
+    const first = await io.point(t("refBoxStart"));
+    if (!first || !("p" in first)) return;
+    const a = first.p;
+    setSketch({ shapes: [], marks: [{ at: a, color: MARK }] });
+    try {
+      for (;;) {
+        const second = await io.point(t("refBoxEnd"));
+        if (!second || !("p" in second)) return;
         // görünüme dik dikdörtgen
-        const [a, c, s] = [doing.at, Math.cos(turn), Math.sin(turn)];
-        const along = (p.x - a[0]) * c + (p.y - a[1]) * s;
+        const p = second.p;
+        const turn = canvas.current!.view().turn;
+        const [c, s] = [Math.cos(turn), Math.sin(turn)];
+        const along = (p[0] - a[0]) * c + (p[1] - a[1]) * s;
         const b: P2 = [a[0] + along * c, a[1] + along * s];
-        if (Math.abs(along) < 1e-6 || Math.hypot(p.x - b[0], p.y - b[1]) < 1e-6) return;
-        clipped([a, b, [p.x, p.y], [a[0] + p.x - b[0], a[1] + p.y - b[1]]]);
-      } else if (doing.kind === "ring") setDoing({ kind: "ring", points: [...doing.points, [p.x, p.y]] });
-      else if (doing.kind === "fit") {
-        // görüntünün kendi noktası yakalanamaz: yalnız hedef yakalanır
-        if (!doing.from && row?.size) return setDoing({ ...doing, from: [p.x, p.y] });
-        void near(p).then((q) => setDoing((d) => (d.kind !== "fit" ? d : d.from ? { ...d, from: null, pairs: [...d.pairs, [d.from, q]] } : { ...d, from: q })));
+        if (Math.abs(along) < 1e-6 || Math.hypot(p[0] - b[0], p[1] - b[1]) < 1e-6) continue;
+        return set(r.id, { clip: [a, b, p, [a[0] + p[0] - b[0], a[1] + p[1] - b[1]]] });
       }
-    },
-  }));
+    } finally {
+      setSketch(null);
+    }
+  });
+  const clipRing = () => show(async (io) => {
+    const points: P2[] = [];
+    try {
+      for (;;) {
+        const q = await io.point(t("refRingHint"), { from: points.at(-1) });
+        if (!q || !("p" in q)) break;
+        points.push(q.p);
+        setSketch({ shapes: [{ points: [...points], closed: points.length > 2, color: MARK }], marks: [] });
+      }
+      if (points.length > 2) set(r.id, { clip: points });
+    } finally {
+      setSketch(null);
+    }
+  });
+  const fitShow = () => show(async (io) => {
+    let list = pairs;
+    try {
+      for (;;) {
+        // görüntünün kendi noktası yakalanamaz: yalnız hedef yakalanır
+        const from = await io.point(t("refFitFrom", String(list.length + 1)), { free: !!row?.size });
+        if (!from || !("p" in from)) return;
+        setSketch({ shapes: [], marks: [{ at: from.p, color: MARK, label: String(list.length + 1) }] });
+        const to = await io.point(t("refFitTo"), { from: from.p });
+        if (!to || !("p" in to)) return;
+        list = [...list, [from.p, to.p]];
+        setSketch(null);
+        setFitting((f) => ({ affine: !!f?.affine, pairs: list }));
+      }
+    } finally {
+      setSketch(null);
+    }
+  });
+  const settle = () => {
+    if (fit) set(r.id, { place: fit.place, crs: fit.crs });
+    setFitting(null);
+  };
+  useConfirm(open, () => void (fit && settle()));
+  useImperativeHandle(ref, () => ({ attach: () => void attach() }));
 
   const system = (n: number | null | undefined) => systems.find((c) => c[0] === n)?.[1] ?? (n ? `EPSG:${n}` : "");
   const bind = () => act(async () => {
@@ -152,10 +170,8 @@ export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, v
     await onBound(b.hidden);
     onMessage({ kind: "done", title: t("refs"), text: t("refBound", formatCount(b.added)) });
   });
-  const hint = doing.kind === "box" ? t(doing.at ? "refBoxEnd" : "refBoxStart") : doing.kind === "ring" ? t("refRingHint") : doing.kind === "fit" ? t(doing.from ? "refFitTo" : "refFitFrom", String(doing.pairs.length + 1)) : "";
   return (
-    <aside className="terrain refs" hidden={!open} aria-label={t("refs")}>
-      <PanelHead title={t("refs")} onClose={onClose} />
+    <section className="jobform refs" hidden={!open} aria-label={t("refs")}>
       <div className="tools">
         <button className="primary" disabled={busy} onClick={() => void attach()}>{t("refAttach")}</button>
         <button disabled={!list.length} onClick={() => onReload(list.map((a) => a.id))}>{t("refReloadAll")}</button>
@@ -204,35 +220,31 @@ export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, v
 
           <h2>{t("refClip")}</h2>
           <div className="tools">
-            <button aria-pressed={doing.kind === "box"} onClick={() => setDoing(doing.kind === "box" ? { kind: "" } : { kind: "box", at: null })}>{t("refClipBox")}</button>
-            <button aria-pressed={doing.kind === "ring"} onClick={() => (doing.kind === "ring" ? finish() : setDoing({ kind: "ring", points: [] }))}>{t(doing.kind === "ring" ? "refClipDone" : "refClipRing")}</button>
+            <button onClick={() => void clipBox()}>{t("refClipBox")}</button>
+            <button onClick={() => void clipRing()}>{t("refClipRing")}</button>
             <button disabled={!r.clip?.length} onClick={() => set(r.id, { clip: [], inverse: false })}>{t("refClipOff")}</button>
           </div>
           <Check label={t("refClipInverse")} value={r.inverse} disabled={!r.clip?.length} onChange={(inverse) => set(r.id, { inverse })} />
 
           <h2>{t("refFit")}</h2>
           <div className="tools">
-            <button aria-pressed={doing.kind === "fit"} disabled={!row || !(row.layers || row.corners)} onClick={() => setDoing(doing.kind === "fit" ? { kind: "" } : { kind: "fit", pairs: [], from: null, affine: false })}>{t("refFitStart")}</button>
-            {doing.kind === "fit" && <button className="primary" disabled={!fit} onClick={() => {
-              set(r.id, { place: fit!.place, crs: fit!.crs });
-              setDoing({ kind: "" });
-            }}>{t("refFitApply")}</button>}
+            <button disabled={!row || !(row.layers || row.corners)} onClick={() => void fitShow()}>{t("refFitStart")}</button>
+            {fitting && <button disabled={!fit} onClick={settle}>{t("refFitApply")}</button>}
           </div>
-          {hint && <p className="hint" role="status">{hint}</p>}
-          {doing.kind === "fit" && doing.pairs.length > 0 && (
+          {fitting && pairs.length > 0 && (
             <div className="grid">
               <table aria-label={t("refFit")}>
                 <thead><tr><th>#</th><th>{t("refFitX")}</th><th>{t("refFitY")}</th><th>{t("refResidual")}</th><th /></tr></thead>
                 <tbody>
-                  {doing.pairs.map(([a, b], i) => {
+                  {pairs.map(([a, b], i) => {
                     const v = fit?.residuals[i];
-                    const move = (k: 0 | 1) => (s: string) => setDoing({ ...doing, pairs: doing.pairs.map((p, j) => (j === i ? [a, k ? [b[0], parseNumber(s)!] : [parseNumber(s)!, b[1]]] : p)) });
+                    const move = (k: 0 | 1) => (s: string) => setFitting({ ...fitting, pairs: pairs.map((p, j) => (j === i ? [a, k ? [b[0], parseNumber(s)!] : [parseNumber(s)!, b[1]]] : p)) });
                     return (
                       <tr key={i} className={fit?.suspect === i ? "warn" : undefined}>
                         <td>{i + 1}</td>
                         {([0, 1] as const).map((k) => <td key={k}><Cell label={`${t(k ? "refFitY" : "refFitX")} ${i + 1}`} value={formatCoord(b[k])} ok={(s) => parseNumber(s) !== null} onChange={move(k)} /></td>)}
                         <td>{v ? formatNumber(Math.hypot(...v), 3) : "–"}</td>
-                        <td><button aria-label={t("refFitRemove", String(i + 1))} onClick={() => setDoing({ ...doing, pairs: doing.pairs.filter((_, j) => j !== i) })}><Icon name="kapat" /></button></td>
+                        <td><button aria-label={t("refFitRemove", String(i + 1))} onClick={() => setFitting({ ...fitting, pairs: pairs.filter((_, j) => j !== i) })}><Icon name="kapat" /></button></td>
                       </tr>
                     );
                   })}
@@ -240,7 +252,7 @@ export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, v
               </table>
             </div>
           )}
-          {doing.kind === "fit" && row?.size && <Check label={t("refAffine")} value={doing.affine} disabled={doing.pairs.length < 3} onChange={(affine) => setDoing({ ...doing, affine })} />}
+          {fitting && row?.size && <Check label={t("refAffine")} value={fitting.affine} disabled={pairs.length < 3} onChange={(affine) => setFitting({ ...fitting, affine })} />}
           {fault && <p className="warn">{fault}</p>}
           {fit && <p role="status">{t("refFitResult", formatNumber(fit.scale[0], 6), fit.s0 === null ? "–" : formatNumber(fit.s0, 3))}</p>}
 
@@ -252,6 +264,6 @@ export function RefsPanel({ ref, open, onClose, onHold, canvas, epsg, systems, v
           )}
         </>
       )}
-    </aside>
+    </section>
   );
 }

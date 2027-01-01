@@ -20,7 +20,11 @@ try {
   await page.locator(".keys tbody tr").first().waitFor();
   const now = new Map(await page.locator(".keys tbody tr").evaluateAll((l) => l.map((r) => [r.dataset.command, r.cells[0].innerText])));
   await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
-  assert.deepEqual(before.filter(([id, title]) => now.get(id) !== title), [], "kayıtta yok ya da adı değişmiş");
+  // 0.4.1: kenardaki iki panel ayrı pencereleriyle birlikte kalktı; Kadastro komutu parsel listesidir, öteki işleri kendi komutlarıdır
+  const gone = new Set(["window:terrain", "window:tool"]);
+  const renamed = new Map([["cadastre", "Parsel listesi"]]);
+  for (const id of gone) assert.ok(!now.has(id), `${id} duruyor`);
+  assert.deepEqual(before.filter(([id, title]) => !gone.has(id) && now.get(id) !== (renamed.get(id) ?? title)), [], "kayıtta yok ya da adı değişmiş");
 
   // 2. yer: şerit, menüler, başlık, görünüm başlığı, durum çubuğu
   const places = new Map();

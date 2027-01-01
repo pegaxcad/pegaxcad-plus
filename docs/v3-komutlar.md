@@ -18,7 +18,7 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Referanslar | `refs` | Dosya (açılan menü) · Ekle › Referanslar |
 | Referans ekle… | `refAttach` | Dosya (açılan menü) · Ekle › Referanslar |
 | Referansları yeniden yükle | `refReloadAll` | Dosya (açılan menü) · Ekle › Referanslar |
-| Revizyon karşılaştırma | `compare` | Dosya (açılan menü) · Yönet › Karşılaştırma |
+| Revizyon karşılaştırma | `compare` | Dosya (açılan menü) · Yönet › Karşılaştırma · Yönet › Karşılaştırma (açılan menü) |
 | Dosyayı denetle… | `fileCheck` | Dosya (açılan menü) · Yönet › Dosya bakımı |
 | Yedekler… | `backups` | Dosya (açılan menü) · Yönet › Dosya bakımı |
 | Sonraki sekme | `tabNext` | Dosya (açılan menü) |
@@ -109,8 +109,8 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Panel: Özellikler | `panel:side` | Giriş › Özellikler (açılan menü) · Görünüm › Paneller · Görünüm › Paneller (açılan menü) |
 | Panel: Komut satırı | `panel:command` | Görünüm › Paneller (açılan menü) |
 | Proje gezgini: ayrı pencere | `window:explorer` | Görünüm › Paneller (açılan menü) |
-| Arazi: ayrı pencere | `window:terrain` | Görünüm › Paneller (açılan menü) |
-| Modül: ayrı pencere | `window:tool` | Görünüm › Paneller (açılan menü) |
+| undefined | `window:terrain` | undefined |
+| undefined | `window:tool` | undefined |
 | Özellikler: ayrı pencere | `window:side` | Görünüm › Paneller (açılan menü) |
 | Komut satırı: ayrı pencere | `window:command` | Görünüm › Paneller (açılan menü) |
 | Düzeni sıfırla | `layoutReset` | Görünüm › Paneller (açılan menü) · Yönet › Çalışma alanları |
@@ -225,9 +225,9 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Arazi düzenleme | `grading` | Yüzey › Hesap (açılan menü) |
 | Arazi | `terrain` | Yüzey › Oluştur (açılan menü) |
 | Ölçü | `survey` | Nokta › Ölçü |
-| Kadastro | `cadastre` | Nokta › Kadastro |
+| Parsel listesi | `cadastre` | Nokta › Kadastro |
 | Altyapı | `utility` | Altyapı › Hesap |
-| Kavşak | `junction` | Yol › Kavşak |
+| Kavşak | `junction` | Yol › Kavşak · Yol › Kavşak (açılan menü) |
 | Pafta | `plot` | Çıktı › Pafta seti |
 | Pafta ekle | `sheetNew` | Durum çubuğu · Çıktı › Pafta seti |
 | Paftayı yeniden adlandır… | `sheetRename` | Çıktı › Pafta seti (açılan menü) |
@@ -415,14 +415,34 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Günlükteki ad | `setting:who` | Yönet › Ayarlar |
 | Kritik ayar bildirimi | `setting:watch` | Yönet › Ayarlar |
 
-## 0.2 ve 0.3 sürümünde eklenenler (187)
+## 0.2 ve 0.3 sürümünde eklenenler (216)
 
 | Komut | Kimlik | Yeri |
 |---|---|---|
+| Karşılaştırma sonucu | `compareTable` | Dosya (açılan menü) · Yönet › Karşılaştırma (açılan menü) |
 | Panel: Katmanlar | `panel:layers` | Görünüm › Paneller · Görünüm › Paneller (açılan menü) |
 | Katmanlar: ayrı pencere | `window:layers` | Görünüm › Paneller (açılan menü) |
 | Standart düzen | `spaceSite` | Yönet › Çalışma alanları (açılan menü) |
 | Geniş çizim alanı | `spaceDraw` | Yönet › Çalışma alanları (açılan menü) |
+| Kodlara sembol… | `codesPlace` | Ekle › Blok (açılan menü) |
+| Bilinen noktaları al | `surveyKnown` | Nokta › Ölçü |
+| Dengeleme | `surveySolve` | Nokta › Ölçü |
+| Poligon hesabı | `surveyRoute` | Nokta › Ölçü |
+| Parsel ayarları | `parcelSettings` | Nokta › Kadastro |
+| Parsel ayır (ifraz) | `parcelSplit` | Nokta › Kadastro · Nokta › Kadastro (açılan menü) |
+| Parsel birleştir (tevhit) | `parcelMerge` | Nokta › Kadastro (açılan menü) |
+| Parselden kamulaştırma | `parcelTaking` | Nokta › Kadastro · Nokta › Kadastro (açılan menü) |
+| 18. madde ayarları | `parcelArrange` | Nokta › Kadastro (açılan menü) |
+| Dağıtım cetveli | `parcelShares` | Nokta › Kadastro (açılan menü) |
+| Kavşak ayarları | `junctionSetup` | Yol › Kavşak (açılan menü) |
+| Kavşak çizelgesi | `junctionTable` | Yol › Kavşak (açılan menü) |
+| Kavşakları çizime işle | `junctionDraw` | Yol › Kavşak (açılan menü) |
+| Pencere | `sheetPort` | Çıktı › Pafta seti (açılan menü) |
+| Çokgen pencere | `sheetPortRing` | Çıktı › Pafta seti (açılan menü) |
+| Kâğıt yazısı | `sheetText` | Çıktı › Pafta seti (açılan menü) |
+| Sayfa ayarı | `sheetSetup` | Çıktı › Pafta seti (açılan menü) |
+| Pafta anteti… | `sheetTitles` | Çıktı › Pafta seti (açılan menü) |
+| Hata dosyasını göster | `faultFile` | Dosya (açılan menü) |
 | Bütün katmanları aç | `layerOn` | Giriş › Katmanlar · Giriş › Katmanlar (açılan menü) |
 | Nesnenin katmanını dondur | `layerFreezePick` | Giriş › Katmanlar · Giriş › Katmanlar (açılan menü) |
 | Nesnenin katmanını kilitle | `layerLockPick` | Giriş › Katmanlar · Giriş › Katmanlar (açılan menü) |
@@ -555,7 +575,9 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Kütle eğrisi | `roadMass` | Yol › Kübaj |
 | Üstyapı metrajı | `roadPavement` | Yol › Platform (açılan menü) |
 | Kamulaştırma | `roadExpropriate` | Yol › Çıktı |
+| Yol paftaları | `roadSheets` | Yol › Çıktı |
 | Yolu kaydet | `roadSave` | Yol › Proje |
+| Güzergâhlar… | `roadRoutes` | Yol › Proje (açılan menü) |
 | Boru çiz | `utilityDraw` | Altyapı › Hesapla ve tasarla |
 | Baca taşı | `utilityMove` | Altyapı › Hesapla ve tasarla |
 | Akış yönü | `utilityTurn` | Altyapı › Hesapla ve tasarla |
@@ -567,6 +589,9 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Debi ve hız | `utilityFlows` | Altyapı › Hesap |
 | Altyapıyı çizime işle | `utilityDrawOut` | Altyapı › Çıktı |
 | Şebeke raporu | `utilityReport` | Altyapı › Çıktı |
+| Boru hattı boy kesiti | `utilityProfile` | Altyapı › Hesap |
+| Çapları sabitle | `utilityFreeze` | Altyapı › Hesap |
+| Boru ağını kaydet (LandXML) | `utilitySave` | Altyapı › Çıktı |
 | Kazı ve şev | `dig` | Kazı › Kazı alanı · Kazı › Kazı alanı (açılan menü) |
 | Çizgi ya da alan göster | `digPick` | Kazı › Kazı alanı |
 | Köşe kotları | `digCorners` | Kazı › Kot |
@@ -596,10 +621,14 @@ Tablo programdan üretilir: `YAZ=1 npm run test:gorunum`. Aynı test, yeri olmay
 | Kazı aplikasyonu | `digStakes` | Kazı › Çıktı |
 | Sade üçgen model | `digMesh` | Kazı › Çıktı |
 | Kaydet | `digSave` | Kazı › Çıktı · Kazı › Çıktı (açılan menü) |
+| Köşe kotları tablosu… | `digLevels` | Kazı › Kot |
+| Şev ve palye… | `digShape` | Kazı › Şev ve kenar (açılan menü) |
 | Taşıma | `digHaul` | Kazı › Aşama |
 | Tek temel raporu | `digOne` | Kazı › Denetim (açılan menü) |
 | Yol, yüzey ya da kazı ekle | `partAdd` | Ekle › Veri · Kazı › Çıktı (açılan menü) |
 | Kesit al | `sectionCut` | Yüzey › Hesap |
+| 3B görünüm ayarları… | `solidSetup` | Görünüm › 3B bakış (açılan menü) |
+| 3B ayrı pencere | `solidWindow` | Görünüm › 3B bakış (açılan menü) |
 | Seçenek: Katman | `option:layer` | Süren komutun seçeneği: komut satırı, sağ tık |
 | Seçenek: Çit | `option:fencePoly` | Süren komutun seçeneği: komut satırı, sağ tık |
 | Seçenek: Çizgi | `option:fenceRun` | Süren komutun seçeneği: komut satırı, sağ tık |

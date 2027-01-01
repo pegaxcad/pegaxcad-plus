@@ -71,7 +71,7 @@ const CLIP: Group = { title: "groupClipboard", items: [big("editPaste", undefine
 const ORDER: Group = { title: "groupOrder", items: [as("orderFront", "ribbonFront"), as("orderBack", "ribbonBack"), as("editAbove", "ribbonAbove"), as("orderHatches", "ribbonHatches"), as("orderTexts", "ribbonTexts")] };
 const WRITING: Group = { title: "groupWriting", rest: ["drawingScale", "paperOn", "paperOff"], items: [big("editText"), as("editMtext", "ribbonMtext"), "editTable", as("textFind", "ribbonFind"), as("textSpell", "ribbonSpell"), as("styles", "ribbonStyles"), as("editSymbol", "ribbonSymbol")] };
 const NOTES: Group = { title: "groupNotes", rest: ["editLabelLengths", null, "editPin", "noteUnpin", null, "notesBroken", "noteReconnect"], items: [big("editDim", DIMS), as("dimEdges", "ribbonEdges"), as("editLeader", "ribbonLeader"), "editLeg", as("labelAll", "ribbonLabel"), as("labelAreas", "ribbonAreas"), as("labelLevels", "ribbonLevels"), "declutter"] };
-const BLOCK: Group = { title: "menuBlock", rest: ["blockOpen", "blockClose", "blockDiscard", null, "attributeTable"], items: [big("editInsert", ["editInsert", "blocks", "blockOpen"]), as("editDefine", "ribbonMake"), "editAttribute", as("blocks", "ribbonLibrary")] };
+const BLOCK: Group = { title: "menuBlock", rest: ["blockOpen", "blockClose", "blockDiscard", null, "attributeTable"], items: [big("editInsert", ["editInsert", "blocks", "codesPlace", "blockOpen"]), as("editDefine", "ribbonMake"), "editAttribute", as("blocks", "ribbonLibrary")] };
 const REFS: Group = { title: "refs", items: [big("refs"), "refAttach", as("refReloadAll", "ribbonReload")] };
 const VIEW: Tab = { id: "view", title: "menuView", groups: [
   { title: "groupZoom", rest: ["zoomScale", "viewTurn"], items: [big("zoomAll", undefined, "menuZoomAll"), as("zoomWindow", "ribbonWindow"), as("zoomSelected", "ribbonSelected"), "pan", as("zoomPrevious", "ribbonPrevious"), as("zoomNext", "ribbonNext"), "viewNorth"] },
@@ -80,7 +80,7 @@ const VIEW: Tab = { id: "view", title: "menuView", groups: [
   { title: "groupTags", rest: ["tag_*"], items: [big("tags", ["tags", "tagSet:*"]), "show_weights", "thickPicked"] },
   { title: "groupVeil", items: [big("veilOnly", undefined, "menuIsolate"), as("veilHide", "menuHide"), "veilEnd"] },
   { title: "groupPanes", items: ["panes_1", "panes_2", { id: "panes_3", more: ["panes_3", "panes_4"] }] },
-  { title: "groupSolid", items: ["solid", { label: "solidViews", icon: "bakis", more: ["solidView_*"] }, { label: "axis", icon: "eksen-tasi", more: ["axis_align", "axis_move", "axis_clear"] }] },
+  { title: "groupSolid", items: ["solid", { label: "solidViews", icon: "bakis", more: ["solidView_*", null, "solidSetup", "solidWindow"] }, { label: "axis", icon: "eksen-tasi", more: ["axis_align", "axis_move", "axis_clear"] }] },
   { title: "groupShown", items: ["show_fills", "show_texts", as("modeMesh", "modeGrid"), "show_numbers", "show_heights"] },
   { title: "views", items: ["viewSave", { id: "viewsManage", more: ["viewsManage", "view:*"] }] },
   { title: "groupMap", items: ["mapNone", "mapStreet", "mapSatellite"] },
@@ -90,12 +90,12 @@ const MANAGE: Tab = { id: "manage", title: "tabManage", groups: [
   { title: "groupProgram", items: [big("settings"), "customize", "extensions", "settingsExport", "settingsImport", "packages"] },
   { title: "workspaces", items: [{ label: "ribbonLayouts", icon: "calisma-alani", more: ["spaceSite", "spaceDraw", null, "workMap", "workVolume", "workRoad", "workUtility", null, "workspace:*", "workspaceDelete:*"] }, as("workspaceSave", "ribbonLayoutSave"), "layoutReset"] },
   { title: "groupFiles", items: ["fileCheck", "cleanDrawing", "backups"] },
-  { title: "groupDifference", items: [big("compare", undefined, "ribbonCompare")] },
+  { title: "groupDifference", items: [big("compare", ["compare", "compareTable"], "ribbonCompare")] },
   { title: "groupHistory", items: ["historyOpen", "journal", "commandHistory"] },
   { title: "macros", items: ["macroRecord", "macroStop", { label: "macros", icon: "makro", more: ["macro:*", "macroDelete:*"] }] },
 ] };
 const OUTPUT: Tab = { id: "output", title: "tabOutput", groups: [
-  { title: "sheetList", rest: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", null, "sheetRemove"], items: [big("sheetNew"), as("plot", "ribbonPlan"), as("sheetTiles", "ribbonTiles"), as("sheetAlong", "ribbonAlong"), "sheetContents", as("sheetCopy", "menuCopy"), as("sheetRemove", "editDelete")] },
+  { title: "sheetList", rest: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", null, "sheetPort", "sheetPortRing", "sheetText", "sheetSetup", "sheetTitles", null, "sheetRemove"], items: [big("sheetNew"), as("plot", "ribbonPlan"), as("sheetTiles", "ribbonTiles"), as("sheetAlong", "ribbonAlong"), "sheetContents", as("sheetCopy", "menuCopy"), as("sheetRemove", "editDelete")] },
   { title: "groupOutput", items: [big("print"), "printAll", as("printStop", "batchStop"), "template"] },
   { title: "groupSend", items: [big("taskExport"), "save"] },
 ] };
@@ -110,8 +110,8 @@ const MODULES: Tab[] = [
     { title: "groupNames", rest: ["pointNameText"], items: [big("pointNumber"), "pointAffix", "pointReplace", "pointCode"] },
     { title: "groupPickCheck", items: [big("pointCheck"), "pointTwins", "pointNoLevel", { id: "pointGroup", more: ["pointGroup", "pointSameName", "pointOdd"] }] },
     { title: "groupTags", items: ["tag_name", "tag_level", "tagsDraw"] },
-    { title: "survey", items: [big("survey"), "stakeList", "editStakeout"] },
-    { title: "cadastre", items: [big("cadastre"), as("taskArea", "ribbonParcelArea"), as("quickSplit", "quickSplit")] },
+    { title: "survey", items: [big("survey"), "surveySolve", "surveyRoute", "surveyKnown", "stakeList", "editStakeout"] },
+    { title: "cadastre", items: [big("cadastre"), { id: "parcelSplit", more: ["parcelSplit", "parcelMerge"] }, { id: "parcelTaking", more: ["parcelTaking", "parcelArrange", "parcelShares"] }, "parcelSettings", as("taskArea", "ribbonParcelArea"), as("quickSplit", "quickSplit")] },
   ] },
   { id: "surface", title: "ribbonSurfaces", groups: [
     { title: "groupCreate", rest: ["surfacePoints", "surfaceDelete", "surfaceEdge", "surfaceFit", null, "terrain"], items: [big("surfaceNew", undefined, "ribbonBuild"), big("surfaceAdd", ["surfaceAdd", "surfacePoints"]), { id: "surfaceBreak", more: ["surfaceBreak", "surfaceBreakClear"] }, { id: "surfaceOuter", more: ["surfaceOuter", "surfaceEdge", "surfaceOuterClear"] }, { id: "surfaceHole", more: ["surfaceHole", "surfaceHide", "surfaceHoleClear"] }] },
@@ -124,7 +124,7 @@ const MODULES: Tab[] = [
     { title: "groupOutput", items: [big("surfaceSave", ["surfaceSave", ...PART_FILES], "dialogSave")] },
   ] },
   { id: "road", title: "ribbonRoad", groups: [
-    { title: "roadStepProject", rest: ["roadImport", "roadDelete", null, ...PART_FILES], items: [big("roadMenu", undefined, "ribbonRoadProps"), "roadNew", "roadSave"] },
+    { title: "roadStepProject", rest: ["roadImport", "roadRoutes", "roadDelete", null, ...PART_FILES], items: [big("roadMenu", undefined, "ribbonRoadProps"), "roadNew", "roadSave"] },
     { title: "roadStepRoute", rest: ["roadFit", "roadZero", "roadStations"], items: [big("roadDraw"), "roadIp", as("roadFromLines", "ribbonFromLines")] },
     { title: "roadStepCurve", rest: ["roadCurve2", "roadThrough"], items: [big("roadCurve", undefined, "roadStepCurve")] },
     { title: "roadStepProfile", rest: ["roadBalance"], items: [big("roadProfile"), as("roadGrade", "roadVerticalGeometry"), "roadVertical", "roadFixLevel"] },
@@ -132,14 +132,14 @@ const MODULES: Tab[] = [
     { title: "roadStepSuper", items: ["roadSuper", as("roadWidening", "ribbonWiden")] },
     { title: "roadStepSlope", items: ["roadSlopes", "roadDitch"] },
     { title: "roadStepVolume", items: [big("roadVolume"), as("roadMass", "roadStepMass"), as("roadDepots", "ribbonDepots"), as("roadCross", "roadCross", ["roadCross", "template"])] },
-    { title: "junction", items: [as("junction", "junction"), "roadLink", { id: "roadSplit", more: ["roadSplit", "roadJoin"] }] },
+    { title: "junction", rest: ["junctionSetup", "junctionDraw"], items: [{ id: "junction", label: "junction", more: ["junction", "junctionTable", "junctionSetup", "junctionDraw"] }, "roadLink", { id: "roadSplit", more: ["roadSplit", "roadJoin"] }] },
     { title: "groupCheck", icons: true, items: ["roadCheck", "roadSight", { id: "roadOptions", more: ["roadOptions", "roadAsBuilt"] }] },
     { title: "groupOutput", icons: true, items: ["roadSheets", "stakeList", "solid", "roadExpropriate"] },
   ] },
   { id: "dig", title: "tabDig", groups: [
     { title: "groupDigArea", items: [big("dig", ["dig", "digTrench", "digParcel"], "tabDig"), big("digPick"), as("editLine", "digDrawLine"), as("editRect", "editRect"), "digMove"] },
-    { title: "groupLevel", items: [big("digCorners"), "digRaise", "digBalance"] },
-    { title: "groupSlope", rest: ["digRules", "digStep"], items: [big("digSlope", ["digSlope", "digRules"]), "digBench", big("digEdge"), "digShored", "digRamp"] },
+    { title: "groupLevel", rest: ["digLevels"], items: [big("digCorners"), "digRaise", "digBalance"] },
+    { title: "groupSlope", rest: ["digRules", "digShape", "digStep"], items: [big("digSlope", ["digSlope", "digRules"]), "digBench", big("digEdge"), "digShored", "digRamp"] },
     { title: "groupCheck", items: [big("digTable", ["digTable", "digOne"], "explorerVolume"), big("digSection"), "digCheck", as("solid", "ribbonSolid"), "digSoils"] },
     { title: "groupStage", items: ["digStages", "digBackfill", "digCommon", "digInterim", "digRoad", "digHaul"] },
     { title: "groupOutput", items: [big("digSheets", ["digSheets", "digPlan"]), "digStakes", "digMesh", { id: "digSave", more: ["digSave", "partAdd", ...PART_FILES] }] },
@@ -149,8 +149,8 @@ const MODULES: Tab[] = [
   { id: "utility", title: "ribbonNetwork", groups: [
     { title: "utilityRun", items: [big("utilityDraw", undefined, "utilityDrawShort"), "utilityMove", "utilityTurn", "utilityNode", "utilityPipe"] },
     { title: "groupKind", items: ["utilitySewer", "utilityStorm", "utilityWater"] },
-    { title: "groupCompute", items: [big("utility", undefined, "utilityOpen"), big("utilityView"), "utilityFlows"] },
-    { title: "groupOutput", items: ["utilityDrawOut", "utilityReport", as("solid", "ribbonSolid")] },
+    { title: "groupCompute", items: [big("utility", undefined, "utilityOpen"), big("utilityView"), "utilityFlows", "utilityProfile", "utilityFreeze"] },
+    { title: "groupOutput", items: ["utilityDrawOut", "utilityReport", "utilitySave", as("solid", "ribbonSolid")] },
   ] },
 ];
 /** Şerit: bütün sekmeler hep durur, seçim sekmeyi değiştirmez. Çıktı ile Nokta arasında ayırıcı vardır (`MODULE_TABS`). */
@@ -168,7 +168,7 @@ export const MODULE_TABS: ReadonlySet<string> = new Set(MODULES.map((k) => k.id)
 /** Eski sekmelerin yeni karşılıkları: kayıtlı çalışma alanları ve özel şerit için. */
 export const RENAMED: Record<string, string> = { note: "annotate", draw: "home", map: "insert", terrain: "surface", build: "dig", calc: "surface", modules: "home", quantity: "surface", sheet: "output", change: "home", analyze: "surface", survey: "point" };
 /** Dosya düğmesinin menüsünde, dosya işlerinden sonra gelenler. */
-export const FILE_MORE: Entry[] = [null, "settings", "customize", "extensions", "ext:*", "settingsExport", "settingsImport", null, "search", "helpShortcuts", "helpAbout"];
+export const FILE_MORE: Entry[] = [null, "settings", "customize", "extensions", "ext:*", "settingsExport", "settingsImport", null, "search", "helpShortcuts", "faultFile", "helpAbout"];
 /** Başlıktaki sabit düğmeler. */
 export const QUICK = ["open", "projectSave", "print", "editUndo", "editRedo"];
 /** Sekmedeki bütün komutların kimlikleri, bir kez. */

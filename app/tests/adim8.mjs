@@ -16,8 +16,8 @@ const path = (f) => `C:\\x\\${f}`;
 
 function desk(o) {
   const { page, env } = o;
-  const refs = page.locator("aside.refs");
-  const sheet = page.locator("aside.sheetpanel");
+  const refs = page.locator(".jobwin .refs");
+  const sheet = page.locator(".sheetpanel");
   const paper = page.locator(".paperview");
   const dialog = page.locator(".dialog");
   const d = {
@@ -33,10 +33,14 @@ function desk(o) {
     },
     file: (f) => env.projectFile(path(f)),
     sample: (f, to = f) => copyFileSync(join(root, "testdata/referans", f), env.projectFile(path(to))),
+    /** Referanslar kutusunda bir iş; Tamam ile biter. */
+    list: async (f) => { if (!(await refs.isVisible())) await d.run("Referanslar"); await refs.waitFor(); const r = await f?.(); await d.ok(); return r; },
+    ok: async () => { await page.locator(".jobwin [data-ok]").click(); await page.locator(".jobwin").waitFor({ state: "hidden" }); await page.waitForTimeout(80); },
+    setup: page.locator('.jobwin[data-job="sheetSetup"]'),
     attach: async (f) => {
       await page.evaluate((p) => (window.cizimYeri = p), path(f));
       const n = await refs.locator(".reflist li").count();
-      await d.run("Referans ekle…");
+      await d.run("Referans ekle…"); await refs.waitFor();
       await d.until(async () => (await refs.locator(".reflist li").count()) === n + 1, "referans eklenmedi");
       await d.state(f, "Yüklü");
     },
@@ -116,6 +120,8 @@ async function references() {
       await d.refs.locator(".refsystem button").first().click();
       await d.refs.locator(".refsystem input").fill("ED50 / TM30"); await page.keyboard.press("Enter");
       await d.until(async () => (await d.refs.innerText()).includes("7 parametreli Helmert"), "yöntem yazmıyor");
+      const accuracy = (await d.refs.locator("dl.kv").innerText()).match(/±[^\n]*/)?.[0];
+      need(accuracy, "beklenen doğruluk yok"); await d.ok();
       const [w] = want.parsel;
       let off = 0;
       for (const p of want.parsel) {
@@ -126,18 +132,17 @@ async function references() {
       need(off < 1e-3, `fark ${off} m`);
       const mid = [(w[0] + want.parsel[1][0]) / 2, (w[1] + want.parsel[1][1]) / 2];
       need((await d.ink(...mid)) > 40, "parsel kenarı çizilmedi");
-      const accuracy = (await d.refs.locator("dl.kv").innerText()).match(/±[^\n]*/)?.[0];
-      need(accuracy, "beklenen doğruluk yok");
       return { value: `PROJ ile en büyük fark ${(off * 1000).toFixed(4)} mm; yöntem ve doğruluk (${accuracy}) yazılı` };
     });
     await test("T9.11", "Çizim ve görüntü; yüklü, bulunamadı, güncellenmiş", async () => {
-      d.sample("orto.tif"); await d.attach("orto.tif");
+      d.sample("orto.tif"); await d.attach("orto.tif"); await d.ok();
       await page.evaluate((p) => (window.cizimYeri = p), path("yok.dxf"));
       await d.run("Referans ekle…"); await d.state("yok.dxf", "Bulunamadı");
       need(await d.refs.getByText("Dosya yerinde değil").count(), "açıklama yok");
       await page.evaluate((p) => (window.cizimYeri = p), path("komsu_ed50.dxf"));
       await d.press("Yolu değiştir…"); await d.until(async () => (await d.refs.locator(".reflist small").allInnerTexts()).every((s) => s === "Yüklü"), "yeni yol yüklenmedi");
-      return { value: `${(await d.refs.locator(".reflist .name").allInnerTexts()).join(", ")}; kayıp dosyanın yolu düzeltilince yüklendi` };
+      const names = await d.refs.locator(".reflist .name").allInnerTexts(); await d.ok();
+      return { value: `${names.join(", ")}; kayıp dosyanın yolu düzeltilince yüklendi` };
     });
   });
   await session({ file: drawing }, async (o) => {
@@ -147,22 +152,22 @@ async function references() {
     const old = dxf("ref_dolu.dxf", [["0", 7], ["BINA", 1], ["YOL", 5]], [poly("BINA", at([[20, 0], [60, 0], [60, 40], [20, 40]]), true), line("YOL", O[0] + 80, O[1], O[0] + 80, O[1] + 60)]);
     copyFileSync(old, d.file("proje_ref.dxf"));
     await test("T9.12", "Kırpma: dikdörtgen, çokgen, ters", async () => {
-      await d.attach("proje_ref.dxf");
+      await d.attach("proje_ref.dxf"); await d.ok();
       const edges = async () => [(await d.ink(O[0] + 20, O[1] + 20)) > 40, (await d.ink(O[0] + 60, O[1] + 20)) > 40, (await d.ink(O[0] + 80, O[1] + 30)) > 40];
       same(await edges(), [true, true, true], "kırpılmadan");
-      await d.press("Dikdörtgen"); await d.click(O[0] + 40, O[1] - 10); await d.click(O[0] + 100, O[1] + 70);
+      // “Göster” yolu: kutu çekilir, çizimde tıklanır, kutu döner
+      await d.list(async () => { await d.press("Dikdörtgen"); await d.refs.waitFor({ state: "hidden" }); await d.click(O[0] + 40, O[1] - 10); await d.click(O[0] + 100, O[1] + 70); await d.refs.waitFor(); });
       await d.until(async () => !(await edges())[0], "kırpılmadı"); same(await edges(), [false, true, true], "dikdörtgen");
-      await d.refs.getByLabel("Ters: içini gizle").check(); await d.until(async () => (await edges())[0], "ters olmadı");
+      await d.list(() => d.refs.getByLabel("Ters: içini gizle").check()); await d.until(async () => (await edges())[0], "ters olmadı");
       same(await edges(), [true, false, false], "ters");
-      await d.press("Kırpmayı kaldır");
-      await d.press("Çokgen"); for (const p of [[10, -10], [70, -10], [70, 50]]) await d.click(O[0] + p[0], O[1] + p[1]);
-      await d.press("Çokgeni bitir"); await d.until(async () => !(await edges())[2], "çokgen kırpmadı");
+      await d.list(async () => { await d.press("Kırpmayı kaldır"); await d.press("Çokgen"); for (const p of [[10, -10], [70, -10], [70, 50]]) await d.click(O[0] + p[0], O[1] + p[1]); await page.keyboard.press("Enter"); await d.refs.waitFor(); });
+      await d.until(async () => !(await edges())[2], "çokgen kırpmadı");
       same(await edges(), [false, true, false], "çokgen");
-      await d.press("Kırpmayı kaldır"); await d.until(async () => (await edges()).every(Boolean), "kırpma kalkmadı");
+      await d.list(() => d.press("Kırpmayı kaldır")); await d.until(async () => (await edges()).every(Boolean), "kırpma kalkmadı");
       return { value: "üç kipte de görünen kenarlar doğru" };
     });
     await test("T9.13", "Referans katmanı projede saklanır", async () => {
-      await d.refs.getByRole("group", { name: "Referansın açık katmanları" }).getByLabel("BINA").uncheck();
+      await d.list(() => d.refs.getByRole("group", { name: "Referansın açık katmanları" }).getByLabel("BINA").uncheck());
       await d.until(async () => (await d.ink(O[0] + 20, O[1] + 20)) < 20, "katman kapanmadı");
       const saved = await d.save("Referans.pegax");
       same(saved.references?.[0]?.hidden ?? saved.modules?.references?.[0]?.hidden, ["BINA"], "projedeki kapalı katman");
@@ -174,7 +179,7 @@ async function references() {
       await page.waitForTimeout(20); writeFileSync(d.file("proje_ref.dxf"), fresh);
       const button = page.locator("footer .refschanged");
       const t0 = Date.now(); await button.waitFor(); const heard = Date.now() - t0;
-      await d.state("proje_ref.dxf", "Güncellenmiş");
+      await d.list(() => d.state("proje_ref.dxf", "Güncellenmiş"));
       need((await d.ink(O[0] + 90, O[1] + 30)) < 20, "sormadan yüklendi");
       await button.click(); await d.until(async () => (await d.ink(O[0] + 90, O[1] + 30)) > 40, "yeni hali gelmedi");
       need((await d.ink(O[0] + 20, O[1] + 20)) < 20, "kapalı katman açıldı");
@@ -182,10 +187,11 @@ async function references() {
       return { value: `bildirim ${heard} ms'de; tıklayınca yenilendi, kapalı katman kapalı kaldı` };
     });
     await test("T9.15", "Bağlama tek adım, geri alınır", async () => {
-      await d.pick("proje_ref.dxf");
       const before = await o.ids();
-      await d.press("Çizime işle"); await d.until(async () => (await o.ids()).length > before.length, "işlenmedi");
-      same(await d.refs.locator(".reflist li").count(), 0, "listede kalan");
+      await d.list(async () => {
+        await d.pick("proje_ref.dxf"); await d.press("Çizime işle"); await d.until(async () => (await o.ids()).length > before.length, "işlenmedi");
+        same(await d.refs.locator(".reflist li").count(), 0, "listede kalan");
+      });
       const names = (await edit({ cmd: "state" })).layers.filter((l) => !l.gone).map((l) => l.name);
       need(names.includes("proje_ref$0$YOL"), `katmanlar: ${names}`);
       need((await d.ink(O[0] + 20, O[1] + 20)) < 20, "kapalı katman işlenince açıldı");
@@ -193,29 +199,32 @@ async function references() {
       return { value: "nesneler proje_ref$0$KATMAN adıyla geldi; tek geri almayla gitti" };
     });
     await test("T9.16", "GeoTIFF yerinde; koordinatsız görüntü noktalarla", async () => {
-      d.sample("orto.tif"); await d.attach("orto.tif");
+      d.sample("orto.tif"); await d.attach("orto.tif"); await d.ok();
       const quarters = async () => { const l = []; for (const p of [[50, 75], [150, 75], [50, 25], [150, 25]]) l.push(await d.color(O[0] + p[0], O[1] + p[1])); return l; };
       const main = (c) => c.indexOf(Math.max(...c));
       await d.until(async () => (await quarters()).slice(0, 3).map(main).join() === "0,1,2", "GeoTIFF yerinde değil");
-      await d.refs.getByRole("button", { name: "orto.tif görünsün" }).click();
+      await d.list(() => d.refs.getByRole("button", { name: "orto.tif görünsün" }).click());
       d.sample("kroki.png"); await d.attach("kroki.png");
-      await d.until(async () => !(await d.refs.getByRole("button", { name: "Nokta çiftleri ver" }).isDisabled()), "görüntü yerleşmedi");
+      await d.until(async () => !(await d.refs.getByRole("button", { name: "Nokta çiftleri ver" }).isDisabled()), "görüntü yerleşmedi"); await d.ok();
       // görüntünün köşeleri şimdi görünümün ortasındadır; projedeki yerleri istenir
       const put = JSON.parse(JSON.stringify(((await d.save("Kroki.pegax")).modules?.references ?? []).at(-1).place));
       const spot = (i, j) => [put[0] * i + put[1] * j + put[2], put[3] * i + put[4] * j + put[5]];
-      await d.press("Nokta çiftleri ver");
+      await d.run("Referanslar"); await d.pick("kroki.png"); await d.press("Nokta çiftleri ver"); await d.refs.waitFor({ state: "hidden" });
       const goal = [[0, 100], [200, 100], [200, 0], [0, 0]];
       const pix = [[2, 2], [398, 2], [398, 198], [2, 198]];
       for (const [k, q] of pix.entries()) {
         await d.click(...spot(...q)); await d.click(O[0] + 0.5 * q[0], O[1] + 100 - 0.5 * q[1]);
         await d.until(async () => (await d.refs.locator("table tbody tr").count()) === k + 1, `${k + 1}. çift alınmadı`);
+      }
+      await page.keyboard.press("Enter"); await d.refs.waitFor();
+      for (const [k, q] of pix.entries()) {
         // tıklanan piksel yerine kesin değer yazılır
         for (const [n, v] of [["Y (sağa)", O[0] + 0.5 * q[0]], ["X (yukarı)", O[1] + 100 - 0.5 * q[1]]]) { const c = d.refs.getByLabel(`${n} ${k + 1}`); await c.fill(String(v)); await c.blur(); }
       }
       await page.waitForTimeout(150);
       const rest = await d.refs.locator("table tbody tr td:nth-child(4)").allInnerTexts();
       need(rest.length === goal.length && rest.every((r) => Number(r.replace(",", ".")) < 1), `artıklar: ${rest}`);
-      await d.press("Uygula");
+      await d.ok();
       await d.until(async () => (await quarters()).slice(0, 3).map(main).join() === "0,1,2", "görüntü oturmadı");
       return { value: `GeoTIFF'in dört parçası yerinde; kroki dört noktayla oturdu, artıklar ${rest.join(" / ")} m` };
     });
@@ -311,35 +320,36 @@ async function layouts() {
       return { value: "alanlar ve kendiliğinden liste sayfada; metinleri pafta.rs denetler" };
     });
     await test("T11.10", "Sayfa ayarı adla saklanır, başka projeden alınır", async () => {
-      await d.press("Adla kaydet…", d.sheet); await d.sheet.getByLabel("Ayarın adı").fill("Belediye"); await d.press("Kaydet", d.sheet);
-      await tab(2).click(); await d.ready(); await d.choose("Kayıtlı ayar", "Belediye", d.sheet);
-      await d.sheet.getByText("Bu ayarı 2 pafta kullanıyor").waitFor();
-      await d.choose("Renk", "gray", d.sheet);
+      await d.press("Sayfa ayarı", d.sheet); await d.press("Adla kaydet…", d.setup); await d.setup.getByLabel("Ayarın adı").fill("Belediye"); await d.press("Kaydet", d.setup); await d.ok();
+      await tab(2).click(); await d.ready(); await d.press("Sayfa ayarı", d.sheet); await d.choose("Kayıtlı ayar", "Belediye", d.setup);
+      await d.setup.getByText("Bu ayarı 2 pafta kullanıyor").waitFor();
+      await d.choose("Renk", "gray", d.setup); await d.ok();
       const saved = await d.save("Ayar.pegax");
       same([saved.modules.sheets.slice(0, 2).map((s) => s.setup.tone), saved.modules.setups.map((s) => [s.name, s.tone])], [["gray", "gray"], [["Belediye", "gray"]]], "ortak ayar");
       // başka proje: adı değiştirilmiş kopya
       o.env.writeProject(path("Oteki.pegax"), JSON.parse(JSON.stringify(saved).replaceAll('"Belediye"', '"Büyükşehir"')));
       await page.evaluate((p) => (window.cizimYeri = p), path("Oteki.pegax"));
-      await d.press("Başka projeden al…", d.sheet); await page.getByText("1 ayar geldi").waitFor();
-      need((await d.sheet.locator("select").first().locator("option").allInnerTexts()).includes("Büyükşehir"), "gelen ayar listede yok");
+      await d.press("Sayfa ayarı", d.sheet); await d.press("Başka projeden al…", d.setup); await page.getByText("1 ayar geldi").waitFor();
+      await d.until(async () => (await d.setup.getByLabel("Kayıtlı ayar").locator("option").allInnerTexts()).includes("Büyükşehir"), "gelen ayar listede yok"); await d.ok();
       return { value: "iki pafta aynı ayarı paylaşır, değişiklik ikisine gider; başka projeden ayar geldi" };
     });
     await test("T11.11", "Çizgi tablosu, siyah-beyaz ve gri", async () => {
-      await d.choose("Renk", "color", d.sheet);
+      await d.press("Sayfa ayarı", d.sheet); await d.choose("Renk", "color", d.setup);
       const read = async () => { await d.ready(); return page.evaluate(() => {
         const img = document.querySelector(".paper img"); const c = new OffscreenCanvas(img.naturalWidth, img.naturalHeight).getContext("2d");
         c.drawImage(img, 0, 0); const p = c.getImageData(0, 0, img.naturalWidth, img.naturalHeight).data;
         let n = 0; for (let i = 0; i < p.length; i += 4) if (Math.max(p[i], p[i + 1], p[i + 2]) - Math.min(p[i], p[i + 1], p[i + 2]) > 60) n++; return n; }); };
       const color = await read();
-      await d.choose("Renk", "gray", d.sheet); const gray = await read();
-      await d.choose("Renk", "black", d.sheet); const black = await read();
+      await d.choose("Renk", "gray", d.setup); const gray = await read();
+      await d.choose("Renk", "black", d.setup); const black = await read();
       need(color > 30 && gray === 0 && black === 0, `renkli piksel: ${color}/${gray}/${black}`);
-      await d.choose("Renk", "color", d.sheet);
-      await d.sheet.locator(".pens summary").click(); await d.press("Satır ekle", d.sheet);
-      const cells = d.sheet.locator(".pens tbody tr").first().locator("input, select");
+      await d.choose("Renk", "color", d.setup);
+      await d.setup.locator(".pens summary").click(); await d.press("Satır ekle", d.setup);
+      const cells = d.setup.locator(".pens tbody tr").first().locator("input, select");
       need((await cells.count()) >= 3, "satırın alanları yok");
-      await d.sheet.locator(".pens tbody tr").first().getByLabel(/Katman/).fill("GIZLI"); await d.sheet.locator(".pens tbody tr").first().getByLabel(/^mm/).fill("2"); await page.keyboard.press("Tab");
+      await d.setup.locator(".pens tbody tr").first().getByLabel(/Katman/).fill("GIZLI"); await d.setup.locator(".pens tbody tr").first().getByLabel(/^mm/).fill("2"); await page.keyboard.press("Tab");
       const thick = await read();
+      await d.ok();
       need(thick > 2 * color, `kalın çizgi: ${color} → ${thick}`);
       return { value: `renkli piksel ${color}; gri ve siyahta 0; GIZLI 2 mm olunca ${thick}` };
     });

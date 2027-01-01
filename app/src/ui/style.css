@@ -275,6 +275,26 @@ aside { flex: none; min-height: 0; background: var(--surface); overflow-y: auto;
 .floatwin .host > aside { width: 100%; min-height: 0; border: 0; }
 .floatwin .host > aside { scroll-padding-top: 34px; }
 .floatwin .grow { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--faint) 50% 60%, transparent 60% 72%, var(--faint) 72% 82%, transparent 82%); }
+/* komutun iletişim kutusu ve sonuç penceresi: ekranın ortasında, çizim alanının ölçüsüne dokunmaz */
+.jobveil { position: absolute; inset: 0; z-index: 12; background: #0006; }
+.jobfree { display: contents; }
+:is(.jobveil, .jobfree)[hidden] { display: none; }
+.jobwin { position: fixed; z-index: 13; overflow: hidden; }
+.jobwin.dialog { left: 50%; top: 50%; transform: translate(-50%, -50%); }
+.jobwin.resultwin { display: flex; flex-direction: column; background: var(--bar); border: 1px solid var(--control); border-radius: var(--radius-box); box-shadow: 0 12px 32px #0009; outline: 0; }
+.jobwin > header { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 6px 6px 6px 14px; border-bottom: 1px solid var(--line); background: var(--head); }
+.jobwin > header h2 { padding: 0; font: 600 13px var(--font); color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.jobwin > header button { display: grid; padding: 5px; border-color: transparent; background: none; color: var(--muted); }
+.resultwin > header { cursor: move; }
+.jobbody { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: auto; background: var(--surface); scrollbar-width: thin; }
+.jobhost { display: contents; }
+.jobbody > div[hidden], .jobbody .jobform[hidden] { display: none; }
+.jobbody .jobform { width: auto; min-width: 0; min-height: 0; border: 0; overflow: visible; }
+.jobbody .panelhead { display: none; }
+.jobwin[data-chart] .jobbody > .dock { flex: 1 0 200px; min-height: 0; }
+.jobwin[data-chart] .jobbody > .dock[hidden] { display: none; }
+.jobwin > .acts { flex: none; gap: 8px; padding: 10px 16px; border-top: 1px solid var(--line); background: var(--bar); }
+.jobwin .grow { position: absolute; right: 0; bottom: 0; width: 14px; height: 14px; cursor: nwse-resize; background: linear-gradient(135deg, transparent 50%, var(--faint) 50% 60%, transparent 60% 72%, var(--faint) 72% 82%, transparent 82%); }
 .ph .ib[aria-pressed="true"] { color: var(--select-light); }
 .earthkey { position: absolute; left: 12px; bottom: 48px; z-index: 2; display: flex; gap: 10px; padding: 3px 8px; border-radius: 4px; background: #0008; color: var(--muted); font-size: 11px; pointer-events: none; }
 .earthkey span { display: flex; align-items: center; gap: 6px; }
@@ -311,7 +331,7 @@ table.compare.compare td:last-child { color: var(--strong); }
 /* uygulama satırı panelin altına yapışır: küçük ekranda da görünür */
 .applyrow { position: sticky; bottom: 0; z-index: 1; display: flex; gap: 8px; margin: 10px -12px 0; padding: 8px 12px; background: var(--surface); border-top: 1px solid var(--line); }
 /* panelin alt boşluğunda arkadan içerik görünmesin */
-.terrain .applyrow { bottom: -12px; }
+.jobform .applyrow { bottom: -12px; }
 .applyrow button { flex: 1; }
 .applyrow .primary { flex: 2; }
 .editlist { list-style: none; margin: 0; padding: 0; }
@@ -340,6 +360,7 @@ input[type="checkbox"] { accent-color: var(--select); margin: 0; }
 .place output { color: var(--text-button); font-family: var(--mono); user-select: text; }
 
 /* özellikler */
+.sheetside { width: var(--properties); }
 .properties { width: var(--properties); padding: 0 12px 14px; }
 /* bölüm başlığı panelin bir kenarından ötekine uzanır */
 .properties > h2.sec, .properties section > h2.sec { height: 27px; margin: 8px -12px 0; padding: 0 12px; background: var(--subhead); font: 600 12px/27px var(--font); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -402,66 +423,66 @@ input[type="checkbox"] { accent-color: var(--select); margin: 0; }
 .panelhead button { display: grid; padding: 5px; border-color: transparent; background: none; color: var(--muted); }
 .boundary { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin: 4px 12px; padding: 5px 8px; border: 1px solid var(--control); border-radius: var(--radius-small); }
 .boundary button { padding: 3px 8px; font-size: 11px; }
-aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 10px 12px 4px; }
+:is(aside, .jobbody, .sheetside) h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 10px 12px 4px; }
 
-.terrain { width: 299px; overflow-y: auto; padding-bottom: 12px; }
-.terrain[hidden] { display: none; }
-.terrain > label, .terrain > p, .terrain form > label { padding: 4px 12px; }
-.terrain .field { display: grid; gap: 3px; color: var(--muted); }
-.terrain .check { display: flex; align-items: center; gap: 8px; }
-.terrain input[type="checkbox"] { accent-color: var(--accent); }
-.terrain select, .terrain input:not([type]) {
+.jobform { width: 299px; overflow-y: auto; padding-bottom: 12px; }
+.jobform[hidden] { display: none; }
+.jobform > label, .jobform > p, .jobform form > label { padding: 4px 12px; }
+.jobform .field { display: grid; gap: 3px; color: var(--muted); }
+.jobform .check { display: flex; align-items: center; gap: 8px; }
+.jobform input[type="checkbox"] { accent-color: var(--accent); }
+.jobform select, .jobform input:not([type]) {
   font: inherit; color: var(--text); height: var(--field); background: var(--ground); border: 1px solid var(--control); border-radius: var(--radius-small); padding: 0 8px; min-width: 0; width: 100%;
 }
-.terrain input[aria-invalid="true"] { border-color: var(--bad); }
-.terrain .warn { color: var(--accent); }
-.terrain h2 { margin-top: 10px; }
-.terrain dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 0 12px; }
-.terrain dt { color: var(--muted); }
-.terrain dd { text-align: right; font: 11px/1.6 var(--mono); user-select: text; }
-.terrain dl.old { opacity: 0.5; }
+.jobform input[aria-invalid="true"] { border-color: var(--bad); }
+.jobform .warn { color: var(--accent); }
+.jobform h2 { margin-top: 10px; }
+.jobform dl { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; padding: 0 12px; }
+.jobform dt { color: var(--muted); }
+.jobform dd { text-align: right; font: 11px/1.6 var(--mono); user-select: text; }
+.jobform dl.old { opacity: 0.5; }
 
-.terrain .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 12px; }
-.terrain .tools button { padding: 4px 6px; }
-.terrain .hint { color: var(--muted); }
+.jobform .tools { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 12px; }
+.jobform .tools button { padding: 4px 6px; }
+.jobform .hint { color: var(--muted); }
 
-.terrain .tabs { display: flex; gap: 6px; padding: 10px 12px 4px; }
-.terrain .tabs button { flex: 1; padding: 4px 6px; }
-.terrain .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 12px; }
-.terrain .points { display: grid; grid-template-columns: 1fr 1fr 1fr 24px; gap: 4px; padding: 4px 12px; color: var(--muted); align-items: center; }
-.terrain .points button { padding: 2px 0; }
-.terrain .points .second { grid-column: 1 / -1; justify-self: start; border: 0; background: none; color: var(--muted); font-size: 11px; text-decoration: underline; }
-.terrain .points .e { grid-column: 1; }
-.terrain .points .second.beside { grid-column: 2 / -1; }
-.terrain .points .name { grid-column: 1 / -1; margin-top: 4px; }
-.terrain .issues { flex: none; overflow: visible; list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 4px; }
-.terrain .issues button { width: 100%; text-align: left; padding: 4px 8px; white-space: normal; }
-.terrain .issues button:disabled { opacity: 1; color: var(--muted); background: none; }
-.terrain .issues small { display: block; font-family: var(--font); color: var(--muted); }
-.terrain details { padding: 4px 0; }
-.terrain details h3 { margin: 8px 12px 0; font-size: inherit; font-weight: 600; color: var(--text); }
-.terrain details > .hint { margin: 0; padding: 4px 12px; }
-.terrain details > .check { margin: 0; padding: 2px 12px; }
-.terrain summary { padding: 2px 12px; color: var(--muted); cursor: pointer; }
+.jobform .tabs { display: flex; gap: 6px; padding: 10px 12px 4px; }
+.jobform .tabs button { flex: 1; padding: 4px 6px; }
+.jobform .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 4px 12px; }
+.jobform .points { display: grid; grid-template-columns: 1fr 1fr 1fr 24px; gap: 4px; padding: 4px 12px; color: var(--muted); align-items: center; }
+.jobform .points button { padding: 2px 0; }
+.jobform .points .second { grid-column: 1 / -1; justify-self: start; border: 0; background: none; color: var(--muted); font-size: 11px; text-decoration: underline; }
+.jobform .points .e { grid-column: 1; }
+.jobform .points .second.beside { grid-column: 2 / -1; }
+.jobform .points .name { grid-column: 1 / -1; margin-top: 4px; }
+.jobform .issues { flex: none; overflow: visible; list-style: none; margin: 0; padding: 0 12px; display: grid; gap: 4px; }
+.jobform .issues button { width: 100%; text-align: left; padding: 4px 8px; white-space: normal; }
+.jobform .issues button:disabled { opacity: 1; color: var(--muted); background: none; }
+.jobform .issues small { display: block; font-family: var(--font); color: var(--muted); }
+.jobform details { padding: 4px 0; }
+.jobform details h3 { margin: 8px 12px 0; font-size: inherit; font-weight: 600; color: var(--text); }
+.jobform details > .hint { margin: 0; padding: 4px 12px; }
+.jobform details > .check { margin: 0; padding: 2px 12px; }
+.jobform summary { padding: 2px 12px; color: var(--muted); cursor: pointer; }
 
 .survey { width: 400px; }
 .survey [role="group"] > p { margin: 8px 12px 0; }
 .survey [role="group"] > .check { margin: 0; padding: 2px 12px; }
-.terrain .grid tr.pick { cursor: pointer; }
-.terrain .grid tr.pick:hover { background: var(--line); }
-.terrain .choices { max-height: 160px; overflow-y: auto; }
-.survey .pair .field, .terrain .tools .field { padding: 0; }
-.terrain .tools .wide { grid-column: 1 / -1; }
-.terrain textarea { font: 12px/1.45 var(--mono); color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; padding: 6px; width: 100%; resize: vertical; white-space: pre; }
-.terrain .pre { white-space: pre-wrap; user-select: text; }
-.terrain .grid { flex: none; margin: 4px 12px; overflow: auto; max-height: 260px; border: 1px solid var(--line); border-radius: 4px; }
-.terrain table { border-collapse: collapse; width: 100%; font: 11px/1.4 var(--mono); }
-.terrain th { position: sticky; top: 0; background: var(--hover); color: var(--muted); font-weight: 400; text-align: right; }
-.terrain th, .terrain td { padding: 3px 7px; white-space: nowrap; }
-.terrain td { text-align: right; border-top: 1px solid var(--line); user-select: text; }
-.terrain th:first-child, .terrain td:first-child { text-align: left; }
-.terrain th select { padding: 2px; min-width: 76px; }
-.terrain tr.warn td { color: var(--accent); }
+.jobform .grid tr.pick { cursor: pointer; }
+.jobform .grid tr.pick:hover { background: var(--line); }
+.jobform .choices { max-height: 160px; overflow-y: auto; }
+.survey .pair .field, .jobform .tools .field { padding: 0; }
+.jobform .tools .wide { grid-column: 1 / -1; }
+.jobform textarea { font: 12px/1.45 var(--mono); color: var(--text); background: var(--canvas); border: 1px solid var(--line); border-radius: 4px; padding: 6px; width: 100%; resize: vertical; white-space: pre; }
+.jobform .pre { white-space: pre-wrap; user-select: text; }
+.jobform .grid { flex: none; margin: 4px 12px; overflow: auto; max-height: 260px; border: 1px solid var(--line); border-radius: 4px; }
+.jobform table { border-collapse: collapse; width: 100%; font: 11px/1.4 var(--mono); }
+.jobform th { position: sticky; top: 0; background: var(--hover); color: var(--muted); font-weight: 400; text-align: right; }
+.jobform th, .jobform td { padding: 3px 7px; white-space: nowrap; }
+.jobform td { text-align: right; border-top: 1px solid var(--line); user-select: text; }
+.jobform th:first-child, .jobform td:first-child { text-align: left; }
+.jobform th select { padding: 2px; min-width: 76px; }
+.jobform tr.warn td { color: var(--accent); }
 
 
 /* çizim alanı */
@@ -611,6 +632,9 @@ aside h2:not(.ph) { font: 600 12px var(--font); color: var(--strong); padding: 1
 .solidpanel .row { display: flex; gap: 6px; }
 .solidpanel > .hint { padding: 8px 12px; }
 .solidpanel input[type="range"] { width: 100%; accent-color: var(--accent); }
+.solid .legend.parts { bottom: auto; top: 10px; right: auto; }
+.solid .drivebar { position: absolute; left: 50%; bottom: 10px; transform: translateX(-50%); display: flex; align-items: center; gap: 8px; padding: 6px 10px; background: var(--bar); border: 1px solid var(--control); border-radius: var(--radius-small); }
+.solid .drivebar input { width: 180px; accent-color: var(--accent); }
 .solid .drive { position: absolute; left: 50%; top: 10px; transform: translateX(-50%); padding: 6px 14px; background: var(--bar); border: 1px solid var(--control); border-radius: var(--radius-small); font: 13px var(--mono); }
 .empty { position: absolute; inset: 0; display: grid; place-content: center; justify-items: center; gap: 10px; color: var(--muted); background: var(--canvas); }
 .empty .row { display: flex; gap: 8px; }
@@ -678,7 +702,7 @@ footer .units button:hover, .extras button:hover { color: var(--text); }
 }
 @media (max-width: 1500px) {
   .units, .extras .current { display: none; }
-  .properties { width: 316px; }
+  .properties, .sheetside { width: 316px; }
 }
 @media (max-width: 1400px) {
   .search { flex-basis: 200px; }
@@ -691,6 +715,7 @@ footer .units button:hover, .extras button:hover { color: var(--text); }
 
 /* tam ekran hesap ekranları (Workspace.tsx) */
 .space { position: fixed; inset: 0; z-index: 4; display: grid; grid-template: var(--spacebar) minmax(0, 1fr) / var(--inputs) minmax(0, 1fr) auto; background: var(--ground); }
+.space.framed { inset: 12px; border: 1px solid var(--control); border-radius: var(--radius-box); overflow: hidden; box-shadow: 0 0 0 100vmax #0006, 0 12px 32px #0009; }
 .space > .top button:not(.primary) { height: 28px; }
 .space > .top { grid-column: 1 / -1; height: auto; gap: 12px; padding: 0 14px; }
 .crumbs { min-width: 0; overflow: hidden; text-overflow: ellipsis; font-size: 12px; color: var(--muted); }
@@ -1284,6 +1309,9 @@ footer .oddcount { color: var(--accent); }
 .paper [data-picked] { stroke: var(--sheet-select); stroke-width: 1.5px; }
 .paper [data-picked="inside"] { stroke-width: 3px; }
 .paper rect { fill: var(--sheet-white); stroke: var(--sheet-select); stroke-width: 1px; vector-effect: non-scaling-stroke; }
+.sheetside { flex: 1; min-height: 0; overflow-y: auto; }
+.sheetside[hidden] { display: none; }
+.sheetside .jobform { width: auto; border: 0; overflow: visible; }
 .sheetpanel fieldset { margin: 0; padding: 0; border: 0; }
 .sheetlist li { border-left: 2px solid transparent; }
 .sheetlist button { width: 100%; overflow: hidden; border: 0; background: none; text-align: left; text-overflow: ellipsis; white-space: nowrap; }
@@ -1332,7 +1360,7 @@ footer .oddcount { color: var(--accent); }
 .good { color: var(--good); }
 
 /* revizyon karşılaştırma */
-.diffcounts { display: flex; flex-wrap: wrap; gap: 4px 14px; }
+.diffcounts { padding: 0 12px; display: flex; flex-wrap: wrap; gap: 4px 14px; }
 .compare .kv dd { white-space: normal; }
 .compare .scroll { max-height: 180px; overflow: auto; }
 .difflayers { width: 100%; border-collapse: collapse; font-size: 11px; }
@@ -1478,9 +1506,9 @@ footer .oddcount { color: var(--accent); }
 .bandnote p { margin: 0; }
 .movediff table td { text-align: right; font-family: var(--mono); font-size: 12px; }
 .movediff table td:first-child { text-align: left; font-family: var(--font); }
-.terrain fieldset.partrow { position: relative; margin: 8px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; }
-.terrain fieldset.partrow > legend { padding: 0 4px; font-size: 11px; color: var(--muted); }
-.terrain fieldset.partrow > button[aria-label] { position: absolute; top: -9px; right: 8px; width: 20px; height: 20px; padding: 0; line-height: 18px; background: var(--panel); }
+.jobform fieldset.partrow { position: relative; margin: 8px 0; padding: 6px 10px; border: 1px solid var(--line); border-radius: 5px; }
+.jobform fieldset.partrow > legend { padding: 0 4px; font-size: 11px; color: var(--muted); }
+.jobform fieldset.partrow > button[aria-label] { position: absolute; top: -9px; right: 8px; width: 20px; height: 20px; padding: 0; line-height: 18px; background: var(--panel); }
 .rules { list-style: none; margin: 8px 0; padding: 0; }
 .rules li { border-bottom: 1px solid var(--line); }
 .rules .rule { display: flex; align-items: center; gap: 8px; width: 100%; height: auto; padding: 6px 2px; border: 0; background: none; text-align: left; }
@@ -1492,8 +1520,8 @@ footer .oddcount { color: var(--accent); }
 .good { color: var(--good); }
 
 /* kazı modülü */
-.terrain .surfacepage .grid { margin: 4px 0; } .surfacepage[data-page="options"] .grid { font-size: 11px; } .surfacepage[data-page="options"] .grid :is(th, td) { padding-inline: 4px; white-space: normal; }
-.terrain .panelpage .pair { padding: 4px 0; } .terrain .panelpage .grid { margin: 4px 0; }
+.jobform .surfacepage .grid { margin: 4px 0; } .surfacepage[data-page="options"] .grid { font-size: 11px; } .surfacepage[data-page="options"] .grid :is(th, td) { padding-inline: 4px; white-space: normal; }
+.jobform .panelpage .pair { padding: 4px 0; } .jobform .panelpage .grid { margin: 4px 0; }
 .dock.digdock > .hint { padding: 12px; }
 .dig .stagetabs { display: flex; margin: 0 0 8px; }
 .dig .stagetabs button { height: 28px; flex: 1; min-width: 0; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -1505,7 +1533,7 @@ footer .oddcount { color: var(--accent); }
 .digareas .muted td { color: var(--muted); font-weight: 400; }
 .digareas .cell { width: 74px; text-align: right; }
 .digareas td.good { color: var(--good); } .digareas td.care { color: var(--accent); } .digareas td.bad { color: var(--bad); }
-.terrain dl.stagesum { display: block; padding: 0; margin: 0 0 10px; font-size: 12px; }
+.jobform dl.stagesum { display: block; padding: 0; margin: 0 0 10px; font-size: 12px; }
 .stagesum div { display: flex; justify-content: space-between; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--rule); }
 .stagesum dt { color: var(--text-menu); } .stagesum dd { margin: 0; font-family: var(--mono); white-space: nowrap; }
 .callbox { margin: 10px 0; padding: 10px 12px; border: 1px solid var(--bad-line); border-radius: 6px; background: var(--bad-ground); font-size: 12px; }
@@ -1534,13 +1562,13 @@ footer .oddcount { color: var(--accent); }
 .slopepic { display: block; width: 100%; height: 96px; margin: 6px 0 2px; background: var(--canvas); border-radius: 4px; }
 .slopepic path { fill: none; } .slopepic .ground { stroke: var(--earth-line); stroke-width: 1.4; stroke-dasharray: 5 4; } .slopepic .design { stroke: var(--accent); stroke-width: 1.8; } .slopepic.fill .design { stroke: var(--fill-bright); } .slopepic text { font: 10px var(--mono); fill: var(--muted); }
 /* yolun adımları */
-.terrain .stationtable { max-height: 260px; overflow: auto; } .stationtable th { position: sticky; top: 0; background: var(--panel); }
+.jobform .stationtable { max-height: 260px; overflow: auto; } .stationtable th { position: sticky; top: 0; background: var(--panel); }
 .pis .cell { width: 96px; }
 .digcorners td.yx { font-size: 10.5px; line-height: 1.25; }
-.terrain > section > .field, .terrain > section > .check, .terrain > section > .hint { padding: 4px 12px; } .terrain > section > h3 { padding: 6px 12px 0; }
+.jobform > section > .field, .jobform > section > .check, .jobform > section > .hint { padding: 4px 12px; } .jobform > section > h3 { padding: 6px 12px 0; }
 .stationtable .digareas th, .stationtable .digareas td { padding-left: 4px; padding-right: 4px; }
-.terrain .ready { margin: 10px 12px; padding: 10px 12px; border: 1px solid var(--control); border-radius: var(--radius-small); }
-.terrain .ready p { margin: 4px 0 8px; }
+.jobform .ready { margin: 10px 12px; padding: 10px 12px; border: 1px solid var(--control); border-radius: var(--radius-small); }
+.jobform .ready p { margin: 4px 0 8px; }
 .fallen { padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .fallen.whole { position: absolute; inset: 0; align-items: center; justify-content: center; }
 .faultbox { position: fixed; z-index: 1000; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); padding: 16px; display: grid; gap: 8px; background: var(--context); border: 1px solid var(--bad); border-radius: var(--radius); box-shadow: 0 12px 40px #0009; }

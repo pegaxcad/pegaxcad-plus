@@ -6,12 +6,13 @@ import { formatNumber, t, type MessageKey } from "../i18n";
 import { confirmRemove, errorText, pickProject, sheetsJob, type LayerRow, type Message, type P2, type PlotSettings, type Sheet, type SheetPort, type SheetSet, type SheetSetup, type SheetText } from "./api";
 import type { CanvasHandle } from "./Canvas";
 import { Dialog } from "./Dialog";
-import { Check, Choice, Num, PanelHead, Text } from "./form";
+import { Check, Choice, Num, Text } from "./form";
 import { Icon } from "./icons";
+import { useParts } from "./jobs";
 import { today } from "./PlotPanel";
 import { Checks } from "./rows";
 import { SetupFields } from "./SheetSetup";
-import { boxOf, fitScale, isRect, nameOf, numberOf, PORT, rectOf, reshape, SCALES, SETUP, sizeOf, TITLES, turned } from "./sheets";
+import { boxOf, fitScale, isRect, nameOf, PORT, rectOf, reshape, SCALES, SETUP, sizeOf, TITLES, turned } from "./sheets";
 
 /** Görüntünün sıklıkları: yakınlaştıkça bir üsttekine geçilir. */
 const DPIS = [50, 75, 100, 150, 200, 300];
@@ -25,6 +26,8 @@ const LEAST = 5;
 /** Tutamağın ekrandaki yarı boyu ve yakalama uzaklığı, piksel. */
 const [GRIP, NEAR] = [4, 8];
 const UNDO = 100;
+/** Geri alınacak paftalar ya da programın listesindeki bir adım. */
+type Past = readonly Sheet[] | "step";
 
 type Pick = { kind: "port" | "text"; i: number } | null;
 type Mode = "" | "port" | "ring" | "text";
@@ -33,11 +36,15 @@ type Drag =
   | { kind: "move" | "corner" | "view" | "text"; at: P2; was: Sheet; corner: number }
   | { kind: "draw"; at: P2; to: P2 };
 
-export interface SheetHandle { tiles(): void; along(): void; undo(): void; redo(): void }
+export interface SheetHandle { tiles(): void; along(): void; undo(): void; redo(): void; /** pencere ya da yazı ekler */ add(what: "port" | "ring" | "text"): void }
 interface Props {
   ref: Ref<SheetHandle>;
   open: boolean;
-  onClose(): void;
+  /** Özellikler paletindeki yeri */
+  side: HTMLElement | null;
+  onRun(id: string): void;
+  /** ayar kutusunun adımı paftanın değil, programın geri alma listesindedir */
+  onStep(by: -1 | 1): void;
   stage: HTMLElement | null;
   canvas: RefObject<CanvasHandle | null>;
   list: readonly Sheet[];
@@ -57,11 +64,10 @@ interface Props {
   extent: Box | null;
   /** değişince görüntü yenilenir */
   revision: string;
-  onPrint(): void;
   onMessage(m: Message | null): void;
 }
 
-export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onIndex, onList, setups, onSetups, settings, onSettings, words, epsg, shifts, layers, extent, revision, onPrint, onMessage }: Props) {
+export function SheetPanel({ ref, open, side, onRun, onStep, stage, canvas, list, index, onIndex, onList, setups, onSetups, settings, onSettings, words, epsg, shifts, layers, extent, revision, onMessage }: Props) {
   const saved = list[index] as Sheet | undefined;
   /** sürüklenirken geçici hali */
   const [draft, setDraft] = useState<Sheet | null>(null);
@@ -78,17 +84,32 @@ export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onI
   const [dialog, setDialog] = useState<"" | "tiles" | "along">("");
   const box = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
-  const past = useRef({ back: [] as (readonly Sheet[])[], ahead: [] as (readonly Sheet[])[] });
+  const past = useRef({ back: [] as Past[], ahead: [] as Past[] });
+  const on = useParts();
+  const setting = on("setup", "titles");
 
   const [w, h] = s ? sizeOf(s.setup) : [1, 1];
   const commit = (l: readonly Sheet[]) => {
-    past.current.back = [...past.current.back.slice(1 - UNDO), list];
-    past.current.ahead = [];
+    // ayar kutusundaki değişikliklerin hepsi tek adımdır
+    if (!setting) keep(list);
     onList([...l]);
   };
+  const keep = (p: Past) => {
+    past.current.back = [...past.current.back.slice(1 - UNDO), p];
+    past.current.ahead = [];
+  };
+  const state = JSON.stringify([list, setups, settings]);
+  const wholeNow = useRef(state);
+  wholeNow.current = state;
+  useEffect(() => {
+    if (!setting) return;
+    const from = wholeNow.current;
+    return () => void (wholeNow.current !== from && keep("step"));
+  }, [setting]);
   const step = (from: "back" | "ahead", to: "back" | "ahead") => {
     const l = past.current[from].pop();
     if (!l) return;
+    if (l === "step") return past.current[to].push(l), onStep(from === "back" ? -1 : 1);
     past.current[to].push(list);
     onList([...l]);
     onIndex(Math.min(index, l.length - 1));
@@ -111,7 +132,7 @@ export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onI
     setPick(null);
     setInside(false);
   };
-  useImperativeHandle(ref, () => ({ tiles: () => setDialog("tiles"), along: () => setDialog("along"), undo: () => step("back", "ahead"), redo: () => step("ahead", "back") }));
+  useImperativeHandle(ref, () => ({ tiles: () => setDialog("tiles"), along: () => setDialog("along"), undo: () => step("back", "ahead"), redo: () => step("ahead", "back"), add: (what) => (setRing([]), setMode(what), box.current?.focus()) }));
 
   const whole = () => {
     const r = box.current?.getBoundingClientRect();
@@ -303,12 +324,6 @@ export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onI
   const text = pick?.kind === "text" ? s.texts?.[pick.i] : undefined;
   const path = (f: readonly P2[]) => f.map((p) => `${p[0]},${h - p[1]}`).join(" ");
   const shared = s.setup.name ? list.filter((o) => o.setup.name === s.setup.name).length : 0;
-  const shift = (by: number) => {
-    const l = [...list];
-    [l[index], l[index + by]] = [l[index + by], l[index]];
-    commit(l);
-    onIndex(index + by);
-  };
   const f = port && boxOf(port.frame);
   return (
     <>
@@ -334,14 +349,7 @@ export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onI
           {fault && <p className="notice" role="status">{fault}</p>}
           {mode && <p className="notice" role="status">{t(`sheetMode_${mode}` as MessageKey)}</p>}
         </div>, stage)}
-      <aside className="terrain sheetpanel" hidden={!open} aria-label={t("sheetPanel")}>
-        <PanelHead title={t("sheetPanel")} onClose={onClose} />
-        <div className="tools">
-          <button aria-pressed={mode === "port"} onClick={() => setMode(mode === "port" ? "" : "port")}>{t("sheetPort")}</button>
-          <button aria-pressed={mode === "ring"} onClick={() => (setRing([]), setMode(mode === "ring" ? "" : "ring"))}>{t("sheetPortRing")}</button>
-          <button aria-pressed={mode === "text"} onClick={() => setMode(mode === "text" ? "" : "text")}>{t("sheetText")}</button>
-          <button className="primary" onClick={onPrint}>{t("print")}</button>
-        </div>
+      {open && side && createPortal(<section className="jobform sheetpanel" aria-label={t("sheetPanel")}>
         {port && f && (
           <>
             <h2>{t("sheetPortTitle")}</h2>
@@ -397,7 +405,12 @@ export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onI
             <Text label={t("dialogName")} value={s.name} placeholder={nameOf(list, index)} onChange={(name) => set({ name })} />
             <Text label={t("sheetNumber")} value={s.number ?? ""} placeholder={String(index + 1)} onChange={(number) => set({ number })} />
             <Check label={t("sheetContentsOn")} title={t("sheetContentsTitle")} value={s.contents} onChange={(contents) => set({ contents })} />
-            <h2>{t("sheetSetup")}</h2>
+          </>
+        )}
+        <div className="tools acts2">{(["sheetPort", "sheetPortRing", "sheetText", "sheetSetup", "sheetTitles", "print"] as const).map((id) => <button key={id} data-command={id} onClick={() => onRun(id)}>{t(id === "sheetTitles" ? "plotTitles" : id).replace(/…$/, "")}</button>)}</div>
+      </section>, side)}
+      {on("setup") && (
+        <section className="jobform" aria-label={t("sheetSetup")}>
             <Choice label={t("sheetSetupSaved")} value={s.setup.name} options={[["", t("sheetSetupOwn")], ...setups.map((o) => [o.name, o.name] as [string, string])]} onChange={(name) => set({ setup: name ? setups.find((o) => o.name === name)! : { ...s.setup, name: "" } })} />
             {shared > 1 && <p className="hint">{t("sheetSetupShared", String(shared))}</p>}
             <SetupFields value={s.setup} onChange={setSetup} />
@@ -417,23 +430,15 @@ export function SheetPanel({ ref, open, onClose, stage, canvas, list, index, onI
                 onMessage({ kind: "error", title: t("sheetSetup"), text: errorText(e) });
               }
             }} />
-            <h2>{t("plotTitles")}</h2>
+        </section>
+      )}
+      {on("titles") && (
+        <section className="jobform" aria-label={t("plotTitles")}>
             {TITLES.map((k) => <Text key={k} label={words[k]} value={settings[k]} onChange={(v) => onSettings({ ...settings, [k]: v })} />)}
             <Text label={words.date} value={settings.date} placeholder={today()} onChange={(date) => onSettings({ ...settings, date })} />
             <p className="hint">{t("sheetFields")}</p>
-            <h2>{t("sheetList")}</h2>
-            <ol className="sheetlist" aria-label={t("sheetList")}>
-              {list.map((_, i) => <li key={i} aria-current={i === index || undefined}><button onClick={() => onIndex(i)}><b>{numberOf(list, i)}</b> {nameOf(list, i)}</button></li>)}
-            </ol>
-            <div className="tools">
-              <button disabled={!index} onClick={() => shift(-1)}>{t("sheetUp")}</button>
-              <button disabled={index === list.length - 1} onClick={() => shift(1)}>{t("sheetDown")}</button>
-              <button onClick={() => setDialog("tiles")}>{t("sheetTiles")}</button>
-              <button onClick={() => setDialog("along")}>{t("sheetAlong")}</button>
-            </div>
-          </>
-        )}
-      </aside>
+        </section>
+      )}
       {dialog && <SetDialog kind={dialog} setup={s.setup} extent={extent} canvas={canvas} epsg={epsg} shifts={shifts} words={words} onClose={() => setDialog("")} onMade={(made) => {
         commit([...list, ...made]);
         onIndex(list.length);

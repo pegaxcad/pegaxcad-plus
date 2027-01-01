@@ -256,21 +256,22 @@ async function extensions() {
       const h = await edit({ cmd: "history" });
       need(h.at === before + 1 && h.steps.at(-1).cmd === "extension", `adım ${h.at - before}`);
       await d.run("Alan toplamı");
-      const panel = page.locator("aside.extension");
+      const panel = page.locator('.jobwin[data-job="ext"]');
       await panel.getByLabel("Katsayı").fill("3"); await d.press("Topla", panel);
       await panel.locator("dl").waitFor();
       const got = await panel.locator("dd").allInnerTexts();
       
-      same(got, ["6", (3 * (3 * 1000 + 3 * 25)).toFixed(1)], "panelin sonucu");
+      same(got, ["6", (3 * (3 * 1000 + 3 * 25)).toFixed(1)], "panelin sonucu"); await page.keyboard.press("Escape"); await panel.waitFor({ state: "hidden" });
       // nesne türü: yerleştir, değerini değiştir
-      await d.run("Ağaç"); await panel.getByLabel("Yarıçap").fill("4"); await d.press("Yerleştir", panel);
-      await o.click(30, 60); await d.until(async () => (await o.count()) === 2, "ağaç yerleşmedi");
+      const ok = () => page.locator(".jobwin [data-ok]").click();
+      await d.run("Ağaç"); await panel.getByLabel("Yarıçap").fill("4"); await ok(); await panel.waitFor({ state: "hidden" });
+      await o.click(30, 60); await page.keyboard.press("Enter"); await d.until(async () => (await o.count()) === 2, "ağaç yerleşmedi");
       const size = async () => { const b = await edit({ cmd: "extent", ids: await o.chosen() }); return b ? [b[2] - b[0], (b[0] + b[2]) / 2 - E] : [NaN, NaN]; };
       near(await size(), [8, 30], 0.5, "ağacın boyu ve yeri");
-      await d.until(async () => (await panel.getByRole("button", { name: "Seçileni güncelle" }).isEnabled()), "seçilen ağaç tanınmadı");
+      await d.run("Ağaç"); await panel.waitFor();
       same(await panel.getByLabel("Yarıçap").inputValue(), "4", "değer panele gelmedi");
       const [, x0] = await size();
-      await panel.getByLabel("Yarıçap").fill("6"); await d.press("Seçileni güncelle", panel);
+      await panel.getByLabel("Yarıçap").fill("6"); await ok(); await panel.waitFor({ state: "hidden" });
       await d.until(async () => Math.abs((await size())[0] - 12) < 1e-6, "ağaç güncellenmedi");
       near([(await size())[1]], [x0], 1e-3, "ağacın yeri oynadı");
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/eklenti.png` });
@@ -387,14 +388,16 @@ async function difference() {
       await o.type("l"); await o.type(`${E},${N + 60}`); await o.type(`${E + 30},${N + 60}`); await o.calm();
       need(parcels.length === 3, "parsel");
       await page.evaluate((p) => (window.cizimYeri = p), path("eski.pegax"));
-      await d.run("Revizyon karşılaştırma");
-      const panel = page.locator("aside.compare"); await d.press("Eski revizyonu seç…", panel);
+      await d.run("Revizyon karşılaştırma"); await page.keyboard.press("Enter"); // tolerans önerilen değerde kalır
+      const panel = page.locator('.jobwin[data-job="compareTable"]');
       await panel.locator(".diffrows li").first().waitFor({ timeout: 15000 });
       const counts = await panel.locator(".diffcounts").innerText();
       same([...counts.matchAll(/\d+/g)].map((m) => Number(m[0])), [1, 1, 1], "sayılar");
       const rows = await panel.locator(".diffrows button").evaluateAll((l) => l.map((e) => [e.dataset.what, e.innerText.replace(/\s+/g, " ")]));
       need(rows.some(([w, s]) => w === "changed" && s.includes("taşınmış") && s.includes("5.000 m")), JSON.stringify(rows));
-      // üç renk ekranda
+      // üç renk ekranda; ortada açılan pencere başlığından sola çekilir
+      const head = await panel.locator("header").boundingBox();
+      await page.mouse.move(head.x + 200, head.y + 15); await page.mouse.down(); await page.mouse.move(210, head.y + 15, { steps: 5 }); await page.mouse.up();
       const seen = async (x, y) => { const g = await o.glance(); const [px, py] = g.screen(E + x, N + y).map(Math.round); await page.mouse.move(700, 5); const { pixels } = await import("./adim1-arac.mjs"); const p = await pixels(page, { x: px - 4, y: py - 4, width: 9, height: 9 }, ".decor,.quickplace{visibility:hidden!important}"); let best = [0, 0, 0]; for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) { const c = p.get(i, j); if (c[0] + c[1] + c[2] > best[0] + best[1] + best[2]) best = c; } return best; };
       const [green, red, yellow] = [await seen(15, 60), await seen(10, 0), await seen(83, -4)];
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/fark.png` });

@@ -1,9 +1,10 @@
 /** Yol sekmesinin komutları: eksen, yatay ve düşey someler, kırmızı çizgi, bölme ve birleştirme. Hesap `pegax_calc`'tadır, yol `Settings::road`'dadır. */
-import { formatCount, formatNumber, t } from "../../i18n";
+import { formatCount, formatNumber, parseNumber, t } from "../../i18n";
 import { ROAD_NUMBERS, roadBalance, roadJob, type NamedRoad, type P2, type Road, type RoadReport, type RoadSettings, type TerrainSettings } from "../api";
 import type { Sketch } from "../Canvas";
 import { chose, optionIn, path, type FlowOption, type Io } from "../flow";
 import { km } from "../RoadPanel";
+import { Stations } from "../stations";
 import { nearest } from "../TerrainPanel";
 import { withUnit } from "../units";
 import { placeChart } from "./section";
@@ -32,7 +33,7 @@ export const roadName = (r: { id: number; name: string }) => r.name || t("roadUn
 export const patchRoad = (s: TerrainSettings, id: number, by: Partial<RoadSettings>): TerrainSettings => withRoads(s, roadsOf(s).map((r) => (r.id === id ? { ...r, road: { ...r.road, ...by } } : r)), id);
 
 /** Komutun yolu: tekse sorulmaz, birden çoksa son çalışılan varsayılandır. */
-async function current(io: Io, site: Site): Promise<{ s: TerrainSettings; own: NamedRoad }> {
+export async function current(io: Io, site: Site): Promise<{ s: TerrainSettings; own: NamedRoad }> {
   let s = await site.terrain();
   const list = roadsOf(s);
   if (!list.length) throw t("flNoRoad");
@@ -44,7 +45,7 @@ async function current(io: Io, site: Site): Promise<{ s: TerrainSettings; own: N
 }
 
 type Axis = { axis: P2[]; length: number; curves: { at: number; r: number; ls: number; mid: P2 }[] };
-const axisOf = (road: RoadSettings) => roadJob<Axis>({ do: "axis", road: { ...road, pvis: [], links: [], fixed: [] } });
+export const axisOf = (road: RoadSettings) => roadJob<Axis>({ do: "axis", road: { ...road, pvis: [], links: [], fixed: [] } });
 function plan(a: Axis | null, pis: P2[], hot = -1): Sketch {
   return {
     shapes: [{ points: pis, color: TANGENT, width: 1, dashed: true }, ...(a ? [{ points: a.axis, color: AXIS, width: 2 }] : [])],
@@ -72,7 +73,7 @@ function live(io: Io) {
     },
   };
 }
-const said = (io: Io, name: string, r: RoadReport | null | undefined) => {
+export const said = (io: Io, name: string, r: RoadReport | null | undefined) => {
   if (!r) return;
   if (r.problems.length) io.log(t("flRoadProblem", name), true);
   else io.log(t("flRoadDone", name, withUnit("length", r.length, 2), withUnit("volume", r.cut, 0), withUnit("volume", r.fill, 0)));
@@ -125,7 +126,7 @@ const near = (pis: readonly Pi[], p: P2, reach: number, inner = false) => {
   return best;
 };
 /** Eksenin en yakın yeri; istasyon başlangıç km'siyle. */
-const onAxis = (r: Road | null, p: P2, reach: number) => {
+export const onAxis = (r: Road | null, p: P2, reach: number) => {
   const q = r?.axis.length ? nearest(r.axis, { x: p[0], y: p[1] }, r.stations) : null;
   return q && q.far <= reach ? q : null;
 };
@@ -213,7 +214,7 @@ const curve2 = onPi(true, async (io, _site, own, i, a) => {
 const profileWindow = "roadGrade";
 /** Düşey some: istasyonu eksende gösterilir. */
 export const pvisFull = (road: RoadSettings, r: RoadReport | null): Pvi[] => (road.pvis.length ? road.pvis : (r?.pvis ?? []).map((p) => ({ s: Math.round(p.s * 100) / 100, z: Math.round(p.z * 100) / 100, l: null })));
-const place = (r: Road, s: number): P2 => {
+export const place = (r: Road, s: number): P2 => {
   let i = 1;
   while (i < r.axis.length - 1 && r.stations[i] < s) i++;
   const k = Math.min(1, Math.max(0, (s - r.stations[i - 1]) / (r.stations[i] - r.stations[i - 1] || 1)));
@@ -316,6 +317,32 @@ const vertical: SiteFlow = async (io, site) => {
     given = -1;
   }
 };
+/** Yolun yazılan istasyonları; değerler kesintisizdir. */
+export const stationsIn = (road: RoadSettings, length?: number) => new Stations(road.start, length || Infinity, road.equations.map((e) => ({ ...e })));
+/** Eksende yer; km (`0+420` ya da 420) yazılarak da verilir. `road`: yazılan km'nin eşitlikleri. */
+export async function spot(io: Io, site: Site, text: string, road: RoadSettings, o: { more?: readonly FlowOption[]; still?: Sketch } = {}): Promise<number | { option: string } | null> {
+  const line = site.road();
+  if (!line) throw t("flRoadNoGround");
+  const st = stationsIn(road, line.stations.at(-1)! - road.start);
+  for (;;) {
+    io.draw((p) => {
+      const on = p && onAxis(line, p, Infinity);
+      return { shapes: o.still?.shapes ?? [], marks: [...(o.still?.marks ?? []), ...(on ? [{ at: on.at, color: HOT, hot: true, label: km(st.shown(on.s)) }] : [])] };
+    });
+    const at = site.at;
+    site.at = null;
+    const a = at ? { p: at, z: null } : await io.point(text, { free: true, options: [{ id: "km", label: "Km" }, ...(o.more ?? [])] });
+    if (!a) return null;
+    if (chose(a)) {
+      if (a.option !== "km") return a;
+      const s = parseNumber(st.parse(await io.text(t("flKmAsk"), "")));
+      if (s !== null && Number.isFinite(s) && s >= road.start - 0.01 && s <= line.stations.at(-1)! + 0.01) return Math.round(s * 1000) / 1000;
+      io.log(t("flOffRoad"), true);
+      continue;
+    }
+    return Math.round(onAxis(line, a.p, Infinity)!.s * 100) / 100;
+  }
+}
 /** Eksende yer; km yazılarak da verilir. */
 async function station(io: Io, site: Site, text: string): Promise<number | null> {
   const line = site.road();

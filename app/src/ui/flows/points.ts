@@ -5,6 +5,7 @@ import type { Sketch } from "../Canvas";
 import { chose, type Io } from "../flow";
 import type { Step } from "../PointsPanel";
 import type { Site, SiteFlow } from "./site";
+import { tour, type Stop } from "./tour";
 
 type Cells = [name: string, y: number, x: number, z: number | null, code: string];
 interface Tried { count: number; changed: number; rows: [number, Cells, Cells][]; steps: { changed: number; skipped: number; unsure: number }[]; clashes: string[]; clashCount: number }
@@ -102,18 +103,43 @@ const onLines = (how: "corners" | "along"): SiteFlow => async (io, site) => {
   const step = how === "along" ? await ask(io, site, "ptAlongStep", "alongStep", 10, { measure: "distance", digits: 2 }) : 0;
   await made(io, site, how === "along" ? { how, ids, step } : { how, ids }, null);
 };
-const found = (what: "place" | "name" | "level" | "odd"): SiteFlow => async (io, site) => {
-  let ids: number[];
-  if (what === "odd") {
-    const s = await surfaceFor(io, site);
-    const bad = (await io.wait(surfaceJob<SurfaceProblem[]>({ do: "problems", id: s, angle: 5 }))).filter((p) => p.kind === "spike" || p.kind === "doubt").sort((a, b) => (b.times ?? 0) - (a.times ?? 0));
-    const key = (x: number, y: number) => `${x.toFixed(3)};${y.toFixed(3)}`;
-    const at = new Map<string, number>();
-    for (const r of await pointJob<Row[]>({ do: "list", visible: site.visible() })) at.set(key(r[2], r[3]), at.get(key(r[2], r[3])) ?? r[0]);
-    ids = [...new Set(bad.flatMap((p) => at.get(key(p.x, p.y)) ?? []))];
-  } else ids = (await io.wait(pointJob<{ ids: number[] }>({ do: "find", what, visible: site.visible() }))).ids;
+type Fault = "place" | "name" | "level" | "odd";
+/** Hatalı noktalar; yüzeye uymayanlar en şüpheliden başlar. */
+async function faulty(site: Site, what: Fault, surface: number | null): Promise<number[]> {
+  if (what !== "odd") return (await pointJob<{ ids: number[] }>({ do: "find", what, visible: site.visible() })).ids;
+  const bad = (await surfaceJob<SurfaceProblem[]>({ do: "problems", id: surface, angle: 5 })).filter((p) => p.kind === "spike" || p.kind === "doubt").sort((a, b) => (b.times ?? 0) - (a.times ?? 0));
+  const key = (x: number, y: number) => `${x.toFixed(3)};${y.toFixed(3)}`;
+  const at = new Map<string, number>();
+  for (const r of await pointJob<Row[]>({ do: "list", visible: site.visible() })) at.set(key(r[2], r[3]), at.get(key(r[2], r[3])) ?? r[0]);
+  return [...new Set(bad.flatMap((p) => at.get(key(p.x, p.y)) ?? []))];
+}
+const found = (what: Fault): SiteFlow => async (io, site) => {
+  const ids = await io.wait(faulty(site, what, what === "odd" ? await surfaceFor(io, site) : null));
   io.log(ids.length ? t("ptFound", formatCount(ids.length)) : t("ptNone"));
   site.select(ids);
+};
+/** Bütün denetimler: hatalı noktalar tek tek gezilir; silme ve kot verme yalnız istenince yapılır. */
+const check: SiteFlow = async (io, site) => {
+  const s = await site.terrain();
+  const surface = s.ground.kind === "none" ? undefined : s.ground.kind === "named" ? s.ground.id : null;
+  const colors = { place: "#ff5c5c", name: "#ff5c5c", level: LEVEL, odd: NEW } as const;
+  await tour(io, site, async () => {
+    const rows = new Map((await pointJob<Row[]>({ do: "list", visible: site.visible() })).map((r) => [r[0], r]));
+    const out: Stop[] = [];
+    for (const what of ["place", "name", "level", "odd"] as const) {
+      if (what === "odd" && surface === undefined) continue;
+      for (const id of await faulty(site, what, surface ?? null)) {
+        const r = rows.get(id);
+        if (!r) continue;
+        const drop = { id: "drop", label: t("flDrop"), run: () => site.edit({ cmd: "delete", ids: [id] }) };
+        out.push({ at: [r[2], r[3]], color: colors[what], text: `${r[1] || "–"}: ${t(`ptFault_${what}`)}`, ...(what === "name" ? {} : { fixes: what === "level" ? [{ id: "level", label: t("ptLevel"), run: async () => {
+          const z = await io.number(t("ptLevel"), null, { measure: "level", mark: [r[2], r[3]] });
+          if (typeof z === "number") await site.task(() => pointJob({ do: "set", id, cell: "z", value: String(z) }));
+        } }] : [drop] }) });
+      }
+    }
+    return out;
+  }, { clean: t("ptNone") });
 };
 
 export const POINT_FLOWS: Record<string, SiteFlow> = {
@@ -157,6 +183,7 @@ export const POINT_FLOWS: Record<string, SiteFlow> = {
     if (!ring) throw t("digNoRing");
     await made(io, site, { how: "grid", step, ring }, surface);
   },
+  pointCheck: check,
   pointTwins: found("place"),
   pointSameName: found("name"),
   pointNoLevel: found("level"),

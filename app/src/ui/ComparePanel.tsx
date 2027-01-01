@@ -1,8 +1,9 @@
 /** Revizyon karşılaştırma: eklenen yeşil, silinen kırmızı, değişen sarı. Hesap Rust'tadır (`pegax_project::compare`). */
 import { useState } from "react";
-import { formatCount, formatNumber, parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, formatNumber, t, type MessageKey } from "../i18n";
 import { fileName, type Difference, type DiffRow, type P2 } from "./api";
-import { Check, Field, PanelHead } from "./form";
+import { Check } from "./form";
+import { Output } from "./ResultPanel";
 import { signedUnit, withUnit } from "./units";
 
 export type What = DiffRow["what"];
@@ -13,13 +14,9 @@ const PAGE = 200;
 const gap = (kind: "length" | "area" | "volume", [a, b]: readonly [number, number], digits: number) => `${withUnit(kind, a, digits)} → ${withUnit(kind, b, digits)} (${signedUnit(kind, b - a, digits)})`;
 const pair = (v: P2) => `${formatCount(v[0])} → ${formatCount(v[1])}`;
 
-export function ComparePanel({ open, onClose, file, result, shown, onShown, busy, tolerance, onTolerance, onPick, onAgain, onClear, onRow, onReport }: {
-  open: boolean; onClose(): void; /** karşılaştırılan eski dosya */ file: string; result: Difference | null; shown: readonly What[]; onShown(w: What[]): void; busy: boolean;
-  tolerance: number; onTolerance(v: number): void; onPick(): void; onAgain(): void; onClear(): void; onRow(r: DiffRow): void; onReport(): void;
-}) {
+export function ComparePanel({ path, file, result, shown, onShown, onRow }: { path: string; /** karşılaştırılan eski dosya */ file: string; result: Difference | null; shown: readonly What[]; onShown(w: What[]): void; onRow(r: DiffRow): void }) {
   const [layer, setLayer] = useState("");
   const [most, setMost] = useState(PAGE);
-  const [text, setText] = useState(String(tolerance));
   const rows = result?.rows.filter((r) => shown.includes(r.what) && (!layer || r.layer === layer)) ?? [];
   const total = result?.counts.reduce((a, b) => a + b, 0) ?? 0;
   const detail = (r: DiffRow) => [
@@ -30,18 +27,8 @@ export function ComparePanel({ open, onClose, file, result, shown, onShown, busy
     ...(r.layers ? [r.layers.join(" → ")] : []),
   ].join(" · ");
   return (
-    <aside className="terrain compare" hidden={!open} aria-label={t("compare")}>
-      <PanelHead title={t("compare")} onClose={onClose} />
-      <div className="tools">
-        <button className="primary" disabled={busy} onClick={onPick}>{t("comparePick")}</button>
-        {file && <button disabled={busy} onClick={onAgain}>{t("compareAgain")}</button>}
-      </div>
-      <Field label={t("compareTolerance")} title={t("compareToleranceHint")}><input value={text} inputMode="decimal" aria-invalid={!((parseNumber(text) ?? 0) > 0)} onChange={(e) => {
-        setText(e.target.value);
-        const v = parseNumber(e.target.value);
-        if (v && v > 0 && v <= 1) onTolerance(v);
-      }} /></Field>
-      {!result && <p className="hint">{busy ? t("compareBusy") : t("compareHint")}</p>}
+    <section className="jobform compare" aria-label={t("compare")}>
+      {!result && <p className="hint">{t("compareHint")}</p>}
       {result && (
         <>
           <p title={file}>{t("compareOld")}: <strong>{fileName(file)}</strong></p>
@@ -77,9 +64,10 @@ export function ComparePanel({ open, onClose, file, result, shown, onShown, busy
           </ul>
           {rows.length > most && <button onClick={() => setMost(most + PAGE)}>{t("compareMore", formatNumber(rows.length - most, 0))}</button>}
           {result.rows.length < total && <p className="muted">{t("compareCut", formatCount(result.rows.length), formatCount(total))}</p>}
-          <div className="tools"><button onClick={onReport}>{t("compareReport")}</button><button onClick={onClear}>{t("compareClear")}</button></div>
+          <Output title={t("compare")} path={path} head={[t("compareShow"), t("propKind"), t("editLayer"), "E", "N", "Δ m", "m²", "m²"]} digits={[null, null, null, 3, 3, 4, 2, 2]}
+            rows={result.rows.map((r) => [t(`diff_${r.what}`), t(`kind_${r.kind}` as MessageKey), r.layer, (r.box[0] + r.box[2]) / 2, (r.box[1] + r.box[3]) / 2, r.shift ?? null, ...(r.area ?? [null, null])])} />
         </>
       )}
-    </aside>
+    </section>
   );
 }

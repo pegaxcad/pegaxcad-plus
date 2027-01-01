@@ -6,6 +6,7 @@
 import { copyFileSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { dxf, line, need, poly, table, text, tools } from "./adim1-arac.mjs";
+import { jobs, props } from "./kutu.mjs";
 import { start } from "./ortam.mjs";
 import { all, E, N, near, only, problems, same, session } from "./oturum.mjs";
 
@@ -308,20 +309,20 @@ async function mapping() {
       return { value: "2 → 3 üye" };
     });
     await test("T6.12", "Parsel listesi ve boşluk, bindirme işareti; ortak köşe (T6.13)", async () => {
-      await calm(); await d.run("Kadastro");
-      const panel = page.getByRole("complementary", { name: "Kadastro" });
-      await d.choose("Parsel katmanı", "PARSEL", panel); await panel.getByText("2 parsel, toplam 1 600.00 m²").waitFor();
+      await calm(); const panel = page.locator(".resultwin");
+      // parsel katmanı bir kez, çizgisine tıklanarak verilir
+      await d.run("Parsel listesi"); await o.click(20, 0); await panel.getByText("2 parsel, toplam 1 600.00 m²").waitFor();
       same(await panel.getByText(/boşluk ya da bindirme/).count(), 0, "yanlış alarm");
       const parcels = []; for (const id of await o.ids()) { const q = await d.one(id); if (q?.closed && q.layer === "PARSEL") parcels.push([id, q]); }
       same(parcels.map((q) => [q[1].area, q[1].length]), [[800, 120], [800, 120]], "alan ve çevre");
       // ortak köşe birlikte taşınır: toplam değişmez, boşluk oluşmaz
       const k = parcels[0][1].vertices.findIndex(([x, y]) => x === E + 40 && y === N + 20);
       await edit({ cmd: "vertex", id: parcels[0][0], index: k, to: [E + 47, N + 20, 0], shared: true });
-      await d.run("Kadastro"); await panel.waitFor({ state: "hidden" }); await d.run("Kadastro"); await panel.getByText("2 parsel, toplam 1 600.00 m²").waitFor();
+      await d.run("Parsel listesi"); await panel.getByText("2 parsel, toplam 1 600.00 m²").waitFor();
       await edit({ cmd: "undo" });
       // tek parselin köşesi taşınırsa bindirme işaretlenir
       await edit({ cmd: "vertex", id: parcels[0][0], index: k, to: [E + 47, N + 20, 0], shared: false });
-      await d.run("Kadastro"); await panel.waitFor({ state: "hidden" }); await d.run("Kadastro"); await panel.getByText(/1 yerde parseller arasında boşluk ya da bindirme var/).waitFor();
+      await d.run("Parsel listesi"); await panel.getByText(/1 yerde parseller arasında boşluk ya da bindirme var/).waitFor();
       const row = await panel.getByRole("row", { name: /Bindirme/ }).innerText(); need(row.includes("70.00") && row.includes("1/1") && row.includes("1/2"), row);
       return { value: "ortak köşe: 1 600 m² kaldı; tek köşe: 70 m² bindirme" };
     });
@@ -348,8 +349,7 @@ async function axis() {
     await page.evaluate((p) => (window.sonraki = p), path);
     await page.keyboard.press("Control+o");
     await page.locator(".explorer").waitFor();
-    const panel = page.getByRole("complementary", { name: "Arazi" });
-    await panel.waitFor();
+    const { box: win, close } = jobs(page), { side, set } = props(page);
     const words = async () => { await page.evaluate(() => (window.yazilar = [])); const b = await page.locator(".canvas").boundingBox(); await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2 + Math.random() * 9); await page.waitForTimeout(120); return page.evaluate(() => window.yazilar); };
     await test("T6.15", "Eksende km ve TS, SC, CS, ST etiketleri; güzergâhla birlikte değişir", async () => {
       await until(async () => (await words()).some((w) => w.startsWith("TS ")), "ana nokta yazılmadı"); await page.waitForTimeout(300);
@@ -359,23 +359,30 @@ async function axis() {
       return { value: w.filter((x) => /^(TS|SC|CS|ST) /.test(x)).join(", ") };
     });
     await test("T6.16", "Kesit hattı planda taşınır, bağlı kesit yenilenir", async () => {
-      await panel.getByRole("tab", { name: "Yüzey", exact: true }).click();
-      const chart = () => page.locator(".dock:not([hidden]) svg path, .dock:not([hidden]) svg polyline").evaluateAll((l) => l.map((e) => e.getAttribute("d") ?? e.getAttribute("points")).join("|"));
+      const line = page.getByLabel("Komut satırı", { exact: true });
+      const type = async (v) => { if (v) await line.fill(v); await line.press("Enter"); await page.waitForTimeout(150); };
+      const chart = () => win.locator(".dock:not([hidden]) svg path, .dock:not([hidden]) svg polyline").evaluateAll((l) => l.map((e) => e.getAttribute("d") ?? e.getAttribute("points")).join("|"));
+      await type("Kesit al"); await type("Göster"); await win.waitFor();
       await until(async () => (await chart()).length > 50, "kesit çizilmedi");
-      const was = await chart();
-      await panel.getByRole("button", { name: "Hattı taşı" }).click();
+      const was = await chart(); await close();
+      await type("Kesit al"); await type("Taşı");
       const v = await tools(page).glance();
       await page.mouse.click(...v.screen(O[0] + 300, O[1] + 100)); await page.waitForTimeout(80);
+      await page.evaluate(() => (window.ayarlar = []));
       await page.mouse.move(...v.screen(O[0] + 300, O[1] + 200), { steps: 5 });
-      await until(async () => (await chart()) !== was, "sürerken kesit yenilenmedi");
-      await page.mouse.click(...v.screen(O[0] + 300, O[1] + 200));
+      await until(() => page.evaluate((y) => window.ayarlar.some((a) => Math.abs(a.section.path[0][1] - y) < 2), O[1] + 200), "sürerken kesit yenilenmedi");
+      await page.mouse.click(...v.screen(O[0] + 300, O[1] + 200)); await page.waitForTimeout(400);
+      await type(""); await win.waitFor();
+      await until(async () => { const c = await chart(); return c.length > 50 && c !== was; }, "taşınan hattın kesiti");
+      await close();
       return { value: "hat 100 m kuzeye sürüklendi, kesit sürerken yenilendi" };
     });
     await test("T6.14", "Yüzey stilleri: eşyükselti, eğim, yön", async () => {
-      const box = page.locator(".canvas"), legend = panel.locator(".legend");
+      const box = page.locator(".canvas"), legend = side.locator(".legend");
+      const line = page.getByLabel("Komut satırı", { exact: true }); await line.fill("Yüzey görünümü"); await line.press("Enter"); // yüzey seçilir, görünümü Özellikler'dedir
       const seen = [(await box.screenshot()).toString("base64")], sums = [];
-      for (const [name, rows] of [["Eğim", 4], ["Bakı (eğim yönü)", 9]]) {
-        await panel.getByLabel("Yüzey boyaması").first().selectOption({ label: name });
+      for (const [name, rows] of [["Eğim", 4], ["Bakı", 9]]) {
+        await set("Boyama", { label: name });
         await until(async () => (await legend.locator("li").count()) === rows, `${name}: gösterge`);
         await page.waitForTimeout(500); seen.push((await box.screenshot()).toString("base64"));
         sums.push((await legend.locator(".end").allTextContents()).reduce((a, x) => a + num(x), 0));

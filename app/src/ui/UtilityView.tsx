@@ -10,7 +10,7 @@ import { Choice, csv, Num } from "./form";
 import { PlanView, type Grip, type PlanDot, type PlanNote, type PlanShape } from "./PlanView";
 import { PLOT_DEFAULTS, plotWords } from "./PlotPanel";
 import { Diagram, path as trace } from "./RoadView";
-import { find, utilitySettings, withNode } from "./UtilityPanel";
+import { find, headOf, utilitySettings, withNode } from "./UtilityPanel";
 import { Facts, Notice, Sec, signed, Slide, Trouble, useActs, useLatest, Workspace, type SpaceProps } from "./Workspace";
 import { withUnit } from "./units";
 
@@ -43,24 +43,6 @@ const TABLE: P2 = [1000 / 300, 1000 / 15];
 const ITEMS = [["manholes", "uvManholeCount", ""], ["deep", "uvManholeDepth", "m"], ["cut", "uvCut", "m³"], ["soil", "uvSoil", "m³"], ["rock", "uvRock", "m³"], ["sand", "uvSand", "m³"], ["fill", "uvFill", "m³"], ["shore", "uvShore", "m²"], ["paving", "uvPaving", "m²"]] as const;
 
 const quantities = (b: UtilityBill): Record<string, number> => ({ ...Object.fromEntries(b.lengths.map(([d, l]) => [`d${d}`, l])), ...Object.fromEntries(ITEMS.map(([k]) => [k, b[k] ?? 0])) });
-
-/** Çıkışa en uzak uç baca: ana hattın başı. */
-function headOf(r: UtilityResult): P2 | null {
-  const next = new Map<number, UtilityPipe>();
-  const fed = new Set<number>();
-  for (const p of r.pipes) (next.has(p.from!) || next.set(p.from!, p), fed.add(p.to!));
-  const long = new Map<number, number>();
-  const length = (n: number) => {
-    const way: number[] = [];
-    let at: number | undefined = n;
-    while (at !== undefined && !long.has(at)) (way.push(at), (at = next.get(at)?.to));
-    let l = at === undefined ? 0 : long.get(at)!;
-    for (const k of way.reverse()) long.set(k, (l = next.has(k) ? l + next.get(k)!.length : 0));
-    return long.get(n)!;
-  };
-  const best = r.nodes.reduce((b, _, i) => (!fed.has(i) && next.has(i) && (b < 0 || length(i) > length(b)) ? i : b), -1);
-  return r.nodes[best]?.at ?? null;
-}
 
 export function UtilityView({ path: file, revision, layers, settings, onChange, plot, system, onPanel, onClose, onDrawn, onMessage, onTerrain }: Props) {
   const s = utilitySettings(settings);

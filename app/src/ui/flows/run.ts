@@ -4,13 +4,16 @@ import { change, type Change, type EditState, type Modules, type P2, type Terrai
 import type { CanvasHandle } from "../Canvas";
 import type { EditHandle } from "../EditPanel";
 import { Cancelled } from "../flow";
-import type { Result } from "../ResultPanel";
+import type { ResultOf } from "../ResultPanel";
 import type { TerrainHandle } from "../TerrainPanel";
+import { setSettings, settings } from "../settings";
 import type { Site, SiteFlow, Thing } from "./site";
 import { t } from "../../i18n";
 
-interface State { revision: number; /** null: araziye dokunulmadı */ work: TerrainSettings | null; modules: Partial<Modules> }
+interface State { revision: number; /** null: araziye dokunulmadı */ work: TerrainSettings | null; modules: Partial<Modules>; /** programın ayarları: etiket, imleç */ prefs?: Record<string, unknown> }
 interface Step { before: State; after: State }
+/** Açık iletişim kutusu; `keep` yanlış dönerse yazılan bir değer geçersizdir. */
+export interface Session { keep(): Promise<boolean>; drop(): Promise<void> }
 interface Trail { steps: Step[]; at: number }
 interface Options {
   tab: number;
@@ -26,7 +29,9 @@ interface Options {
   onThing(t: Thing | null): void;
   onSurface(): void;
   onWindow(id: string): void;
-  onResult(r: Result): void;
+  onResult(r: ResultOf): void;
+  /** tıklanan yerdeki modül nesnesi */
+  onPick(p: P2): Thing | null;
   visible(): readonly boolean[];
   layers(): readonly string[];
   /** çizim ekranı açık değilse açar */
@@ -74,6 +79,8 @@ export function useFlows(o: Options) {
         return live.current.terrainPanel.current!.put(s, again);
       },
       road: () => live.current.terrainPanel.current?.road() ?? null,
+      report: () => live.current.terrainPanel.current?.report() ?? null,
+      now: () => live.current.terrainPanel.current?.now() ?? null,
       modules: () => mods,
       set(k, v) {
         if (!(k in from.modules)) from.modules[k] = mods[k];
@@ -103,6 +110,8 @@ export function useFlows(o: Options) {
       showSurface: () => live.current.onSurface(),
       window: (id) => live.current.onWindow(id),
       result: (r) => live.current.onResult(r),
+      reveal: (p) => live.current.canvas.current?.reveal(p),
+      pick: (p) => live.current.onPick(p),
       last: last.current,
       at,
     };
@@ -132,6 +141,7 @@ export function useFlows(o: Options) {
     if (drawn) await live.current.run({ cmd: "goto", revision: to.revision });
     if (Object.keys(to.modules).length) live.current.setModules((m) => ({ ...m, ...to.modules }));
     if (to.work) await live.current.terrainPanel.current?.put(to.work, drawn);
+    if (to.prefs) setSettings(to.prefs);
   };
 
   /** Komutu koşar; bittiyse doğru, bırakıldıysa yanlış. */
@@ -164,6 +174,52 @@ export function useFlows(o: Options) {
       else if (shown.current !== undefined) live.current.onThing(shown.current);
       shown.current = undefined;
     }
+  };
+  /** İletişim kutusunun oturumu: Tamam, yapılanların bütününü tek adım yapar; Vazgeç her şeyi kutu açılırkenki haline döndürür. */
+  const begin = async (title: string): Promise<Session> => {
+    await end.current;
+    const { opened } = live.current.now.current;
+    const full = (): Record<string, unknown> => structuredClone({ ...settings() }) as unknown as Record<string, unknown>;
+    const from = { revision: await revisionNow(), work: (await live.current.terrainPanel.current?.settings()) ?? null, modules: { ...live.current.now.current.modules }, prefs: full() };
+    /** Değişenlerin eski ve yeni hali. */
+    const moved = () => {
+      const [now, prefs] = [live.current.now.current.modules, full()];
+      const pick = (a: object, b: object) => [...new Set([...Object.keys(a), ...Object.keys(b)])].filter((k) => !same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+      const only = <T extends object>(o: T, keys: string[]) => Object.fromEntries(keys.map((k) => [k, (o as Record<string, unknown>)[k]]));
+      const [mods, own] = [pick(from.modules, now), pick(from.prefs, prefs)];
+      return {
+        some: mods.length + own.length > 0,
+        before: { modules: only(from.modules, mods) as Partial<Modules>, ...(own.length ? { prefs: only(from.prefs, own) } : {}) },
+        after: { modules: only(now, mods) as Partial<Modules>, ...(own.length ? { prefs: only(prefs, own) } : {}) },
+      };
+    };
+    const own = <T,>(f: () => Promise<T>): Promise<T> => {
+      const job = f();
+      end.current = job.catch(() => {});
+      return job;
+    };
+    return {
+      keep: () => own(async () => {
+        if (opened !== live.current.now.current.opened) return true;
+        const work = (await live.current.terrainPanel.current?.settings()) ?? null;
+        // yazılan değerlerden biri geçersizse kutu kapanmaz
+        if (!work && from.work) return false;
+        let revision = await revisionNow();
+        if (revision !== from.revision) revision = (await live.current.run({ cmd: "merge", from: from.revision, done: { cmd: "module", count: 0, value: null, name: title } })).revision;
+        const [m, calc] = [moved(), !same(work, from.work)];
+        if (!m.some && !calc) return true;
+        const q = trail();
+        q.steps = [...q.steps.slice(0, q.at), { before: { revision: from.revision, work: calc ? from.work : null, ...m.before }, after: { revision, work: calc ? work : null, ...m.after } }];
+        q.at = q.steps.length;
+        turn((n) => n + 1);
+        return true;
+      }),
+      drop: () => own(async () => {
+        if (opened !== live.current.now.current.opened) return;
+        const work = (await live.current.terrainPanel.current?.settings()) ?? null;
+        await restore({ revision: from.revision, work: same(work, from.work) ? null : from.work, ...moved().before });
+      }),
+    };
   };
   /** Özellikler'den ya da tutamaktan yapılan değişiklik: aynı yoldan, istemsiz. */
   const apply = async (title: string, f: (site: Site) => Promise<unknown>): Promise<void> => {
@@ -225,7 +281,7 @@ export function useFlows(o: Options) {
   };
   const q = trails.current.get(o.tab);
   return {
-    start, apply, step, running: running.current,
+    start, apply, begin, step, running: running.current,
     at: q?.at ?? 0,
     canUndo: !!q && q.steps[q.at - 1]?.after.revision === o.revision,
     canRedo: !!q && q.steps[q.at]?.before.revision === o.revision,

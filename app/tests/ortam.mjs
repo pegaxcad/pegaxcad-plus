@@ -8,7 +8,7 @@ import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
-/** 0.4'ün baştaki düzeni: solda yalnız Özellikler, modül panelleri çizimin üstünde pencere. */
+/** 0.4'ün baştaki düzeni: solda yalnız Özellikler, modül işleri komut, kutu ve sonuç penceresi. */
 export const plain = (page) => page.addInitScript(() => localStorage.removeItem("duzen"));
 const root = join(import.meta.dirname, "../..");
 
@@ -130,7 +130,7 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
       localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", watch: false, pxmm: 96 / 25.4, ...ayarlar });
       // bütün paneller solda yapışık: pencereler çizimi örtmesin, tuvalin yeri test boyunca oynamasın. Baştaki düzeni `v4-*` testleri denetler
-      localStorage.duzen ??= JSON.stringify({ left: [["explorer", "layers"], ["terrain"], ["tool"], ["side"]], bottom: [["command"]], floats: [], spots: {}, front: ["explorer"], hidden: [], windows: [], rev: 3 });
+      localStorage.duzen ??= JSON.stringify({ left: [["explorer", "layers"], ["side"]], bottom: [["command"]], floats: [], spots: {}, front: ["explorer"], hidden: [], windows: [], rev: 4 });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri

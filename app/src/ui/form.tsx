@@ -26,7 +26,8 @@ export function Cell({ label, value, suffix = "", none, disabled, ok = () => tru
   return <input className="cell" aria-label={label} title={value ?? undefined} placeholder={value === null ? (none ?? t("editMixed")) : undefined} disabled={disabled} aria-invalid={bad} value={text ?? (value === null ? "" : `${value}${suffix}`)} onFocus={() => ((dropped.current = false), setText(value ?? ""))} onChange={(e) => setText(e.target.value)}
     onBlur={() => (!dropped.current && text !== null && !bad && plain(text) !== (value ?? "") && onChange(plain(text)), setText(null))} onKeyDown={(e) => {
       if (e.key === "Enter") e.preventDefault(), e.currentTarget.blur();
-      if (e.key !== "Escape") return;
+      // yazılan değer varsa Esc onu bırakır; yoksa pencerenindir
+      if (e.key !== "Escape" || text === (value ?? "")) return;
       e.stopPropagation();
       dropped.current = true;
       e.currentTarget.blur();
@@ -87,18 +88,6 @@ export function Num({ label, title, value, min = -Infinity, max = Infinity, hint
       {list && <datalist id={id}>{list.map((n) => <option key={n} value={n} />)}</datalist>}
     </Field>
   );
-}
-
-/** Panelin fareyi beklediğini bildirir; beklemeyen panel açıkken plan seçim ve çizimindir. */
-export type OnHold = (cancel: (() => void) | null) => void;
-export function useHold(on: boolean, cancel: () => void, onHold: OnHold) {
-  const latest = useRef(cancel);
-  latest.current = cancel;
-  useEffect(() => {
-    if (!on) return;
-    onHold(() => latest.current());
-    return () => onHold(null);
-  }, [on]);
 }
 
 /** `onPick`: satır tıklanabilir. */

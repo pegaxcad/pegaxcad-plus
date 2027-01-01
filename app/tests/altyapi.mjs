@@ -152,9 +152,9 @@ try {
   await dismiss();
   const state = await ask({ cmd: "edit", request: { cmd: "state" } });
   assert.ok(state.layers.some((l) => l.name === "ATIKSU_BACA" && l.count > 0), "çizime işlenen şebeke");
-  // panel aynı ayarları gösterir
+  // kutu aynı ayarları gösterir
   await space.getByRole("button", { name: "Ayrıntılı ayarlar" }).click();
-  await page.getByRole("complementary", { name: "Altyapı" }).getByText(/^6 boru/).waitFor();
+  await page.locator('.jobwin[data-job="utility"]').getByText(/^6 boru/).waitFor();
   assert.deepEqual(env.problems, []);
   console.log("altyapı ekranı: tamam");
 } catch (e) {

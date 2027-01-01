@@ -1,11 +1,13 @@
 /** Yüzey sekmesinin komutları: üçgen oluşturma, noktalarını ve üçgenlerini düzenleme, sınır, görünüm, hesap. */
 import { formatCount, formatNumber, t } from "../../i18n";
-import { PLAIN_STYLE, pointJob, surfaceJob, terrainHeights, terrainPick, type Edit, type EditTool, type Input, type NamedSurface, type P2, type P3, type Pick, type Source, type SurfaceStyle, type Taken, type TerrainSettings } from "../api";
+import { fileName, pickOutput, PLAIN_STYLE, pointJob, surfaceJob, terrainHeights, terrainPick, type Edit, type EditTool, type Compared, type Input, type NamedSurface, type P2, type P3, type Pick, type Proposal, type Repair, type Source, type SurfaceProblem, type SurfaceStyle, type Taken, type TerrainSettings } from "../api";
 import type { Sketch } from "../Canvas";
 import { chose, optionIn, path, type Io, type Picked } from "../flow";
-import { nextId, surfaceFrom } from "../SurfacePanel";
+import type { Result } from "../ResultPanel";
+import { KINDS as PROBLEMS, nextId, shadeRows, surfaceFrom, TOOL_NAMES } from "../surfaces";
 import { withUnit } from "../units";
 import { follow, latest, Rounds, type Site, type SiteFlow } from "./site";
+import { tour, type Stop } from "./tour";
 
 /** Yüzeye girebilen türler. */
 const KINDS = ["Point", "Line", "Polyline", "LwPolyline", "Polygon", "Face3d", "Spline", "Arc"] as const;
@@ -236,7 +238,162 @@ const style = (f: (now: SurfaceStyle, io: Io) => Partial<SurfaceStyle> | Promise
 const value = (v: number | { option: string } | null, was: number) => (typeof v === "number" ? v : was);
 export const intervalOf = (own: NamedSurface, used: number) => own.style?.interval ?? used;
 
+const REPAIR: Repair = { long: 0, trim: true, spikes: true, flat: true, ridge: true, thin: true, angle: 3 };
+const signed = (v: number, digits = 3) => `${v > 0 ? "+" : v < 0 ? "−" : ""}${formatNumber(Math.abs(v), digits)}`;
+/** Zemine düzeltme ekler; yapılamayan düzeltme konmaz. Dönen: yapılan sayısı. */
+async function correct(io: Io, site: Site, list: readonly Omit<Edit, "source">[]): Promise<number> {
+  const s = await site.terrain();
+  const all = [...s.edits, ...list.map((e) => ({ ...e, source: s.ground }))];
+  const r = await io.wait(site.put({ ...s, edits: all }));
+  const refused = new Set(r?.skippedEdits.filter((i) => i >= s.edits.length));
+  if (refused.size) {
+    await io.wait(site.put({ ...s, edits: all.filter((_, i) => !refused.has(i)) }));
+    io.log(t("terrainRefused"), true);
+  }
+  return list.length - refused.size;
+}
+/** Yüzeyin sorunları gezilir. `kinds`: aranan türler; kullanıcı birine indirebilir. Üçgen ve kot yalnız onayla değişir. */
+const inspect = (kinds: readonly SurfaceProblem["kind"][]): SiteFlow => async (io, site) => {
+  const { own } = await which(io, site);
+  const rounds = new Rounds<TerrainSettings>();
+  let repair: Repair = { ...REPAIR, long: Number(site.last.surfaceLong ?? 0), angle: Number(site.last.surfaceAngle ?? 3) };
+  let only: SurfaceProblem["kind"] | "" = "";
+  const wanted = (k: SurfaceProblem["kind"]) => (only ? k === only : kinds.includes(k));
+  const fixing = async (f: () => Promise<unknown>) => {
+    rounds.push(await site.terrain());
+    await f();
+  };
+  let found: SurfaceProblem[] = [];
+  const load = async (): Promise<Stop[]> => {
+    const all = await surfaceJob<SurfaceProblem[]>({ do: "problems", id: own.id, angle: repair.angle });
+    found = all.filter((q) => wanted(q.kind));
+    const counts = kinds.map((k) => [t(PROBLEMS[k][0]), all.filter((q) => q.kind === k).length] as const).filter(([, c]) => c);
+    if (counts.length) io.log(counts.map(([k, c]) => `${k}: ${n(c)}`).join(", "));
+    return found.map((q) => {
+      const edit = (tool: EditTool, z: number | null = null) => () => fixing(() => correct(io, site, [{ tool, x: q.x, y: q.y, z }]));
+      return {
+        at: [q.x, q.y], color: PROBLEMS[q.kind][1],
+        text: [t(PROBLEMS[q.kind][0]), `${formatNumber(q.z, 3)} m`, ...(q.expected === undefined ? [] : [t("surfExpected", formatNumber(q.expected, 2), formatNumber(q.times ?? 0, 0))])].join("; "),
+        fixes: [
+          ...(q.expected === undefined ? [] : [{ id: "expected", label: t("surfUseExpected"), run: edit("setZ", Math.round(q.expected * 1000) / 1000) }]),
+          ...(q.kind === "doubt" || q.kind === "spike" ? [{ id: "out", label: t("surfKeepOut"), run: edit("removeVertex") }] : [{ id: "triangle", label: t("terrainRemoveTriangle"), run: edit("removeTriangle") }]),
+        ],
+      };
+    });
+  };
+  /** Bütün düzeltmeler: önce sayıları ve hacme etkisi yazılır, onaylanırsa yapılır. */
+  const all = async () => {
+    const levels = found.filter((q) => q.kind === "doubt" && q.expected !== undefined).map((q) => ({ tool: "setZ" as const, x: q.x, y: q.y, z: Math.round(q.expected! * 1000) / 1000, auto: true }));
+    const any = (k: SurfaceProblem["kind"]) => found.some((q) => q.kind === k);
+    const plan = { ...repair, trim: wanted("long"), spikes: wanted("spike"), flat: wanted("flat"), ridge: wanted("flat") && repair.ridge, thin: wanted("thin") };
+    const got = plan.trim || plan.spikes || plan.flat || plan.thin ? await io.wait(surfaceJob<Proposal>({ do: "propose", id: own.id, repair: plan })) : null;
+    const list = [...levels, ...(got?.edits ?? [])];
+    if (!list.length) return io.log(t(any("steep") ? "flSteepOnly" : "flNoFix")), false;
+    if (got) {
+      io.draw(() => ({ shapes: got.gone.map((points) => ({ points, color: PROBLEMS.long[1], closed: true, dashed: true, fill: "rgba(240, 90, 80, 0.18)" })), marks: list.slice(0, 2000).filter((e) => e.tool !== "trim").map((e) => ({ at: [e.x, e.y] as const, color: "#5fbf6a", sparse: true })) }));
+      io.log(t("flFixEffect", n(got.before.triangles), n(got.after.triangles), withUnit("volume", -got.cut, 1), withUnit("volume", got.fill, 1)));
+    }
+    if ((await io.choice(t("flFixAsk", n(list.length)), [{ id: "yes", label: t("flYes") }, { id: "no", label: t("flNo") }], "no")) !== "yes") return false;
+    await fixing(async () => io.log(t("surfRepaired", n(await correct(io, site, list)))));
+    return true;
+  };
+  const more = () => [
+    { id: "kind", label: t("flKind", only ? t(PROBLEMS[only][0]) : t("flAll")) },
+    ...(kinds.includes("long") ? [{ id: "long", label: t("flLong", repair.long ? `${formatNumber(repair.long, 1)} m` : t("flSuggested")) }] : []),
+    ...(kinds.includes("thin") ? [{ id: "angle", label: t("flAngle", formatNumber(repair.angle, 1)) }] : []),
+    ...(kinds.includes("flat") ? [{ id: "ridge", label: t("flRidge", t(repair.ridge ? "thOn" : "thOff")) }] : []),
+    ...(rounds.some ? [{ id: "undo", label: t("option_undo") }] : []),
+  ];
+  const options = {
+    clean: t("surfClean"), all,
+    get more() {
+      return kinds.length > 1 || rounds.some ? more() : [];
+    },
+    async on(id: string) {
+      if (id === "undo") await io.wait(site.put(rounds.pop()!));
+      if (id === "kind") only = (await io.choice(t("flKindAsk"), [{ id: "all", label: t("flAll") }, ...kinds.map((k) => ({ id: k, label: t(PROBLEMS[k][0]) }))], only || "all")).replace(/^all$/, "") as typeof only;
+      if (id === "ridge") repair = { ...repair, ridge: !repair.ridge };
+      if (id === "long" || id === "angle") {
+        const v = await io.number(t(id === "long" ? "surfLongLimit" : "surfAngle"), id === "long" ? repair.long || null : repair.angle, { digits: 1, measure: id === "long" ? "distance" : "none", options: id === "long" ? [{ id: "auto", label: t("flSuggested") }] : [] });
+        const next = typeof v === "number" && v > 0 ? v : id === "long" ? 0 : repair.angle;
+        repair = { ...repair, [id]: id === "angle" ? Math.min(30, next) : next };
+        site.last[id === "long" ? "surfaceLong" : "surfaceAngle"] = repair[id];
+      }
+      return false;
+    },
+  };
+  await tour(io, site, load, options);
+  site.show({ kind: "surface", id: own.id });
+};
+/** Yüzeyin düzeltmeleri: satırdan yerine gidilir, tek tek geri alınır. */
+const editsOf = (s: TerrainSettings, own: NamedSurface): Result => {
+  const mine = s.edits.map((e, i) => ({ e, i })).filter(({ e }) => e.source.kind === "named" && e.source.id === own.id);
+  return {
+    title: `${t("c_surfaceEdits")} – ${own.name}`, notes: mine.length ? [] : [t("surfNoEdits")],
+    table: {
+      head: [t("flEditName"), "E", "N", t("roadZ")], digits: [null, 3, 3, 3],
+      rows: mine.map(({ e }) => [t(TOOL_NAMES[e.tool]) + (e.auto ? ` (${t("surfAutoTag")})` : ""), ...(e.tool === "trim" ? [null, null, e.z] : [e.x, e.y, e.z])]),
+      at: (k) => (mine[k].e.tool === "trim" ? null : [mine[k].e.x, mine[k].e.y]),
+      act: {
+        label: t("flUndoEdit"),
+        async run(site, k) {
+          const now = await site.terrain();
+          const at = now.edits.findIndex((e) => JSON.stringify(e) === JSON.stringify(mine[k].e));
+          const next = { ...now, edits: now.edits.filter((_, i) => i !== at) };
+          await site.put(next);
+          site.result(editsOf(next, surfaceOf(next, own.id) ?? own));
+        },
+      },
+    },
+  };
+};
+
 export const SURFACE_FLOWS: Record<string, SiteFlow> = {
+  surfaceRepair: inspect(["long", "spike", "flat", "thin", "steep"]),
+  surfaceCheck: inspect(["doubt", "spike", "long", "thin", "flat", "steep"]),
+  surfaceSuspect: inspect(["doubt"]),
+  surfaceEdits: async (io, site) => {
+    const { s, own } = await which(io, site);
+    site.result(editsOf(s, own));
+  },
+  surfaceStyle: async (io, site) => {
+    const { own } = await which(io, site);
+    site.show({ kind: "surface", id: own.id });
+    io.log(t("flStyleHere", own.name));
+  },
+  surfaceSimplify: async (io, site) => {
+    const { own } = await which(io, site);
+    type Less = { before: number; after: number; points: P2; deviation: number };
+    const job = (most: number) => ({ do: "simplify", id: own.id, most, layer: "YUZEY_SADE" }) as const;
+    let most = Number(site.last.simplify ?? 0.05);
+    for (;;) {
+      const v = await io.number(t("surfMost"), most, { digits: 3 });
+      if (typeof v !== "number" || v <= 0) throw t("error_invalid");
+      site.last.simplify = most = v;
+      const got = await io.wait(surfaceJob<Less>({ ...job(most), dry: true }));
+      const what = await io.choice(t("flSimplify", n(got.points[0] - got.points[1]), n(got.points[0]), formatNumber(got.deviation, 3)), [{ id: "draw", label: t("flToDrawing") }, { id: "file", label: t("surfToFile") }, { id: "again", label: t("flOtherLimit") }], "draw");
+      if (what === "again") continue;
+      if (what === "file") {
+        const path = await pickOutput(own.name, "sade", ["xml", "dwg", "ncz"]);
+        if (!path) continue;
+        await io.wait(surfaceJob<Less>({ ...job(most), path }));
+        io.log(t("surfSaved", fileName(path)));
+      } else await io.wait(site.task(() => surfaceJob<Less>(job(most))));
+      return io.log(t("flSimplified", n(got.points[1]), n(got.after)));
+    }
+  },
+  surfaceCompare: async (io, site) => {
+    const { own } = await which(io, site);
+    const { ids } = await io.objects(t("flComparePick"), { kinds: ["Point"] });
+    if (!ids.length) throw t("flNothing");
+    const r = await io.wait(surfaceJob<Compared>({ do: "compare", id: own.id, points: ids }));
+    io.log(t("flCompared", n(r.count), signed(r.mean), formatNumber(r.rms, 3)));
+    site.result({
+      title: `${t("c_surfaceCompare")} – ${own.name}`,
+      rows: [[t("surfCount"), n(r.count)], [t("surfOutside"), n(r.outside)], [t("surfMean"), `${signed(r.mean)} m`], [t("surfRms"), `${formatNumber(r.rms, 3)} m`], [t("surfMax"), `${formatNumber(Math.abs(r.max), 3)} m`]],
+      table: { head: [t("wordPoint"), "E", "N", t("roadZ"), t("roadNet")], digits: [null, 3, 3, 3, 3], rows: r.rows.map((q) => [q[1] || "–", q[2], q[3], q[4], q[5]]), at: (i) => [r.rows[i][2], r.rows[i][3]] },
+    });
+  },
   surfaceNew: (io, site) => build(io, site),
   surfacePoints: async (io, site) => {
     const { own } = await which(io, site);
@@ -400,9 +557,25 @@ export const SURFACE_FLOWS: Record<string, SiteFlow> = {
   },
   surfaceStats: async (io, site) => {
     const { s, own } = await which(io, site);
-    const f = (await site.put(s))?.surface;
+    // sorunlu yerlerin sayısı yalnız istenince bulunur
+    const r = await io.wait(site.put({ ...s, quality: true }));
+    await site.put(s);
+    const f = r?.surface;
     site.show({ kind: "surface", id: own.id });
     if (!f) throw t("flNoSurface");
     io.log(t("flStats", own.name, n(f.vertices), n(f.triangles), withUnit("area", f.area, 2), formatNumber(f.zMin, 2), formatNumber(f.zMax, 2)));
+    const [q, v] = [r!.quality, r!.volume];
+    const m2 = (a: number) => withUnit("area", a, 2);
+    const classes = (title: string, l: { name: string; area: number }[]) => ({ title, head: [t("flClass"), t("terrainArea"), "%"], digits: [null, 2, 1], rows: l.map((x) => [x.name, x.area, (100 * x.area) / (f.area || 1)]) });
+    site.result({
+      title: `${t("c_surfaceStats")}: ${own.name}`,
+      rows: [
+        [t("terrainVertexCount"), n(f.vertices)], [t("terrainTriangleCount"), n(f.triangles)], [t("terrainArea"), m2(f.area)], [t("terrainHeights"), `${formatNumber(f.zMin, 2)} – ${withUnit("length", f.zMax, 2)}`], [t("terrainContours"), n(r!.contours)],
+        ...(q ? ([["terrainLongEdge", q.longEdge], ["terrainThin", q.thin], ["terrainSpikes", q.spikes], ["terrainSteep", q.steep], ["terrainFlat", q.flat]] as const).map(([k, c]): [string, string] => [t(k), n(c)]) : []),
+        ...(v && v.area > 0 ? [[t("terrainCut"), withUnit("volume", v.cut, 1)], [t("terrainFill"), withUnit("volume", v.fill, 1)], [t("terrainNet"), withUnit("volume", v.cut - v.fill, 1)], [t("terrainCommonArea"), m2(v.area)], [t("terrainCell"), withUnit("length", v.cell, 2)]] as [string, string][] : []),
+      ],
+      notes: [...(f.duplicates > 0 ? [t("terrainDuplicates", n(f.duplicates))] : []), ...(f.failedBreaklines > 0 ? [t("terrainFailedBreaklines", n(f.failedBreaklines))] : []), ...(r!.tooManyContours ? [t("terrainTooMany")] : []), ...(v && !v.area ? [t("terrainNoOverlap")] : [])],
+      more: [classes(t("terrainSlopes"), shadeRows(r, "slope")), classes(t("terrainShadeAspect"), shadeRows(r, "aspect")), ...(r!.bands.length ? [classes(t("terrainShadeLevel"), shadeRows(r, "level"))] : [])],
+    });
   },
 };

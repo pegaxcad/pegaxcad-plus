@@ -3,6 +3,7 @@
  * T17.01, T17.03, T17.05, T17.06 `crates/pegax-project/tests/gerial.rs`'de, T17.02 `crates/pegax-graph`'tadır.
  */
 import { circle, dxf, frames, held, high, line, need, pixels, poly, table, tools } from "./adim1-arac.mjs";
+import { jobs } from "./kutu.mjs";
 import { layersOpen, start } from "./ortam.mjs";
 
 const PORT = Number(process.env.PORT ?? 4381);
@@ -144,7 +145,7 @@ async function commandTests() {
         }
       };
       await menus(page.locator(".ribbontabs")); await menus(page.locator(".explorer")); await menus(page.locator(".layers"));
-      await collect("başlık", page.locator("header [data-command], header button:not([data-command]):not([aria-haspopup]):not(.shut)")); await menus(page.locator("header"));
+      await collect("başlık", page.locator("header [data-command], header button:not([data-command]):not([aria-haspopup]):not(.shut, .quit)")); await menus(page.locator("header"));
       const tabs = page.locator(".ribbontabs [role=tab]");
       for (let i = 0; i < (await tabs.count()); i++) { await tabs.nth(i).click(); await collect("şerit", page.locator(".ribbon button:not([aria-haspopup]):not([role=tab]):not([data-later])")); await menus(page.locator(".groups")); }
       await tabs.first().click();
@@ -629,10 +630,11 @@ async function outdatedTest() {
     await test("T17.04", "Güncel değil işareti", async () => {
       await layersOpen(page);
       await page.getByRole("button", { name: "Tümünü kapat" }).click();
-      await run("Arazi");
-      const panel = page.getByRole("complementary", { name: "Arazi", exact: true });
-      await panel.getByText("Plan alanı").waitFor();
-      await panel.getByLabel("Üçgenleri göster").check();
+      const { fill } = jobs(page);
+      await fill("Arazi", async (box) => {
+        await box.getByLabel("Üçgenleri göster").check();
+        await box.getByText("Hesaplanıyor…").waitFor({ state: "detached" });
+      });
       await page.waitForTimeout(800);
       const mark = page.locator(".outdated");
       need(!(await mark.count()), "hesap bitmişken işaretli");
@@ -642,8 +644,8 @@ async function outdatedTest() {
       const strength = async () => { const { raw } = await pixels(page, clip, ".decor, .cursor, .badge, .outdated { visibility: hidden !important }"); let sum = 0; for (let i = 0; i < raw.length; i += 4) sum += Math.abs(raw[i] - raw[0]) + Math.abs(raw[i + 1] - raw[1]) + Math.abs(raw[i + 2] - raw[2]); return sum; };
       const full = await strength();
       await page.evaluate(() => (window.gecikme = 2500));
-      const from = Date.now();
-      await panel.getByLabel("Eşyükselti aralığı (m)").fill("0,5");
+      let from = 0;
+      await fill("Arazi", async (box) => { from = Date.now(); await box.getByLabel("Eşyükselti aralığı (m)").fill("0,5"); });
       await mark.waitFor();
       const shown = Date.now() - from;
       const faint = await strength();

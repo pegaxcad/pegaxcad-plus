@@ -30,13 +30,13 @@ export const change = (s: DigSettings, stage: number, at: number, by: Partial<Di
   ({ ...s, stages: s.stages.map((q, i) => (i !== stage ? q : { ...q, areas: q.areas.map((a, k) => (k !== at ? a : { ...a, ...(typeof by === "function" ? by(a) : by) })) })) });
 export const withEdge = (a: DigArea, edge: number, by: Partial<DigEdge>): Partial<DigArea> => ({ edges: [...a.edges.filter((e) => e.edge !== edge), { ...(a.edges.find((e) => e.edge === edge) ?? { ...EDGE, edge }), ...by }].sort((x, y) => x.edge - y.edge) });
 
-async function start(site: Site): Promise<DigSettings> {
+export async function start(site: Site): Promise<DigSettings> {
   const s = await site.terrain();
   if (s.ground.kind === "none") throw t("flNoSurface");
   return digNow(site);
 }
 /** Çalışılan aşama: son kullanılan, yoksa geri dolgu olmayan ilki. */
-const stageOf = (s: DigSettings, site: Site) => {
+export const stageOf = (s: DigSettings, site: Site) => {
   const i = Number(site.last.digStage ?? 0);
   return s.stages[i] && !s.stages[i].backfill ? i : Math.max(0, s.stages.findIndex((q) => !q.backfill));
 };
@@ -51,11 +51,38 @@ export function drawn(r: DigResult | null): Sketch {
   }));
   return out;
 }
+/** en alçak – en yüksek proje kotu */
+const levelText = (a: DigArea) => {
+  const l = levelsOf(a).filter((z) => z !== null);
+  const [low, high] = [Math.min(...l), Math.max(...l)];
+  return !l.length ? "–" : high - low < 0.005 ? n2(low) : `${n2(low)} – ${n2(high)}`;
+};
+export const digHead = () => [t("digArea"), t("digBottom"), t("digBaseArea"), t("digTopArea"), t("digDepth"), t("digCutM3"), t("digFillM3")];
+type DigRow = { cells: (string | number | null)[]; at?: { stage: number; at: number } };
+/** Kübaj cetvelinin satırları: aşamalar, alanları, kesişen ortak yer ve yapı. */
+export const digRows = (s: DigSettings, r: DigResult): DigRow[] => s.stages.flatMap((q, i): DigRow[] => {
+  const g = r.stages[i];
+  return [
+    { cells: [`${i + 1}. ${q.name}`, null, null, null, null, null, null] },
+    ...q.areas.map((a, n): DigRow => {
+      const p = partIn(s, r, i, n);
+      return { at: { stage: i, at: n }, cells: [a.name, levelText(a), ...(p ? [p.baseArea, p.topArea, `${n2(p.depth[0])} – ${n2(p.depth[1])}`, p.cut, p.fill] : [null, null, null, null, null])] };
+    }),
+    ...(Math.abs(g.common) > 0.05 ? [{ cells: [t("digCommonRow"), null, null, null, null, -g.common, null] }] : []),
+    ...(g.structure > 0 ? [{ cells: [t("digStructure"), null, null, null, null, null, -g.structure] }] : []),
+    { cells: [t("digStageTotal", String(i + 1)), null, null, null, null, g.cut, g.fill] },
+  ];
+});
+/** Çizime yazılan plan: katman, toplamlar ve cetvel. */
+export const sheetOf = (s: DigSettings, r: DigResult) => ({
+  layer: t("digLayer"), lines: [`${t("spaceCut")} ${cube(amounts(r)[0])}`, `${t("spaceFill")} ${cube(amounts(r)[1])}`],
+  table: [digHead(), ...digRows(s, r).map((q) => q.cells.map((v) => (v === null ? "" : typeof v === "number" ? formatNumber(v, 1) : v)))],
+});
 const amounts = (r: DigResult) => r.stages.reduce((a, q): P2 => [a[0] + q.cut, a[1] + q.fill], [0, 0] as P2);
 const sum = (r: DigResult) => t("flDigSum", cube(amounts(r)[0]), cube(amounts(r)[1]));
 
 /** Değer yazılırken de yenilenen önizleme: son ayar arkada çözülür. */
-function trial(io: Io) {
+export function trial(io: Io) {
   let [r, tip] = [null as DigResult | null, null as P2 | null];
   io.draw((p) => {
     const s = drawn(r);
@@ -77,7 +104,7 @@ async function finish(io: Io, site: Site, s: DigSettings, stage: number, at: num
 }
 
 /** Çizgilerden yeni alanlar ve hatlar; köşe kotu çizgide varsa ondandır. */
-async function taken(ids: readonly number[], s: DigSettings, stage: number): Promise<{ s: DigSettings; at: number[]; other: number }> {
+export async function taken(ids: readonly number[], s: DigSettings, stage: number): Promise<{ s: DigSettings; at: number[]; other: number }> {
   const q = await digJob<{ areas: Partial<DigArea>[]; other: number }>({ do: "objects", ids });
   const list = s.stages[stage].areas;
   const key = (a: Partial<DigArea>) => JSON.stringify(((a.kind === "line" ? a.path : a.ring) ?? []).map((p) => [p[0], p[1]]));
@@ -230,7 +257,7 @@ const edgeOf = (s: DigSettings, h: Hit): [P2, P2] => {
 };
 const hot = (s: DigSettings, h: Hit): Sketch => h.corner >= 0 ? { shapes: [], marks: [{ at: h.p, color: CUT, hot: true }] }
   : h.edge >= 0 ? { shapes: [{ points: edgeOf(s, h), color: CUT, width: 4 }], marks: [] } : { shapes: [{ points: cornersOf(s.stages[h.stage].areas[h.at]), closed: true, color: CUT, width: 3 }], marks: [] };
-const none = (s: DigSettings) => !s.stages.some((q) => q.areas.length);
+export const none = (s: DigSettings) => !s.stages.some((q) => q.areas.length);
 
 /** Köşe, kenar ya da alan gösterilir; bitirilene kadar yinelenir. */
 const onPart = (want: "corner" | "edge" | "area", text: () => string, f: (io: Io, site: Site, s: DigSettings, h: Hit, option: string) => Promise<DigSettings | null>, options: (site: Site) => FlowOption[] = () => [], once = false): SiteFlow => async (io, site) => {
@@ -283,7 +310,7 @@ const alongEdge = (s: DigSettings, h: Hit) => {
   const [a, b] = edgeOf(s, h);
   return gapTo(h.p, a, b)[1];
 };
-const pickedRings = async (io: Io, text: string) => {
+export const pickedRings = async (io: Io, text: string) => {
   const { ids } = await io.objects(text, { kinds: RINGS });
   const rings = ids.length ? await surfaceJob<P2[][]>({ do: "rings", ids }) : [];
   if (!rings.length) throw t("digNoRing");

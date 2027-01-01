@@ -1,8 +1,9 @@
 /** Altyapı sekmesinin komutları: boru çizme, baca taşıma, elle verilen değerler, çizime işleme. Hesap `pegax_project::utility`'dedir. */
 import { formatCount, formatNumber, t, type MessageKey } from "../../i18n";
-import { errorText, utility, type P2, type UtilityNet, type UtilityNode, type UtilityNodeEdit, type UtilityPipe, type UtilityPipeEdit, type UtilityProfile, type UtilityResult, type UtilitySettings } from "../api";
+import { errorText, fileName, pickOutput, utility, type P2, type UtilityNet, type UtilityNode, type UtilityNodeEdit, type UtilityPipe, type UtilityPipeEdit, type UtilityProfile, type UtilityResult, type UtilitySettings } from "../api";
 import type { Sketch } from "../Canvas";
 import { chose, optionIn, type FlowOption, type Io } from "../flow";
+import type { ResultTable } from "../ResultPanel";
 import { find, utilitySettings, withNode } from "../UtilityPanel";
 import { withUnit } from "../units";
 import { Rounds, type Site, type SiteFlow } from "./site";
@@ -54,6 +55,19 @@ const least = <T,>(list: readonly T[], away: (v: T) => number, most: number) => 
 export const nodeAt = (r: UtilityResult, p: P2, reach: number) => least(r.nodes, (n) => gap(n.at, p), reach);
 export const pipeAt = (r: UtilityResult, p: P2, reach: number) => least(r.pipes, (n) => toLine(n.line, p), reach);
 
+const flag = (f: string) => t(`utilFlag${f[0].toUpperCase()}${f.slice(1)}` as MessageKey);
+function pipeTable(net: UtilityNet, r: UtilityResult): ResultTable {
+  const name = (p: UtilityPipe) => `${r.nodes[p.from ?? p.ends[0]].name}–${r.nodes[p.to ?? p.ends[1]].name}`;
+  const notes = (p: UtilityPipe) => (p.flags ?? []).map(flag).join(", ");
+  const or = (v: number | undefined) => v ?? null;
+  const common = { warn: (i: number) => !!r.pipes[i].flags?.length, at: (i: number) => r.pipes[i].at };
+  if (net === "water") return { ...common, head: [t("utilPipe"), t("utilLength"), "Ø", "Q (L/s)", "V (m/s)", t("utilLoss"), "J (m/km)", t("utilNote")], digits: [null, 2, 0, 2, 2, 2, 2, null], rows: r.pipes.map((p) => [name(p), p.length, p.pump ? t("utilPump") : or(p.d), or(p.q), or(p.v), or(p.loss), or(p.unit), notes(p)]) };
+  const storm = net === "storm";
+  return {
+    ...common, head: [t("utilPipe"), t("utilLength"), "Ø", "J (‰)", "Q (L/s)", "h/D (%)", "V (m/s)", t("utilUp"), t("utilDown"), ...(storm ? [t("utilTime")] : []), t("utilNote")], digits: [null, 2, 0, 2, 2, 1, 2, 2, 2, ...(storm ? [2] : []), null],
+    rows: r.pipes.map((p) => [name(p), p.length, or(p.d), or(p.slope), or(p.q), or(p.fill), or(p.v), or(p.up), or(p.down), ...(storm ? [or(p.time)] : []), notes(p)]),
+  };
+}
 /** Boru: hat türü, bacalar sırayla; borular arkadan çizilir. */
 const drawPipe: SiteFlow = async (io, site) => {
   let s = now(site);
@@ -254,7 +268,47 @@ export const NETWORK_FLOWS: Record<string, SiteFlow> = {
     if (!q.r.solved) return;
     const most = (f: (p: UtilityPipe) => number | undefined) => Math.max(...q.r.pipes.map((p) => f(p) ?? 0));
     io.log(q.net === "water" ? t("flFlowsWater", n2(most((p) => Math.abs(p.q ?? 0))), n2(most((p) => p.v))) : t("flFlows", n2(q.r.out ?? most((p) => p.q)), formatNumber(most((p) => p.fill), 1), n2(most((p) => p.v))));
-    site.window("utility");
+    site.result({ title: t("c_utilityFlows"), rows: [[t("flNetKind"), netName(q.net)]], table: pipeTable(q.net, q.r) });
+  },
+  /** Borular, bacalar ve metraj. */
+  utilityReport: async (io, site) => {
+    const q = await begin(io, site);
+    if (!q.r.solved) throw q.r.fault ? errorText(q.r.fault) : t("utilMissing", formatCount(q.r.missing));
+    const { net, r } = q;
+    const bill = r.bill!;
+    const source = r.source ?? [];
+    site.result({
+      title: t("c_utilityReport"),
+      rows: [[t("flNetKind"), netName(net)], ...bill.lengths.map(([d, l]) => [`Ø${d}`, withUnit("length", l, 2)] as const), [t("utilCut"), formatNumber(bill.cut, 2)], [t("utilBore"), formatNumber(bill.bore, 2)]],
+      notes: [
+        t(net === "water" ? "utilTotalWater" : "utilTotal", formatCount(r.pipes.length), n2(bill.lengths.reduce((n, l) => n + l[1], 0)), n2(r.out!)),
+        ...(net === "sewer" ? [t("utilSewage", n2(source[0] * 1000), n2(source[1] * 1000), n2(source[2] * 1000))] : net === "storm" ? [t("utilCatchment", formatNumber(source[0], 4), formatNumber(source[1], 3))] : []),
+      ],
+      table: pipeTable(net, r),
+      more: [{
+        title: t(net === "water" ? "utilJunction" : "utilNode"),
+        head: net === "water" ? [t("utilJunction"), t("utilGround"), t("utilDemand"), t("utilHead"), t("utilPressure"), t("utilNote")] : [t("utilNode"), t("utilGround"), t("utilInvert"), t("utilDepth"), t("utilNote")],
+        digits: [null, 2, 2, 2, 2, null], at: (i) => r.nodes[i].at, warn: (i) => !!r.nodes[i].flag,
+        rows: r.nodes.map((n) => [n.name, n.ground, ...(net === "water" ? [n.tank ? t("utilTank") : (n.demand ?? null), n.head ?? null, n.pressure ?? null] : [n.invert ?? null, n.depth ?? null]), n.flag ? flag(n.flag) : n.outlet ? t("utilOutlet") : ""]),
+      }],
+    });
+  },
+  /** Hesabın bulduğu çaplar elle verilmiş sayılır: sonra değişmez. */
+  utilityFreeze: async (io, site) => {
+    const q = await begin(io, site);
+    const own = q.s[q.net].pipes;
+    const sized = q.r.pipes.filter((p) => !p.pump && p.d !== undefined);
+    if (!sized.length) throw t("flNothing");
+    site.set("utility", withNet(q.s, q.net, { pipes: [...own.filter((e) => e.pump), ...sized.map((p) => ({ ...(find(own, p.at) ?? { slope: null, pump: null, reverse: false }), at: p.at, d: p.d! }))] }));
+    io.log(t("flPipesFixed", formatCount(sized.length)));
+  },
+  /** LandXML boru ağı. */
+  utilitySave: async (io, site) => {
+    const q = await begin(io, site);
+    const file = await io.wait(pickOutput("", t(`utilSuffix${q.net[0].toUpperCase()}${q.net.slice(1)}` as MessageKey), ["xml"]));
+    if (!file) return;
+    const { count } = await io.wait(utility<{ count: number }>({ do: "export", net: q.net, settings: q.s, name: netName(q.net), path: file }));
+    io.log(`${t("saved", fileName(file))} ${t("utilExported", formatCount(count))}`);
   },
   /** Plan çizimi; istenirse boy kesit, gösterilen yere. */
   utilityDrawOut: async (io, site) => {

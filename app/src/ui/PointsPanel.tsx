@@ -1,11 +1,13 @@
-/** Toplu nokta işlemi ve nokta tablosu: işlemler sırayla dizilir, sonucu planda ve tabloda görünür, tek adımda yazılır. */
-import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref, type RefObject } from "react";
+/** Toplu nokta işlemi (iletişim kutusu: işlemler sırayla dizilir, sonucu planda görünür, Tamam tek adımda yazar) ve nokta tablosu (sonuç penceresi). Tek tek işler akışlardadır (`flows/points.ts`). */
+import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
 import { createPortal } from "react-dom";
 import { formatCoord, formatCount, formatNumber, locale, parseNumber, t, type MessageKey } from "../i18n";
-import { errorText, pointJob, surfaceJob, type EditState, type Message, type P2, type SurfaceProblem } from "./api";
+import { errorText, pointJob, type Message, type P2 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { Choice, Num, PanelHead, Text } from "./form";
+import { Choice, Num, Text } from "./form";
 import { Icon } from "./icons";
+import { useConfirm, useParts } from "./jobs";
+import { Output } from "./ResultPanel";
 import { useRows } from "./rows";
 
 type Order = "list" | "north" | "west" | "nearest";
@@ -17,16 +19,13 @@ type Op = Step["op"];
 type Cells = [name: string, y: number, x: number, z: number | null, code: string];
 type Row = [id: number, name: string, y: number, x: number, z: number | null, code: string, layer: string, original: boolean];
 interface Tried { count: number; changed: number; rows: [number, Cells, Cells][]; steps: { changed: number; skipped: number; unsure: number }[]; clashes: string[]; clashCount: number }
-type Make = "corners" | "along" | "grid";
-type Fault = "place" | "name" | "level" | "odd";
-
 /** Komut, işlem ve simge. */
 export const POINT_STEPS: readonly (readonly [command: string, op: Op])[] = [
   ["pointSwap", "swap"], ["pointShift", "shift"], ["pointRound", "round"], ["pointRaise", "raise"], ["pointDrape", "drape"], ["pointSame", "level"], ["pointLevelText", "levelText"],
   ["pointTimes", "times"], ["pointNoLevelSet", "clear"], ["pointNumber", "number"], ["pointAffix", "affix"], ["pointReplace", "replace"], ["pointNameText", "nameText"], ["pointCode", "code"],
 ];
-export const POINT_MAKES: Record<string, Make> = { pointCorners: "corners", pointAlong: "along", pointGrid: "grid" };
-export const POINT_FAULTS: Record<string, Fault> = { pointTwins: "place", pointSameName: "name", pointNoLevel: "level", pointOdd: "odd" };
+/** Nokta üreten ve hatalı noktaları seçen komutlar. */
+export const POINT_MORE = ["pointCorners", "pointAlong", "pointGrid", "pointTwins", "pointSameName", "pointNoLevel", "pointOdd"] as const;
 const commandOf = (op: Op) => POINT_STEPS.find((s) => s[1] === op)![0];
 /** Kalıcı değişiklik yapmayan başlangıç değerleri. */
 const FRESH: Record<Op, Step> = {
@@ -37,76 +36,55 @@ const FRESH: Record<Op, Step> = {
 const NEW = "#4cc9f0";
 const PICK = "#f2a33a";
 const OLD = "#6b737e";
-/** tıklamada seçme uzaklığı, piksel */
-const REACH = 12;
 const ROW = 26;
 /** Planda adı yazılan en çok nokta. */
 const NAMED = 2000;
 
 interface Card { key: number; on: boolean; step: Step }
 
-export interface PointsHandle {
-  /** Komutun işi: işlem kartı ekler, denetimi koşar ya da üretme sayfasını açar. */
-  act(id: string): void;
-  click(p: { x: number; y: number }, add: boolean): void;
-  /** Yerin yanında nokta var mı; varsa ve seçili değilse seçilir. */
-  what(p: { x: number; y: number }): boolean;
-}
 interface Props {
-  ref: Ref<PointsHandle>;
-  open: boolean;
-  onClose(): void;
   canvas: RefObject<CanvasHandle | null>;
   /** tablonun yeri: planın altı */
   dock: HTMLElement | null;
   /** seçili nesneler; komut başlarken okunur */
   picked(): number[];
-  /** seçili nokta sayısı; sekmenin adında görünür */
   /** seçilen noktalar çizimde de seçilir */
   onPick(ids: number[]): void;
   /** plandaki seçim değiştikçe artar */
   picks: number;
   visible: readonly boolean[];
   surfaces: readonly { id: number; name: string }[];
-  layer: string;
-  layers: readonly string[];
   revision: number;
-  run(edit: { cmd: "delete"; ids: number[] }): Promise<EditState | null | undefined | void>;
+  path: string;
   onDrawn(): Promise<void>;
   onMessage(m: Message | null): void;
 }
 
 const same = (a: readonly number[], b: readonly number[]) => a.length === b.length && a.every((v, i) => v === b[i]);
 
-export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, picks, visible, surfaces, layer, layers, revision, run, onDrawn, onMessage }: Props) {
+export function PointsPanel({ canvas, dock, picked, onPick, picks, visible, surfaces, revision, path, onDrawn, onMessage }: Props) {
+  const on = useParts();
+  const open = on("steps", "table");
   const [cards, setCards] = useState<Card[]>([]);
   const [rows, setRows] = useState<Row[]>([]);
   /** null: bütün noktalar */
   const [ids, setIds] = useState<number[] | null>(null);
   const [tried, setTried] = useState<Tried | null>(null);
   const [fault, setFault] = useState("");
-  const [busy, setBusy] = useState(false);
   const [adding, setAdding] = useState(false);
   const [surface, setSurface] = useState<number | null>(null);
-  const [making, setMaking] = useState<Make | null>(null);
-  const [form, setForm] = useState({ step: 10, prefix: "N", start: 1, code: "", layer: "" });
-  const [counts, setCounts] = useState<Record<Fault, number[]> | null>(null);
   const [sort, setSort] = useState<[col: number, down: boolean]>([-1, false]);
   const nextKey = useRef(1);
   /** Uygulanan son adımın eski ve yeni kimlikleri: geri alınınca seçim eskisine döner. */
   const heirs = useRef<{ before: number[]; after: number[] }[]>([]);
-  const chosenLines = useRef<number[]>([]);
   const steps = useMemo(() => cards.filter((c) => c.on).map((c) => c.step), [cards]);
 
   const act = async (f: () => Promise<void>) => {
-    setBusy(true);
     onMessage(null);
     try {
       await f();
     } catch (e) {
       onMessage({ kind: "error", title: t("c_points"), text: errorText(e) });
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -124,7 +102,6 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
         for (const h of [...heirs.current].reverse()) if (!kept.length) kept = [h.before, h.after].find((a) => a.length && a.every((i) => have.has(i))) ?? [];
         return kept.length ? kept : null;
       });
-      setCounts(null);
       setFault("");
     }, (e) => live && setFault(errorText(e)));
     return () => void (live = false);
@@ -170,66 +147,6 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
     onPick(list ?? []);
   };
 
-  /** Hatalı noktalar; yüzeye uymayanlar en şüpheliden başlar. */
-  const find = async (what: Fault): Promise<number[]> => {
-    if (what !== "odd") return (await pointJob<{ ids: number[] }>({ do: "find", what, visible })).ids;
-    const l = (await surfaceJob<SurfaceProblem[]>({ do: "problems", id: surface, angle: 5 })).filter((p) => p.kind === "spike" || p.kind === "doubt").sort((a, b) => (b.times ?? 0) - (a.times ?? 0));
-    const key = (x: number, y: number) => `${x.toFixed(3)};${y.toFixed(3)}`;
-    const at = new Map<string, number>();
-    for (const r of await pointJob<Row[]>({ do: "list", visible })) at.set(key(r[2], r[3]), at.get(key(r[2], r[3])) ?? r[0]);
-    return [...new Set(l.flatMap((p) => at.get(key(p.x, p.y)) ?? []))];
-  };
-  const check = (what: Fault) => act(async () => {
-    const list = await find(what);
-    if (list.length) choose(list);
-    onMessage({ kind: "done", title: t(`c_${Object.entries(POINT_FAULTS).find((f) => f[1] === what)![0]}` as MessageKey), text: list.length ? t("ptFound", formatCount(list.length)) : t("ptNone") });
-  });
-  const checkAll = () => act(async () => {
-    const odd = await find("odd").catch(() => []);
-    setCounts({ place: await find("place"), name: await find("name"), level: await find("level"), odd });
-  });
-
-  useImperativeHandle(ref, () => ({
-    act: (id) => {
-      const now = picked();
-      chosenLines.current = now;
-      const op = POINT_STEPS.find((s) => s[0] === id)?.[1];
-      if (now.length && (!open || op)) {
-        // seçili nesnelerden nokta olanlar
-        void pointJob<Row[]>({ do: "list", ids: now }).then((l) => l.length && setIds(l.map((r) => r[0])), () => {});
-      }
-      setMaking(POINT_MAKES[id] ?? null);
-      if (op) add(op);
-      else if (id === "pointCheck") void checkAll();
-      else if (POINT_FAULTS[id]) void check(POINT_FAULTS[id]);
-      else if (id === "pointOriginal") void act(async () => {
-        const list = now.length ? now : target;
-        const r = await pointJob<{ ids: number[]; count: number }>({ do: "original", ids: list });
-        heirs.current.push({ before: list, after: r.ids });
-        await onDrawn();
-        onMessage({ kind: "done", title: t("c_pointOriginal"), text: t("ptRestored", formatCount(r.ids.length)) });
-      });
-    },
-    what: ({ x, y }) => {
-      const near = REACH * (canvas.current?.pixel() ?? 0);
-      const list = rows.filter((r) => Math.hypot(r[2] - x, r[3] - y) <= near);
-      if (list.length && !list.some((r) => ids?.includes(r[0]))) choose([list[0][0]]);
-      return list.length > 0;
-    },
-    click: ({ x, y }, more) => {
-      const most = REACH * (canvas.current?.pixel() ?? 0);
-      let best: Row | null = null;
-      let near = most;
-      for (const r of rows) {
-        const d = Math.hypot(r[2] - x, r[3] - y);
-        if (d <= near) [best, near] = [r, d];
-      }
-      if (!best) return more ? undefined : choose(null);
-      const id = best[0];
-      choose(more && ids ? (ids.includes(id) ? ids.filter((i) => i !== id) : [...ids, id]) : [id]);
-    },
-  }));
-
   // planda işlemlerden sonraki yer, ad ve kot
   useEffect(() => {
     const sketch: Sketch = { shapes: [], marks: [] };
@@ -252,23 +169,18 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
     return () => canvas.current?.sketch({ shapes: [], marks: [] }, 2);
   }, [open, tried, ids, rows]);
 
-  const apply = () => act(async () => {
-    const r = await pointJob<{ ids: number[]; steps: unknown }>({ do: "apply", ids: target, steps, surface });
-    heirs.current.push({ before: target, after: r.ids });
-    if (ids) setIds(r.ids);
-    setCards([]);
-    setTried(null);
-    await onDrawn();
-    onMessage({ kind: "done", title: t("c_points"), text: t("ptApplied", formatCount(tried?.changed ?? 0), formatCount(steps.length)) });
-  });
-  const make = () => act(async () => {
-    const lines = chosenLines.current.length ? chosenLines.current : picked();
-    const how = making === "grid" ? { how: "grid", step: form.step, ring: [] } : making === "along" ? { how: "along", ids: lines, step: form.step } : { how: "corners", ids: lines };
-    const r = await pointJob<{ ids: number[] }>({ do: "make", make: how, layer: form.layer || layer, prefix: form.prefix, start: form.start, code: form.code, surface });
-    await onDrawn();
-    setIds(r.ids);
-    setMaking(null);
-    onMessage({ kind: "done", title: t(MAKE_NAMES[making!]), text: t("ptMade", formatCount(r.ids.length)) });
+  useConfirm(on("steps"), async () => {
+    if (!tried?.changed || tried.clashCount) return !steps.length;
+    try {
+      const r = await pointJob<{ ids: number[] }>({ do: "apply", ids: target, steps, surface });
+      await onDrawn();
+      if (ids) onPick(r.ids);
+      onMessage({ kind: "done", title: t("c_points"), text: t("ptApplied", formatCount(tried.changed), formatCount(steps.length)) });
+      return true;
+    } catch (e) {
+      setFault(errorText(e));
+      return false;
+    }
   });
 
   const number = (c: Card, label: MessageKey, key: string, value: number, min?: number, max?: number) => <Num label={t(label)} value={value} min={min} max={max} onChange={(v) => v !== null && put(c.key, { [key]: v } as Partial<Step>)} />;
@@ -297,73 +209,47 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
       case "code": return text(c, "ptCode", "code", s.code);
     }
   };
-  const verdict = (n: number, all?: number[]) => (n ? <button className="count" onClick={() => all && choose(all)}>{formatCount(n)}</button> : t("ptNo"));
-
   return (
     <>
-      <aside className="terrain points" hidden={!open} aria-label={t("c_points")}>
-        <PanelHead title={t("c_points")} onClose={onClose} />
-        <div className="panelpage">
+      {on("steps") && (
+        <section className="jobform points" aria-label={t("c_points")}>
           <div className="total"><span>{ids ? t("ptPicked") : t("ptAll")}</span><output>{formatCount(target.length)}</output></div>
           {ids && <button className="link" onClick={() => choose(null)}>{t("ptUseAll")}</button>}
-          {making ? (
-            <section className="make" aria-label={t(MAKE_NAMES[making])}>
-              <h3>{t(MAKE_NAMES[making])}</h3>
-              {making !== "corners" && <Num label={t(making === "grid" ? "ptGridStep" : "ptAlongStep")} value={form.step} min={0.001} onChange={(v) => v !== null && setForm({ ...form, step: v })} />}
-              {surfaceChoice}
-              <div className="pair">
-                <Text label={t("ptPrefix")} value={form.prefix} onChange={(prefix) => setForm({ ...form, prefix })} />
-                <Num label={t("ptStart")} value={form.start} min={0} onChange={(v) => v !== null && setForm({ ...form, start: v })} />
-                <Text label={t("ptCode")} value={form.code} onChange={(code) => setForm({ ...form, code })} />
-                <Choice label={t("editLayer")} value={form.layer || layer} options={layers.map((n) => [n, n] as const)} onChange={(l) => setForm({ ...form, layer: l })} />
-              </div>
-              <div className="applyrow"><button className="primary" disabled={busy} onClick={() => void make()}>{t("ptMake")}</button><button onClick={() => setMaking(null)}>{t("dialogCancel")}</button></div>
-            </section>
-          ) : (
-            <>
-              <ol className="cards">
-                {cards.map((c, k) => {
-                  const id = commandOf(c.step.op);
-                  const active = cards.slice(0, k).filter((c) => c.on).length;
-                  const n = c.on ? tried?.steps[active] : undefined;
-                  return (
-                    <li key={c.key} data-op={c.step.op} className={c.on ? undefined : "off"}>
-                      <header>
-                        <strong>{k + 1}. {t(`c_${id}` as MessageKey)}</strong>
-                        <button className="ib" disabled={!k} aria-label={t("ptUp")} title={t("ptUp")} onClick={() => move(k, -1)}>↑</button>
-                        <button className="ib" disabled={k === cards.length - 1} aria-label={t("ptDown")} title={t("ptDown")} onClick={() => move(k, 1)}>↓</button>
-                        <button className="ib" aria-pressed={c.on} aria-label={t("ptOn")} title={t("ptOn")} onClick={() => setCards((l) => l.map((o) => (o === c ? { ...c, on: !c.on } : o)))}><Icon name={c.on ? "eye" : "eye-off"} /></button>
-                        <button className="ib" aria-label={t("ptRemove")} title={t("ptRemove")} onClick={() => setCards((l) => l.filter((o) => o !== c))}><Icon name="kapat" /></button>
-                      </header>
-                      {body(c)}
-                      {n && (n.skipped > 0 || n.unsure > 0) && <small className="warn">{[n.skipped > 0 && t("ptSkipped", formatCount(n.skipped)), n.unsure > 0 && t("ptUnsure", formatCount(n.unsure))].filter(Boolean).join(" · ")}</small>}
-                    </li>
-                  );
-                })}
-              </ol>
-              <button className="wide" aria-expanded={adding} onClick={() => setAdding(!adding)}>+ {t("ptAdd")}</button>
-              {adding && <div className="ops" role="group" aria-label={t("ptAdd")}>{POINT_STEPS.map(([id, op]) => <button key={id} onClick={() => (add(op), setAdding(false))}>{t(`c_${id}` as MessageKey)}</button>)}</div>}
-              <h3>{t("ptCheck")}</h3>
-              <dl className="checks2">
-                <dt>{t("ptClash")}</dt><dd className={tried?.clashCount ? "bad" : undefined}>{tried ? (tried.clashCount ? formatCount(tried.clashCount) : t("ptNo")) : "–"}</dd>
-                {(["place", "name", "level", "odd"] as const).map((k) => <div key={k}><dt>{t(`ptFault_${k}`)}</dt><dd>{counts ? verdict(counts[k].length, counts[k]) : "–"}</dd></div>)}
-              </dl>
-              {!!tried?.clashCount && <p className="warn" role="alert">{t("ptClashList", tried.clashes.slice(0, 12).join(", "))}</p>}
-              <div className="tools">
-                <button disabled={busy} onClick={() => void checkAll()}>{t("c_pointCheck")}</button>
-                {ids && <button disabled={busy} onClick={() => void act(async () => (await run({ cmd: "delete", ids }), setIds(null)))}>{t("ptDelete")}</button>}
-              </div>
-              {fault && <p className="warn" role="status">{fault}</p>}
-              <div className="applyrow">
-                <button className="primary" disabled={busy || !tried?.changed || !!tried.clashCount} onClick={() => void apply()}>{t("ptApply", formatCount(tried?.changed ?? 0))}</button>
-                <button onClick={() => (setCards([]), onClose())}>{t("dialogCancel")}</button>
-              </div>
-              <p className="hint">{t("ptNote")}</p>
-            </>
-          )}
-        </div>
-      </aside>
-      {open && dock && createPortal(
+          <ol className="cards">
+            {cards.map((c, k) => {
+              const id = commandOf(c.step.op);
+              const active = cards.slice(0, k).filter((c) => c.on).length;
+              const n = c.on ? tried?.steps[active] : undefined;
+              return (
+                <li key={c.key} data-op={c.step.op} className={c.on ? undefined : "off"}>
+                  <header>
+                    <strong>{k + 1}. {t(`c_${id}` as MessageKey)}</strong>
+                    <button className="ib" disabled={!k} aria-label={t("ptUp")} title={t("ptUp")} onClick={() => move(k, -1)}>↑</button>
+                    <button className="ib" disabled={k === cards.length - 1} aria-label={t("ptDown")} title={t("ptDown")} onClick={() => move(k, 1)}>↓</button>
+                    <button className="ib" aria-pressed={c.on} aria-label={t("ptOn")} title={t("ptOn")} onClick={() => setCards((l) => l.map((o) => (o === c ? { ...c, on: !c.on } : o)))}><Icon name={c.on ? "eye" : "eye-off"} /></button>
+                    <button className="ib" aria-label={t("ptRemove")} title={t("ptRemove")} onClick={() => setCards((l) => l.filter((o) => o !== c))}><Icon name="kapat" /></button>
+                  </header>
+                  {body(c)}
+                  {n && (n.skipped > 0 || n.unsure > 0) && <small className="warn">{[n.skipped > 0 && t("ptSkipped", formatCount(n.skipped)), n.unsure > 0 && t("ptUnsure", formatCount(n.unsure))].filter(Boolean).join(" · ")}</small>}
+                </li>
+              );
+            })}
+          </ol>
+          <button className="wide" aria-expanded={adding} onClick={() => setAdding(!adding)}>+ {t("ptAdd")}</button>
+          {adding && <div className="ops" role="group" aria-label={t("ptAdd")}>{POINT_STEPS.map(([id, op]) => <button key={id} onClick={() => (add(op), setAdding(false))}>{t(`c_${id}` as MessageKey)}</button>)}</div>}
+          {tried && <p className="hint" role="status">{t("ptApply", formatCount(tried.changed))}</p>}
+          {!!tried?.clashCount && <p className="warn" role="alert">{t("ptClashList", tried.clashes.slice(0, 12).join(", "))}</p>}
+          {fault && <p className="warn" role="status">{fault}</p>}
+          <p className="hint">{t("ptNote")}</p>
+        </section>
+      )}
+      {on("table") && (
+        <section className="jobform" aria-label={t("c_pointTable")}>
+          {fault && <p className="warn" role="status">{fault}</p>}
+          <Output title={t("c_pointTable")} path={path} head={[...COLS.map((c) => t(HEADS[c])), t("editLayer")]} digits={[null, 3, 3, 3, null, null]} rows={(ids ? rows.filter((r) => ids.includes(r[0])) : rows).map((r) => r.slice(1, 7) as (string | number | null)[])} />
+        </section>
+      )}
+      {on("table") && dock && createPortal(
         <PointTable rows={rows} ids={ids} tried={tried} sort={sort} onSort={setSort} onPick={choose} onShow={(r) => canvas.current?.reveal([r[2], r[3]])}
           onCell={(id, cell, value) => act(async () => {
             const r = await pointJob<{ ids: number[] }>({ do: "set", id, cell, value });
@@ -374,8 +260,6 @@ export function PointsPanel({ ref, open, onClose, canvas, dock, picked, onPick, 
     </>
   );
 }
-const MAKE_NAMES: Record<Make, MessageKey> = { corners: "c_pointCorners", along: "c_pointAlong", grid: "c_pointGrid" };
-
 const COLS = ["name", "y", "x", "z", "code"] as const;
 type Cell = (typeof COLS)[number];
 const HEADS: Record<Cell, MessageKey> = { name: "ptName", y: "ptY", x: "ptX", z: "ptZ", code: "ptCode" };

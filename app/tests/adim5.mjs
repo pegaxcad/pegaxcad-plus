@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { circle, dxf, far, frames, high, line, median, need, pixels, poly, text } from "./adim1-arac.mjs";
 import { layersOpen, menu } from "./ortam.mjs";
+import { jobs } from "./kutu.mjs";
 import { all, E, N, near, only, problems, same, session } from "./oturum.mjs";
 
 const at = (l) => l.map(([x, y]) => [E + x, N + y]);
@@ -122,9 +123,11 @@ async function layers() {
       await box.check(); await o.run("Tek pencere"); await page.waitForTimeout(100);
       // pafta
       await o.run("Pafta");
-      const plot = page.getByRole("complementary", { name: "Pafta" }).first(); await plot.waitFor();
+      const { box: plot, ok } = jobs(page); await plot.waitFor();
       await plot.getByLabel("Paftanın kendi katmanları").first().check();
       await plot.getByRole("group", { name: "Paftanın kendi katmanları" }).getByLabel("HAT", { exact: true }).uncheck();
+      // kutunun Tamam'ı paftayı dosyaya da yazar
+      await page.evaluate(() => (window.kayitYolu = "C:\\x\\Pafta.pdf")); await ok();
       await page.waitForTimeout(150);
       const saved = await save("C:\\x\\Pafta.pegax");
       same(JSON.stringify(saved).match(/"hidden":(\[[^\]]*\])/)?.[1], '["HAT"]', "pafta katmanı");
