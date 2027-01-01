@@ -711,7 +711,10 @@ export function TerrainPanel({ ref, open, onHeight, onBrief, onVertical, onSecti
   };
   const editing = on("grade");
   const own = settings?.road ?? null;
-  const cross = linked?.cross ?? road?.cross ?? null;
+  // yenisi istenirken eskisi durur: kesit yok olsaydı boy kesit genişler, sürüklenen nokta zıplardı
+  const crossWas = useRef<Section | null>(null);
+  const cross = linked?.cross ?? road?.cross ?? (road ? crossWas.current : null);
+  crossWas.current = cross;
   const cell = (v: number) => (Number.isFinite(v) ? v : null);
   /** Pencerenin çizdiği sayılar: panoya ve dosyaya giden tablo. */
   const rowsOf = (q: Section, third?: Float64Array): (string | number | null)[][] => Array.from(q.d, (d, i) => [d, cell(q.z[i]), q.reference.length && !q.referenceD ? cell(q.reference[i]) : null, ...(third ? [cell(third[i])] : [])]);

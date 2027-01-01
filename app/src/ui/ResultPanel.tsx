@@ -11,6 +11,8 @@ export interface ResultTable {
   head: readonly string[];
   /** sayı sütunlarının basamağı; yazıda boş */
   digits?: readonly (number | null)[];
+  /** panoya ve dosyaya giden ondalık, ekrandakinden çoksa */
+  fine?: readonly number[];
   rows: readonly (readonly Value[])[];
   warn?(i: number): boolean;
   /** satırın çizimdeki yeri */
@@ -119,7 +121,7 @@ export function ResultPanel({ result: { title, rows = [], notes = [], table, mor
           {m.rows.length > MORE && <p className="hint">{t("resultRest", formatCount(m.rows.length - MORE))}</p>}
         </Fragment>
       ))}
-      <Output title={title} path={path} body={rows} more={more} head={table?.head} rows={table?.rows} digits={table?.digits} />
+      <Output title={title} path={path} body={rows} more={more} head={table?.head} rows={table?.rows} digits={table?.fine ?? table?.digits} />
     </section>
   );
 }

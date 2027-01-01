@@ -330,7 +330,7 @@ const volumes = (site: Site, id: number) => (): Result | null => {
     ],
     notes: [...(r.open > 0 ? [t("roadOpen", formatCount(r.open))] : []), ...(r.missing > 0 ? [t("roadMissing", formatCount(r.missing))] : [])],
     table: {
-      head: [t("roadStation"), t("terrainGround"), t("roadRed"), t("terrainCutArea"), t("terrainFillArea"), t("terrainCut"), t("terrainFill"), t("roadCumCut"), t("roadCumFill"), t("roadMassLabel"), t("roadStripArea"), t("roadStrip")], digits: [null, 3, 3, 2, 2, 1, 1, 1, 1, 1, 2, 1],
+      head: [t("roadStation"), t("terrainGround"), t("roadRed"), t("terrainCutArea"), t("terrainFillArea"), t("terrainCut"), t("terrainFill"), t("roadCumCut"), t("roadCumFill"), t("roadMassLabel"), t("roadStripArea"), t("roadStrip")], digits: [null, 3, 3, 2, 2, 1, 1, 1, 1, 1, 2, 1], fine: Array(12).fill(3),
       rows: line.rows.map(([s, g, z, ca, fa, cv, fv, mass, sa, sv]) => {
         cut += cv;
         fill += fv;

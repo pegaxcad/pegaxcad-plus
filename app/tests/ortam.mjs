@@ -228,8 +228,13 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "terrain_interrupt") return void (window.birakilan = (window.birakilan ?? 0) + 1);
           if (cmd === "terrain_update") {
             (window.ayarlar ??= []).push(args.settings);
-            await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
-            return window.arazi({ cmd: "update", settings: args.settings });
+            window.hesapta = (window.hesapta ?? 0) + 1;
+            try {
+              await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
+              return await window.arazi({ cmd: "update", settings: args.settings });
+            } finally {
+              window.hesapta--;
+            }
           }
           if (cmd === "scene") return (window.sahneler = (window.sahneler ?? 0) + 1), buffer("scene", args);
           if (cmd === "edit") {
