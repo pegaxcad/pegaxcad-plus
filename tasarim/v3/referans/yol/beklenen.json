@@ -1,0 +1,142 @@
+{
+ "eski": {
+  "boy": 1191.486,
+  "kazi": 55976.2,
+  "dolgu": 12155.1,
+  "kazi_fazlasi": 42605.7,
+  "bulgular": [
+   {
+    "kural": "gradeFlat",
+    "onem": "warning",
+    "s0": 0.0,
+    "s1": 270.0,
+    "degerler": [
+     0.44444444444444176
+    ]
+   },
+   {
+    "kural": "noPassing",
+    "onem": "info",
+    "s0": 605.0,
+    "s1": 705.0,
+    "degerler": [
+     16.546622542339893,
+     38.0
+    ]
+   },
+   {
+    "kural": "gradeFlat",
+    "onem": "warning",
+    "s0": 925.0,
+    "s1": 1191.4860610108994,
+    "degerler": [
+     0.4188774085451001
+    ]
+   }
+  ]
+ },
+ "yeni": {
+  "boy": 1191.486,
+  "kazi": 42214.9,
+  "dolgu": 13611.1,
+  "kazi_fazlasi": 27242.7,
+  "bulgular": [
+   {
+    "kural": "gradeFlat",
+    "onem": "warning",
+    "s0": 0.0,
+    "s1": 270.0,
+    "degerler": [
+     0.44444444444444176
+    ]
+   },
+   {
+    "kural": "sagSharp",
+    "onem": "error",
+    "s0": 270.0,
+    "s1": 360.0,
+    "degerler": [
+     14.029546612328085,
+     15.0
+    ]
+   },
+   {
+    "kural": "noPassing",
+    "onem": "info",
+    "s0": 605.0,
+    "s1": 705.0,
+    "degerler": [
+     13.209013209013229,
+     38.0
+    ]
+   },
+   {
+    "kural": "gradeFlat",
+    "onem": "warning",
+    "s0": 925.0,
+    "s1": 1191.4860610108994,
+    "degerler": [
+     0.4188774085451001
+    ]
+   }
+  ]
+ },
+ "duzeltilmis": {
+  "boy": 1191.486,
+  "kazi": 42224.8,
+  "dolgu": 13725.7,
+  "kazi_fazlasi": 27126.6,
+  "bulgular": [
+   {
+    "kural": "gradeFlat",
+    "onem": "warning",
+    "s0": 0.0,
+    "s1": 265.0,
+    "degerler": [
+     0.44444444444444176
+    ]
+   },
+   {
+    "kural": "noPassing",
+    "onem": "info",
+    "s0": 605.0,
+    "s1": 705.0,
+    "degerler": [
+     13.209013209013229,
+     38.0
+    ]
+   },
+   {
+    "kural": "gradeFlat",
+    "onem": "warning",
+    "s0": 925.0,
+    "s1": 1191.4860610108994,
+    "degerler": [
+     0.4188774085451001
+    ]
+   }
+  ]
+ },
+ "sev_kurallari": {
+  "girdi": "duzeltilmis.json",
+  "toprak_kalinligi": 3.0,
+  "kaya_sevi": "1:3",
+  "kaya_ustu_basamak": 2.0,
+  "toprak_sevi": "1:1",
+  "alcak_dolgu": "2:1 (h<=3 m)",
+  "yuksek_dolgu": "1.5:1",
+  "sag_kamulastirma": {
+   "km0": 560,
+   "km1": 700,
+   "eksenden": 12.0
+  },
+  "duvar_adimi": 0.5,
+  "kazi": 38338.8,
+  "dolgu": 14104.9,
+  "kesit_0640": {
+   "kazi_m2": 156.72,
+   "tek_sev_m2": 211.4,
+   "sag_duvar_m": 4.5
+  }
+ }
+}

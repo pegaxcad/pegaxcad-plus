@@ -2,17 +2,19 @@
 //! değişmez.
 
 use crate::road::Works;
+use crate::{Contours, Style};
 use pegax_calc::road::Design;
 use pegax_calc::station::multiples;
 use pegax_geom::math::{atan2, to_degrees};
 use pegax_model::document::{Common, Kind, NameId};
 use pegax_model::Document;
-use pegax_tin::analysis::Contour;
-use pegax_tin::TinModel;
+use pegax_tin::{Tin, TinModel};
 
 /// Noktalardan kurulan yüzeyin katmanı.
 const SURFACE: &str = "ARAZI";
 const CONTOURS: [&str; 2] = ["ESYUKSELTI_ARA", "ESYUKSELTI_ANA"];
+const HALF: &str = "ESYUKSELTI_YARIM";
+const LABELS: &str = "ESYUKSELTI_KOT";
 const ROAD: [(&str, u32); 5] =
     [("YOL_EKSEN", 0xFFFF_0000), ("YOL_KENAR", 0xFFFF_FFFF), ("YOL_SEV", 0xFF00_FF00), ("YOL_KM", 0xFFFF_FF00), ("YOL_SOME", 0xFF80_8080)];
 /// Yalnız palyeli yolda açılan katman.
@@ -25,32 +27,70 @@ fn empty() -> Document {
 }
 
 /// `layers`: üçgen katmanlarının adları; boşsa bütün üçgenler [`SURFACE`] katmanına.
-pub(crate) fn document(m: &TinModel, layers: &[String], contours: &[Contour]) -> Document {
+pub(crate) fn document(m: &TinModel, layers: &[String], contours: &Contours) -> Document {
     let mut doc = empty();
     let mut used: Vec<u32> = m.tri_layer.clone();
     used.sort_unstable();
     used.dedup();
     let name = |l: u32| layers.get(l as usize).map_or(SURFACE, |n| n.as_str());
     let ids: std::collections::HashMap<u32, NameId> = used.iter().map(|l| (*l, doc.add_layer(name(*l), 0xFF00_8080))).collect();
-    let [minor, major] = [doc.add_layer(CONTOURS[0], 0xFF80_4000), doc.add_layer(CONTOURS[1], 0xFFFF_BF00)];
+    faces(&mut doc, m, |l| ids[&l]);
+    lines(&mut doc, contours, &Style::default());
+    doc
+}
+fn faces(doc: &mut Document, m: &TinModel, layer: impl Fn(u32) -> NameId) {
     let mut c = Common::on(NameId::NONE);
     let e = &mut doc.entities;
     for k in 0..m.triangle_count() {
         let [p, q, r] = m.corners(k).map(|v| m.world(v));
         [p, q, r, r].iter().for_each(|p| e.push_fs(p));
         e.push_i(0);
-        c.layer = ids[&m.tri_layer[k]];
+        c.layer = layer(m.tri_layer[k]);
         e.finish(Kind::Face3d, &c, e.len() as u32);
     }
-    for l in contours {
+}
+/// Üçgenler tek katmanda; katman adı boşsa [`SURFACE`].
+pub fn model(t: &Tin, layer: &str) -> Document {
+    let mut doc = empty();
+    let l = doc.add_layer(if layer.trim().is_empty() { SURFACE } else { layer.trim() }, 0xFF00_8080);
+    faces(&mut doc, &t.m, |_| l);
+    doc
+}
+/// Eğriler ve kot yazıları, stilin rengi ve kalınlığıyla.
+pub(crate) fn contours(c: &Contours, style: &Style) -> Document {
+    let mut doc = empty();
+    lines(&mut doc, c, style);
+    if !c.labels.is_empty() {
+        let l = doc.add_layer(LABELS, 0xFF00_0000 | style.colors[1].unwrap_or(0xFF_BF00));
+        let e = &mut doc.entities;
+        for t in &c.labels {
+            // ortalı yazı: yerleştirme ve hizalama noktası aynıdır
+            e.push_fs(&[t.x, t.y, 0.0, t.height, t.rot_deg, 1.0, 0.0, t.x, t.y]);
+            [1, 2, 1, NameId::NONE.0 as i32, 0].iter().for_each(|v| e.push_i(*v));
+            e.push_str(Some(&[&t.text]));
+            e.finish(Kind::Text, &Common::on(l), e.len() as u32);
+        }
+    }
+    doc
+}
+fn lines(doc: &mut Document, contours: &Contours, style: &Style) {
+    let color = |k: usize, own: u32| 0xFF00_0000 | style.colors[k].unwrap_or(own);
+    let [minor, major] = [doc.add_layer(CONTOURS[0], color(0, 0x80_4000)), doc.add_layer(CONTOURS[1], color(1, 0xFF_BF00))];
+    let half = if contours.half.is_empty() { minor } else { doc.add_layer(HALF, color(2, 0x60_4000)) };
+    let mut c = Common::on(NameId::NONE);
+    let e = &mut doc.entities;
+    for (l, own) in contours.lines.iter().map(|l| (l, None)).chain(contours.half.iter().map(|l| (l, Some(half)))) {
         let closed = l.points.len() > 3 && l.points.first() == l.points.last();
         e.push_f(l.level);
         l.points[..l.points.len() - closed as usize].iter().for_each(|p| e.push_fs(&[p[0], p[1], 0.0]));
         e.push_i(closed as i32);
-        c.layer = if l.major { major } else { minor };
+        c.layer = own.unwrap_or(if l.major { major } else { minor });
+        let w = style.weights[if own.is_some() { 2 } else { l.major as usize }];
+        if w > 0 {
+            c.lineweight = Some(w as i32);
+        }
         e.finish(Kind::LwPolyline, &c, e.len() as u32);
     }
-    doc
 }
 
 /// 100 m'nin `i` katı: 12+300; başlangıçtan önce −0+100.

@@ -98,14 +98,14 @@ function drawPane(ctx: CanvasRenderingContext2D, v: View, north: { letter: strin
   // ikisi aynı karede çakışmaz
   const used = new Set([...tops.values()].map(String));
   // kuzey okunun altına yazı girmez
-  const [nx, ny] = [v.width - 36, 46];
-  for (const [x, q] of tops) if (q[0] < nx - 95 || q[1] > ny + 30) ctx.fillText(coordinate(x, step), q[0] + 4, q[1] - 6);
+  const [nx, ny] = [36, 46];
+  for (const [x, q] of tops) if (q[0] > nx + 26 || q[1] > ny + 30) ctx.fillText(coordinate(x, step), q[0] + 4, q[1] - 6);
   for (const [y, q] of rights) if (!used.has(String(q))) ctx.fillText(coordinate(y, step), q[0] + 4, q[1] - 6);
 
-  // ölçek çubuğu, sağ alt
+  // ölçek çubuğu, sol alt
   const bar = niceStep(70 / v.scale);
   const w = bar * v.scale;
-  const [bx, by] = [v.width - w - 150, v.height - 40];
+  const [bx, by] = [20, v.height - 40];
   ctx.strokeStyle = ctx.fillStyle = theme("text-menu");
   ctx.lineWidth = 1.5;
   ctx.beginPath();
@@ -122,7 +122,7 @@ function drawPane(ctx: CanvasRenderingContext2D, v: View, north: { letter: strin
   ctx.textAlign = "center";
   ctx.fillText(label, bx + w, by + 21);
 
-  // kuzey oku, sağ üst: ekranda yukarıdan saat yönünde `turn` − kuzeyin farkı
+  // kuzey oku, sol üst: ekranda yukarıdan saat yönünde `turn` − kuzeyin farkı
   const up = v.turn - north.turn;
   ctx.save();
   ctx.translate(nx, ny);

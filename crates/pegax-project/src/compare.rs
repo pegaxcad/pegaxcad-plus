@@ -593,7 +593,7 @@ impl Work {
             Some(p) => old.restore(p).terrain.or_else(|| mine.restore(&old.origin()).terrain),
             None => mine.restore(&old.origin()).terrain,
         };
-        let reports = settings.map(|s| old.current_terrain().update(&s)).into_iter().next();
+        let reports = settings.map(|s| old.update_terrain(&s)).into_iter().next();
         let (mut d, bytes) = {
             let (a, b) = (old.editor(), self.editor());
             let (d, marks) = difference(a.doc(), b.doc(), tolerance);
@@ -606,7 +606,7 @@ impl Work {
             (d, wire::encode(&gather(&list)))
         };
         keep(bytes);
-        let now = mine.restore(&self.origin()).terrain.map(|s| self.current_terrain().update(&s));
+        let now = mine.restore(&self.origin()).terrain.map(|s| self.update_terrain(&s));
         if let (Some(a), Some(b)) = (old.terrain().ground(), self.terrain().ground()) {
             // eski zeminden yenisine: yeni yüzey altta kaldıysa kazı
             let v = prism::volume(&a, Design::Surface(&b), None);

@@ -386,6 +386,9 @@ pub enum Request {
         shapes: Vec<Shape>,
         layer: Option<String>,
         color: Option<i32>,
+        /// yeni nesnenin çizgi tipi ve kalınlığı; yoksa katmanınki
+        linetype: Option<String>,
+        lineweight: Option<i32>,
     },
     Delete {
         ids: Vec<u32>,
@@ -1049,7 +1052,7 @@ impl Editor {
                 self.set_group(&name, &ids)?;
                 vec![]
             }
-            Groups => return Ok(json!(self.groups())),
+            Groups => return Ok(json!(self.shown_groups())),
             WithGroups { ids } => return Ok(json!(self.with_groups(ids))),
             Heirs { ids } => return Ok(json!(self.heirs(&ids))),
             Named { name } => {
@@ -1083,12 +1086,23 @@ impl Editor {
             Around { x, y } => {
                 return Ok(json!(self.around([x, y], &[])));
             }
-            Add { shapes, layer, color } => {
+            Add { shapes, layer, color, linetype, lineweight } => {
+                if let Some(l) = &linetype {
+                    self.define(l)?;
+                }
+                if lineweight.is_some_and(|w| !(-3..=-1).contains(&w) && !crate::LINEWEIGHTS.contains(&w)) {
+                    return Err(Fault::Invalid);
+                }
                 let resolved = |s: &Shape| match s {
                     Shape::Tangent { a, pa, b, pb, r } => self.tangent((*a, *pa), (*b, *pb), *r),
                     s => Ok(s.clone()),
                 };
-                let of = |s| shape(&resolved(s)?, layer.as_deref(), color);
+                let of = |s| {
+                    let mut e = shape(&resolved(s)?, layer.as_deref(), color)?;
+                    e.linetype = linetype.clone().filter(|l| !l.eq_ignore_ascii_case("bylayer"));
+                    e.lineweight = lineweight.filter(|w| *w != -1);
+                    Ok(e)
+                };
                 let list = shapes.iter().map(of).collect::<Result<Vec<_>, _>>()?;
                 self.commit(vec![], &list)?
             }

@@ -6,6 +6,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { circle, dxf, far, frames, high, line, median, need, pixels, poly, text } from "./adim1-arac.mjs";
 import { layersOpen, menu } from "./ortam.mjs";
+import { jobs } from "./kutu.mjs";
 import { all, E, N, near, only, problems, same, session } from "./oturum.mjs";
 
 const at = (l) => l.map(([x, y]) => [E + x, N + y]);
@@ -43,7 +44,7 @@ function desk(o) {
       await page.evaluate((p) => (window.kayitYolu = p), path);
       await page.keyboard.press("Control+Alt+s");
       await page.getByText("kaydedildi").first().waitFor();
-      return JSON.parse(readFileSync(env.projectFile(path), "utf8"));
+      return env.readProject(path);
     },
     pick: async (...list) => { await o.calm(); for (const [x, y] of list) await o.click(x, y); },
     prop: (name) => aside.getByLabel(name, { exact: true }).first(),
@@ -111,8 +112,8 @@ async function layers() {
     });
     await test("T8.05", "Pencereye ve paftaya özel görünürlük", async () => {
       await o.run("İki pencere"); await page.waitForTimeout(150);
-      const box = page.locator('.explorer [aria-label="HAT katmanını aç/kapat"]');
-      if (!(await box.count())) await layersOpen(page);
+      const box = page.locator('.layers [aria-label="HAT katmanını aç/kapat"]');
+      if (!(await box.isVisible())) await layersOpen(page);
       const states = async () => JSON.parse(await page.locator(".decor").getAttribute("data-marks")).length;
       same(await states(), 2, "pencere");
       const paneInk = async (k, x, y) => { await page.mouse.move(700, 5); await frames(page, 3); const [px, py] = (await o.glance(k)).screen(E + x, N + y); const p = await pixels(page, { x: Math.round(px) - 4, y: Math.round(py) - 4, width: 9, height: 9 }, ".decor,.quickplace{visibility:hidden!important}"); let m = 0; for (let i = 0; i < p.w; i++) for (let j = 0; j < p.h; j++) m = Math.max(m, far(p.get(i, j), GROUND)); return m; };
@@ -122,9 +123,11 @@ async function layers() {
       await box.check(); await o.run("Tek pencere"); await page.waitForTimeout(100);
       // pafta
       await o.run("Pafta");
-      const plot = page.getByRole("complementary", { name: "Pafta" }).first(); await plot.waitFor();
+      const { box: plot, ok } = jobs(page); await plot.waitFor();
       await plot.getByLabel("Paftanın kendi katmanları").first().check();
       await plot.getByRole("group", { name: "Paftanın kendi katmanları" }).getByLabel("HAT", { exact: true }).uncheck();
+      // kutunun Tamam'ı paftayı dosyaya da yazar
+      await page.evaluate(() => (window.kayitYolu = "C:\\x\\Pafta.pdf")); await ok();
       await page.waitForTimeout(150);
       const saved = await save("C:\\x\\Pafta.pegax");
       same(JSON.stringify(saved).match(/"hidden":(\[[^\]]*\])/)?.[1], '["HAT"]', "pafta katmanı");
@@ -208,7 +211,7 @@ async function standard() {
     });
     await test("T8.11", "Standart denetimi", async () => {
       const rule = { name: "Deneme", description: "", byLayer: true, layers: [{ name: "PARSEL", color: 0xff00ff, lineweight: 50 }, { name: "YOL_EKSEN_YENI", aliases: ["YOL_EKSEN"], linetype: "CENTER" }, { name: "YOL_KENAR" }, { name: "KILIT" }, { name: "HAT" }, { name: "BOS" }, { name: "COK_*" }] };
-      const path = "C:\\x\\Uyum.pegax"; const file = env.projectFile("C:\\x\\Standart.pegax"); const p = JSON.parse(readFileSync(file, "utf8")); p.modules.standard = rule; writeFileSync(env.projectFile(path), JSON.stringify(p));
+      const path = "C:\\x\\Uyum.pegax"; const p = await env.readProject("C:\\x\\Standart.pegax"); p.modules.standard = rule; env.writeProject(path, p);
       await page.evaluate((x) => (window.sonraki = x), path); await page.keyboard.press("Control+o");
       const badge = page.locator("footer .oddcount"); await badge.waitFor(); same(await badge.innerText(), "Standart: 2", "sayı");
       // nesneye özel renk anında işaretlenir
@@ -229,7 +232,7 @@ async function standard() {
 }
 
 async function properties() {
-  await session({ file: dxf("ozellik.dxf", LAYERS, SHEET) }, async (o) => {
+  await session({ file: dxf("ozellik.dxf", LAYERS, SHEET), viewport: { width: 1480, height: 980 } }, async (o) => {
     const { page, test, edit, info, see, type, click, move, calm, chosen } = o;
     const { aside, prop, pick, until, save, ink } = desk(o);
     const TOL = 1e-6;
@@ -246,9 +249,9 @@ async function properties() {
     });
     await test("T8.14", "Çoklu seçim", async () => {
       await pick([30, 40], [30, 56]);
-      same([await prop("Katman").locator("option:checked").innerText(), await prop("Çizgi tipi").locator("option:checked").innerText()], ["*çeşitli*", "Katmandan"], "ortak ve farklı");
+      same([await prop("Katman").locator("option:checked").innerText(), await prop("Çizgi tipi").locator("option:checked").innerText()], ["Çeşitli", "Katmandan"], "ortak ve farklı");
       await prop("Renk").selectOption("Kırmızı"); await prop("Katman").selectOption("BOS"); await until(async () => (await info(await chosen())).layer === "BOS", "hepsine"); same((await info(await chosen())).color, 1, "renk");
-      return { value: "katman *çeşitli*, çizgi tipi ortak; iki nesneye birden" };
+      return { value: "katman Çeşitli, çizgi tipi ortak; iki nesneye birden" };
     });
     await test("T8.25", "Tek geri alma adımı", async () => {
       await pick([30, 40], [30, 56], [30, 44]); const was = await rev(); await prop("Çizgi tipi").selectOption("DASHED"); await until(async () => (await rev()) !== was, "değişmedi");
@@ -279,7 +282,9 @@ async function properties() {
     await test("T8.17", "Çizgi kalınlığı", async () => {
       await pick([30, 56]); await prop("Kalınlık").selectOption("200"); await calm();
       const thick = async () => { await page.mouse.move(700, 5); const [px, py] = (await o.glance()).screen(E + 30, N + 56); const p = await pixels(page, { x: Math.round(px), y: Math.round(py) - 10, width: 1, height: 21 }, ".decor,.quickplace{visibility:hidden!important}"); let n = 0; for (let j = 0; j < p.h; j++) n += far(p.get(0, j), GROUND) > 90; return n / p.k; };
-      const on = await thick(); await o.run("Çizgi kalınlığı"); const off = await thick(); await o.run("Çizgi kalınlığı"); const again = await thick();
+      // yavaş makinede kare geç gelir: beklenen kalınlık ekranda görünene kadar, en çok 5 sn; gelmezse son okunan değerle düşer
+      const seen = async (ok) => { let v; for (const end = Date.now() + 5000; !ok((v = await thick())) && Date.now() < end;) await page.waitForTimeout(100); return v; };
+      const on = await seen((v) => v >= 6); await o.run("Çizgi kalınlığı"); const off = await seen((v) => v <= 2); await o.run("Çizgi kalınlığı"); const again = await seen((v) => v === on);
       need(on !== off && Math.max(on, off) >= 6 && Math.min(on, off) <= 2 && again === on, `${on} / ${off} / ${again}`);
       return { value: `${Math.max(on, off)} px ↔ ${Math.min(on, off)} px (2 mm); çıktıda gerçek kalınlık: crates/pegax-plot/tests/pafta.rs` };
     });
@@ -347,17 +352,19 @@ async function calculation() {
     await page.evaluate((p) => (window.sonraki = p), path);
     await page.keyboard.press("Control+o");
     const net = page.locator(".explorer button", { hasText: /m³/ }).first();
+    // Katmanlar sekmesi öndeyken gezgin gizlidir: satır sonu yazılmaz
+    const amount = async () => (await net.innerText()).replace(/\s+/g, "").replace("+", " +");
     await net.waitFor({ timeout: 15000 }); await calm();
     await test("T8.02", "Kapalı ve donuk katman", async () => {
-      const [was, box, w] = [await net.innerText(), (n) => page.locator(`.explorer [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
-      if (!(await box("HAT").count())) await layersOpen(page);
+      const [was, box, w] = [await amount(), (n) => page.locator(`.layers [aria-label="${n} katmanını aç/kapat"]`), page.locator(".dialog")];
+      if (!(await box("HAT").isVisible())) await layersOpen(page);
       // hesapta olmayan katman sorulmaz
       await box("HAT").uncheck(); await page.waitForTimeout(250); same(await w.count(), 0, "gereksiz soru"); await box("HAT").check();
       await box("ZEMIN").uncheck(); await w.getByText("ZEMIN").first().waitFor(); await w.getByRole("button", { name: "Hesapta kalsın" }).click(); await w.waitFor({ state: "detached" }); await page.waitForTimeout(300);
-      same([await net.innerText(), (await layer("ZEMIN")).frozen], [was, false], "hesapta kalmadı");
+      same([await amount(), (await layer("ZEMIN")).frozen], [was, false], "hesapta kalmadı");
       await box("ZEMIN").check(); await page.waitForTimeout(100); await box("ZEMIN").uncheck(); await w.getByRole("button", { name: "Hesaptan da çıkar" }).click(); await until(async () => (await layer("ZEMIN")).frozen, "donmadı");
       await net.waitFor({ state: "detached" }); same((await edit({ cmd: "all", visible: [true, true, true] })).length, 1, "donuk seçilir");
-      await box("ZEMIN").click(); await until(async () => !(await layer("ZEMIN")).frozen, "çözülmedi"); await net.waitFor(); await until(async () => (await net.innerText()) === was, "aynen dönmedi"); need(await box("ZEMIN").isChecked(), "görünmüyor");
+      await box("ZEMIN").click(); await until(async () => !(await layer("ZEMIN")).frozen, "çözülmedi"); await net.waitFor({ state: "attached" }); await until(async () => (await amount()) === was, "aynen dönmedi"); need(await box("ZEMIN").isChecked(), "görünmüyor");
       return { value: `kübaj ${was.replace(/\s+/g, " ").trim()}: kapalıyken aynı, donukken yok, çözülünce aynı` };
     });
   });
@@ -388,7 +395,7 @@ async function big() {
         if (k === 5 && process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/T8.22.png` });
         await shut();
       }
-      need((await page.locator(".explorer li").count()) < 200, "gezgin bütün satırları çiziyor");
+      need((await page.locator(".layers li").count()) < 200, "gezgin bütün satırları çiziyor");
       void open; void space;
       // tek ölçüm makinenin duraksamasına rastlayabilir: aramada %95, en uzunu da yazılır
       const [a, b] = [Math.max(...opening), high(searching)];

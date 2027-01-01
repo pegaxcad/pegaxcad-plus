@@ -4,6 +4,7 @@
  */
 import assert from "node:assert/strict";
 import { join } from "node:path";
+import { jobs } from "./kutu.mjs";
 import { menu, start } from "./ortam.mjs";
 
 const shots = process.env.EKRAN;
@@ -48,7 +49,7 @@ async function open(file, port, terrain, modules) {
     }, [png, name]);
   };
   const shot = (n) => shots && page.screenshot({ path: join(shots, `uc-${n}.png`) });
-  return { ...env, canvas, frame, read, near, shot, panel: page.getByRole("complementary", { name: "3B görünüm" }) };
+  return { ...env, canvas, frame, read, near, shot, setup: (f) => jobs(page).fill("3B görünüm ayarları", f) };
 }
 
 const road = (pis, more) => ({ pis, class: "4", topo: "flat", ...more });
@@ -59,12 +60,14 @@ const plane = async (port) => {
   };
   const utility = { sewer: { layer: "KANAL", population: 2000, perHead: 100 } };
   const e = await open("altyapi/sebeke.dxf", port, terrain, { utility });
-  const { page, problems, canvas, read, near, shot, panel, stop } = e;
+  const { page, problems, canvas, read, near, shot, setup, stop } = e;
   try {
     const b = await canvas.boundingBox();
     const at = (fx, fy) => [b.x + b.width * fx, b.y + b.height * fy];
-    await panel.getByLabel("Zemin rengi").selectOption("plain");
-    await panel.getByLabel("Eşyükselti çizgileri").uncheck();
+    await setup(async (box) => {
+      await box.getByLabel("Zemin rengi").selectOption("plain");
+      await box.getByLabel("Eşyükselti çizgileri").uncheck();
+    });
     // imleç küpün üstüne gelmesin diye denenen yerler ortadadır
     // zeminde okunan kot düzlemin kotudur, abartma ve bakış ne olursa olsun
     const onGround = async (fx, fy) => {
@@ -75,7 +78,7 @@ const plane = async (port) => {
     };
     const spots = [[0.35, 0.5], [0.6, 0.35], [0.45, 0.6]];
     for (const s of spots) await onGround(...s);
-    await panel.getByLabel("Düşey abartma").fill("5");
+    await setup((box) => box.getByLabel("Düşey abartma").fill("5"));
     const spot = [0.45, 0.6];
     const before = await onGround(...spot);
     // tekerlek imlecin altındaki yeri korur
@@ -105,11 +108,11 @@ const plane = async (port) => {
     assert.ok(Math.hypot(moved[0] - turned[0], moved[1] - turned[1]) < 3, `${moved} ${turned}`);
 
     await page.keyboard.press("Home");
-    await panel.getByLabel("Düşey abartma").fill("1");
+    await setup((box) => box.getByLabel("Düşey abartma").fill("1"));
     // dolgu yolu: şevi ve platformu görünür, kazı yoktur; platformda okunan kot yolunkidir
     assert.ok((await near("solid-fill")) > 200);
-    assert.ok(await panel.getByText("Dolgu şevi").isVisible());
-    assert.equal(await panel.getByText("Kazı şevi").count(), 0);
+    assert.ok(await page.getByText("Dolgu şevi").isVisible());
+    assert.equal(await page.getByText("Kazı şevi").count(), 0);
     await page.keyboard.press("Home");
     let top = 0;
     for (let k = 0; k <= 60; k++) {
@@ -120,31 +123,36 @@ const plane = async (port) => {
     assert.ok(Math.abs(top - 3) < 0.1, `${top}`);
     // zemin saydam olunca altındaki borular görünür
     const hidden = await near("solid-sewer");
-    await panel.getByLabel("Zemini saydam yap").check();
+    await setup((box) => box.getByLabel("Zemini saydam yap").check());
     await shot("borular");
     const seen = await near("solid-sewer");
     assert.ok(seen > hidden + 100, `${hidden} ${seen}`);
-    await panel.getByLabel("Zemini saydam yap").uncheck();
+    await setup((box) => box.getByLabel("Zemini saydam yap").uncheck());
     // yol boyunca: istasyon yazılır, sürüş sona varınca durur, çıkınca eski bakışa dönülür
-    await panel.getByLabel("Yoldaki yer").fill("100");
+    await page.getByLabel("Yoldaki yer").fill("100");
     await page.locator(".drive").getByText("1+100").waitFor();
     await shot("surus");
-    await panel.getByLabel("Hız (km/sa)").selectOption("110");
-    await panel.getByLabel("Yoldaki yer").fill("180");
-    await panel.getByRole("button", { name: "Sür", exact: true }).click();
+    await page.getByLabel("Hız (km/sa)").selectOption("110");
+    await page.getByLabel("Yoldaki yer").fill("180");
+    await page.getByRole("button", { name: "Sür", exact: true }).click();
     await page.locator(".drive").getByText("1+200").waitFor();
-    await panel.getByRole("button", { name: "Sür", exact: true }).waitFor();
-    await panel.getByRole("button", { name: "Yoldan çık" }).click();
+    await page.getByRole("button", { name: "Sür", exact: true }).waitFor();
+    await page.getByRole("button", { name: "Yoldan çık" }).click();
     assert.equal(await page.locator(".drive").count(), 0);
     // dinamik: karşılaştırma kotu değişince görünüm kendiliğinden yenilenir
-    assert.ok(await panel.getByLabel("Karşılaştırma yüzeyi").isDisabled());
-    const land = page.getByRole("complementary", { name: "Arazi" });
-    await land.getByRole("tab", { name: "Yüzey" }).click();
-    await land.getByLabel("Karşılaştırma").selectOption("level");
-    await land.getByLabel("Kot (m)").fill("99");
+    const box = jobs(page);
+    await box.open("3B görünüm ayarları");
+    assert.ok(await box.box.getByLabel("Karşılaştırma yüzeyi").isDisabled());
+    await box.cancel();
+    await box.fill("Arazi", async (b) => {
+      await b.getByLabel("Karşılaştırma").selectOption("level");
+      await b.getByLabel("Kot (m)").fill("99");
+    });
+    await box.open("3B görünüm ayarları");
     await page.waitForFunction(() => ![...document.querySelectorAll(".solidpanel .check")].find((l) => l.textContent === "Karşılaştırma yüzeyi").querySelector("input").disabled);
-    await panel.getByLabel("Karşılaştırma yüzeyi").check();
-    assert.ok(await panel.locator(".legend").getByText("Karşılaştırma yüzeyi").isVisible());
+    await box.box.getByLabel("Karşılaştırma yüzeyi").check();
+    await box.ok();
+    assert.ok(await page.locator(".solid .legend.parts").getByText("Karşılaştırma yüzeyi").isVisible());
     // Model sekmesi plana döner
     await page.getByRole("button", { name: "Model", exact: true }).click();
     assert.equal(await page.locator(".solid").count(), 0);
@@ -163,14 +171,14 @@ const hills = async (port) => {
     ground: (c) => c.source.kind === "triangles",
     road: road([pi(465040, 4204330), pi(465300, 4204400, { r: 150 }), pi(465560, 4204290)], { class: "5", topo: "rolling" }),
   };
-  const { page, problems, near, shot, panel, stop } = await open("sentetik.xml", port, terrain, {});
+  const { page, problems, near, shot, setup, stop } = await open("sentetik.xml", port, terrain, {});
   try {
-    await panel.getByLabel("Düşey abartma").fill("3");
+    await setup((box) => box.getByLabel("Düşey abartma").fill("3"));
     await shot("yukseklik");
     assert.ok((await near("solid-cut")) + (await near("solid-fill")) > 200);
-    await panel.getByLabel("Zemin rengi").selectOption("slope");
+    await setup((box) => box.getByLabel("Zemin rengi").selectOption("slope"));
     await shot("egim");
-    await panel.getByLabel("Yoldaki yer").fill("200");
+    await page.getByLabel("Yoldaki yer").fill("200");
     await shot("surus-engebe");
     assert.deepEqual(problems, []);
   } catch (err) {

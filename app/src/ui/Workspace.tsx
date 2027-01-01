@@ -20,7 +20,10 @@ export interface SpaceProps {
 function useEscape(onClose: () => void) {
   useEffect(() => {
     const key = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !(e.target instanceof HTMLInputElement && e.target.type !== "range")) onClose();
+      if (e.key !== "Escape") return;
+      // yazılan alan önce bırakılır, sonraki Esc pencereyi kapatır
+      if (e.target instanceof HTMLInputElement && !/^(range|checkbox|radio)$/.test(e.target.type)) e.target.blur();
+      else onClose();
     };
     addEventListener("keydown", key);
     return () => removeEventListener("keydown", key);
@@ -31,10 +34,12 @@ export function Workspace({ className = "", name, crumbs, badge, tabs, actions, 
   className?: string; name: string; crumbs: ReactNode[]; badge?: string; tabs?: ReactNode; actions: ReactNode; left: ReactNode; right: ReactNode; children: ReactNode; leftLabel: string; rightLabel?: string; wide?: boolean; onClose(): void;
 }) {
   useEscape(onClose);
+  // yol ve altyapı kendi başına ekrandır; ötekiler ortada duran penceredir
+  const screen = className === "road" || className === "utility";
   return (
-    <div className={`space ${className}`} role="region" aria-label={name}>
+    <div className={`space ${className}${screen ? "" : " framed"}`} role={screen ? "region" : "dialog"} aria-label={name}>
       <header className="top">
-        <Logo />
+        {screen && <Logo />}
         <strong>{name}</strong>
         <div className="crumbs">{crumbs.map((c, i) => <span key={i}>{i > 0 && " › "}{c}</span>)}</div>
         {tabs}
@@ -52,9 +57,8 @@ export function Workspace({ className = "", name, crumbs, badge, tabs, actions, 
 export function Page({ className, name, crumb, back, onClose, children }: { className: string; name: string; crumb: string; back: string; onClose(): void; children: ReactNode }) {
   useEscape(onClose);
   return (
-    <div className={`space page ${className}`} role="region" aria-label={name}>
+    <div className={`space page framed ${className}`} role="dialog" aria-label={name}>
       <header className="top">
-        <Logo />
         <strong>{name}</strong>
         <div className="crumbs">{crumb}</div>
         <div className="acts"><button onClick={onClose}>{back}</button></div>

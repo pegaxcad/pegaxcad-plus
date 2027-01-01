@@ -286,3 +286,22 @@ fn neighbours_share_their_corners() {
     // dış sınır (0,0)–(20,0)–(20,20)–(0,20)–(−3,12): üst parselin sol kenarı da kaydı, toplam bu çokgenin alanıdır
     assert!(near(total(&mut e), 400.0 + 3.0 * 20.0 / 2.0), "{}", total(&mut e));
 }
+
+/// Özellikler'deki geçerli çizgi tipi ve kalınlık yeni nesneye yazılır; “Katmandan” ise nesnede değer durmaz.
+#[test]
+fn current_linetype_and_weight() {
+    let mut e = new();
+    let line = path(&[[0.0, 0.0], [10.0, 0.0]], false);
+    let made = |e: &mut Editor, more: serde_json::Value| {
+        let mut v = json!({"cmd": "add", "shapes": [line.clone()], "layer": "A"});
+        v.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+        run(e, v).map(|l| e.entity(l[0]).unwrap())
+    };
+    let x = made(&mut e, json!({"linetype": "DASHED", "lineweight": 50})).unwrap();
+    assert_eq!((x.linetype.as_deref(), x.lineweight), (Some("DASHED"), Some(50)));
+    let x = made(&mut e, json!({"linetype": "ByLayer", "lineweight": -1})).unwrap();
+    assert_eq!((x.linetype, x.lineweight), (None, None));
+    for bad in [json!({"linetype": "YOK"}), json!({"lineweight": 7})] {
+        assert!(made(&mut e, bad).is_err());
+    }
+}

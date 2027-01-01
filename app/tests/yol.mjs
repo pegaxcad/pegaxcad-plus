@@ -55,7 +55,8 @@ try {
   await page.keyboard.press("Control+o");
   await page.locator(".explorer").waitFor();
   const pick = menu(page);
-  await pick("Yol");
+  await pick("Yol"); // yol seçilir, ekranı Özellikler'dedir
+  await page.getByRole("button", { name: "Yol ekranı", exact: true }).first().click();
   await space.waitFor();
 
   // tasarımın sayıları: geometri aynı, hacimler onun formülle tanımlı arazisinden %1 içinde
@@ -138,7 +139,7 @@ try {
   // paftalar en kesitle açılır
   await space.getByRole("button", { name: "En kesit paftaları" }).click();
   await space.waitFor({ state: "detached" });
-  await until(() => page.locator("aside:visible select").first().evaluate((s) => s.closest("aside").innerText), (v) => /en kesit/i.test(v), "pafta");
+  await until(() => page.locator('.jobwin[data-job="roadSheets"]').innerText(), (v) => /en kesit/i.test(v), "pafta");
   const state = await ask({ cmd: "edit", request: { cmd: "state" } });
   assert.ok(state.layers.some((l) => l.name === "YOL_EKSEN" && l.count > 0) && state.canUndo, "çizime işlenen yol");
   assert.deepEqual(env.problems, []);

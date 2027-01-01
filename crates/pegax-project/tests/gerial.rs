@@ -87,7 +87,7 @@ fn a_thousand_commands_stay_consistent() {
     let (w, whole) = sample();
     // hacim ızgarası hep yüz binlerce hücredir (37 ms); 4000 hesapta küçük alan, her 50 adımda bir bütün arazi
     let small = Settings { boundary: vec![[98.0, 98.0], [101.0, 98.0], [101.0, 101.0], [98.0, 101.0]], ..whole.clone() };
-    let of = |k: usize| if k % 50 == 0 { &whole } else { &small };
+    let of = |k: usize| if k.is_multiple_of(50) { &whole } else { &small };
     let mut r = Random(7);
     let mut seen = vec![(at(&w, Editor::revision), at(&w, |e| scratch(e, of(0))), at(&w, labels))];
     assert_eq!(seen[0].2, 30);

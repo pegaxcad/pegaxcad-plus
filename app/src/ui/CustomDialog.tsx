@@ -40,7 +40,7 @@ export function CustomDialog({ commands, tabs, onKeys, onClose }: { commands: re
   const [name, setName] = useState("");
   const [menu, setMenu] = useState<MenuKind>("empty");
   const own = c.tabs.filter((k) => !tabs.some((b) => b.id === k.id));
-  const all = ordered([...tabs.filter((k) => !k.context).map((k) => ({ id: k.id, title: k.title })), ...own], c.order);
+  const all = ordered([...tabs.map((k) => ({ id: k.id, title: k.title })), ...own], c.order);
   const base = tabs.find((k) => k.id === at);
   const open: CustomTab | undefined = c.tabs.find((k) => k.id === at) ?? (base && { id: base.id, title: "", groups: base.groups.map((g) => ({ title: g.title, items: g.items.map((i) => i.id) })) });
   /** Hazır sekme ilk değişiklikte kopyalanır. */

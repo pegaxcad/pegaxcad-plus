@@ -1,6 +1,7 @@
 //! Geoit modelleri: TG-20 (Türkiye) ve EGM2008 (dünya). Şartname: `kaynak/kotlin/Geoid.kt`.
 //!
 //! Ortometrik yükseklik H = h − N. Izgaralar 5'×5', değerler cm (i16), enterpolasyon çift doğrusal.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 use std::sync::OnceLock;
 

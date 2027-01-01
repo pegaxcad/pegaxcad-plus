@@ -1,5 +1,6 @@
 //! Yazım denetimi. Sözlükler Hunspell biçimindedir: Türkçe `dictionary-tr` (MIT), İngilizce `dictionary-en` (MIT ve BSD); metinleri
 //! `third_party/SOZLUK-*.txt`. `data/*.bin`: zlib(aff boyu u32 + aff + dic).
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 use serde::{Deserialize, Serialize};
 use spellbook::Dictionary;

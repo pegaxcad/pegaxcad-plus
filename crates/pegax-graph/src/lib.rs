@@ -3,6 +3,7 @@
 //! - Yeni değer eskisine eşitse zincir orada kesilir (değişmeyen sonuç aşağı yayılmaz).
 //! - Düğüm yalnız var olan düğümlere bağlanabilir; [`Graph::rewire`] döngüyü reddeder. Graf hep döngüsüzdür.
 //! - Hesap tembeldir: [`Graph::set`] yalnız işaretler, [`Graph::update`] hesaplar. Art arda değişiklikler tek geçişte işlenir.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;
@@ -93,6 +94,9 @@ impl<V: PartialEq> Graph<V> {
         &self.nodes[id.0 as usize].value
     }
 
+    pub fn deps(&self, id: NodeId) -> &[NodeId] {
+        &self.nodes[id.0 as usize].deps
+    }
     /// Girdi değerini değiştirir ve bağımlıları işaretler. Değer aynıysa hiçbir şey olmaz.
     pub fn set(&mut self, id: NodeId, value: V) -> Result<(), GraphError> {
         let n = self.at_mut(id);

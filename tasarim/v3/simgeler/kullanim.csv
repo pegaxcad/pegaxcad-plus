@@ -1,0 +1,181 @@
+klasor,dosya,nerede
+buyuk-32,alan.svg,Proje paneli
+buyuk-32,asama.svg,Aşamalar
+buyuk-32,blok.svg,Ekle
+buyuk-32,boru.svg,Boru ağı
+buyuk-32,cikis.svg,Kaydet
+buyuk-32,cizgi.svg,Çizgi
+buyuk-32,daire.svg,Daire
+buyuk-32,denet.svg,Denetle
+buyuk-32,egim.svg,Eğim
+buyuk-32,egri.svg,Eğri geçir
+buyuk-32,eksen.svg,Eksen
+buyuk-32,enkesit.svg,En kesit
+buyuk-32,esle.svg,Özellik eşle
+buyuk-32,etik.svg,Etiketler
+buyuk-32,fark.svg,Hacim; Kübaj
+buyuk-32,guzer.svg,Güzergâh çiz
+buyuk-32,harita.svg,Harita
+buyuk-32,imlec.svg,İmleç
+buyuk-32,kalin.svg,Kalınlık
+buyuk-32,katman.svg,Katman özellikleri
+buyuk-32,kavsak.svg,Kavşak
+buyuk-32,kazal.svg,Kazı alanı göster
+buyuk-32,kenar.svg,Kenar çevir
+buyuk-32,kenars.svg,Kenar düzenle
+buyuk-32,kirmizi.svg,Kırmızı çizgi
+buyuk-32,koridor.svg,Yol gövdesi
+buyuk-32,kotart.svg,"Ekle, çıkar"
+buyuk-32,kotd.svg,Kot düzelt
+buyuk-32,kurpy.svg,Yatay kurp
+buyuk-32,nkoy.svg,Nokta koy
+buyuk-32,nokta.svg,Noktalar
+buyuk-32,ntablo.svg,Nokta tablosu
+buyuk-32,numara.svg,Yeniden numarala
+buyuk-32,olc.svg,Ölç
+buyuk-32,olcu.svg,Ölçü
+buyuk-32,oto.svg,Otomatik düzelt
+buyuk-32,paftal.svg,Paftalar
+buyuk-32,parsel.svg,Parsel
+buyuk-32,pencere.svg,Pencereler
+buyuk-32,poly.svg,Polyline
+buyuk-32,profil.svg,Boy kesit; Profil görünümü
+buyuk-32,sevt.svg,Şev tanımı
+buyuk-32,terasm.svg,Platform
+buyuk-32,tip.svg,Tip kesit
+buyuk-32,toplu.svg,Çizimden topluca al
+buyuk-32,ucgen.svg,Üçgen oluştur
+buyuk-32,veri.svg,Veri ekle
+buyuk-32,yalitb.svg,Seçileni yalıt
+buyuk-32,yapis.svg,Yapıştır
+buyuk-32,yay.svg,Yay
+buyuk-32,yazi.svg,Yazı
+buyuk-32,yuzey.svg,Yüzeyler
+buyuk-32,yxdeg.svg,Y ile X’i değiştir
+kucuk-16,ac.svg,Aç; Liste aç; Liste ve alet dosyası
+kucuk-16,alanad.svg,Alan adı
+kucuk-16,apl.svg,Aplikasyon; Aplikasyon noktaları; Aplikasyon tablosu
+kucuk-16,araal.svg,Ara alım
+kucuk-16,aralik.svg,Km aralığı; Tipi km’ye ata
+kucuk-16,arazi.svg,Dilim ve datum; Kot ata
+kucuk-16,asb.svg,As-built; As-built yol; Ölçüden eksen
+kucuk-16,ayna.svg,Aynala
+kucuk-16,bagla.svg,Yolu bağla
+kucuk-16,bakis.svg,"Bakı; Döndür, kuzey; Eğim ve bakı renkleri"
+kucuk-16,benzer.svg,Benzerini seç
+kucuk-16,bilesik.svg,"Bileşik kurp; Bileşik, ters"
+kucuk-16,birles.svg,Hazır üçgenlerden; Yüzey birleştir
+kucuk-16,bol.svg,"Yolu böl; Yolu böl, birleştir"
+kucuk-16,boru.svg,Boru ağı
+kucuk-16,boya.svg,Oluştur
+kucuk-16,cift.svg,Aynı yerdekiler
+kucuk-16,cit.svg,Grup
+kucuk-16,cizgi.svg,Çizgi köşelerinden
+kucuk-16,daire.svg,Daire
+kucuk-16,delik.svg,Delik; Delik ve gizleme sınırı
+kucuk-16,denge.svg,Dengele; Kazı ve dolguyu dengele
+kucuk-16,dever.svg,Dever; Drenaj eğimi; Semt ve eğim
+kucuk-16,dikd.svg,Dikdörtgen; Çizgi; Çizime işle
+kucuk-16,dizi.svg,Dizi
+kucuk-16,dondur.svg,Döndür
+kucuk-16,dondurk.svg,Dondur
+kucuk-16,duseyk.svg,Düşey kurp; Kırmızı çizgi
+kucuk-16,duz.svg,Tüm hatalar
+kucuk-16,eetik.svg,Ara ve ana eğri aralığı; Eğri kotu yaz; Eşyükselti eğrilerinden; Kot yaz
+kucuk-16,esle.svg,"Döndür, ölçekle; Dönüşüm"
+kucuk-16,esnet.svg,Esnet
+kucuk-16,etiket.svg,Etiket takımı; Nokta grubu
+kucuk-16,gecerli.svg,Eksik ve çift kot; Geçerli yap; KGM denetimi; Katmanı yalıt
+kucuk-16,geri.svg,Geri al
+kucuk-16,geridol.svg,Geri dolgu
+kucuk-16,gorus.svg,Görüş; Görüş mesafesi
+kucuk-16,grid.svg,"Yüzeyden ızgara; Çizgiden, yüzeyden"
+kucuk-16,hafr.svg,"Depo, ariyet, sınıf; Kazı ve dolgu; Zemin sınıfı; Zemin sınıfı, kabarma"
+kucuk-16,hendek.svg,Hendek; Şev kuralları
+kucuk-16,hendekb.svg,"Boru ve duvar hendeği; Boru, duvar hendeği"
+kucuk-16,iksa.svg,İksalı dik kenar
+kucuk-16,ileri.svg,Yinele
+kucuk-16,imlec.svg,Boy; Döndürülmüş görünüme uyma; Görünürlük; Hazır ve kayıtlı takımlar; Kalınlık; Renk (Oto dahil); Seçim kutusunun boyu; Seçim kutusunun rengi; Sonsuz imleç yalnız komutta; Yakalama işaretinin boyu ve rengi; Yakalama uzaklığı; Yanında komut ve yakalama adı; Yanında kot
+kucuk-16,ist.svg,Hacim; Kontrol ölçüsüyle karşılaştır; Kübaj; Tek alanın hacmi; İstatistik
+kucuk-16,kagit.svg,Zemin rengi
+kucuk-16,kal.svg,Çizgi kalınlığı
+kucuk-16,kamy.svg,Taşıma; Taşıma ve kamyon
+kucuk-16,kavk.svg,Kavşak
+kucuk-16,kaydet.svg,Kaydet; Kazıyı ayrı kaydet; Noktaları yaz; Projeyi kaydet
+kucuk-16,kazal.svg,Kazı alanı<br>göster; Kazı planı paftası; Temeli göster
+kucuk-16,kesit.svg,Kesit; Kesit hattı; Kesit ve 3B; Tip kesit
+kucuk-16,kilit.svg,Kilitle
+kucuk-16,kirik.svg,"3B çizgilerden; Kırık hat; Kırık hat ekle, çıkar; Kırık hat kotları; Kırık hat kotu; Yarım eğri; Çizgi köşe kotu"
+kucuk-16,kirp.svg,Kırp
+kucuk-16,kkyazi.svg,Adı yazıdan al; Kotu yazıdan oku; Taban kotu; Yazıdan al; Yazıdan kot al
+kucuk-16,kloto.svg,Klotoid
+kucuk-16,kmesit.svg,Km ayarla
+kucuk-16,kod.svg,Kod ver; Nokta kodu; Toplu kod ver
+kucuk-16,kopya.svg,Kopyala
+kucuk-16,kot.svg,Kot; Nokta kotu
+kucuk-16,kotekle.svg,"Kot ekle, çıkar; Kotsuz, sıfır kotlu; Kotsuzlar"
+kucuk-16,kotkm.svg,Aynı kotu ver; Kot sabitle
+kucuk-16,kotrenk.svg,Eğri renk ve kalınlığı; Kot renkleri
+kucuk-16,kotyuz.svg,Yüzeyden al; Yüzeyden kot al
+kucuk-16,kutle.svg,Kütle eğrisi
+kucuk-16,kutup.svg,Helmert ve afin
+kucuk-16,lamba.svg,Hepsini göster; Kapat
+kucuk-16,lider.svg,İşaret çizgisi
+kucuk-16,mesafe.svg,Doğrusal; Ekran ölçüsü; Çizgi boyunca
+kucuk-16,nek.svg,Nokta ekle
+kucuk-16,nesne.svg,Dışa aktar; Çizimdeki çizgiden al; Çizimden al
+kucuk-16,nokta.svg,Ad; Nokta; Nokta adı; Nokta grubu; Nokta koy; Noktadan geçen kurp; Noktalar; Noktalardan; Ölçü verisi al; Şüpheli kot
+kucuk-16,nsil.svg,Nokta sil; Noktayı yüzeyden çıkar
+kucuk-16,ntasi.svg,Nokta taşı; Platform taşı; Some taşı
+kucuk-16,num.svg,Yeniden numarala
+kucuk-16,olcek.svg,Alan; Ölçekle
+kucuk-16,onek.svg,"Aynı adlılar; Önek, sonek; Önek, sonek ekle"
+kucuk-16,ortak.svg,Kesişen kazılar; Kesişenler
+kucuk-16,otel.svg,"Ötele: ΔY, ΔX"
+kucuk-16,ozn.svg,Öznitelik
+kucuk-16,pafta.svg,"Kesit paftaları; PDF, görüntü; Paftalar"
+kucuk-16,palye.svg,Hendek ve palye; Palye; Çok palye; Şev ve palye
+kucuk-16,payk.svg,"Çalışma payı; Çalışma payı, grobeton"
+kucuk-16,plat.svg,"Kaldırım, otopark, bordür; Platform ekle; Şev ve platform"
+kucuk-16,poz.svg,Örnekleme
+kucuk-16,proje.svg,Aşama sırası; Kayıtlı görünümler
+kucuk-16,rampa.svg,Rampa
+kucuk-16,s_din.svg,Dinamik giriş; Yanındaki yazı
+kucuk-16,s_izg.svg,Izgara
+kucuk-16,s_kut.svg,Kutupsal izleme
+kucuk-16,s_yak.svg,Nesne yakalama
+kucuk-16,sade.svg,Düz üçgen; Kenar çevir; Sadeleştir
+kucuk-16,sec9.svg,Seçileni kalın göster
+kucuk-16,secenek.svg,Seçenek karşılaştır; Seçenekler
+kucuk-16,serit.svg,"Ek şerit ve cep; Ek şerit, cep; Kurpta genişletme"
+kucuk-16,sifir.svg,Sıfır çizgisi
+kucuk-16,sil.svg,"Kotu çarp, sil; Seçileni gizle"
+kucuk-16,sinir.svg,Dış sınır; Kamulaştırma; Uzun kenar sınırı
+kucuk-16,sinirk.svg,Sınır aşımı
+kucuk-16,some.svg,Nokta göstererek çiz; Some düzenle
+kucuk-16,sonsuz.svg,Sonsuz imleç
+kucuk-16,sorgu.svg,"Adda bul, değiştir; Bul, değiştir; Hızlı seçim; Çizimden topluca al"
+kucuk-16,su.svg,Su akışı
+kucuk-16,tablo.svg,Alan alan kübaj cetveli; Hacim tablosu; Nokta tablosu; Tablo
+kucuk-16,tarama.svg,Dolgular; Tarama
+kucuk-16,temel.svg,Kademeli temel
+kucuk-16,uc.svg,3B bak; 3B görünüm; Dışa aktar; LandXML’den al; Simülasyon
+kucuk-16,ucg.svg,Sade üçgen model; Yüzeye uymayan kot
+kucuk-16,uek.svg,Sivri kot; Üçgen ekle; Üçgen kotu
+kucuk-16,usil.svg,Uzun ve ince üçgen; Üçgen sil
+kucuk-16,ustyapi.svg,Üstyapı; Üstyapı tabakaları
+kucuk-16,uzat.svg,Kenara göre şev
+kucuk-16,uzun.svg,Kenar uzunluğu; Uzunluk
+kucuk-16,yalit.svg,Yalıt
+kucuk-16,yay.svg,K ya da R ile kurp; Kurp yarıçapı; Yay
+kucuk-16,yazdir.svg,Yazdır
+kucuk-16,yazi.svg,Adları çizime yaz; Düzenle; Yazı; Yazılar; Çizime yaz
+kucuk-16,ykut.svg,Yakalama işareti
+kucuk-16,yol.svg,"Birden çok yol; Yol terasmanı; Şerit, banket, refüj"
+kucuk-16,yuks.svg,"Elipsoitten kota; Kotları topluca değiştir; Nokta kotunu değiştir; Yükselt, alçalt; Yüzeyi yükselt, alçalt"
+kucuk-16,yumus.svg,Yumuşat
+kucuk-16,yuvar.svg,Yuvarla
+kucuk-16,yuvarla.svg,Basamağa yuvarla; Yuvarla
+kucuk-16,yuzey.svg,Yüzeyler
+kucuk-16,yxs.svg,Y ile X’i değiştir
+kucuk-16,zemp.svg,Zemin profili

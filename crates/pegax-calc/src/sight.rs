@@ -150,7 +150,7 @@ pub fn issues(q: &Sight, length: f64) -> Vec<Issue> {
 /// Bir kesitteki yüzey.
 struct Slice {
     /// sol ve sağ platform: yarı genişlik ve eğim
-    sides: [[f64; 2]; 2],
+    sides: [[f64; 3]; 2],
     /// şevler dahil kesit çizgisi
     line: Vec<[f64; 2]>,
 }
@@ -173,7 +173,7 @@ impl<'a> Built<'a> {
         let step = l / n as f64;
         let slice = |i: usize| {
             let s = i as f64 * step;
-            Slice { sides: d.sides(s).map(|q| [d.half_width(&q), q.slope]), line: cross_section(d, t, s).design }
+            Slice { sides: d.sides(s).map(|q| [d.half_width(&q), q.slope, q.median]), line: cross_section(d, t, s).design }
         };
         Built { d, t, step, slices: (0..=n).map(slice).collect() }
     }
@@ -201,7 +201,7 @@ impl Scene for Built<'_> {
         let (a, b, f) = self.between(s);
         let k = (right >= 0.0) as usize;
         let slope = a.sides[k][1] + (b.sides[k][1] - a.sides[k][1]) * f;
-        self.d.profile.z(s) + slope * (right.abs() - self.d.used.median).max(0.0)
+        self.d.profile.z(s) + slope * (right.abs() - (a.sides[k][2] + (b.sides[k][2] - a.sides[k][2]) * f)).max(0.0)
     }
     fn surface(&self, s: f64, p: [f64; 2]) -> f64 {
         let (c, u) = Scene::at(self, s);

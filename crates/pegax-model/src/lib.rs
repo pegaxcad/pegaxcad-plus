@@ -6,7 +6,9 @@
 //!   kovalarında yerel f32 koordinat. Hiçbir hesap bu veriden yapılmaz.
 //!
 //! Davranış şartnamesi: `kaynak/kotlin/DxfParser.kt`.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
+pub mod codec;
 pub mod color;
 pub mod document;
 pub mod drawing;

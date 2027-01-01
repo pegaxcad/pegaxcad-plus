@@ -3,6 +3,7 @@
 //! Nesne tablosu yalnız büyür: değişen nesnenin yeni hali sona eklenir, eskisi silindi işaretlenir. Geri alma işaretleri çevirir;
 //! hiçbir nesnenin sırası değişmez. Ekran da böyle güncellenir: açılışta yüklenen tamponda silinenlerin parçaları gizlenir,
 //! yalnız eklenenler yeniden üretilir ([`Editor::additions`]).
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod area;
 mod block;
@@ -34,6 +35,7 @@ mod smooth;
 mod snap;
 mod stretch;
 mod table;
+mod tags;
 mod tie;
 mod trace;
 mod track;
@@ -56,6 +58,7 @@ pub use patterns::{Fill, PATTERNS};
 pub use place::Decluttered;
 pub use request::{centroid, circle3, move_vertices, path, set_z, text, Request, Shape};
 pub use smooth::Smooth;
+pub use tags::{Shown as TagKind, Tag, Tags, View as TagView};
 pub use tie::PREFIX as NOTE_PREFIX;
 pub use track::Track;
 pub use transform::{flatten, transform};
@@ -100,6 +103,8 @@ pub enum Fault {
     NoRoad,
     /// yolda böyle bir km yok
     OffRoad,
+    /// programın kendi hatası: işlem geri sarıldı, ayrıntısı hata günlüğünde
+    Broken,
 }
 
 /// Bir komutun değiştirdikleri.
@@ -302,6 +307,8 @@ pub struct Editor {
     live: Vec<sets::Live>,
     /// sorgudaki yol ekseni
     axis: Option<Track>,
+    /// son adımdan beri işareti değişen nesneler ve eski işaretleri: yarıda kalan adım bununla geri sarılır
+    marked: Vec<(u32, bool)>,
 }
 
 /// Bu kadar nesne değişince ekran tamponu baştan kurulur.
@@ -358,6 +365,7 @@ impl Editor {
             groups: vec![],
             live: vec![],
             axis: None,
+            marked: vec![],
             doc,
         };
         (0..e.base).for_each(|i| e.count_point(i, 1));
@@ -408,6 +416,7 @@ impl Editor {
     }
     fn mark(&mut self, id: u32, deleted: bool) {
         // gizlinin sayısı yoktur: silinmeden önce ve geri geldikten sonra sayılır
+        self.marked.push((id, self.doc.entities.get(id as usize).is_deleted()));
         self.count_point(id, -1);
         self.doc.entities.set_deleted(id, deleted);
         self.count_point(id, 1);
@@ -463,7 +472,10 @@ impl Editor {
         self.commit_flow(removed, Flow::new(self.doc.entities.len() as u32, vec![], added.to_vec()), layers, bind)
     }
     /// `f`: eklenecekler ve onlara verilmiş bağlar.
-    fn commit_flow(&mut self, removed: Vec<u32>, mut f: Flow, layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
+    fn commit_flow(&mut self, removed: Vec<u32>, f: Flow, layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
+        self.guarded(|e| e.commit_now(removed, f, layers, bind)).unwrap_or(Err(Fault::Broken))
+    }
+    fn commit_now(&mut self, removed: Vec<u32>, mut f: Flow, layers: &[(&str, u32)], bind: Bind) -> Result<Vec<u32>, Fault> {
         if removed.is_empty() && f.list.is_empty() && f.defs.is_empty() {
             return Err(Fault::Nothing);
         }
@@ -568,6 +580,50 @@ impl Editor {
         });
         self.next += 1;
         self.at += 1;
+        self.marked.clear();
+    }
+    /// `act` paniklerse çizim çağrıdan önceki haline döner ve `None` gelir; paniğin kendisi kancada yazılmıştır.
+    pub fn guarded<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> Option<T> {
+        use std::panic::{catch_unwind, AssertUnwindSafe};
+        let (n, at, steps, layers) = (self.doc.entities.len(), self.at, self.steps.len(), self.doc.layers.len());
+        let (series, blocks, content) = (self.series.len(), self.doc.blocks().len(), self.doc.block_entities.len());
+        let (next, opened) = (self.next, self.opened.clone());
+        self.marked.clear();
+        if let Ok(v) = catch_unwind(AssertUnwindSafe(|| act(self))) {
+            return Some(v);
+        }
+        // geri sarma da paniklerse durum bilinmez; çağıran yine hata alır, program yaşar
+        let _ = catch_unwind(AssertUnwindSafe(|| {
+            (self.trying, self.unlocking, self.scaling, self.unfrozen) = (false, false, false, false);
+            // tamamlanmamış adım, sonra tamamlananlar
+            for (id, was) in std::mem::take(&mut self.marked).into_iter().rev() {
+                self.mark(id, was);
+            }
+            while self.at > at && self.undo() {}
+            while self.at < at && self.redo() {}
+            if self.steps.len() > steps.max(at) {
+                self.steps.truncate(at);
+            }
+            self.wind_back(n, blocks, content, layers, series);
+            (self.next, self.opened) = (next, opened);
+            self.stale = true;
+        }));
+        self.marked.clear();
+        None
+    }
+    /// Sonradan eklenen nesne, blok, katman ve bağları atar.
+    fn wind_back(&mut self, n: usize, blocks: usize, content: usize, layers: usize, series: usize) {
+        self.doc.entities.truncate(n);
+        self.doc.truncate_blocks(blocks, content);
+        self.doc.truncate_layers(layers);
+        self.notes.retain(|i, _| (*i as usize) < n);
+        self.counts.truncate(layers);
+        self.index.truncate(n);
+        self.differ.retain(|i| (*i as usize) < n);
+        self.links.retain(|i, _| (*i as usize) < n);
+        self.fills.retain(|i, _| (*i as usize) < n);
+        self.origins.retain(|i, _| (*i as usize) < n);
+        self.series.truncate(series);
     }
     /// [`sandbox`](Self::sandbox) dışarıya: `act` belgede iz bırakmaz.
     pub fn dry_run<T>(&mut self, act: impl FnOnce(&mut Self) -> T) -> T {
@@ -587,17 +643,7 @@ impl Editor {
         while self.at > at && self.undo() {}
         self.steps.truncate(at);
         self.steps.extend(later);
-        self.doc.entities.truncate(n);
-        self.doc.truncate_blocks(blocks, content);
-        self.doc.truncate_layers(layers);
-        self.notes.retain(|i, _| (*i as usize) < n);
-        self.counts.truncate(layers);
-        self.index.truncate(n);
-        self.differ.retain(|i| (*i as usize) < n);
-        self.links.retain(|i, _| (*i as usize) < n);
-        self.fills.retain(|i, _| (*i as usize) < n);
-        self.origins.retain(|i, _| (*i as usize) < n);
-        self.series.truncate(series);
+        self.wind_back(n, blocks, content, layers, series);
         (self.next, self.stale, self.broken, self.opened) = (next, stale, broken, opened);
         out
     }
@@ -1062,4 +1108,44 @@ pub fn blank() -> Document {
     let mut d = Document::default();
     d.ensure_layer0();
     d
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn line(x: f64) -> Entity {
+        Entity::new(Kind::Line, vec![x, 0.0, 0.0, x + 1.0, 1.0, 0.0], vec![])
+    }
+
+    /// Yarıda kalan adım ve tamamlanmış adımdan sonraki panik: çizim aynı haline döner, sonraki işler çalışır.
+    #[test]
+    fn a_panic_leaves_no_trace() {
+        std::panic::set_hook(Box::new(|_| {}));
+        let (mut e, _) = Editor::new(blank());
+        let ids = e.commit(vec![], &[line(0.0), line(5.0)]).unwrap();
+        let state = |e: &Editor| (serde_json::to_value(e.changes()).unwrap(), e.revision(), e.counts.clone(), e.doc.layers.len());
+        let before = state(&e);
+        let broken: Option<()> = e.guarded(|e| {
+            e.doc.add_layer("YENI", 0xFFFF_0000);
+            let id = e.doc.push(&line(9.0));
+            e.mark(id, false);
+            e.mark(ids[0], true);
+            panic!("deneme");
+        });
+        assert!(broken.is_none());
+        assert_eq!(state(&e), before);
+        let broken: Option<()> = e.guarded(|e| {
+            e.commit(vec![ids[1]], &[line(7.0)]).unwrap();
+            e.undo();
+            e.undo();
+            panic!("deneme");
+        });
+        assert!(broken.is_none());
+        assert_eq!(state(&e), before);
+        e.commit(vec![ids[0]], &[line(3.0)]).unwrap();
+        assert!(e.undo());
+        assert_eq!(state(&e), before);
+        let _ = std::panic::take_hook();
+    }
 }

@@ -1,4 +1,5 @@
 //! Ölçekli pafta ve PDF çıktısı: plan (tek pafta, bölünmüş paftalar, yol boyunca), boy kesit ve en kesitler. Kâğıt ölçüleri mm.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 pub mod font;
 pub mod index;

@@ -1,9 +1,13 @@
-/* Tasarımın renkleri `tasarim/v2/tokens.css`'tedir; burada arayüzün adlarına bağlanır, orada olmayan ara tonlar (ana-ekran.html'den) ve ölçüler eklenir.
+/* Renklerin adları `tasarim/v2/tokens.css`'tedir; zemin, panel, çizgi ve ikincil yazı tonları 0.4'te değişti (docs/v4.md) ve burada verilir. Burada arayüzün adlarına bağlanır, orada olmayan ara tonlar (ana-ekran.html'den) ve ölçüler eklenir.
    Renk, yazı tipi ve ölçü yalnız burada yazılır; öteki stiller ve tuvale çizen kod (`theme.ts`) buradan okur.
    Çizim alanı, grafikler ve planlar açık temada da koyudur (`.dark`). */
 @import "../../../tasarim/v2/tokens.css";
 :root, .dark, .solid, .plan, .section, .middle {
   color-scheme: dark;
+  /* 0.4 tonları */
+  --zemin: #1b2229; --panel: #262e37; --panel-baslik: #303a45; --alan: #35404b; --cizim: #161b21; --ayirac: #35404b;
+  --kenar: #3e4955; --satir: #2f3843; --metin-ikincil: #a9b3be;
+  --ustune: #3a4652; --ustune-kenar: #52606e; --basili: #1b2229;
   /* zeminler */
   --ground: var(--zemin);
   --canvas: var(--cizim); /* tauri.conf.json › backgroundColor ile aynı */
@@ -17,22 +21,22 @@
   --hover-line: var(--ustune-kenar);
   --strong: var(--metin-guclu);
   --head: var(--panel-baslik); /* panel başlığı */
-  --subhead: #212429; /* panel içindeki bölüm başlığı */
-  --file-tab: #3a3f47; /* Dosya düğmesi */
-  --context: #1d2f37; /* bağlam sekmesi, durum çubuğunun açık düğmesi */
+  --subhead: #2b343e; /* panel içindeki bölüm başlığı */
+  --file-tab: #45525f; /* Dosya düğmesi */
+  --context: #1f3d4a; /* bağlam sekmesi, durum çubuğunun açık düğmesi */
   --context-text: #a6e3f6;
   --plain: var(--kenar); /* ikincil düğme */
   /* çizgiler */
   --gap: var(--ayirac); /* paneller arası */
   --line: var(--kenar);
-  --control: #3a3e45;
+  --control: #4a5764;
   --rule: var(--satir);
   /* yazılar */
   --text: var(--metin);
   --text-button: #d5d8dd;
   --text-menu: #b9bec6;
   --muted: var(--metin-ikincil);
-  --faint: #7c828c;
+  --faint: #98a3af;
   /* anlamlı renkler */
   --accent: var(--eylem);
   --select: var(--secim);
@@ -54,7 +58,7 @@
   /* çizimin üstündeki işaretler */
   --fence: #ff8a3d;
   --cross: var(--kenar);
-  --cross-text: #7c828c;
+  --cross-text: #98a3af;
   --grid: var(--panel-baslik);
   --contour: #8a6a45;
   --contour-minor: #4a3b2a;
@@ -127,7 +131,7 @@
   --source: #1d2f37;
   /* kot farkı haritası: dolgu – sıfır – kazı */
   --map-fill: var(--dolgu);
-  --map-zero: #24272c;
+  --map-zero: #303a45;
   --map-cut: var(--kazi);
   --map-wall: #ff3b6b;
   --fill: var(--dolgu);
@@ -150,11 +154,11 @@
   /* ölçüler */
   --header: 38px;
   --ribbon: 98px;
-  --sheets: 28px;
-  --command-height: 30px;
+  --sheets: 28px; --files: 29px;
+  --command-height: 66px;
   --status: 28px;
-  --explorer: 266px; /* 232 + iç boşluk; çizgi öbeğindir */
-  --properties: 342px; /* 288 + iç boşluk; çizgi öbeğindir */
+  --explorer: 252px; /* 232 + iç boşluk; çizgi öbeğindir */
+  --properties: 281px; /* 280 + çizgi */
   /* hesap ekranları */
   --spacebar: 46px;
   --inputs: 290px;

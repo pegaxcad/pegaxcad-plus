@@ -54,16 +54,21 @@ async function interfaceTests() {
     const parcel = () => click(E + 20, N);
 
     await test("T1.01", "Çalışma düzeni", async () => {
-      await tab("Çizim").click();
+      const names = async () => (await tabs.getByRole("tab").allInnerTexts()).join(" ");
+      const all = "Giriş Ekle Açıklama Görünüm Yönet Çıktı Nokta Yüzey Yol Kazı Altyapı";
+      need((await names()) === all, `sekmeler: ${await names()}`);
+      const on = () => tabs.locator('[role=tab][aria-selected="true"]').innerText();
+      await tab("Görünüm").click();
+      // seçim sekme açmaz, değiştirmez: ne kapalı çizgi ne nokta
       await parcel();
-      const context = tabs.locator(".context");
-      need((await context.innerText()) === "Parsel" && (await context.getAttribute("aria-selected")) === "true", "Parsel sekmesi açılmadı");
-      const color = await context.evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
-      need(/76, 201, 240/.test(color), `mavi alt çizgi yok: ${color}`);
+      need((await names()) === all && (await on()) === "Görünüm", `kapalı çizgi seçilince: ${await on()}`);
       await escape();
-      need((await context.count()) === 0 && (await tab("Çizim").getAttribute("aria-selected")) === "true", "önceki sekmeye dönülmedi");
+      await click(E + 70, N + 20);
+      need((await names()) === all && (await on()) === "Görünüm", `nokta seçilince: ${await on()}`);
+      const color = await tab("Görünüm").evaluate((e) => { const s = getComputedStyle(e); return `${s.borderBottomColor} ${getComputedStyle(e, "::after").backgroundColor} ${s.boxShadow}`; });
+      await escape();
       await tab("Giriş").click();
-      return { value: "Parsel sekmesi seçimle açıldı (mavi alt çizgi), seçim kalkınca kapandı ve Çizim sekmesine dönüldü" };
+      return { value: `on bir sekme hep durur, seçim sekmeyi değiştirmez (${color})` };
     });
 
     await test("T1.02", "Komut arama", async () => {
@@ -92,7 +97,7 @@ async function interfaceTests() {
     await test("T1.03", "Bağlam çubuğu", async () => {
       const lists = [];
       for (const [name, at, want] of [
-        ["parsel", [E + 20, N], ["Ofset", "Böl", "Alanı yaz", "Kübaj sınırı yap"]],
+        ["kapalı polyline", [E + 20, N], ["Ofset", "Alanı yaz", "Kübaj sınırı yap", "Kenar uzunlukları"]],
         ["çizgi", [E + 60, N], ["Ofset", "Böl", "Uzat", "Köşe ekle", "Kenar uzunlukları"]],
         ["nokta", [E + 70, N + 20], ["Taşı", "Kopyala", "Aplikasyon", "Sil"]],
       ]) {
@@ -148,7 +153,7 @@ async function interfaceTests() {
     await test("T1.04", "Paneller", async () => {
       const was = await shape();
       const b = await page.locator('.host[data-panel="explorer"]').boundingBox();
-      await drag([b.x + 200, b.y + 20], [1465, 600]);
+      await drag([b.x + 100, b.y + 20], [1465, 600]);
       const now = await shape();
       need(JSON.stringify(now) !== JSON.stringify(was), "panel taşınmadı");
       await page.reload();
@@ -172,6 +177,8 @@ async function interfaceTests() {
       const back = await shape();
       need(JSON.stringify(back) === JSON.stringify(was), `${JSON.stringify(was)} → ${JSON.stringify(back)}`);
       await run("Düzeni sıfırla"); await tab("Giriş").click();
+      need((await page.locator(".explorer").count()) === 0 || !(await page.locator(".explorer").isVisible()), "proje ağacı kendiliğinden açık durmamalı");
+      await run("Panel: Proje gezgini");
       return { value: `Kübaj düzenine (${other.tab} sekmesi, ${other.docks.length} öbek) geçip dönünce panellerin yeri ve sekme (${back.tab}) aynı` };
     });
 
@@ -182,14 +189,14 @@ async function interfaceTests() {
         const css = (sel, k) => page.locator(sel).first().evaluate((e, k) => { const c = getComputedStyle(e)[k].match(/[\d.]+/g).map(Number); return `#${c.slice(0, 3).map((v) => v.toString(16).padStart(2, "0")).join("")}`; }, k);
         return {
           serit: await at("header", 700, 3), panel: await at('.host[data-panel="explorer"]', 3, -3), cizim: await at(".canvas", 5, 300),
-          metin: await css("body", "color"), ikincil: await css(".explorer small", "color"), kenar: await css(".ribbon", "borderBottomColor"),
+          metin: await css("body", "color"), ikincil: await css(".explorer .tr output, .explorer .none", "color"), kenar: await css(".ribbon", "borderBottomColor"),
         };
       };
       const dark = await sample();
-      const want = { serit: "#17181b", panel: "#1e2024", metin: "#e4e6ea", ikincil: "#9ba1ab", kenar: "#0e0f11", cizim: "#111316" };
+      const want = { serit: "#1b2229", panel: "#262e37", metin: "#e4e6ea", ikincil: "#a9b3be", kenar: "#35404b", cizim: "#161b21" };
       const off = Object.entries(want).filter(([k, v]) => far(rgb(dark[k]), rgb(v)) > 1).map(([k, v]) => `${k} ${dark[k]} ≠ ${v}`);
       const vars = await page.evaluate(() => ["--ground", "--accent", "--select", "--good"].map((v) => getComputedStyle(document.documentElement).getPropertyValue(v).trim().toLowerCase()));
-      need(String(vars) === "#17181b,#f5a524,#4cc9f0,#5fb36e", `${vars}`);
+      need(String(vars) === "#1b2229,#f5a524,#4cc9f0,#5fb36e", `${vars}`);
       need(!off.length, off.join(", "));
       const set = async (theme) => {
         await run("Ayarlar");
@@ -204,7 +211,7 @@ async function interfaceTests() {
       const contrast = (a, b) => { const [x, y] = [lum(a), lum(b)].sort((p, q) => q - p); return (x + 0.05) / (y + 0.05); };
       const ratios = [contrast(light.metin, light.panel), contrast(light.ikincil, light.panel)];
       need(lum(light.panel) > 0.7 && light.cizim === want.cizim && Math.min(...ratios) >= 4.5, `açık tema ${JSON.stringify(light)} ${ratios}`);
-      return { value: `koyu temada tokens.css'in on rengi aynı; açık temada panel ${light.panel}, metin ${light.metin} (karşıtlık ${ratios.map((r) => r.toFixed(1)).join(" ve ")})`, note: "README açık tema rengi vermez" };
+      return { value: `koyu temada renkler sürüm 0.4 şartnamesinin; açık temada panel ${light.panel}, metin ${light.metin} (karşıtlık ${ratios.map((r) => r.toFixed(1)).join(" ve ")})`, note: "README açık tema rengi vermez" };
     });
 
     await test("T1.11", "Dil", async () => {
@@ -285,9 +292,16 @@ async function linkedPanes() {
     await page.locator(".empty").waitFor();
     await page.keyboard.press("Control+o");
     await page.locator(".explorer").waitFor();
-    const terrain = page.locator('.host[data-panel="terrain"]');
-    if (!(await terrain.isVisible())) await menu(page)("Arazi");
-    await terrain.getByRole("tab", { name: "Yol" }).or(terrain.getByRole("button", { name: "Yol", exact: true })).first().click();
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    await line.fill("Boy kesit"); await line.press("Enter");
+    await page.locator(".command .ask", { hasText: "Pencere" }).waitFor();
+    await line.press("Enter");
+    // pencere planı örtmesin diye köşeye çekilir ve küçültülür
+    const box = page.locator(".jobwin:visible");
+    const head = await box.locator(":scope > header").boundingBox();
+    await page.mouse.move(head.x + 150, head.y + 12); await page.mouse.down(); await page.mouse.move(160, 30, { steps: 5 }); await page.mouse.up();
+    const all = await box.boundingBox();
+    await page.mouse.move(all.x + all.width - 5, all.y + all.height - 5); await page.mouse.down(); await page.mouse.move(540, 600, { steps: 5 }); await page.mouse.up();
     await page.locator(".section .hair.link").first().waitFor({ state: "attached", timeout: 20000 });
     await page.waitForTimeout(500);
 
@@ -365,11 +379,11 @@ async function background() {
       need(off < 1, `sapma ${off}`);
       const credit = await page.locator(".credit").innerText();
       // haritalı pafta: resim PDF'e girer
-      const panel = page.getByRole("complementary", { name: "Pafta" });
+      const panel = page.locator(".jobwin:visible");
       await menu(page)("Pafta");
       await panel.waitFor();
       await page.evaluate(() => (window.kayitYolu = "C:\\x\\harita.pdf"));
-      await panel.getByRole("button", { name: /PDF/ }).click();
+      await panel.locator("[data-ok]").click();
       await page.getByRole("status").getByText("harita.pdf kaydedildi").waitFor({ timeout: 30000 });
       const pdf = readFileSync(projectFile("harita.pdf"), "latin1");
       const image = pdf.match(/\/Width (\d+)[^>]*\/Height (\d+)[^>]*\/DCTDecode|\/DCTDecode[^>]*/);

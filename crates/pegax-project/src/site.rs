@@ -199,7 +199,7 @@ pub enum Job {
     },
 }
 
-fn fault(code: &'static str) -> TaskError {
+pub(crate) fn fault(code: &'static str) -> TaskError {
     TaskError::new(code, "")
 }
 
@@ -214,7 +214,7 @@ fn packed(v: &[f64]) -> String {
     }
     out
 }
-fn raster(r: &Raster) -> Value {
+pub(crate) fn raster(r: &Raster) -> Value {
     json!({ "origin": r.origin, "cell": r.cell, "nx": r.nx, "ny": r.ny, "data": packed(&r.v) })
 }
 
@@ -248,24 +248,24 @@ fn mean(g: &Tin, ring: &[P2]) -> Option<f64> {
     (v.area > 0.0).then_some(low + (v.cut - v.fill) / v.area)
 }
 
-struct Pen<'a> {
-    name: &'a str,
-    out: Vec<Entity>,
+pub(crate) struct Pen<'a> {
+    pub name: &'a str,
+    pub out: Vec<Entity>,
 }
 impl Pen<'_> {
-    fn put(&mut self, kind: &str, e: Option<Entity>) {
+    pub fn put(&mut self, kind: &str, e: Option<Entity>) {
         self.out.extend(e.map(|mut e| {
             e.layer = Some(format!("{}_{kind}", self.name));
             e
         }));
     }
-    fn path(&mut self, kind: &str, p: &[P2], closed: bool, z: impl Fn(P2) -> f64) {
+    pub fn path(&mut self, kind: &str, p: &[P2], closed: bool, z: impl Fn(P2) -> f64) {
         let known = |z: f64| if z.is_nan() { 0.0 } else { z };
         let v: Vec<[f64; 4]> = p.iter().map(|q| [q[0], q[1], known(z(*q)), 0.0]).collect();
         self.put(kind, pegax_edit::path(&v, closed));
     }
     /// Alt alta satırlar, `at` ortalarında.
-    fn notes(&mut self, at: P2, h: f64, lines: &[String]) {
+    pub fn notes(&mut self, at: P2, h: f64, lines: &[String]) {
         for (i, l) in lines.iter().enumerate().filter(|l| !l.1.trim().is_empty()) {
             let y = at[1] + h * 1.7 * ((lines.len() - 1) as f64 / 2.0 - i as f64);
             self.put("YAZI", Some(pegax_edit::text([at[0], y, 0.0], h, 0.0, l, [1, 2])));
@@ -273,7 +273,7 @@ impl Pen<'_> {
     }
 }
 /// Çizimin boyuna uygun yazı yüksekliği.
-fn height(ring: &[P2]) -> f64 {
+pub(crate) fn height(ring: &[P2]) -> f64 {
     let b = box_of(ring);
     (hypot(b[2] - b[0], b[3] - b[1]) / 60.0).clamp(0.1, 20.0)
 }
@@ -369,7 +369,7 @@ impl Work {
         }
     }
 
-    fn commit(&self, name: &str, build: impl FnOnce(&mut Pen)) -> Result<(), TaskError> {
+    pub(crate) fn commit(&self, name: &str, build: impl FnOnce(&mut Pen)) -> Result<(), TaskError> {
         let name = name.trim();
         if name.is_empty() {
             return Err(fault("invalid"));

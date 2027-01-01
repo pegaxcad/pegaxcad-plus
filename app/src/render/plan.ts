@@ -22,6 +22,8 @@ export interface Paint {
   /** soluk çizilecek (kilitli) katmanlar ve opaklıkları */
   locked: readonly boolean[];
   fade: number;
+  /** seçilenin fazladan kalınlığı, piksel */
+  thick?: number;
   /** referansların görünen katmanları */
   references: readonly boolean[];
   /** hesap sonucu güncel değil */
@@ -191,7 +193,7 @@ export function plan(scenes: readonly (Ready | null)[], index: number, p: Paint,
   const over: Draw[] = [];
   const free = { ...look, visible: p.overlay ?? null };
   add(SCENE.overlay, { ...free, show: { ...pane.show, fills: true, weights: false }, color: (_, c) => (p.outdated ? mix(p.ground, rgb(c), OUTDATED) : rgb(c)) }, over);
-  add(SCENE.picked, { ...look, color: () => select, more: 1 }, over);
+  add(SCENE.picked, { ...look, color: () => select, more: p.thick ?? 1 }, over);
   return out.concat(over);
 }
 

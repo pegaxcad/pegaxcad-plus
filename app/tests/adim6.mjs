@@ -20,7 +20,7 @@ function desk(o) {
   const aside = page.locator("aside.edit");
   const dialog = page.locator(".dialog");
   const d = {
-    aside, dialog, blocks: page.locator("aside.blocks"),
+    aside, dialog, blocks: page.locator(".jobwin .blocks"),
     /** Kayıttaki iş: komut paletinden. */
     run: async (name) => {
       await page.keyboard.press("Control+k");
@@ -131,7 +131,7 @@ async function blocks() {
       });
       same(added.length, 1, "bırakılan"); near((await d.one(added[0])).vertices[0], [E + 10, N + 12], 0.5, "yeri");
       same((await d.note({ op: "blocks" })).map((b) => b.name), ["CINAR"], "çizime gelen blok");
-      await find.fill(""); await d.blocks.getByRole("button", { name: "Bloklar ve semboller panelini kapat" }).click();
+      await d.blocks.waitFor({ state: "hidden" });
       return { value: "klasördeki dosyanın blokları önizlemeli; arama; sürüklenen blok bırakıldığı yere kondu" };
     });
     await test("T9.04", "Öznitelikler: sorulur, düzenlenir, tabloya ve dosyaya aktarılır", async () => {
@@ -195,12 +195,12 @@ async function blocks() {
     await test("T9.10", "Harita sembolleri koda göre", async () => {
       await d.run("Bloklar ve semboller"); await d.blocks.waitFor();
       const groups = await d.blocks.locator("details[data-group]").count(); need(groups >= 6, `${groups} grup`);
-      await d.blocks.locator(".codes summary").click(); await d.blocks.locator(".coderows li").first().waitFor();
-      same((await d.blocks.locator(".coderows .mono").allInnerTexts()).sort(), ["AĞAÇ", "XYZ"], "kodlar");
-      const tree = d.blocks.getByLabel("AĞAÇ kodunun sembolü"); need(await tree.inputValue(), "hazır eşleşme"); same(await d.blocks.getByLabel("XYZ kodunun sembolü").inputValue(), "", "eşleşmeyen");
-      const added = await d.fresh(async () => { await d.blocks.locator('[data-command="codesPlace"]').click(); await page.waitForTimeout(400); });
+      await page.keyboard.press("Escape"); await d.blocks.waitFor({ state: "hidden" });
+      await d.run("Kodlara sembol…"); const codes = page.locator(".jobwin .codes"); await codes.locator(".coderows li").first().waitFor();
+      same((await codes.locator(".coderows .mono").allInnerTexts()).sort(), ["AĞAÇ", "XYZ"], "kodlar");
+      const tree = codes.getByLabel("AĞAÇ kodunun sembolü"); need(await tree.inputValue(), "hazır eşleşme"); same(await codes.getByLabel("XYZ kodunun sembolü").inputValue(), "", "eşleşmeyen");
+      const added = await d.fresh(async () => { await page.locator(".jobwin [data-ok]").click(); await codes.waitFor({ state: "hidden" }); await page.waitForTimeout(400); });
       same(added.length, 1, "sembol"); near((await d.one(added[0])).vertices[0], [E, N + 30], 1e-6, "yeri");
-      await d.blocks.getByRole("button", { name: "Bloklar ve semboller panelini kapat" }).click();
       return { value: `${groups - 2} sembol grubu; AĞAÇ kodlu noktaya ağaç kondu, eşleşmeyen kod söylendi` };
     });
     void drag;

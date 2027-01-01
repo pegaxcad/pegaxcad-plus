@@ -62,6 +62,10 @@ impl Editor {
         out.retain(|g| !g.ids.is_empty());
         out
     }
+    /// Kullanıcının grupları: `*` ile başlayanlar programındır (yüzeyin seçilen nesneleri), seçimi ve listeyi etkilemez.
+    pub fn shown_groups(&self) -> Vec<Group> {
+        self.groups().into_iter().filter(|g| !g.name.starts_with('*')).collect()
+    }
     /// Verilenlerden yaşayanlar; değişmiş ya da bölünmüş olanın yerine ondan gelenler.
     pub fn heirs(&self, ids: &[u32]) -> Vec<u32> {
         let had: HashSet<u32> = ids.iter().copied().collect();
@@ -81,7 +85,7 @@ impl Editor {
         }
         let had: HashSet<u32> = ids.iter().copied().collect();
         let more: BTreeSet<u32> = self
-            .groups()
+            .shown_groups()
             .into_iter()
             .filter(|g| g.ids.iter().any(|i| had.contains(i)))
             .flat_map(|g| g.ids)

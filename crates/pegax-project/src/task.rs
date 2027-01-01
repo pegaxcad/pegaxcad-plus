@@ -3,7 +3,8 @@
 
 use crate::output::{Job, PlotError, View};
 use crate::{
-    cadastre, compare, exchange, junction, layers, measure, notes, package, refs, road, sheets, site, survey, template, utility, Work,
+    cadastre, compare, dig, exchange, junction, layers, measure, notes, package, part, points, refs, road, sheets, site, surface, survey,
+    tags, template, utility, Work,
 };
 use pegax_edit::{Fence, FenceMode};
 use pegax_plot::Fault;
@@ -18,6 +19,14 @@ pub enum Task {
     Plot { job: Box<Job>, path: Option<PathBuf> },
     /// en kesit şablonları
     Template { job: Box<template::Job> },
+    /// noktaların toplu işleri
+    Points { job: Box<points::Job> },
+    /// yol, yüzey ve kazının kendi dosyası
+    Part { job: Box<part::Job> },
+    /// ekran etiketleri
+    Tags { job: tags::Job },
+    /// adlı yüzeyler
+    Surface { job: Box<surface::Job> },
     /// ölçü ve nokta işleri
     Survey { job: Box<survey::Job> },
     /// kadastro ve imar
@@ -28,6 +37,8 @@ pub enum Task {
     Junction { job: Box<junction::Job> },
     /// kübaj, temel kazısı, arazi düzenleme
     Site { job: Box<site::Job> },
+    /// aşamalı kazı
+    Dig { job: Box<dig::Job> },
     /// yol ekranı: eşyükselti, denge, aplikasyon, çizime işleme
     Road { job: road::Job },
     /// katman özeti, kot yazılarından kot atama
@@ -76,12 +87,19 @@ impl From<pegax_edit::Fault> for TaskError {
     }
 }
 
+/// Panikleyen iş programı düşürmez: `None`. Çizimi değiştiren adımları [`pegax_edit::Editor::commit`] kendisi geri sarar.
+pub(crate) fn safely<T>(f: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
+}
 pub(crate) fn value(v: impl Serialize) -> Result<Value, TaskError> {
     serde_json::to_value(v).map_err(|e| TaskError { code: "internal", detail: e.to_string() })
 }
 
 impl Work {
     pub fn run(&self, task: Task) -> Result<Value, TaskError> {
+        safely(|| self.perform(task)).unwrap_or_else(|| Err(TaskError::new("edit", "broken")))
+    }
+    fn perform(&self, task: Task) -> Result<Value, TaskError> {
         match task {
             Task::Plot { job, path } if job.view == View::Cross && job.settings.template.is_some() => {
                 value(self.plot_template(&job, path.as_deref())?)
@@ -92,11 +110,16 @@ impl Work {
                 PlotError::Plot(f) => fault(f),
                 PlotError::Io(e) => TaskError { code: "save_io", detail: e.to_string() },
             })?),
+            Task::Points { job } => self.points(*job),
+            Task::Part { job } => self.part(*job),
+            Task::Tags { job } => self.tags(job),
+            Task::Surface { job } => self.surfaces(*job),
             Task::Survey { job } => self.survey(*job),
             Task::Cadastre { job } => self.cadastre(*job),
             Task::Utility { job } => self.utility(*job),
             Task::Junction { job } => self.junction(*job),
             Task::Site { job } => self.site(*job),
+            Task::Dig { job } => self.dig(*job),
             Task::Road { job } => self.road(job),
             Task::Layers { job } => self.layers(job),
             Task::Notes { job } => self.note_job(job),

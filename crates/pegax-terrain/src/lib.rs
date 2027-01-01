@@ -13,15 +13,22 @@
 //! ```
 //!
 //! Düzeltmeler kaynağa aittir: aynı kaynak zemin de olsa karşılaştırma da olsa düzeltilmiş haliyle kullanılır.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod edit;
 pub mod road;
+pub mod roads;
 mod save;
 pub mod scene;
 pub mod section;
+pub mod surfaces;
+mod view;
 
 pub use edit::{Edit, Pick, Tool};
+pub use save::model as model_document;
 pub use section::{CrossArea, Section};
+pub use surfaces::{Groups, Input, Members, Named, NamedReport, Objects, Style};
+pub use view::{suggested_edge, Band, Compared, Problem as SurfaceProblem, Proposal, Repair};
 
 use edit::Replay;
 use pegax_calc::alignment::Problem;
@@ -29,12 +36,14 @@ use pegax_calc::earthwork::CrossSection;
 use pegax_calc::profile::Pvi;
 use pegax_calc::road::{Design as RoadDesign, Road};
 use pegax_graph::{Graph, NodeId};
-use pegax_model::drawing::{DrawLayer, Fill, Runs, TextItem};
+use pegax_model::drawing::TextItem;
 use pegax_model::{Document, Drawing, Kind};
 use pegax_tin::analysis::{self, Contour, Volume, VolumeCells};
+use pegax_tin::repair::Fixed;
 use pegax_tin::surface::{self, Quality};
 use pegax_tin::{Tin, TinModel};
 use road::{RoadReport, Works};
+pub use roads::{NamedRoad, RoadLine};
 use section::{Chart, Design};
 use serde::{Deserialize, Serialize};
 use std::cmp::Reverse;
@@ -52,6 +61,8 @@ pub enum Source {
     Triangles { layer: Option<u32> },
     /// kotlu noktalar ve 3B çoklu çizgiler; Delaunay üçgenlemesi
     Points { layer: Option<u32> },
+    /// adlı yüzey ([`Settings::surfaces`])
+    Named { id: u32 },
 }
 
 /// Zeminle karşılaştırılan (proje) yüzeyi.
@@ -78,6 +89,8 @@ pub enum Shade {
     Slope,
     /// eğimin yönü
     Aspect,
+    /// kot bantları
+    Level,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -95,12 +108,26 @@ pub struct Settings {
     pub boundary: Vec<[f64; 2]>,
     pub show_triangles: bool,
     pub shade: Shade,
+    /// eğrilerin görünüşü; aralık, üçgen ve boyama yukarıdakilerdir
+    #[serde(skip_serializing_if = "surfaces::is_default")]
+    pub style: Style,
+    /// projenin adlı yüzeyleri
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub surfaces: Vec<Named>,
     pub quality: bool,
     /// yapılış sırasıyla düzeltmeler
     pub edits: Vec<SourceEdit>,
     pub section: Section,
     /// yol; some noktası yoksa hesaplanmaz
+    /// üzerinde çalışılan yol
     pub road: Option<Road>,
+    /// çalışılan yolun kimliği ve adı; ad boşsa arayüz verir
+    pub road_id: u32,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub road_name: String,
+    /// projedeki öteki yollar
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub roads: Vec<NamedRoad>,
 }
 
 impl Settings {
@@ -194,8 +221,13 @@ pub struct Report {
     /// en kesit alanı; karşılaştırma ya da ortak kısım yoksa `None`
     pub cross_area: Option<CrossArea>,
     pub road: Option<RoadReport>,
+    /// çalışılan dahil bütün yollar, kimlik sırasıyla
+    pub roads: Vec<RoadLine>,
     /// yol eskidi; [`Terrain::road`] yeniden alınmalı
     pub road_changed: bool,
+    pub surfaces: Vec<NamedReport>,
+    /// kot boyamasının bantları
+    pub bands: Vec<Band>,
 }
 
 /// İmlecin altındaki yüzey.
@@ -209,6 +241,7 @@ pub struct Spot {
 }
 
 /// Çizimin arazi verisi.
+#[derive(Default)]
 struct Base {
     origin: [f64; 2],
     layers: Vec<String>,
@@ -218,13 +251,25 @@ struct Base {
     points: Vec<([f64; 3], u32)>,
     /// 3B çoklu çizgiler; noktadaki gibi 0 = kot yok, kotsuz köşesi olan çizgi alınmaz
     lines: Vec<(Vec<[f64; 3]>, u32)>,
+    /// kotu olan 2B çoklu çizgiler
+    flats: Vec<(Vec<[f64; 3]>, u32)>,
 }
 
 impl Base {
     fn new(doc: &Document, d: &mut Drawing) -> Base {
         let points = d.points.xy.iter().zip(&d.points.z).zip(&d.points.layer).filter(|p| !p.0 .1.is_nan());
         let index: HashMap<&str, u32> = d.layers.iter().enumerate().map(|(i, l)| (&l.name[..], i as u32)).collect();
-        let mut lines = vec![];
+        let (mut lines, mut flats) = (vec![], vec![]);
+        for e in doc.entities.iter().filter(|e| e.kind() == Kind::LwPolyline && !e.is_paper() && !e.is_hidden()) {
+            let (f, closed) = (e.f(), e.ints().first().is_some_and(|f| f & 1 != 0));
+            if let (true, Some(l)) = (f[0] != 0.0 && f[0].is_finite(), doc.name(e.layer()).and_then(|n| index.get(n))) {
+                let mut v: Vec<[f64; 3]> = f[1..].chunks_exact(3).map(|p| [p[0], p[1], f[0]]).collect();
+                if closed && !v.is_empty() {
+                    v.push(v[0]);
+                }
+                flats.push((v, *l));
+            }
+        }
         for e in doc.entities.iter().filter(|e| e.kind() == Kind::Polyline && !e.is_paper() && !e.is_hidden()) {
             const CLOSED: i32 = 1;
             const MESH: i32 = 16 | 64;
@@ -245,6 +290,7 @@ impl Base {
             // çizim kotu f32'de tutulur; en kısa ondalık karşılığı ölçülen mm'li değeri geri verir
             points: points.map(|((p, z), l)| ([p[0], p[1], z.to_string().parse().unwrap_or(*z as f64)], *l)).collect(),
             lines,
+            flats,
             tin: d.tin.take(),
         }
     }
@@ -279,11 +325,11 @@ impl Base {
 
     fn surface(&self, spec: &Spec) -> Option<Ground> {
         match spec.source {
-            Source::None => None,
+            Source::None | Source::Named { .. } => None,
             Source::Triangles { layer } => {
                 let t = self.tin.as_ref()?;
                 let m = if layer.is_none() { t.clone() } else { analysis::subset(t, |l| Some(l) == layer)? };
-                Some(Ground { tin: Arc::new(Tin::new(m)), duplicates: 0, failed_breaklines: 0, skipped: vec![] })
+                Some(Ground { tin: Arc::new(Tin::new(m)), duplicates: 0, failed_breaklines: 0, skipped: vec![], fixed: Default::default() })
             }
             Source::Points { layer } => {
                 let of = |l: &u32| layer.is_none_or(|k| k == *l);
@@ -296,9 +342,10 @@ impl Base {
                     p.extend(v);
                 }
                 let p = by_place(p, &mut breaks);
+                let fixed = Arc::new(Fixed::new(breaks.iter().map(|e| e.map(|i| [p[i][0], p[i][1]]))));
                 let b = surface::build(&p, &breaks, None, spec.max_edge, "");
                 let tin = Arc::new(Tin::new(b.surface?.ordered().to_tin()?));
-                Some(Ground { tin, duplicates: b.duplicates, failed_breaklines: b.failed_breaklines, skipped: vec![] })
+                Some(Ground { tin, duplicates: b.duplicates, failed_breaklines: b.failed_breaklines, skipped: vec![], fixed })
             }
         }
     }
@@ -339,11 +386,16 @@ struct Ground {
     failed_breaklines: usize,
     /// uygulanamayan düzeltmeler (kaynağın düzeltmeleri içindeki sıra)
     skipped: Vec<usize>,
+    /// kırık hatlar
+    fixed: Arc<Fixed>,
 }
 
 struct Contours {
     interval: f64,
     lines: Vec<Contour>,
+    /// yarım eğriler
+    half: Vec<Contour>,
+    labels: Vec<TextItem>,
     too_many: bool,
 }
 
@@ -351,10 +403,12 @@ struct Contours {
 enum Value {
     Base(Arc<Base>),
     Spec(Spec),
-    Interval(Option<f64>),
+    Style(Style),
     Level(Option<f64>),
     Flag(bool),
-    Shade(Shade),
+    Hide(Vec<Vec<[f64; 2]>>),
+    Named(Named),
+    Groups(Arc<surfaces::Gathered>),
     Ground(Option<Arc<Ground>>),
     Info(Option<SurfaceInfo>),
     Quality(Option<Arc<Quality>>),
@@ -385,9 +439,12 @@ impl PartialEq for Value {
         match (self, o) {
             (Base(a), Base(b)) => Arc::ptr_eq(a, b),
             (Spec(a), Spec(b)) => a == b,
-            (Interval(a), Interval(b)) | (Level(a), Level(b)) => a == b,
+            (Style(a), Style(b)) => a == b,
+            (Level(a), Level(b)) => a == b,
             (Flag(a), Flag(b)) => a == b,
-            (Shade(a), Shade(b)) => a == b,
+            (Hide(a), Hide(b)) => a == b,
+            (Named(a), Named(b)) => a == b,
+            (Groups(a), Groups(b)) => Arc::ptr_eq(a, b) || a == b,
             (Ground(a), Ground(b)) => same(a, b),
             (Info(a), Info(b)) => a == b,
             (Quality(a), Quality(b)) => same(a, b),
@@ -420,12 +477,14 @@ macro_rules! get {
 struct Nodes {
     base: NodeId,
     ground_spec: NodeId,
-    interval: NodeId,
+    groups: NodeId,
+    style: NodeId,
+    hide: NodeId,
+    raw_ground: NodeId,
+    raw_reference: NodeId,
     reference_spec: NodeId,
     level: NodeId,
     boundary: NodeId,
-    show_triangles: NodeId,
-    shade: NodeId,
     check_quality: NodeId,
     ground_edits: NodeId,
     reference_edits: NodeId,
@@ -436,6 +495,9 @@ struct Nodes {
     cross_area: NodeId,
     reference: NodeId,
     road: NodeId,
+    /// kaldırılmış yüzeyin ve yolun yeri
+    no_ground: NodeId,
+    no_design: NodeId,
     station: NodeId,
     design: NodeId,
     works: NodeId,
@@ -448,7 +510,24 @@ struct Nodes {
     overlay: NodeId,
 }
 
+/// Adlı yüzeyin düğümleri.
+struct Own {
+    named: NodeId,
+    raw: NodeId,
+    edits: NodeId,
+    ground: NodeId,
+    info: NodeId,
+    /// `raw`'ın bağlı olduğu yüzeyler
+    needs: Vec<u32>,
+    cycle: bool,
+}
+
 struct Work {
+    own: BTreeMap<u32, Own>,
+    /// çalışılmayan yollar
+    roads: BTreeMap<u32, roads::Own>,
+    /// çalışılan yolun bağlı olduğu yol zinciri kapanıyor
+    road_cycle: bool,
     graph: Graph<Value>,
     /// çizimin katman adları
     layers: Vec<String>,
@@ -467,13 +546,17 @@ impl Work {
         let base = g.input(Value::Base(base));
         let ground_spec = g.input(empty());
         let reference_spec = g.input(empty());
-        let interval = g.input(Value::Interval(None));
+        let groups = g.input(Value::Groups(Arc::default()));
+        let style = g.input(Value::Style(Style::default()));
+        let hide = g.input(Value::Hide(vec![]));
         let level = g.input(Value::Level(None));
-        let show_triangles = g.input(Value::Flag(false));
-        let shade = g.input(Value::Shade(Shade::None));
         let check_quality = g.input(Value::Flag(false));
 
-        let build = |v: &[&Value]| Value::Ground(get!(v[0], Base).surface(get!(v[1], Spec)).map(Arc::new));
+        // üçüncü bağımlılık varsa kaynak o adlı yüzeydir
+        let build = |v: &[&Value]| match v.get(2) {
+            Some(named) => Value::Ground(get!(named, Ground).clone()),
+            None => Value::Ground(get!(v[0], Base).surface(get!(v[1], Spec)).map(Arc::new)),
+        };
         let ground_edits = g.input(Value::Edits(vec![]));
         let reference_edits = g.input(Value::Edits(vec![]));
         let raw_ground = g.computed(&[base, ground_spec], build);
@@ -501,8 +584,11 @@ impl Work {
                 Arc::new(surface::inspect(&s, surface::LONG_FACTOR, surface::MIN_ANGLE_DEG))
             }))
         });
-        let contours = g.computed(&[ground, interval], |v| {
-            Value::Contours(get!(v[0], Ground).as_deref().map(|g| Arc::new(contours(&g.tin, *get!(v[1], Interval)))))
+        // gizlenen yerler çizilmez, hesaba girer
+        let shown =
+            g.computed(&[ground, hide], |v| Value::Ground(get!(v[0], Ground).as_ref().and_then(|g| view::shown(g, get!(v[1], Hide)))));
+        let contours = g.computed(&[shown, style], |v| {
+            Value::Contours(get!(v[0], Ground).as_deref().map(|g| Arc::new(view::contours(&g.tin, get!(v[1], Style)))))
         });
         let boundary = g.input(Value::Section(Section::default()));
         let cells = Arc::new(Mutex::new(None));
@@ -521,21 +607,17 @@ impl Work {
             *kept = VolumeCells::new(old, &g.tin, against, area, max);
             Value::Volume(Some(kept.as_ref().map_or_else(Volume::default, |c| c.volume)))
         });
-        let overlay = g.computed(&[base, ground, contours, quality, show_triangles, shade], |v| {
+        let overlay = g.computed(&[base, ground, contours, quality, style, shown], |v| {
             let (Some(g), Some(c)) = (get!(v[1], Ground), get!(v[2], Contours)) else { return Value::Overlay(None) };
             let q = get!(v[3], Quality).as_deref();
-            Value::Overlay(Some(Arc::new(overlay(get!(v[0], Base).origin, &g.tin, &c.lines, q, *get!(v[4], Flag), *get!(v[5], Shade)))))
+            let shown = get!(v[5], Ground).as_deref().map(|s| &*s.tin);
+            Value::Overlay(Some(Arc::new(view::overlay(get!(v[0], Base).origin, &g.tin, shown, c, q, get!(v[4], Style)))))
         });
         let road = g.input(Value::Road(None));
         let station = g.input(Value::Level(None));
-        let design = g.computed(&[ground, road], |v| {
-            let (Some(g), Some(r)) = (get!(v[0], Ground), get!(v[1], Road)) else { return Value::Design(None) };
-            Value::Design(Some(Arc::new(RoadDesign::new(r, |a| road::ground(a, &g.tin)))))
-        });
-        let works = g.computed(&[ground, design], |v| {
-            let (Some(g), Some(Ok(d))) = (get!(v[0], Ground), get!(v[1], Design).as_deref()) else { return Value::Works(None) };
-            Value::Works(Some(Arc::new(Works::new(d, &g.tin))))
-        });
+        let [no_ground, no_design] = [Value::Ground(None), Value::Design(None)].map(|v| g.input(v));
+        let design = g.computed(&[ground, road], roads::design);
+        let works = g.computed(&[ground, design], roads::works);
         let road_cross = g.computed(&[ground, design, station], |v| {
             let (Some(g), Some(Ok(d)), Some(s)) = (get!(v[0], Ground), get!(v[1], Design).as_deref(), get!(v[2], Level)) else {
                 return Value::Cross(None);
@@ -566,12 +648,14 @@ impl Work {
         let n = Nodes {
             base,
             ground_spec,
-            interval,
+            groups,
+            style,
+            hide,
+            raw_ground,
+            raw_reference,
             reference_spec,
             level,
             boundary,
-            show_triangles,
-            shade,
             check_quality,
             ground_edits,
             reference_edits,
@@ -582,6 +666,8 @@ impl Work {
             cross_area,
             reference,
             road,
+            no_ground,
+            no_design,
             station,
             design,
             works,
@@ -593,7 +679,65 @@ impl Work {
             volume,
             overlay,
         };
-        Work { graph: g, layers, n, made, cells }
+        Work { graph: g, layers, n, made, cells, own: BTreeMap::new(), roads: BTreeMap::new(), road_cycle: false }
+    }
+
+    /// Adlı yüzeylerin düğümlerini ayarlara uydurur: yenileri kurar, kalkanları boşaltır, bağları kurar.
+    fn settle(&mut self, s: &Settings, used: [Source; 2]) {
+        const INPUT: &str = "girdi düğümü";
+        let g = &mut self.graph;
+        for n in &s.surfaces {
+            if self.own.contains_key(&n.id) {
+                continue;
+            }
+            let named = g.input(Value::Named(Named::default()));
+            let raw = g.computed(&[self.n.base, self.n.groups, named], |v| {
+                let others: Vec<Option<&Tin>> = v[3..].iter().map(|o| get!(o, Ground).as_deref().map(|g| &*g.tin)).collect();
+                Value::Ground(get!(v[2], Named).build(get!(v[0], Base), get!(v[1], Groups), &others).map(Arc::new))
+            });
+            let edits = g.input(Value::Edits(vec![]));
+            let ground = g.computed(&[raw, edits], edited());
+            let info = g.computed(&[ground], |v| Value::Info(get!(v[0], Ground).as_deref().map(info)));
+            for (id, name) in [(raw, "ham yüzey"), (ground, "adlı yüzey"), (info, "adlı yüzey özeti")] {
+                g.name(id, name);
+                self.made.push((name, id));
+            }
+            self.own.insert(n.id, Own { named, raw, edits, ground, info, needs: vec![], cycle: false });
+        }
+        // bağlar önce boşaltılır: iki yüzeyin sırası değişince ara durumda sahte döngü olmasın
+        let wanted: Vec<(u32, Vec<u32>)> = self
+            .own
+            .keys()
+            .map(|id| (*id, s.surface(*id).map_or(vec![], |n| n.needs().filter(|k| s.surface(*k).is_some()).collect())))
+            .collect();
+        let changed: Vec<&(u32, Vec<u32>)> = wanted.iter().filter(|(id, w)| self.own[id].needs != *w || self.own[id].cycle).collect();
+        for (id, _) in &changed {
+            let o = &self.own[id];
+            g.rewire(o.raw, &[self.n.base, self.n.groups, o.named]).expect("bağsız düğüm");
+        }
+        for (id, w) in changed {
+            let mut deps = vec![self.n.base, self.n.groups, self.own[id].named];
+            deps.extend(w.iter().map(|k| self.own[k].ground));
+            let ok = g.rewire(self.own[id].raw, &deps).is_ok();
+            let o = self.own.get_mut(id).expect("adlı yüzey");
+            (o.cycle, o.needs) = (!ok, w.clone());
+        }
+        for (id, o) in &self.own {
+            // döngüdeki yüzey kaynaksız kalır; silinenin sonucu boşalır
+            let n = s.surface(*id).map_or(Named::default(), Named::shape);
+            g.set(o.named, Value::Named(Named { inputs: if o.cycle { vec![] } else { n.inputs }, ..n })).expect(INPUT);
+            let list = s.edits.iter().filter(|e| e.source == Source::Named { id: *id }).map(|e| e.edit.clone()).collect();
+            g.set(o.edits, Value::Edits(list)).expect(INPUT);
+        }
+        for (raw, spec, source) in
+            [(self.n.raw_ground, self.n.ground_spec, used[0]), (self.n.raw_reference, self.n.reference_spec, used[1])]
+        {
+            let own = if let Source::Named { id } = source { self.own.get(&id).map(|o| o.ground) } else { None };
+            let deps: Vec<NodeId> = [self.n.base, spec].into_iter().chain(own).collect();
+            if g.deps(raw) != deps {
+                g.rewire(raw, &deps).expect("sondaki düğüm");
+            }
+        }
     }
 
     /// `go` yanlış olunca bırakır; kalan hesap sıradakine kalır.
@@ -603,18 +747,24 @@ impl Work {
             Reference::Level { z } => (Source::None, Some(z)),
             Reference::Surface { source } => (source, None),
         };
-        let edits = |of: Source| s.edits.iter().enumerate().filter(move |e| e.1.source == of).map(|(i, e)| (i, e.edit));
+        self.settle(s, [s.ground, source]);
+        self.settle_roads(s);
+        let edits = |of: Source| s.edits.iter().enumerate().filter(move |e| e.1.source == of).map(|(i, e)| (i, e.edit.clone()));
+        // adlı yüzey düzeltmesini kendi düğümünde almıştır
+        let plain = |of: Source| if let Source::Named { .. } = of { vec![] } else { edits(of).map(|e| e.1).collect() };
         let (g, n) = (&mut self.graph, &self.n);
         for (id, v) in [
             (n.ground_spec, Value::Spec(Spec::new(s.ground, s))),
             (n.reference_spec, Value::Spec(Spec::new(source, s))),
-            (n.interval, Value::Interval(s.interval)),
+            (n.style, Value::Style(s.style_of(s.ground))),
+            (
+                n.hide,
+                Value::Hide(if let Source::Named { id } = s.ground { s.surface(id).map_or(vec![], |n| n.hide.clone()) } else { vec![] }),
+            ),
             (n.level, Value::Level(level)),
-            (n.show_triangles, Value::Flag(s.show_triangles)),
-            (n.shade, Value::Shade(s.shade)),
             (n.check_quality, Value::Flag(s.quality)),
-            (n.ground_edits, Value::Edits(edits(s.ground).map(|e| e.1).collect())),
-            (n.reference_edits, Value::Edits(edits(source).map(|e| e.1).collect())),
+            (n.ground_edits, Value::Edits(plain(s.ground))),
+            (n.reference_edits, Value::Edits(plain(source))),
             (n.road, Value::Road(s.road.as_ref().filter(|r| !r.pis.is_empty()).map(|r| Box::new(Road { station: None, ..r.clone() })))),
             (n.station, Value::Level(s.road.as_ref().and_then(|r| Some(r.station? - r.start)).filter(|s| s.is_finite()))),
             (n.boundary, Value::Section(Section { path: s.boundary.clone(), ..Default::default() })),
@@ -624,6 +774,7 @@ impl Work {
             g.set(id, v).expect("girdi düğümü");
         }
         let changed = g.update_while(go)?;
+        let g = &self.graph;
         let c = get!(g.get(n.contours), Contours);
         Some(Report {
             surface: get!(g.get(n.info), Info).clone(),
@@ -642,7 +793,7 @@ impl Work {
                 area: v.area,
                 cell: v.cell,
             }),
-            contours: c.as_ref().map_or(0, |c| c.lines.len()),
+            contours: c.as_ref().map_or(0, |c| c.lines.len() + c.half.len()),
             interval: c.as_ref().map_or(0.0, |c| c.interval),
             too_many_contours: c.as_ref().is_some_and(|c| c.too_many),
             overlay_changed: changed.contains(&n.overlay),
@@ -656,7 +807,29 @@ impl Work {
                 let cross = get!(g.get(n.road_cross), Cross).as_deref();
                 RoadReport::new(r, d, get!(g.get(n.works), Works).as_deref(), cross)
             }),
-            road_changed: [n.design, n.works, n.road_cross].iter().any(|i| changed.contains(i)),
+            roads: self.road_lines(s),
+            surfaces: s
+                .surfaces
+                .iter()
+                .filter_map(|n| Some((n.id, self.own.get(&n.id)?)))
+                .map(|(id, o)| NamedReport {
+                    id,
+                    info: get!(g.get(o.info), Info).clone(),
+                    cycle: o.cycle,
+                    skipped: get!(g.get(o.ground), Ground).as_ref().map_or(vec![], |t| {
+                        let index: Vec<usize> = edits(Source::Named { id }).map(|e| e.0).collect();
+                        t.skipped.iter().filter_map(|i| index.get(*i).copied()).collect()
+                    }),
+                })
+                .collect(),
+            bands: match (&s.style_of(s.ground).shade, get!(g.get(n.ground), Ground)) {
+                (Shade::Level, Some(t)) => view::bands(&t.tin),
+                _ => vec![],
+            },
+            road_changed: [n.design, n.works, n.road_cross]
+                .iter()
+                .chain(self.roads.values().map(|o| &o.works))
+                .any(|i| changed.contains(i)),
         })
     }
 }
@@ -732,14 +905,30 @@ impl Terrain {
     pub fn affected(&self, touched: &[(String, Kind)]) -> Vec<&'static str> {
         let s = lock(&self.last);
         let layers = &lock(&self.work).layers;
-        let on = |source: &Source| {
+        /// Adlı yüzeyin kaynaklarından biri, gerekirse başka yüzeyler üzerinden, değişti mi.
+        fn reaches(s: &Settings, n: &Named, on: &dyn Fn(&Source) -> bool, deep: usize) -> bool {
+            deep < 50
+                && n.inputs.iter().any(|i| match i {
+                    Input::Points { layer } | Input::Contours { layer } => on(&Source::Points { layer: *layer }),
+                    Input::Triangles { layer } => on(&Source::Triangles { layer: *layer }),
+                    Input::Group { .. } => on(&Source::Points { layer: None }),
+                    Input::Objects { .. } => on(&Source::Points { layer: None }) || on(&Source::Triangles { layer: None }),
+                    Input::Surface { id } => s.surface(*id).is_some_and(|n| reaches(s, n, on, deep + 1)),
+                })
+        }
+        let plain = |source: &Source| {
             let (layer, kinds) = match source {
                 Source::None => return false,
+                Source::Named { .. } => return false,
                 Source::Triangles { layer } => (layer, &[Kind::Face3d, Kind::Solid, Kind::Trace, Kind::Polyline][..]),
-                Source::Points { layer } => (layer, &[Kind::Point, Kind::Polyline][..]),
+                Source::Points { layer } => (layer, &[Kind::Point, Kind::Polyline, Kind::LwPolyline][..]),
             };
             let name = layer.map(|l| layers.get(l as usize));
             touched.iter().any(|(l, k)| kinds.contains(k) && name.is_none_or(|n| n == Some(l)))
+        };
+        let on = |source: &Source| match source {
+            Source::Named { id } => s.surface(*id).is_some_and(|n| reaches(&s, n, &plain, 0)),
+            _ => plain(source),
         };
         let ground = on(&s.ground);
         let against = matches!(&s.reference, Reference::Surface { source } if on(source));
@@ -799,9 +988,19 @@ impl Terrain {
     }
     /// Kurulmuş yol: tasarım, kübaj ve zemin.
     pub fn works(&self) -> Option<RoadWorks> {
+        self.works_of(None)
+    }
+    /// Verilen yolun sonuçları; `None` ya da kendi kimliği: çalışılan.
+    pub fn works_of(&self, id: Option<u32>) -> Option<RoadWorks> {
+        let own = lock(&self.last).road_id;
+        let id = id.filter(|id| *id != own);
         let w = lock(&self.work);
-        let design = get!(w.graph.get(w.n.design), Design).clone().filter(|d| d.is_ok())?;
-        let works = get!(w.graph.get(w.n.works), Works).clone()?;
+        let (design, works) = match id {
+            None => (w.n.design, w.n.works),
+            Some(id) => w.roads.get(&id).map(|o| (o.design, o.works))?,
+        };
+        let design = get!(w.graph.get(design), Design).clone().filter(|d| d.is_ok())?;
+        let works = get!(w.graph.get(works), Works).clone()?;
         let ground = get!(w.graph.get(w.n.ground), Ground).as_ref()?.tin.clone();
         Some(RoadWorks { design, works, ground })
     }
@@ -829,6 +1028,32 @@ impl Terrain {
             _ => None,
         };
         Some(scene::scene(&ground.tin, other, design.as_deref().and_then(|d| d.as_ref().ok()), drawing, differ))
+    }
+    /// Nokta gruplarının üyeleri; [`update`](Self::update) bunları kullanan yüzeyleri yeniler.
+    pub fn set_groups(&self, groups: Groups) {
+        let mut w = lock(&self.work);
+        let node = w.n.groups;
+        let objects = get!(w.graph.get(node), Groups).objects.clone();
+        w.graph.set(node, Value::Groups(Arc::new(surfaces::Gathered { groups, objects }))).expect("girdi düğümü");
+    }
+    /// Yüzeyler için tek tek seçilmiş nesneler ([`Input::Objects`]).
+    pub fn set_objects(&self, objects: Objects) {
+        let mut w = lock(&self.work);
+        let node = w.n.groups;
+        let groups = get!(w.graph.get(node), Groups).groups.clone();
+        w.graph.set(node, Value::Groups(Arc::new(surfaces::Gathered { groups, objects }))).expect("girdi düğümü");
+    }
+    /// Adlı yüzey, düzeltmeleriyle; `None`: seçili zemin.
+    pub fn surface(&self, id: Option<u32>) -> Option<Arc<Tin>> {
+        Some(self.grounded(id)?.tin.clone())
+    }
+    fn grounded(&self, id: Option<u32>) -> Option<Arc<Ground>> {
+        let w = lock(&self.work);
+        let node = match id {
+            Some(id) => w.own.get(&id)?.ground,
+            None => w.n.ground,
+        };
+        get!(w.graph.get(node), Ground).clone()
     }
     /// Zeminin ve karşılaştırılan yüzeyin kaynağı.
     pub fn sources(&self) -> [Source; 2] {
@@ -869,7 +1094,18 @@ impl Terrain {
         let contours = get!(w.graph.get(w.n.contours), Contours).clone()?;
         let points = matches!(get!(w.graph.get(w.n.ground_spec), Spec).source, Source::Points { .. });
         let layers = if points { &[] } else { &w.layers[..] };
-        Some(save::document(&tin.m, layers, &contours.lines))
+        Some(save::document(&tin.m, layers, &contours))
+    }
+    /// Çizilen eğriler ve kot yazıları, belge olarak.
+    pub fn contour_document(&self) -> Option<Document> {
+        let w = lock(&self.work);
+        let c = get!(w.graph.get(w.n.contours), Contours).clone()?;
+        Some(save::contours(&c, get!(w.graph.get(w.n.style), Style)))
+    }
+    /// Seçili zeminin kot bantları.
+    pub fn level_bands(&self) -> Option<Vec<Band>> {
+        let t = self.ground()?;
+        Some(view::bands(&t))
     }
     /// Yolun güzergâhını ve kırmızı çizgisini (`road`) ya da zemini LandXML olarak yazar; yazılan eleman sayısını verir.
     pub fn landxml(&self, road: bool, name: &str, out: &mut impl std::io::Write) -> std::io::Result<usize> {
@@ -923,8 +1159,14 @@ fn edited() -> impl Fn(&[&Value]) -> Value + Send {
             return Value::Ground(raw.clone());
         }
         Value::Ground(raw.as_ref().and_then(|g| {
-            let e = replay.run(&g.tin, edits)?;
-            Some(Arc::new(Ground { tin: e.tin, duplicates: g.duplicates, failed_breaklines: g.failed_breaklines, skipped: e.skipped }))
+            let e = replay.run(&g.tin, &g.fixed, edits)?;
+            Some(Arc::new(Ground {
+                tin: e.tin,
+                duplicates: g.duplicates,
+                failed_breaklines: g.failed_breaklines,
+                skipped: e.skipped,
+                fixed: g.fixed.clone(),
+            }))
         }))
     }
 }
@@ -952,141 +1194,11 @@ fn info(g: &Ground) -> SurfaceInfo {
         z_max: t.max[2],
         slope_areas: analysis::slope_areas(&t.m),
         aspect_areas,
-        slope_colors: SLOPE_COLORS,
-        aspect_colors: ASPECT_COLORS,
+        slope_colors: view::SLOPE_COLORS,
+        aspect_colors: view::ASPECT_COLORS,
         duplicates: g.duplicates,
         failed_breaklines: g.failed_breaklines,
     }
-}
-
-fn contours(t: &Tin, interval: Option<f64>) -> Contours {
-    let range = t.max[2] - t.min[2];
-    let interval = interval.unwrap_or_else(|| analysis::suggest_interval(range));
-    let lines = analysis::contours(t, interval, analysis::MAX_SEGMENTS);
-    let segments: usize = lines.iter().map(|c| c.points.len() - 1).sum();
-    let too_many = segments > analysis::MAX_SEGMENTS || interval > 0.0 && range / interval > analysis::MAX_LEVELS;
-    Contours { interval, lines, too_many }
-}
-
-/// Bindirmenin katmanları (çizim sırası) ve renkleri.
-const LAYERS: [(&str, u32); 5] =
-    [("üçgen", 0xFF3E_5C6B), ("sorun", 0xFF7A_2E2E), ("ara eğri", 0xFF9A_7445), ("ana eğri", 0xFFE8_B062), ("sivri nokta", 0xFFFF_5C5C)];
-const TRIANGLE: u32 = 0;
-const PROBLEM: u32 = 1;
-const MINOR: u32 = 2;
-const MAJOR: u32 = 3;
-const SPIKE: u32 = 4;
-/// Boyamanın katmanı ilk sınıfta budur; sınıflar sırayla sürer.
-const SHADE: u32 = 5;
-/// Boyamanın opaklığı: altındaki çizim okunur kalır.
-const SHADE_ALPHA: u32 = 0x8C00_0000;
-const SLOPE_COLORS: [u32; 4] = [0x3A_4350, 0x6D_5C3C, 0xB2_7D2C, 0xFF_C04D];
-/// Düz; kuzeyden saat yönünde. Karşı yönler renkçe de karşıttır (kuzey soğuk, güney sıcak).
-const ASPECT_COLORS: [u32; 9] = [0x5A_6470, 0x3F_6FD9, 0x2F_A3C7, 0x2F_B58A, 0x8D_B53A, 0xE0_B030, 0xE0_7838, 0xCC_4A6A, 0x8A_55C8];
-
-fn overlay(origin: [f64; 2], t: &Tin, contours: &[Contour], q: Option<&Quality>, triangles: bool, shade: Shade) -> Drawing {
-    let layer = |(name, color): (&str, u32)| DrawLayer {
-        name: name.into(),
-        color: color as i32,
-        visible: true,
-        lineweight: 0,
-        count: 0,
-        locked: false,
-    };
-    let shades: &[u32] = match shade {
-        Shade::None => &[],
-        Shade::Slope => &SLOPE_COLORS,
-        Shade::Aspect => &ASPECT_COLORS,
-    };
-    let layers: Vec<DrawLayer> = LAYERS.into_iter().chain(shades.iter().map(|c| ("boyama", 0xFF00_0000 | c))).map(layer).collect();
-    let local = |p: [f64; 2]| [(p[0] - origin[0]) as f32, (p[1] - origin[1]) as f32];
-    let vertex = |v: usize| local([t.m.world(v)[0], t.m.world(v)[1]]);
-    let segment = |a: [f32; 2], b: [f32; 2]| [a[0], a[1], b[0], b[1]];
-    let of = |major: bool| {
-        let lines = contours.iter().filter(|c| c.major == major);
-        lines.flat_map(|c| c.points.windows(2)).map(|w| segment(local(w[0]), local(w[1]))).collect::<Vec<_>>()
-    };
-    let mut lines = vec![(MINOR, of(false)), (MAJOR, of(true))];
-    if triangles {
-        lines.insert(0, (TRIANGLE, t.m.edges().iter().map(|[a, b]| segment(vertex(*a as usize), vertex(*b as usize))).collect()));
-    }
-    let mut d = Drawing::from_lines(origin, layers, lines);
-    d.texts = labels(t, contours);
-    let tri = |k: usize| {
-        let [a, b, c] = t.m.corners(k).map(vertex);
-        [a[0], a[1], b[0], b[1], c[0], c[1]]
-    };
-    let mut fill = |layer: u32, color: u32, tris: Vec<[f32; 6]>| {
-        let source = Runs::single(-1, tris.len() as u32);
-        d.fills.push(Fill { layer, color: color as i32, solid: true, keep: true, tris, source, level: 0 });
-    };
-    let mut classes = vec![vec![]; shades.len()];
-    for k in 0..if shades.is_empty() { 0 } else { t.m.triangle_count() } {
-        let s = t.m.slope_at(k);
-        let i = if shade == Shade::Slope { analysis::slope_class(s[0]) } else { analysis::aspect_class(s) };
-        classes[i].push(tri(k));
-    }
-    for (i, (tris, c)) in classes.into_iter().zip(shades).enumerate().filter(|(_, (t, _))| !t.is_empty()) {
-        fill(SHADE + i as u32, SHADE_ALPHA | c, tris);
-    }
-    if let Some(q) = q {
-        let mut bad: Vec<usize> = [&q.long_edge, &q.thin, &q.steep].into_iter().flatten().copied().collect();
-        bad.sort_unstable();
-        bad.dedup();
-        fill(PROBLEM, LAYERS[PROBLEM as usize].1, bad.into_iter().map(tri).collect());
-        for v in &q.spikes {
-            let [x, y, _] = t.m.world(*v);
-            d.points.xy.push([x, y]);
-            d.points.layer.push(SPIKE);
-        }
-    }
-    d
-}
-
-/// Ana eğrilerin kot yazıları: eğrinin ortasında, eğri yönünde, okunur (soldan sağa) durur. Kısa eğriye yazılmaz.
-fn labels(t: &Tin, contours: &[Contour]) -> Vec<TextItem> {
-    use pegax_geom::math::{atan2, hypot, to_degrees};
-    let height = (hypot(t.max[0] - t.min[0], t.max[1] - t.min[1]) / 250.0).clamp(0.05, 50.0);
-    let label = |c: &Contour| {
-        let length = analysis::path_length(&c.points);
-        if !c.major || length < 12.0 * height {
-            return None;
-        }
-        let ([x, y], [mut ux, mut uy]) = analysis::point_at(&c.points, length / 2.0);
-        if ux < 0.0 {
-            (ux, uy) = (-ux, -uy);
-        }
-        Some(TextItem {
-            x,
-            y,
-            height,
-            rot_deg: to_degrees(atan2(uy, ux)),
-            // 955, 955.5, 955.25
-            text: ((c.level * 1000.0).round() / 1000.0).to_string(),
-            color: LAYERS[MAJOR as usize].1 as i32,
-            layer: MAJOR,
-            h_align: 1,
-            v_align: 1,
-            width_factor: 1.0,
-            oblique_deg: 0.0,
-            mtext: false,
-            wrap_width: 0.0,
-            line_spacing: 1.0,
-            fit_width: 0.0,
-            para_first: None,
-            para_left: None,
-            para_align: None,
-            para_height: None,
-            para_color: None,
-            serif: false,
-            runs: None,
-            font: None,
-            columns: None,
-            source: -1,
-            level: 0,
-        })
-    };
-    contours.iter().filter_map(label).collect()
 }
 
 #[cfg(test)]

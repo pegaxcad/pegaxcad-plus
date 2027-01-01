@@ -74,6 +74,15 @@ struct Note {
 }
 
 /// `KK: 921.10`, `KK=+921,10 m`: ön ad (en çok 4 harf) ve sayı.
+/// Ön adı açıkça verilen yazıda ayraç gerekmez: `KK 99.90`.
+pub(crate) fn level_of(s: &str, prefix: Option<&str>) -> Option<(String, f64)> {
+    level(s).or_else(|| {
+        let p = prefix.map(str::trim).filter(|p| !p.is_empty())?;
+        let rest = s.trim().get(p.len()..).filter(|_| s.trim().to_uppercase().starts_with(&p.to_uppercase()))?;
+        // `KK1 2.5` başka bir addır
+        rest.starts_with(char::is_whitespace).then(|| level(&format!("K:{rest}"))).flatten().map(|v| (p.to_uppercase(), v.1))
+    })
+}
 fn level(s: &str) -> Option<(String, f64)> {
     let s = s.trim();
     let end = s.find(|c: char| !c.is_alphabetic())?;
@@ -95,6 +104,17 @@ fn has_level(e: &Entity) -> bool {
     }
 }
 
+/// Kapalı çizgiler ve içlerindeki kotlar (farklı değerler ayrı ayrı).
+pub(crate) struct Levelled {
+    pub prefix: String,
+    pub prefixes: Vec<(String, usize)>,
+    pub repeated: usize,
+    pub shapes: Vec<(u32, Vec<f64>)>,
+}
+pub(crate) fn is_level(s: &str) -> bool {
+    level(&s.replace('_', " ")).is_some()
+}
+
 struct Matched {
     prefix: String,
     /// bütün ön adlar ve eşleştikleri çizgi sayısı
@@ -104,6 +124,8 @@ struct Matched {
     items: Vec<(usize, f64)>,
     /// farklı kotlar yazılmış çizgiler
     conflicts: Vec<usize>,
+    /// onların kotları
+    values: Vec<Vec<f64>>,
     /// yinelenen, aynı değerli yazı sayısı
     repeated: usize,
 }
@@ -158,7 +180,9 @@ impl Work {
                 let mut next = z.values();
                 let done = self.editor().edit(&ids, |e| {
                     let before = e.clone();
-                    pegax_edit::set_z(e, *next.next().expect("her nesneye bir kot"));
+                    if let Some(z) = next.next() {
+                        pegax_edit::set_z(e, *z);
+                    }
                     *e != before
                 });
                 match done {
@@ -189,14 +213,29 @@ impl Work {
         };
         (0..doc.entities.len()).filter_map(of).collect()
     }
-    fn notes(&self) -> Vec<Note> {
+    pub(crate) fn levelled(&self, layer: &str, prefix: Option<String>) -> Levelled {
+        let shapes = self.closed(Some(layer));
+        let m = self.matched(&shapes, prefix.clone());
+        let of = |i: usize| {
+            let m = m.as_ref()?;
+            let one = m.items.iter().find(|x| x.0 == i).map(|x| vec![x.1]);
+            one.or_else(|| m.conflicts.iter().position(|c| *c == i).map(|k| m.values[k].clone()))
+        };
+        Levelled {
+            shapes: shapes.iter().enumerate().map(|(i, s)| (s.id, of(i).unwrap_or_default())).collect(),
+            prefix: m.as_ref().map_or(prefix.unwrap_or_default(), |m| m.prefix.clone()),
+            prefixes: m.as_ref().map_or(vec![], |m| m.prefixes.clone()),
+            repeated: m.as_ref().map_or(0, |m| m.repeated),
+        }
+    }
+    fn notes(&self, prefix: Option<&str>) -> Vec<Note> {
         let e = self.editor();
         let doc = e.doc();
         let of = |r: pegax_model::EntRef| {
             let x = Entity::of(doc, &r);
             let s = x.s.first().cloned().flatten()?;
             let s = if x.kind == Kind::MText { pegax_model::mtext::parse(&s).text } else { s };
-            let (prefix, z) = s.lines().find_map(level)?;
+            let (prefix, z) = s.lines().find_map(|l| level_of(l, prefix))?;
             Some(Note { prefix, z, at: [x.f[0], x.f[1]], layer: x.layer.unwrap_or_else(|| "0".into()) })
         };
         let texts = doc.entities.iter().filter(|r| !r.is_hidden() && !r.is_paper() && matches!(r.kind(), Kind::Text | Kind::MText));
@@ -216,7 +255,7 @@ impl Work {
                 })
             })
             .collect();
-        let notes = self.notes();
+        let notes = self.notes(prefix.as_deref());
         let mut hits: BTreeMap<&str, BTreeMap<usize, Vec<&Note>>> = BTreeMap::new();
         for n in &notes {
             let holds = |i: &usize| {
@@ -231,10 +270,14 @@ impl Work {
         let mut prefixes: Vec<(String, usize)> = hits.iter().map(|(p, m)| ((*p).to_owned(), m.len())).collect();
         prefixes.sort_by_key(|p| std::cmp::Reverse(p.1));
         let prefix = prefix.map(|p| p.trim().trim_end_matches([':', '=']).to_uppercase()).or_else(|| Some(prefixes.first()?.0.clone()))?;
-        let (mut items, mut conflicts, mut repeated) = (vec![], vec![], 0);
+        let (mut items, mut conflicts, mut values, mut repeated) = (vec![], vec![], vec![], 0);
         for (i, list) in hits.get(&prefix[..]).into_iter().flatten() {
             if list.iter().any(|n| (n.z - list[0].z).abs() > SAME) {
                 conflicts.push(*i);
+                let mut z: Vec<f64> = list.iter().map(|n| n.z).collect();
+                z.sort_by(f64::total_cmp);
+                z.dedup_by(|a, b| (*a - *b).abs() <= SAME);
+                values.push(z);
             } else {
                 repeated += list.len() - 1;
                 items.push((*i, list[0].z));
@@ -248,6 +291,7 @@ impl Work {
             prefixes,
             items,
             conflicts,
+            values,
             repeated,
         })
     }
@@ -264,6 +308,11 @@ mod tests {
     #[test]
     fn level_texts() {
         let of = |s| level(s).map(|(p, z)| format!("{p} {z}"));
+        let given = |s| super::level_of(s, Some("KK")).map(|(p, z)| format!("{p} {z}"));
+        assert_eq!(
+            (given("KK 99.90").as_deref(), given("kk: 5"), given("KK1 5"), given("P 5")),
+            (Some("KK 99.9"), Some("KK 5".into()), None, None)
+        );
         assert_eq!(of("KK: 921.10").as_deref(), Some("KK 921.1"));
         assert_eq!(of("kk=+921,10 m").as_deref(), Some("KK 921.1"));
         assert_eq!(of("SK : -3.25").as_deref(), Some("SK -3.25"));

@@ -18,15 +18,16 @@ export function Field({ label, title, children }: { label: string; title?: strin
 }
 
 /** Yazılan değer, alandan çıkınca ya da Enter'la uygulanır. `value` null: seçilenler ayrı değer taşır. */
-export function Cell({ label, value, suffix = "", disabled, ok = () => true, onChange }: { label: string; value: string | null; suffix?: string; disabled?: boolean; ok?(v: string): boolean; onChange(v: string): void }) {
+export function Cell({ label, value, suffix = "", none, disabled, ok = () => true, onChange }: { label: string; value: string | null; suffix?: string; /** değer yokken gösterilen */ none?: string; disabled?: boolean; ok?(v: string): boolean; onChange(v: string): void }) {
   const [text, setText] = useState<string | null>(null);
   const dropped = useRef(false);
   const plain = (s: string) => s.replace(suffix, "").trim();
   const bad = text !== null && !(value === null && !text) && !ok(plain(text));
-  return <input className="cell" aria-label={label} title={value ?? undefined} placeholder={value === null ? t("editMixed") : undefined} disabled={disabled} aria-invalid={bad} value={text ?? (value === null ? "" : `${value}${suffix}`)} onFocus={() => ((dropped.current = false), setText(value ?? ""))} onChange={(e) => setText(e.target.value)}
+  return <input className="cell" aria-label={label} title={value ?? undefined} placeholder={value === null ? (none ?? t("editMixed")) : undefined} disabled={disabled} aria-invalid={bad} value={text ?? (value === null ? "" : `${value}${suffix}`)} onFocus={() => ((dropped.current = false), setText(value ?? ""))} onChange={(e) => setText(e.target.value)}
     onBlur={() => (!dropped.current && text !== null && !bad && plain(text) !== (value ?? "") && onChange(plain(text)), setText(null))} onKeyDown={(e) => {
       if (e.key === "Enter") e.preventDefault(), e.currentTarget.blur();
-      if (e.key !== "Escape") return;
+      // yazılan değer varsa Esc onu bırakır; yoksa pencerenindir
+      if (e.key !== "Escape" || text === (value ?? "")) return;
       e.stopPropagation();
       dropped.current = true;
       e.currentTarget.blur();

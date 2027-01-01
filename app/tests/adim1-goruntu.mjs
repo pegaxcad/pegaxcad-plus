@@ -31,7 +31,7 @@ const { test, rows } = table(async (id) => {
 const CONVERGENCE = -0.545675608403483;
 const CLEAN = ".cursor, .canvas .badge, .decor { visibility: hidden !important }";
 const footerScale = async () => num(await page.locator('footer input[name="scale"]').inputValue());
-const ground = rgb("#111316");
+const ground = rgb("#161b21");
 const layerBox = (name) => page.locator("aside li").filter({ has: page.getByText(name, { exact: true }) }).locator("input").first();
 /** Parlaklık fazlası, satır boyunca toplam. */
 const excess = (p, i0, i1, j) => { let s = 0; for (let i = i0; i < i1; i++) s += Math.max(...p.get(i, j).map((v, k) => v - ground[k])); return s / (i1 - i0); };
@@ -237,7 +237,8 @@ try {
     const grip = async () => {
       const [gx, gy] = l.screen(E + 80, y).map(Math.round);
       const p = await pixels(page, { x: gx - 8, y: gy - 8, width: 16, height: 16 }, CLEAN);
-      const row = Array.from({ length: p.w }, (_, i) => p.get(i, 13));
+      // ortadan 2 piksel yukarısı: tutamacın içi, çizginin dışı
+      const row = Array.from({ length: p.w }, (_, i) => p.get(i, 11));
       return { in: p.get(13, 13), edge: p.at(gx - 3.75, gy - 2.25), size: ((l) => (l.length ? l.at(-1) - l[0] + 1 : 0) / p.k)(row.flatMap((c, i) => (far(c, ground) > 40 ? [i] : []))) };
     };
     const g = await grip();
@@ -402,7 +403,7 @@ try {
     near(Math.abs(((n0 + 540) % 360) - 180), Math.abs(conv), 0.01, "coğrafi kuzey");
     near(bar * l.scale, px, 0.2, "çubuk");
     // çubuk ekrandan da ölçülür
-    const p = await pixels(page, { x: l.box.x + l.box.width - px - 160, y: l.box.y + l.box.height - 36, width: px + 20, height: 6 }, ".cursor, .badge, .canvas > canvas:not(.decor) { visibility: hidden !important }");
+    const p = await pixels(page, { x: l.box.x + 10, y: l.box.y + l.box.height - 36, width: px + 30, height: 6 }, ".cursor, .badge, .canvas > canvas:not(.decor) { visibility: hidden !important }");
     let best = 0;
     for (let j = 0; j < p.h; j++) { let [a, b] = [-1, -1]; for (let i = 0; i < p.w; i++) if (far(p.get(i, j), ground) > 150) { if (a < 0) a = i; b = i; } best = Math.max(best, (b - a) / p.k); }
     near(best, px, 2, "çizilen çubuk");

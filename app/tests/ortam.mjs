@@ -1,13 +1,15 @@
 /** Test ortamı: derlenmiş arayüz Chromium'da, çekirdek yan süreçte (`arazi` örneği); yalnız Tauri IPC'si taklit edilir. */
 import assert from "node:assert/strict";
 import { execFileSync, spawn } from "node:child_process";
-import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { createReadStream, existsSync, mkdtempSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { chromium } from "playwright";
 import { preview } from "vite";
 
+/** 0.4'ün baştaki düzeni: solda yalnız Özellikler, modül işleri komut, kutu ve sonuç penceresi. */
+export const plain = (page) => page.addInitScript(() => localStorage.removeItem("duzen"));
 const root = join(import.meta.dirname, "../..");
 
 /** Ekrandaki sayı: basamaklar boşlukla (bölünmeyen) ayrılır, ondalık noktadır. */
@@ -15,26 +17,33 @@ export const shown = (v, digits) => {
   const [whole, rest] = v.toFixed(digits).split(".");
   return whole.replace(/\B(?=(\d{3})+(?!\d))/g, "\u00a0") + (rest ? `.${rest}` : "");
 };
-/** Gezginin altındaki katman listesini açar (açıksa bırakır). */
-export const layersOpen = async (page) => {
-  const head = page.locator(".explorer .layers .ph > .tr");
-  if ((await head.getAttribute("aria-expanded")) === "false") await head.click();
-};
+/** Soldaki sekmelerden katman panelini öne getirir. */
+export const layersOpen = (page) => page.locator(".dockgroup.left .docktabs").getByRole("tab", { name: "Katmanlar" }).click();
+/** Soldaki sekmelerden proje ağacını öne getirir. */
+export const treeOpen = (page) => page.locator(".dockgroup.left .docktabs").getByRole("tab", { name: "Proje" }).click();
 /** Şeritteki yeri: sekmesi ve komutu. Burada olmayan iş Dosya menüsündedir. */
 const PLACES = {
-  "Tümünü göster": ["view", "zoomAll"], Katmanlar: ["home", "layers"], "3B görünüm": ["terrain", "solid"],
-  "Nokta / GNSS içe aktar": ["map", "taskImport"], "Kübaj hesapla": ["terrain", "taskVolume"], Yol: ["road", "roadMenu"], "Altyapı ekranı": ["utility", "utilityView"], "Temel kazısı": ["terrain", "pit"], "Arazi düzenleme": ["terrain", "grading"],
-  Arazi: ["terrain", "terrain"], Pafta: ["sheet", "plot"], Ölçü: ["map", "survey"], Kadastro: ["map", "cadastre"], Altyapı: ["utility", "utility"], Kavşak: ["road", "junction"], "Kesit şablonu": ["sheet", "template"],
+  "Tümünü göster": ["view", "zoomAll"], Katmanlar: ["home", "layers"], "3B görünüm": ["view", "solid"],
+  "Nokta / GNSS içe aktar": ["insert", "taskImport"], "Kübaj hesapla": ["surface", "taskVolume"], Yol: ["road", "roadMenu"], "Altyapı ekranı": ["utility", "utilityView"],
+  Altyapı: ["utility", "utility"], Pafta: ["output", "plot"], Ölçü: ["point", "survey"], Kadastro: ["point", "cadastre"], Kavşak: ["road", "junction"], "Kesit şablonu": ["output", "template"],
 };
 /** Şeritten ya da Dosya menüsünden bir iş. */
 export const menu = (page) => async (item) => {
+  // şeritte düğmesi olmayanlar komut satırından: arazi paneli, temel kazısı ve arazi düzenleme ekranları
+  const typed = { Arazi: "Arazi", "Temel kazısı": "Temel kazısı", "Arazi düzenleme": "Arazi düzenleme" }[item];
+  if (typed) {
+    const line = page.getByLabel("Komut satırı", { exact: true });
+    await line.fill(typed);
+    return line.press("Enter");
+  }
   if (item in PLACES) {
     const [tab, id] = PLACES[item];
     await page.locator(`.ribbontabs [data-tab="${tab}"]`).click();
     return page.locator(`.ribbon .items [data-command="${id}"]`).click();
   }
   await page.getByRole("button", { name: "Dosya", exact: true }).click();
-  await page.getByRole("menu", { name: "Dosya" }).locator("button", { has: page.getByText(item, { exact: true }) }).click();
+  if (item === "Çizimi farklı kaydet…") await page.getByRole("menu", { name: "Dosya" }).getByText("Dışa aktar", { exact: true }).click();
+  await page.locator(".menu.fixed").locator("button", { has: page.getByText(item, { exact: true }) }).click();
 };
 
 export async function start({ file, engine = "webgl2", port, viewport, scale = 1, settings = {}, flags = [] }) {
@@ -46,7 +55,12 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   const terrain = spawn(join(root, "target/release/examples/arazi"), [resolve(root, "testdata", file), join(dirname(bin), "kurtarma")], { stdio: ["pipe", "pipe", "inherit"] });
   const replies = createInterface({ input: terrain.stdout })[Symbol.asyncIterator]();
   let queue = Promise.resolve();
-  const ask = (q) => (queue = queue.then(async () => (terrain.stdin.write(`${JSON.stringify(q)}\n`), JSON.parse((await replies.next()).value))));
+  const ask = (q) => (queue = queue.then(async () => {
+    terrain.stdin.write(`${JSON.stringify(q)}\n`);
+    const { value } = await replies.next();
+    if (value === undefined) throw new Error(`arazi süreci kapandı: ${JSON.stringify(q).slice(0, 600)}`);
+    return JSON.parse(value);
+  }));
 
   const drawing = {
     name: "cizim",
@@ -56,9 +70,16 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   const crash = ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-webgpu-adapter=swiftshader"]; // ilk karede kopar
   const args = engine === "otomatik" ? crash : engine === "webgpu" ? ["--enable-unsafe-webgpu", "--enable-features=Vulkan", "--use-vulkan=swiftshader", "--use-angle=vulkan", "--use-webgpu-adapter=swiftshader"] : ["--use-gl=angle", "--use-angle=swiftshader"];
   const browser = await chromium.launch({ args: [...args, ...flags] });
+  let stopping = false;
+  // kapanışta sırada bekleyen istek kapanmış sürece yazılabilir; test sürerken kopan süreç yine hatadır
+  terrain.stdin.on("error", (e) => {
+    if (!stopping) throw e;
+  });
   const stop = async () => {
-    terrain.kill();
+    stopping = true;
+    // önce tarayıcı: açık sayfa, süreç kapandıktan sonra istek göndermesin
     await browser.close();
+    terrain.kill();
     await server.close();
   };
   const page = await browser.newPage({ viewport, deviceScaleFactor: scale });
@@ -69,10 +90,21 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   await page.exposeFunction("landxmlYaz", (args) => ask({ ...args, cmd: "save", path: projectFile(args.path) }));
   // proje dosyaları gerçekten yazılır ve okunur (Rust); C:\x\ad.pegax geçici klasördeki ad.pegax'tır
   const projectFile = (path) => join(dirname(bin), path.split(/[\\/]/).pop());
+  await page.exposeFunction("projeYeri", projectFile);
   await page.exposeFunction("proje", async (cmd, args) => {
     const r = await ask({ ...args, cmd, ...(args.path && { path: projectFile(args.path) }) });
     return cmd === "projectSave" ? args.path : r;
   });
+  /** Kaydedilen projenin içeriği, 0.2'nin JSON'u gibi; `writeProject` onu eski biçimde yeni bir dosyaya yazar. */
+  const readProject = (path) => ask({ cmd: "projectJson", path: projectFile(path) });
+  const writeProject = (path, v) => {
+    const file = projectFile(path);
+    if (v.drawing.path === file) {
+      renameSync(file, `${file}.cizim.pegax`);
+      v = { ...v, drawing: { ...v.drawing, path: `${file}.cizim.pegax` } };
+    }
+    writeFileSync(file, JSON.stringify(v));
+  };
   // modüllerin yazdığı dosyalar da geçici klasöre gider
   const place = (job) => job && { ...job, ...(job.path && { path: projectFile(job.path) }), ...(job.folder && { folder: join(dirname(bin), /standartlar/.test(job.folder) ? "standartlar" : /paketler/.test(job.folder) ? "paketler" : "sablonlar") }), ...(Array.isArray(job.list) && job.do === "set" && { list: job.list.map((r) => ({ ...r, path: projectFile(r.path) })), base: job.base && projectFile(job.base) }), ...(job.job && { job: place(job.job) }) };
   await page.exposeFunction("gorev", (q) => ask({ cmd: "task", task: { ...q, ...(q.path && { path: projectFile(q.path) }), ...(q.job && typeof q.job === "object" && { job: place(q.job) }) } }));
@@ -97,6 +129,8 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
       localStorage.setItem("cizici", engine);
       // geçiş ve bağlı pencere, ölçülen yeri değiştirir; onları sınayan test açar
       localStorage.ayarlar ??= JSON.stringify({ animate: false, follow: false, quickRight: true, clickNew: true, hiddenLayer: "keep", watch: false, pxmm: 96 / 25.4, ...ayarlar });
+      // bütün paneller solda yapışık: pencereler çizimi örtmesin, tuvalin yeri test boyunca oynamasın. Baştaki düzeni `v4-*` testleri denetler
+      localStorage.duzen ??= JSON.stringify({ left: [["explorer", "layers"], ["side"]], bottom: [["command"]], floats: [], spots: {}, front: ["explorer"], hidden: [], windows: [], rev: 4 });
       window.sonraki = `C:\\Projeler\\${file}`;
       Object.defineProperty(navigator, "clipboard", { value: { writeText: async (s) => void (window.pano = s) } });
       // tuval son temizlendiğinden beri çizilen çizgilerin renkleri
@@ -124,6 +158,12 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "tab_select") return void (await window.arazi({ cmd: "tabSelect", tab: args.tab }));
           if (cmd === "tab_close") return void (await window.arazi({ cmd: "tabClose", tab: args.tab }));
           if (cmd === "tabs_reset") return void (await window.arazi({ cmd: "tabsReset" }));
+          if (cmd.startsWith("fault_")) {
+            ((window.hatalar ??= {})[cmd] ??= []).push(args);
+            // her testte: beklenmeyen hata testi düşürür
+            if (cmd === "fault_write" && !window.hataBekleniyor) console.error("hata günlüğü", JSON.stringify(args).slice(0, 2000));
+            return;
+          }
           if (cmd === "project_save") return window.proje("projectSave", args);
           if (cmd === "project_restore") return window.proje("projectRestore", args);
           if (cmd.startsWith("recovery_")) {
@@ -188,8 +228,13 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "terrain_interrupt") return void (window.birakilan = (window.birakilan ?? 0) + 1);
           if (cmd === "terrain_update") {
             (window.ayarlar ??= []).push(args.settings);
-            await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
-            return window.arazi({ cmd: "update", settings: args.settings });
+            window.hesapta = (window.hesapta ?? 0) + 1;
+            try {
+              await new Promise((r) => setTimeout(r, window.gecikme ?? 0));
+              return await window.arazi({ cmd: "update", settings: args.settings });
+            } finally {
+              window.hesapta--;
+            }
           }
           if (cmd === "scene") return (window.sahneler = (window.sahneler ?? 0) + 1), buffer("scene", args);
           if (cmd === "edit") {
@@ -213,6 +258,8 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (window.cizimBozuk) throw { code: "io", detail: "ağ yok" };
           if (args.path === "bozuk.dxf") throw { code: "dwg_version", detail: "R11/R12" };
           if (window.acmaGecikme) await new Promise((r) => setTimeout(r, window.acmaGecikme));
+          // proje dosyası çizimini içinde taşır: gerçekten okunur
+          if (args.path.endsWith(".pegax")) return buffer("openFile", { tab: args.tab, drawing: await window.projeYeri(args.path) });
           await window.arazi({ cmd: "open", tab: args.tab });
           return (await fetch("/__cizim")).arrayBuffer();
         },
@@ -222,5 +269,5 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
   );
   if (process.env.AYRINTI) page.on("console", (m) => console.log(m.type(), m.text()));
   await page.goto(`http://localhost:${port}`);
-  return { page, problems, ask, bin, copies, until, projectFile, stop };
+  return { page, problems, ask, bin, copies, until, projectFile, readProject, writeProject, stop };
 }

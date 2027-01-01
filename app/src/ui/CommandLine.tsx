@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type RefObject } from "react";
+import { useEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent, type RefObject } from "react";
 import { t } from "../i18n";
 import { LATER } from "./keymap";
 import { named, suggest, type Command } from "./commands";
@@ -31,19 +31,22 @@ interface Props {
   onOption(letter: string): void;
   onAgain(a: Again): void;
 }
+/** Üç satır, piksel; yüksekliğin saklandığı yer. */
+const [LOWEST, HEIGHT] = [66, "komutYuksekligi"];
 /** Hatırlanan komut sayısı. */
 const HISTORY = 50;
 
-/** Tek satır: istem ve girdi solda, geçmişin son satırı sağda; F2 bütün geçmişi açar. Yazdıkça öneriler çıkar; satır boşken ok tuşları önceki komutları getirir. */
+/** Üstte geçmişin son satırları, altta istem ve girdi; yüksekliği üst kenarından çekilir, F2 bütün geçmişi açar. Yazdıkça öneriler çıkar; satır boşken ok tuşları önceki komutları getirir. */
 export function CommandLine({ log, input, measure, prompt, fault, tall, commands, uses, onSubmit, onOption, onAgain }: Props) {
   const [text, setText] = useState("");
+  const [height, setHeight] = useState(() => Number(localStorage.getItem(HEIGHT)) || LOWEST);
   const [active, setActive] = useState(-1);
   /** ok tuşu geçmişi mi gezer */
   const [recalled, setRecalled] = useState(false);
   const past = useRef({ list: [] as string[], at: 0 });
   const box = useRef<HTMLDivElement>(null);
   const form = useRef<HTMLFormElement>(null);
-  useEffect(() => void (box.current!.scrollTop = box.current!.scrollHeight), [log, tall]);
+  useEffect(() => void (box.current!.scrollTop = box.current!.scrollHeight), [log, tall, height]);
   useEffect(() => {
     if (fault) form.current?.animate?.([{ color: "var(--bad)" }, { color: "var(--accent)" }], { duration: 250, iterations: 4 });
   }, [fault]);
@@ -78,8 +81,26 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
     const c = again && "command" in again && text.startsWith("› ") && commands.find((c) => c.id === again.command);
     return c ? `› ${c.title}` : text;
   };
+  const drag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const [y, from] = [e.clientY, e.currentTarget.parentElement!.offsetHeight];
+    const knob = e.currentTarget;
+    knob.setPointerCapture(e.pointerId);
+    const put = (h: number) => {
+      const next = Math.round(Math.max(LOWEST, Math.min(innerHeight / 2, h)));
+      setHeight(next);
+      localStorage.setItem(HEIGHT, String(next));
+    };
+    knob.onpointermove = (m) => put(from + y - m.clientY);
+    knob.onpointerup = () => (knob.onpointermove = null);
+  };
+  const nudge = (d: number) => setHeight((h) => {
+    const next = Math.max(LOWEST, Math.min(innerHeight / 2, h + d));
+    localStorage.setItem(HEIGHT, String(next));
+    return next;
+  });
   return (
-    <div className={tall ? "command tall" : "command"}>
+    <div className={tall ? "command tall" : "command"} style={tall ? undefined : { height }}>
+      <div className="sizer" role="separator" aria-orientation="horizontal" aria-label={t("commandHeight")} aria-valuenow={height} tabIndex={-1} onPointerDown={drag} onKeyDown={(e) => (e.key === "ArrowUp" || e.key === "ArrowDown") && (e.preventDefault(), e.stopPropagation(), nudge(e.key === "ArrowUp" ? 21 : -21))} />
       {list.length > 0 && (
         <div className="menu suggest" role="listbox" id="oneriler" aria-label={t("commandSuggest")}>
           {list.map((c, i) => (
@@ -89,6 +110,11 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
           ))}
         </div>
       )}
+      <div className="log" ref={box} role="log" aria-label={t("commandLog")} title={t("commandLogTitle")}>
+        {log.map((l, i) => l.again
+          ? <button key={i} className={l.kind} title={t("commandAgain")} onClick={() => onAgain(l.again!)}>{title(l)}</button>
+          : <div key={i} className={l.kind}>{l.text}</div>)}
+      </div>
       <form ref={form} onSubmit={(e) => {
         e.preventDefault();
         if (active >= 0 && list[active]) return choose(list[active]);
@@ -96,7 +122,7 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
         if (sure && !prompt && !LATER[typed.toLowerCase()] && list[0] && !named(commands, typed)) return choose(list[0]);
         send(typed);
       }}>
-        <b aria-hidden="true">›</b>
+        {!prompt && <b aria-hidden="true">{t("commandLabel")}</b>}
         {prompt && (
           <span className="ask" role="status" aria-label={t("commandPrompt")}>
             {prompt.text}
@@ -121,11 +147,6 @@ export function CommandLine({ log, input, measure, prompt, fault, tall, commands
           }} />
         <output ref={measure} aria-label={t("editMeasured")} />
       </form>
-      <div className="log" ref={box} role="log" aria-label={t("commandLog")} title={t("commandLogTitle")}>
-        {log.map((l, i) => l.again
-          ? <button key={i} className={l.kind} title={t("commandAgain")} onClick={() => onAgain(l.again!)}>{title(l)}</button>
-          : <div key={i} className={l.kind}>{l.text}</div>)}
-      </div>
     </div>
   );
 }

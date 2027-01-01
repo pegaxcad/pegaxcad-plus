@@ -442,7 +442,7 @@ pub(crate) fn vertical(p: &Profile) -> Vec<Pvi> {
     v.sort_by(|a, b| a.s.total_cmp(&b.s));
     v.dedup_by(|b, a| b.s - a.s < 1e-3);
     let mut out = vec![];
-    let mut add = |s: f64, z: f64, l: f64| out.push(Pvi { s, z, l: Some(l) });
+    let mut add = |s: f64, z: f64, l: f64| out.push(Pvi { s, z, l: Some(l), ..Default::default() });
     for (i, c) in v.iter().enumerate() {
         if i == 0 || i == v.len() - 1 {
             add(c.s, c.z, 0.0);

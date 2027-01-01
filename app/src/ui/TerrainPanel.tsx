@@ -1,35 +1,52 @@
+/** Arazi çalışması: ayarları, hesabı ve sonuçları tutar. Görünmezken de hesaplar; komutun iletişim kutusunda ya da sonuç penceresinde (`jobs.tsx`) yalnız o işin alanlarını gösterir. */
 import { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type Ref, type RefObject } from "react";
-import { createPortal } from "react-dom";
+import { createPortal, flushSync } from "react-dom";
 import type { Drawing } from "../drawing/wire";
-import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t, type MessageKey } from "../i18n";
+import { formatCount, formatExact, formatNumber, formatPlain, parseNumber, t } from "../i18n";
 import {
-  errorText, fileName, landxmlRoutes, pickLandXml, pickSavePath, roadStakes, savedMessage, terrainAt, terrainChoices, terrainCross, terrainOverlay, terrainPick, terrainRoad, terrainSave, terrainSections,
-  terrainInterrupt, terrainUpdate, type Choice, type Edit, type EditTool, type Message, type Pick, type Road, type Route, type Section, type Shade, type Source, type TerrainReport, type TerrainSettings,
+  errorText, PLAIN_STYLE, roadJob, roadStakes, surfaceJob, terrainAt, terrainChoices, terrainCross, terrainInterrupt, terrainOverlay, terrainRoad, terrainSections, terrainUpdate, type Bands, type Choice, type Edit, type Message, type NamedRoad,
+  type NamedSurface, type P2, type PartFile, type Road, type RoadReport, type RoadSettings, type Route, type Section, type Shade, type Source, type Strip, type SurfaceStyle, type TerrainReport, type TerrainSettings,
 } from "./api";
 import type { CanvasHandle, Sketch } from "./Canvas";
-import { EMPTY_ROAD, kmAt, movePvi, plainPi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
 import { area as signedArea } from "./draft";
 import type { TerrainBrief } from "./Explorer";
-import { hex, PanelHead } from "./form";
+import type { Io } from "./flow";
+import { useParts, useShow } from "./jobs";
+import { Output } from "./ResultPanel";
+import { EMPTY_ROAD, kmAt, movePvi, pvisOf, RoadPanel, roadForm, roadSettings, Routes, stationsOf, withRoute, type RoadForm } from "./RoadPanel";
+import { applyFix, BandRows, MoveDiff, RoadPages, RuleStrip, SlopeView } from "./RoadPages";
 import { RoadView } from "./RoadView";
 import { SectionChart, valueAt, type ChartHandle } from "./SectionChart";
 import { settings as chosen } from "./settings";
+import { surfaceFrom } from "./surfaces";
 import { withUnit } from "./units";
 
 type Point = { x: number; y: number };
 export interface TerrainHandle {
+  /** Ayarların bütünü; yazılı değerlerden biri geçersizse null. */
+  settings(): Promise<TerrainSettings | null>;
+  /** Ayarları bütünüyle değiştirir; hesap bitince sonucu döner. */
+  put(s: TerrainSettings, again?: boolean): Promise<TerrainReport | null>;
+  /** son hesap ve onun ayarları */
+  report(): TerrainReport | null;
+  now(): TerrainSettings | null;
+  /** çalışılan yolun ekrandaki hesabı */
+  road(): Road | null;
   cursor(p: Point | null): void;
+  /** Yolun kesit penceresi açıkken planda tıklanan yerin kesiti gösterilir. */
   click(p: Point): void;
-  /** Sağ tık: süren çizimi bitirir ya da aracı bırakır. */
-  finish(): void;
   /** Kazı ve dolgunun sınırı. */
   boundary(p: [number, number][]): void;
-  show(tab: "surface" | "road"): void;
   /** Kesit hattı; 3B görünümdeki kesit düzlemi de budur. */
   section(path: [number, number][]): void;
-  /** planda kesit hattı çizdirir */
-  cut(): void;
-  tab(): "surface" | "road";
+  /** Dosyadan okunan yolun ya da yüzeyin eklendiği ayarlar. */
+  add(s: TerrainSettings, p: PartFile): TerrainSettings;
+  /** LandXML'deki güzergâhlar: seçilmeleri beklenir */
+  offer(list: Route[]): void;
+  /** güzergâhın çalışılan yola konduğu ayarlar */
+  withRoute(r: Route): TerrainSettings | null;
+  /** zemin yüzeyinin bütünü görünüme gelir */
+  goTo(): void;
 }
 
 /** Kesit hattı; `along`, hattın bu haliyle bulunan boy kesittir. */
@@ -37,31 +54,29 @@ export interface SectionLine { path: readonly (readonly [number, number])[]; alo
 
 interface Props {
   ref: Ref<TerrainHandle>;
+  /** bir iş araziyi istedi: kaynaklar okunur */
   open: boolean;
-  onClose(): void;
   /** imlecin altındaki zemin kotu */
   onHeight(z: number | null): void;
+  /** boy kesitte some noktasına sağ tık */
+  onVertical(at: Point): void;
   /** sonuçların proje gezginindeki özeti */
   onBrief(b: TerrainBrief): void;
-  /** tıklama ve tuşlar çizim panelinin */
-  passive: boolean;
-  /** bir araç seçildi: tıklamalar bu panele gelmeli */
-  onArm(): void;
   /** kesit hattı ve boyunca kotlar değişti */
   onSection(s: SectionLine | null): void;
   /** kesit penceresinde gezen imlecin yeri ve zemindeki kotu */
   onSpot(p: [number, number, number] | null): void;
   /** çizimin düzenleme numarası; değişince yüzey kaynakları yenilenir */
   revision: number;
-  /** donuk katmanlar: değişince panel kapalıyken de yeniden hesaplanır */
+  /** donuk katmanlar: değişince yeniden hesaplanır */
   frozen: string;
-  /** açık çizim (kaydetme önerisi için) */
-  path: string;
   canvas: RefObject<CanvasHandle | null>;
   /** kesit grafiklerinin yeri */
   dock: HTMLElement | null;
   onMessage(m: Message): void;
   onOverlay(d: Drawing): void;
+  /** kayıttaki bir komutu çalıştırır */
+  onRun(id: string): void;
   /** hesap bitti: üç boyutlu görünüm yenilensin */
   onUpdate(): void;
   /** ekrandaki sonuçlar eski ayarın ya da eski çizimin: hesap uzadı */
@@ -97,20 +112,34 @@ interface Form {
   section: [number, number][];
   station: string;
   half: string;
+  /** adsız zeminin eğrileri; aralığı, üçgeni ve boyaması yukarıdadır */
+  style: SurfaceStyle;
+  surfaces: NamedSurface[];
   road: RoadForm;
+  roadId: number;
+  roadName: string;
+  /** çalışılmayan yollar */
+  roads: NamedRoad[];
 }
 const EMPTY: Form = {
   ground: "", breaklines: true, maxEdge: "", interval: "", reference: "", level: "", boundary: [], showTriangles: false, shade: "none", quality: false,
-  edits: [], section: [], station: "", half: "20", road: EMPTY_ROAD,
+  edits: [], section: [], station: "", half: "20", style: PLAIN_STYLE, surfaces: [], road: EMPTY_ROAD, roadId: 0, roadName: "", roads: [],
 };
 
 const NONE: Source = { kind: "none" };
 const parseSource = (s: string): Source => (s ? JSON.parse(s) : NONE);
 
-const sameSource = (a: Source, b: Source) => JSON.stringify(a) === JSON.stringify(b);
-
 const positive = (v: number | null) => v === null || v > 0;
 const finite = (v: number | null) => v === null || Number.isFinite(v);
+
+const sameStyle = (a: SurfaceStyle, b: SurfaceStyle) => JSON.stringify(a) === JSON.stringify(b);
+/** Zeminin eğri ve boyama ayarı: adlı yüzeyde kendisindedir, adsızda formda. */
+function styleOf(f: Form): SurfaceStyle {
+  const g = parseSource(f.ground);
+  if (g.kind === "named") return f.surfaces.find((s) => s.id === g.id)?.style ?? PLAIN_STYLE;
+  const interval = parseNumber(f.interval);
+  return { ...f.style, interval: positive(interval) ? interval : null, triangles: f.showTriangles, shade: f.shade };
+}
 
 /** Alanlardan biri geçersizse null. */
 function settingsOf(f: Form): TerrainSettings | null {
@@ -134,6 +163,11 @@ function settingsOf(f: Form): TerrainSettings | null {
     edits: f.edits,
     section: { path: f.section, station: half === null ? null : station, half: half ?? 0 },
     road,
+    ...(sameStyle(f.style, PLAIN_STYLE) ? {} : { style: f.style }),
+    ...(f.surfaces.length ? { surfaces: f.surfaces } : {}),
+    ...(f.roadId ? { roadId: f.roadId } : {}),
+    ...(f.roadName ? { roadName: f.roadName } : {}),
+    ...(f.roads.length ? { roads: f.roads } : {}),
   };
 }
 
@@ -147,7 +181,8 @@ function formOf(s: TerrainSettings): Form {
     boundary: s.boundary,
     showTriangles: s.showTriangles, shade: s.shade ?? "none", quality: s.quality, edits: s.edits,
     section: s.section.path, station: formatExact(s.section.station), half: s.section.half ? formatExact(s.section.half) : "",
-    road: roadForm(s.road),
+    style: s.style ?? PLAIN_STYLE, surfaces: s.surfaces ?? [],
+    road: roadForm(s.road), roadId: s.roadId ?? 0, roadName: s.roadName ?? "", roads: s.roads ?? [],
   };
 }
 const written = (f: Form) => {
@@ -157,21 +192,6 @@ const written = (f: Form) => {
 /** Projeden gelen ayarların `onWork` ile bildirilecek hali. */
 export const workOf = (s: TerrainSettings | null) => (s ? written(formOf(s)) : "");
 
-/** Eğim sınıfları (`pegax_tin::analysis::SLOPE_CLASSES`). */
-const SLOPES = ["%0–5", "%5–15", "%15–30", "%30+"];
-
-const TOOLS: [EditTool, MessageKey, MessageKey][] = [
-  ["setZ", "terrainSetZ", "terrainSetZHint"],
-  ["flip", "terrainFlip", "terrainFlipHint"],
-  ["removeVertex", "terrainRemoveVertex", "terrainRemoveVertexHint"],
-  ["removeTriangle", "terrainRemoveTriangle", "terrainRemoveTriangleHint"],
-];
-type Tool = EditTool | "section" | "moveSection" | "road" | "movePi";
-const editTool = (t: Tool | null): t is EditTool => TOOLS.some(([k]) => k === t);
-/** tıklayarak hat çizen araçlar */
-const drawing = (t: Tool | null) => t === "section" || t === "road";
-/** Eleman, imlece en çok bu kadar piksel uzakta aranır. */
-const REACH = 10;
 /** Bundan uzun süren hesapta ekrandaki sonuçlar soluklaşır, ms. */
 const LATE = 100;
 const HIGHLIGHT = "#ffffff";
@@ -218,31 +238,29 @@ const aside = ({ at, u }: { at: [number, number]; u: [number, number] }, d: numb
 /** Dokunulmamış çalışma: ilk kaynak seçili. */
 const fresh = (list: Choice[]): Form => ({ ...EMPTY, ground: JSON.stringify(list[0].source) });
 
-/** yol boyunca çizilenler */
-const CHARTS = { profile: ["roadLongitudinal", "roadProfileShow"], mass: ["roadMass", "roadMassShow"], sight: ["roadSight", "roadSightShow"] } as const;
-type Chart = keyof typeof CHARTS;
-
 type Sections = Awaited<ReturnType<typeof terrainSections>>;
+/** Bu işlerde yolun en kesiti de gösterilir. */
+const CROSS = ["profile", "grade", "template", "layers", "ditch", "parts", "slopes"] as const;
 
-export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, onArm, onSection, onSpot, revision, frozen, path, canvas, dock, onOverlay, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
+export function TerrainPanel({ ref, open, onHeight, onBrief, onVertical, onSection, onSpot, revision, frozen, canvas, dock, onOverlay, onRun, onUpdate, onOutdated, onMessage, roadView, onRoadView, onSheets, onDrawn, file, initial, onWork }: Props) {
+  const on = useParts("");
+  const show = useShow();
   const [choices, setChoices] = useState<Choice[] | null>(null);
   const [form, setForm] = useState(EMPTY);
   const [report, setReport] = useState<TerrainReport | null>(null);
+  /** bir komut ayarları istedi */
+  const [awake, setAwake] = useState(false);
   const [working, setWorking] = useState(false);
   const [error, setError] = useState("");
-  const [tool, setTool] = useState<Tool | null>(null);
-  const [tab, setTab] = useState<"surface" | "road">("surface");
+  /** bantlar, hesaplandıkları raporla: sorunları onun sırasıyla gösterirler */
+  const [banded, setBanded] = useState<{ bands: Bands; of: RoadReport } | null>(null);
+  const bands = banded?.bands ?? [];
+  const wrong = useMemo(() => banded?.bands.find((b) => b.band === "vertical")?.cells.filter((c) => c.severity === "error").map((c) => [c.s0, c.s1] as const), [banded]);
+  const [strip, setStrip] = useState<Strip | null>(null);
   const [road, setRoad] = useState<Road | null>(null);
   const [ticks, setTicks] = useState(0);
-  /** LandXML dosyasında bulunan, seçilmeyi bekleyen güzergâhlar */
-  const [routes, setRoutes] = useState<Route[]>([]);
-  /** boy kesitin yerinde gösterilen */
-  const [chart, setChart] = useState<Chart>("profile");
-  /** aracın son sonucu */
-  const [note, setNote] = useState("");
-  /** kotu değiştirilecek köşe */
-  const [vertex, setVertex] = useState<Pick | null>(null);
-  const [newZ, setNewZ] = useState("");
+  /** LandXML dosyasında bulunan, seçilmeyi bekleyen güzergâhlar ve seçim öncesindeki yol */
+  const [routes, setRoutes] = useState<{ list: Route[]; was: RoadForm; at: number } | null>(null);
   const [sections, setSections] = useState<Sections>([null, null]);
   /** boy kesitin alındığı hat */
   const [cutPath, setCutPath] = useState<[number, number][] | null>(null);
@@ -265,46 +283,57 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     }
     l.busy = false;
   };
-  const z = useRef<HTMLOutputElement>(null);
-  const slope = useRef<HTMLOutputElement>(null);
-  const aspect = useRef<HTMLOutputElement>(null);
-  const work = useRef({ live: true, open, passive, sources: -1, begun: false, frozen: "", wanted: null as TerrainSettings | null, running: false, at: null as Point | null, asking: false, picking: false,
-    /** eklenen, henüz sonucu görülmeyen düzeltme */
-    fresh: -1,
+  /** boy kesitin yerinde gösterilen */
+  const chart = on("mass", "depots") ? "mass" : on("sight") ? "sight" : on("profile", "grade") ? "profile" : null;
+  const crossing = on(...CROSS);
+  const station = parseNumber(form.road.station);
+  /** seçili istasyon; seçilmemişse yolun başı gösterilir */
+  const shownAt = station !== null && Number.isFinite(station) ? station : form.road.base;
+  const parts = new Set(["ground", "section"].filter((p) => on(p)));
+  const work = useRef({
+    live: true, /** kaynaklar okundu; hesabın bitmesini bekleyenler; son sonuç */ known0: false, waiting: [] as (() => void)[], last: null as TerrainReport | null, putting: false,
+    begun: false, sources: -1, frozen: "", kept: false, asking: false, running: false, at: null as Point | null, wanted: null as TerrainSettings | null, box: null as Drawing["view"] | null, reveal: false,
     revision,
     /** son hesabın kesit hattı dışındaki ayarları */
     known: "",
-    /** yüzey kuruldu: imleç kotu panel kapalıyken de okunur */
+    /** yüzey kuruldu: imleç kotu okunur */
     built: false,
-    draft: [] as [number, number][],
-    hover: null as Pick | null,
     /** kesit grafiklerinde imlecin planda gösterilen yeri */
     spot: null as [number, number] | null,
-    /** taşınan some noktası */
-    moving: -1,
-    /** taşınan kesit hattı: köşenin sırası (−1: bütünü), tutulduğu yer ve eski hali */
-    grip: null as { i: number; from: Point; line: [number, number][] } | null,
     /** yolun km ve ana nokta etiketleri: yeri, yazısı ve semti */
     ticks: [] as { at: [number, number]; label: string; main: boolean; turn: number }[],
-    tool, vertex, form, tab, road,
+    form, road, parts, across: null as number | null, cross: null as Section | null, charted: false, report: report?.road ?? null,
   });
-  Object.assign(work.current, { revision, open, passive, tool, vertex, form, tab, road });
+  Object.assign(work.current, { revision, form, road, parts, across: crossing ? (linked?.s ?? shownAt) : null, cross: linked?.cross ?? null, charted: crossing || chart !== null, report: report?.road ?? null });
+  useEffect(() => {
+    // kesit istasyonu hiç seçilmediyse yolun başındaki gelir
+    if (crossing && road && !road.cross) void follow(shownAt);
+  }, [crossing, road]);
+  useEffect(() => void (work.current.spot = null), [crossing, chart]);
 
-  /** İmlecin altındaki yüzey; aynı anda tek istek, sonuç imlecin son yerine ait. */
+  // bantlar ve şerit, hesaplanan yolla birlikte yenilenir
+  useEffect(() => {
+    if (!road?.axis.length) return setBanded(null), setStrip(null);
+    let live = true;
+    const of = work.current.report!;
+    // çekirdek bu arada daha yeni yola geçmiş olabilir: raporda olmayan sorun gösterilmez
+    const known = (b: Bands): Bands => b.map((r) => ({ ...r, cells: r.cells.map((c) => ({ ...c, issues: c.issues.filter((k) => k < of.issues.length) })) }));
+    roadJob<Bands>({ do: "bands" }).then((b) => live && setBanded({ bands: known(b), of }), () => live && setBanded(null));
+    roadJob<Strip>({ do: "slopes" }).then((b) => live && setStrip(b), () => live && setStrip(null));
+    return () => void (live = false);
+  }, [road]);
+  /** İmlecin altındaki yüzeyin kotu; aynı anda tek istek, sonuç imlecin son yerine ait. */
   const ask = useCallback(async () => {
     const c = work.current;
     if (c.asking) return;
     c.asking = true;
     try {
       for (;;) {
-        const at = c.open || c.built ? c.at : null;
+        const at = c.built ? c.at : null;
         const s = at && (await terrainAt(at.x, at.y).catch(() => null));
         if (!c.live) return;
         if (at && c.at !== at) continue;
         onHeight(s?.z ?? null);
-        z.current!.value = s ? `${formatNumber(s.z, 3)} m` : "–";
-        slope.current!.value = s?.slope != null ? `%${formatNumber(s.slope, 2)}` : "–";
-        aspect.current!.value = s?.aspect != null ? `${formatNumber(s.aspect, 2)} grad` : "–";
         return;
       }
     } finally {
@@ -315,264 +344,130 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   const paint = useCallback(() => {
     const c = work.current;
     const s: Sketch = { shapes: [], marks: [] };
-    if (c.open) {
-      const { section, station, half, boundary } = c.form;
-      if (boundary.length && c.tab === "surface") s.shapes.push({ points: boundary, color: BOUNDARY, closed: true, dashed: true });
-      const at = c.at && ([c.at.x, c.at.y] as [number, number]);
-      if (c.road && c.tool !== "road") {
-        for (const points of c.road.benches) s.shapes.push({ points, color: BENCH, width: 1 });
-        for (const points of c.road.toes) s.shapes.push({ points, color: TOE });
-        for (const points of c.road.edges) s.shapes.push({ points, color: EDGE });
-        s.shapes.push({ points: c.road.axis, color: AXIS });
-        const reach = 6 * canvas.current!.pixel();
-        for (const k of c.ticks) {
-          const across: [number, number] = [Math.cos(k.turn) * reach, -Math.sin(k.turn) * reach];
-          s.shapes.push({ points: [[k.at[0] - across[0], k.at[1] - across[1]], [k.at[0] + across[0], k.at[1] + across[1]]], color: AXIS, width: 1 });
-          s.marks.push({ at: [k.at[0] + across[0] * 1.5, k.at[1] + across[1] * 1.5], color: k.main ? HIGHLIGHT : AXIS, label: k.label, plain: true, mono: true, start: true, sparse: true });
-        }
-        const start = c.form.road.base;
-        const p = c.tab === "road" && c.road.cross && parseNumber(c.form.road.station);
-        const q = p === null || p === false || !Number.isFinite(p) ? null : along(c.road.axis, Math.max(start, p), c.road.stations);
-        const d = c.road.cross?.referenceD;
+    const { section, station, half, boundary } = c.form;
+    const ground = c.parts.has("ground");
+    if (ground && boundary.length) s.shapes.push({ points: boundary, color: BOUNDARY, closed: true, dashed: true });
+    if (c.road) {
+      for (const points of c.road.benches) s.shapes.push({ points, color: BENCH, width: 1 });
+      for (const points of c.road.toes) s.shapes.push({ points, color: TOE });
+      for (const points of c.road.edges) s.shapes.push({ points, color: EDGE });
+      s.shapes.push({ points: c.road.axis, color: AXIS });
+      const reach = 6 * canvas.current!.pixel();
+      for (const k of c.ticks) {
+        const across: [number, number] = [Math.cos(k.turn) * reach, -Math.sin(k.turn) * reach];
+        s.shapes.push({ points: [[k.at[0] - across[0], k.at[1] - across[1]], [k.at[0] + across[0], k.at[1] + across[1]]], color: AXIS, width: 1 });
+        s.marks.push({ at: [k.at[0] + across[0] * 1.5, k.at[1] + across[1] * 1.5], color: k.main ? HIGHLIGHT : AXIS, label: k.label, plain: true, mono: true, start: true, sparse: true, other: k.main ? [k.at[0] - across[0] * 1.5, k.at[1] - across[1] * 1.5] : undefined });
+      }
+      if (c.across !== null) {
+        const q = along(c.road.axis, c.across, c.road.stations);
+        const d = (c.cross ?? c.road.cross)?.referenceD;
         if (q && d?.length) s.shapes.push({ points: [aside(q, d[0]), aside(q, d[d.length - 1])], color: LINE });
-      }
-      if (c.tab === "road" && c.tool !== "road") {
-        const pis = c.form.road.pis.map((p, i): [number, number] => (i === c.moving && at ? at : [p.x, p.y]));
+        const pis = c.form.road.pis.map((p): [number, number] => [p.x, p.y]);
         s.shapes.push({ points: pis, color: TANGENT });
-        pis.forEach((at, i) => s.marks.push({ at, color: i === c.moving ? HIGHLIGHT : TANGENT }));
-        if (c.spot) s.marks.push({ at: c.spot, color: HIGHLIGHT });
-      }
-      if (drawing(c.tool)) {
-        s.shapes.push({ points: at ? [...c.draft, at] : c.draft, color: LINE });
-        for (const at of c.draft) s.marks.push({ at, color: LINE });
-      } else if (section.length && c.tab === "surface") {
-        s.shapes.push({ points: section, color: LINE });
-        const [d, h] = [parseNumber(station), parseNumber(half)];
-        const p = d === null || !Number.isFinite(d) ? null : along(section, d);
-        if (p && h && h > 0) s.shapes.push({ points: [aside(p, -h), aside(p, h)], color: LINE });
-        if (c.spot) s.marks.push({ at: c.spot, color: HIGHLIGHT });
-      }
-      for (const pick of [c.hover, c.vertex]) {
-        if (pick?.shape.length === 1) s.marks.push({ at: pick.shape[0], color: HIGHLIGHT });
-        else if (pick) s.shapes.push({ points: pick.shape, color: HIGHLIGHT, closed: true });
+        for (const at of pis) s.marks.push({ at, color: TANGENT });
       }
     }
+    if (c.parts.has("section") && section.length) {
+      s.shapes.push({ points: section, color: LINE });
+      const [d, h] = [parseNumber(station), parseNumber(half)];
+      const p = d === null || !Number.isFinite(d) ? null : along(section, d);
+      if (p && h && h > 0) s.shapes.push({ points: [aside(p, -h), aside(p, h)], color: LINE });
+    }
+    if (c.spot) s.marks.push({ at: c.spot, color: HIGHLIGHT });
     canvas.current?.sketch(s);
   }, []);
   useEffect(paint);
   useEffect(() => () => canvas.current?.sketch({ shapes: [], marks: [] }), []);
 
-  /** İmlecin altında seçilecek eleman; aynı anda tek istek. */
-  const seek = useCallback(async () => {
+  const goTo = () => {
+    const b = work.current.box;
+    if (b) canvas.current?.frame([[b.x0, b.y0], [b.x1, b.y1]]);
+  };
+  const setStyle = (style: SurfaceStyle) => setForm((f) => {
+    const g = parseSource(f.ground);
+    if (g.kind === "named") return { ...f, surfaces: f.surfaces.map((s) => (s.id === g.id ? { ...s, style } : s)) };
+    return { ...f, style: { ...style, interval: null, triangles: false, shade: "none" }, interval: formatExact(style.interval), showTriangles: style.triangles, shade: style.shade };
+  });
+  const settle = () => {
     const c = work.current;
-    if (c.picking) return;
-    c.picking = true;
-    try {
-      for (;;) {
-        const [at, tool] = [c.at, c.tool];
-        const p = at && editTool(tool) ? await terrainPick(tool, at.x, at.y, REACH * canvas.current!.pixel()).catch(() => null) : null;
-        if (!c.live) return;
-        if (c.at !== at || c.tool !== tool) continue;
-        c.hover = p;
-        paint();
-        return;
-      }
-    } finally {
-      c.picking = false;
-    }
-  }, []);
-
-  const choose = (next: typeof tool) => {
-    // odaktaki düğme kalırsa Enter hattı bitirmek yerine düğmeye basar
-    (document.activeElement as HTMLElement | null)?.blur();
-    Object.assign(work.current, { draft: [], hover: null, moving: -1, grip: null, tool: next });
-    setTool(next);
-    if (next) onArm();
-    setNote("");
-    setVertex(null);
+    if (c.running || c.wanted) return;
+    c.waiting.splice(0).forEach((f) => f());
   };
-  const addEdit = (tool: EditTool, p: Pick, z: number | null) => {
+  /** Kaynaklar okununca: panel hiç açılmadıysa zemin kendiliğinden seçilmez. */
+  const ready = async () => {
     const c = work.current;
-    const edit: Edit = { source: parseSource(c.form.ground), tool, x: p.x, y: p.y, z };
-    c.fresh = c.form.edits.length;
-    c.hover = null;
-    setNote("");
-    setVertex(null);
-    setForm((f) => ({ ...f, edits: [...f.edits, edit] }));
+    if (c.known0) return;
+    flushSync(() => setAwake(true));
+    for (let k = 0; !c.known0 && c.live && k < 600; k++) await new Promise((r) => setTimeout(r, 20));
   };
-  const click = async (p: Point) => {
-    const c = work.current;
-    const { tool } = c;
-    if (!c.open || c.passive) return;
-    if (!tool) {
-      const at = chosen().follow && c.tab === "road" && c.road ? nearest(c.road.axis, p, c.road.stations) : null;
-      if (at) setRoadForm({ station: formatPlain(at.s, 2) });
-      return;
-    }
-    if (tool === "moveSection") {
-      if (c.grip) return void (c.grip = null);
-      const line = c.form.section;
-      const reach = REACH * canvas.current!.pixel();
-      const far = line.map((q) => Math.hypot(q[0] - p.x, q[1] - p.y));
-      const i = far.indexOf(Math.min(...far));
-      const on = nearest(line, p);
-      if (far[i] <= reach) c.grip = { i, from: p, line };
-      else if (on && Math.hypot(on.at[0] - p.x, on.at[1] - p.y) <= reach) c.grip = { i: -1, from: p, line };
-      return setNote(c.grip ? "" : t("terrainNothing"));
-    }
-    if (tool === "movePi") {
-      const { pis } = c.form.road;
-      if (c.moving >= 0) {
-        const i = c.moving;
-        c.moving = -1;
-        return setForm((f) => ({ ...f, road: { ...f.road, pis: f.road.pis.map((q, k) => (k === i ? { ...q, x: p.x, y: p.y } : q)) } }));
-      }
-      const far = pis.map((q) => Math.hypot(q.x - p.x, q.y - p.y));
-      const i = far.indexOf(Math.min(...far));
-      if (far[i] <= REACH * canvas.current!.pixel()) c.moving = i;
-      setNote(c.moving < 0 ? t("terrainNothing") : "");
-      return paint();
-    }
-    if (drawing(tool)) {
-      const last = c.draft.at(-1);
-      if (last?.[0] !== p.x || last[1] !== p.y) c.draft.push([p.x, p.y]);
-      return paint();
-    }
-    if (!editTool(tool)) return;
-    const found = await terrainPick(tool, p.x, p.y, REACH * canvas.current!.pixel()).catch(() => null);
-    if (!c.live || c.tool !== tool) return;
-    if (!found) return setNote(t("terrainNothing"));
-    if (tool !== "setZ") return addEdit(tool, found, null);
-    setNote("");
-    setVertex(found);
-    setNewZ(formatPlain(found.z, 3));
+  /** Aynı adlısı varsa sonuna numara gelir. */
+  const freeName = (name: string, list: readonly { name: string }[]) => {
+    let out = name;
+    for (let k = 2; list.some((o) => o.name === out); k++) out = `${name} (${k})`;
+    return out;
   };
-  const finish = () => {
-    const c = work.current;
-    if (!c.open || c.passive || !c.tool) return;
-    if (drawing(c.tool) && c.draft.length > 1) {
-      const section = c.draft;
-      let length = 0;
-      for (let i = 1; i < section.length; i++) length += Math.hypot(section[i][0] - section[i - 1][0], section[i][1] - section[i - 1][1]);
-      const station = formatPlain(length / 2, 2);
-      if (c.tool === "section") setForm((f) => ({ ...f, section, station }));
-      else {
-        const pis = section.map(([x, y]) => plainPi(x, y));
-        setForm((f) => ({ ...f, road: { ...f.road, pis, start: "", base: 0, equations: [], pvis: [], laneChanges: [], station } }));
-      }
-    }
-    choose(null);
-  };
-  const undo = () => {
-    const c = work.current;
-    const last = c.form.edits.findLastIndex((e) => sameSource(e.source, parseSource(c.form.ground)));
-    if (last < 0) return;
-    setNote("");
-    setVertex(null);
-    setForm((f) => ({ ...f, edits: f.edits.filter((_, i) => i !== last) }));
-  };
-  const applyZ = () => {
-    const v = parseNumber(newZ);
-    if (vertex && v !== null && Number.isFinite(v)) addEdit("setZ", vertex, v);
-  };
-
-  const actions = useRef({ finish, undo, choose });
-  actions.current = { finish, undo, choose };
-  useEffect(() => {
-    if (!open) return;
-    const key = (e: KeyboardEvent) => {
-      const c = work.current;
-      if (c.passive) return;
-      if (e.target instanceof HTMLInputElement && e.target.type !== "checkbox") return;
-      if (e.key === "Escape" && c.tool) actions.current.choose(null);
-      else if (e.key === "Enter" && drawing(c.tool)) actions.current.finish();
-      else if (e.key === "Backspace" && drawing(c.tool)) {
-        c.draft.pop();
-        paint();
-      } else if (e.ctrlKey && !e.shiftKey && c.tab === "surface" && e.key.toLowerCase() === "z") {
-        e.preventDefault();
-        actions.current.undo();
-      }
-    };
-    addEventListener("keydown", key);
-    return () => removeEventListener("keydown", key);
-  }, [open]);
-
   useImperativeHandle(ref, () => ({
+    async settings() {
+      await ready();
+      return settingsOf(work.current.form);
+    },
+    async put(s, again) {
+      await ready();
+      const c = work.current;
+      const now = settingsOf(c.form);
+      if (now && JSON.stringify(now) === JSON.stringify(settingsOf(formOf(s)))) {
+        // çizim değiştiyse kaynak nesneler de değişmiştir
+        if (again) void compute(now);
+        if (c.running || c.wanted) await new Promise<void>((r) => c.waiting.push(r));
+        return c.last;
+      }
+      Object.assign(c, { begun: true, kept: true });
+      const f = formOf(s);
+      const wait = new Promise<void>((r) => c.waiting.push(r));
+      c.putting = true;
+      flushSync(() => setForm(f));
+      c.putting = false;
+      // hesaplanacak bir şey kalmadıysa beklenmez
+      setTimeout(settle, 0);
+      await wait;
+      return c.last;
+    },
+    report: () => work.current.last,
+    now: () => settingsOf(work.current.form),
+    road: () => work.current.road,
     cursor(p) {
       const c = work.current;
       c.at = p;
-      if (c.open || c.built) void ask();
-      if (!c.open) return;
+      if (c.built) void ask();
       // bağlı pencereler: boy kesitteki işaret aynı karede oynar
-      const roadOn = c.tab === "road" && !!c.road && !c.tool;
-      const line = !p ? null : roadOn ? nearest(c.road!.axis, p, c.road!.stations) : c.tab === "surface" && !c.tool ? nearest(c.form.section, p) : null;
+      const line = !p ? null : c.charted && c.road ? nearest(c.road.axis, p, c.road.stations) : c.parts.has("section") ? nearest(c.form.section, p) : null;
       profile.current?.mark(line?.s ?? null);
-      if (roadOn || !p) {
-        void follow(line?.s ?? null);
-        c.spot = line?.at ?? null;
-        paint();
+      if (!c.charted || !c.road) return;
+      if (c.across !== null) void follow(line?.s ?? (c.road.cross ? null : c.form.road.base));
+      c.spot = line?.at ?? null;
+      paint();
+    },
+    click(p) {
+      const c = work.current;
+      const at = chosen().follow && c.charted && c.road ? nearest(c.road.axis, p, c.road.stations) : null;
+      if (at) setRoadForm({ station: formatPlain(at.s, 2) });
+    },
+    boundary: (boundary) => setForm((f) => ({ ...f, boundary })),
+    section: (path) => setForm((f) => ({ ...f, section: path })),
+    add(s, p) {
+      if (p.kind === "surface") {
+        const list = s.surfaces ?? [];
+        const made = surfaceFrom(list, NONE, freeName(p.name, list), { inputs: [{ kind: "triangles", layer: p.layer }], style: { ...PLAIN_STYLE, triangles: true } });
+        work.current.reveal = true;
+        return { ...s, ground: { kind: "named", id: made.id }, surfaces: [...list, made] };
       }
-      if (c.grip && p) {
-        // bağlı kesit penceresi hattı izler
-        const { i, from, line } = c.grip;
-        const section = line.map((q, k): [number, number] => (i < 0 || k === i ? [q[0] + p.x - from.x, q[1] + p.y - from.y] : q));
-        setForm((f) => ({ ...f, section }));
-      }
-      if (drawing(c.tool) || c.moving >= 0) paint();
-      else if (editTool(c.tool)) void seek();
+      const list: NamedRoad[] = [...(s.roads ?? []), ...(s.road ? [{ id: s.roadId ?? 0, name: s.roadName ?? "", road: s.road }] : [])].sort((a, b) => a.id - b.id);
+      return { ...s, roads: list, roadId: list.length ? Math.max(...list.map((r) => r.id)) + 1 : 0, roadName: freeName(p.name, list), road: p.value as unknown as RoadSettings };
     },
-    click: (p) => void click(p),
-    finish,
-    boundary: (boundary) => {
-      setTab("surface");
-      setForm((f) => ({ ...f, boundary }));
-    },
-    show: setTab,
-    cut() {
-      setTab("surface");
-      choose("section");
-    },
-    section(path) {
-      setTab("surface");
-      setTool(null);
-      setForm((f) => ({ ...f, section: path }));
-    },
-    tab: () => work.current.tab,
+    offer: (list) => setRoutes({ list, was: work.current.form.road, at: -1 }),
+    withRoute: (r) => settingsOf({ ...work.current.form, road: withRoute(work.current.form.road, r) }),
+    goTo,
   }));
-
-  const save = async (road: boolean) => {
-    let name = "";
-    try {
-      const target = await pickSavePath(path, road ? "-yol" : "-yuzey");
-      if (!target) return;
-      name = fileName(target);
-      onMessage(savedMessage(name, await terrainSave(target, road)));
-    } catch (e) {
-      onMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
-    }
-  };
-
-  const takeRoute = (r: Route) => {
-    setRoutes([]);
-    choose(null);
-    setForm((f) => ({ ...f, road: withRoute(f.road, r) }));
-  };
-  const importRoute = async () => {
-    let name = "";
-    try {
-      const file = await pickLandXml();
-      if (!file) return;
-      name = fileName(file);
-      const found = await landxmlRoutes(file);
-      if (!found.length) return onMessage({ kind: "error", title: t("errorTitle", name), text: t("roadNoRoutes") });
-      // tek ve sorunsuz güzergâh, silinecek yol da yoksa hemen alınır
-      if (found.length === 1 && !found[0].obstacle && !found[0].remarks.length && !work.current.form.road.pis.length) takeRoute(found[0]);
-      else setRoutes(found);
-    } catch (e) {
-      onMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
-    }
-  };
 
   /** Ayar değiştikçe hesap: aynı anda tek istek; bu sırada gelen ayarlardan yalnız sonuncusu hesaplanır. */
   const compute = useCallback(async (s: TerrainSettings) => {
@@ -598,18 +493,10 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         stale ||= r.overlayChanged;
         cut ||= r.sectionsChanged;
         moved ||= r.roadChanged;
-        // yapılamayan düzeltme listede kalmaz
-        if (c.fresh >= 0 && c.fresh < next.edits.length) {
-          const refused = c.fresh;
-          c.fresh = -1;
-          if (r.skippedEdits.includes(refused) && c.live) {
-            setForm((f) => ({ ...f, edits: f.edits.filter((_, i) => i !== refused) }));
-            setNote(t("terrainRefused"));
-          }
-        }
         if (c.wanted || !c.live) continue;
         c.built = !!r.surface;
         setReport(r);
+        c.last = r;
         setError("");
         // yalnız kesit hattı oynadıysa yüzeyi gösteren görünümler yenilenmez
         const known = JSON.stringify([{ ...next, section: null }, c.revision]);
@@ -630,13 +517,17 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         if (stale) {
           const d = await terrainOverlay();
           stale = false;
+          c.box = r.surface ? d.view : null;
           if (c.live) onOverlay(d);
+          if (c.live && c.reveal && c.box) goTo();
+          if (r.surface) c.reveal = false;
         }
       }
     } catch (e) {
       if (c.live) setError(errorText(e));
     } finally {
       c.running = false;
+      settle();
       clearTimeout(late);
       if (c.live) {
         setWorking(false);
@@ -655,7 +546,8 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
   // çizim düzenlendikçe
   useEffect(() => {
     const { begun, frozen: was } = work.current;
-    if ((!open && (choices ? was === frozen : !initial)) || work.current.sources === revision) return;
+    // panel kapalıyken de yüzey plandadır: çizim değişince yenilenir
+    if ((!open && !awake && !work.current.kept && (choices ? was === frozen : !initial)) || work.current.sources === revision) return;
     [work.current.sources, work.current.frozen] = [revision, frozen];
     terrainChoices().then(
       (list) => {
@@ -663,19 +555,26 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
         // bu sırada yine düzenlendi
         if (work.current.sources !== revision) return;
         setChoices(list);
-        if (begun) return;
-        work.current.begun = !!initial || !!list.length;
+        work.current.known0 = true;
+        if (work.current.begun) {
+          if (initial && !choices && !begun) setForm(formOf(initial));
+          return;
+        }
+        work.current.begun = true;
         if (initial && !choices) setForm(formOf(initial));
-        else if (list.length) setForm((f) => ({ ...fresh(list), boundary: f.boundary }));
       },
       (e) => work.current.live && setError(errorText(e)),
     );
-  }, [open, revision, frozen]);
+  }, [open, revision, frozen, awake]);
 
-  const nameOf = (s: string) => {
+  function nameOf(s: string) {
+    if (s && s !== "level") {
+      const g = parseSource(s);
+      if (g.kind === "named") return form.surfaces.find((f) => f.id === g.id)?.name ?? "";
+    }
     const c = s && s !== "level" && choices?.find((c) => JSON.stringify(c.source) === s);
     return c ? c.layer || t("terrainAll") : "";
-  };
+  }
   const level = form.reference === "level" ? parseNumber(form.level) : null;
   useEffect(() => {
     onBrief({
@@ -684,39 +583,53 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       net: report?.volume?.area ? report.volume.cut - report.volume.fill : null,
       volume: report?.volume?.area ? { cut: report.volume.cut, fill: report.volume.fill, area: report.volume.area } : null,
       road: report?.road && !report.road.problems.length ? { length: report.road.length, net: report.road.cut - report.road.fill } : null,
+      surfaces: form.surfaces.map((f) => ({ id: f.id, name: f.name, points: report?.surfaces.find((r) => r.id === f.id)?.info?.vertices ?? 0, breaks: f.breaks?.length ?? 0, outer: !!f.outer?.length, edits: form.edits.filter((e) => e.source.kind === "named" && e.source.id === f.id).length })),
+      roads: [...form.roads.map((r) => ({ id: r.id, name: r.name })), ...(form.road.pis.length ? [{ id: form.roadId, name: form.roadName }] : [])].sort((a, b) => a.id - b.id).map((r) => {
+        const q = report?.roads.find((q) => q.id === r.id);
+        return { id: r.id, name: r.name || t("roadUnnamed", String(r.id + 1)), length: q && !q.problems.length ? q.length : null, net: q && !q.problems.length ? q.cut - q.fill : null };
+      }),
+      surfaceId: ((g) => (g.kind === "named" ? g.id : 0))(parseSource(form.ground)), roadId: form.roadId, roadName: form.road.pis.length ? form.roadName || t("roadUnnamed", String(form.roadId + 1)) : "",
     });
-  }, [report]);
+  }, [report, form.surfaces, form.edits, form.roads, form.roadName]);
 
   const settings = settingsOf(form);
+  /** hesaplanacak bir şey var */
+  const able = !!choices && (choices.length > 0 || form.surfaces.length > 0 || form.road.pis.length > 0 || form.roads.length > 0);
   const key = settings && JSON.stringify(settings);
   // boyamadan önce: hemen ardından basılan Ctrl+S eski ayarı kaydetmesin
   useLayoutEffect(() => {
     // yüzey kaynağı olmayan çizimde projeden gelen çalışma olduğu gibi kalır
-    if (choices?.length) onWork(key === written(fresh(choices)) ? "" : key);
+    if (choices && able) onWork(key === written(EMPTY) ? "" : key);
+    work.current.kept = !!initial || form.surfaces.length > 0 || form.road.pis.length > 0;
   }, [choices, key]);
   useEffect(() => {
     // kaynağı donan yüzey kalkar
-    if (choices && (choices.length || report) && key) void compute(JSON.parse(key));
+    if (choices && (able || report) && key) void compute(JSON.parse(key));
   }, [choices, key]);
 
+  // kutu ilk kez açılıyor: zemin olarak çizimdeki ilk kaynak önerilir
+  const grounded = on("ground");
+  useEffect(() => {
+    if (grounded && choices?.length && written(work.current.form) === written(EMPTY)) setForm(fresh(choices));
+  }, [grounded, choices]);
+
   const set = (change: Partial<Form>) => setForm({ ...form, ...change });
-  const number = (field: "maxEdge" | "interval" | "level" | "station" | "half", label: string, ok: (v: number | null) => boolean, hint?: string, placeholder?: string) => (
+  const number = (field: "maxEdge" | "interval" | "level", label: string, ok: (v: number | null) => boolean, hint?: string, placeholder?: string) => (
     <label className="field" title={hint}>
       {label}
-      <input
-        value={form[field]}
-        inputMode="decimal"
-        placeholder={placeholder}
-        aria-invalid={!ok(parseNumber(form[field]))}
-        onChange={(e) => set({ [field]: e.target.value })}
-      />
+      <input value={form[field]} inputMode="decimal" placeholder={placeholder} aria-invalid={!ok(parseNumber(form[field]))} onChange={(e) => set({ [field]: e.target.value })} />
     </label>
   );
-  const check = (field: "breaklines" | "showTriangles" | "quality", label: string) => (
-    <label className="check">
-      <input type="checkbox" checked={form[field]} onChange={(e) => set({ [field]: e.target.checked })} />
-      {label}
-    </label>
+  const shown = styleOf(form);
+  /** Sınır, çizimden kapalı çizgi gösterilerek verilir. */
+  const pickBoundary = async (io: Io) => {
+    const { ids } = await io.objects(t("flBoundaryPick"), { kinds: ["Polyline", "LwPolyline", "Polygon", "Circle"] });
+    if (!ids.length) return;
+    const [ring] = await surfaceJob<P2[][]>({ do: "rings", ids });
+    if (ring) setForm((f) => ({ ...f, boundary: ring }));
+  };
+  const check = (field: "breaklines" | "quality", label: string) => (
+    <label className="check"><input type="checkbox" checked={form[field]} onChange={(e) => set({ [field]: e.target.checked })} />{label}</label>
   );
   const sources = (kind: "triangles" | "points", label: string) => {
     const list = choices?.filter((c) => c.source.kind === kind) ?? [];
@@ -729,25 +642,22 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
       </optgroup>
     );
   };
-  const options = <>{sources("triangles", t("terrainTriangles"))}{sources("points", t("terrainPoints"))}</>;
+  const named = form.surfaces.length > 0 && (
+    <optgroup label={t("surfNamed")}>{form.surfaces.map((q) => { const v = JSON.stringify({ kind: "named", id: q.id }); return <option key={v} value={v}>{q.name}</option>; })}</optgroup>
+  );
+  const isNamed = parseSource(form.ground).kind === "named";
+  const options = <>{named}{sources("triangles", t("terrainTriangles"))}{sources("points", t("terrainPoints"))}</>;
   const used = [form.ground, form.reference === "level" ? "" : form.reference].map(parseSource).filter((s) => s.kind === "points");
   const lines = Math.max(0, ...used.map((s) => choices?.find((c) => JSON.stringify(c.source) === JSON.stringify(s))?.lines ?? 0));
-
   const table = (rows: [string, ReactNode][]) => (
-    <dl className={working ? "old" : undefined}>
-      {rows.map(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={`${k}=`}>{v}</dd>])}
-    </dl>
+    <dl className={working ? "old" : undefined}>{rows.map(([k, v]) => [<dt key={k}>{k}</dt>, <dd key={`${k}=`}>{v}</dd>])}</dl>
   );
-  const m = (v: number) => `${formatNumber(v, 2)} m`;
-  const m2 = (v: number) => withUnit("area", v, 1);
   const m3 = (v: number) => withUnit("volume", v, 1);
+  const m2 = (v: number) => withUnit("area", v, 2);
   const s = report?.surface;
-  const q = report?.quality;
   const v = report?.volume;
-  const edits = form.edits.filter((e) => sameSource(e.source, parseSource(form.ground))).length;
-  const station = parseNumber(form.station);
+  const across = ((v) => (v !== null && Number.isFinite(v) ? v : null))(parseNumber(form.station));
   const roadStations = useMemo(() => stationsOf(form.road, report?.road ?? null), [form.road.base, form.road.equations, report?.road]);
-  const hint = TOOLS.find(([k]) => k === tool)?.[2];
   // eksenin km'leri ve ana noktaları (TS, SC, CS, ST): hesap bittikçe yenilenir
   useEffect(() => {
     const c = work.current;
@@ -768,8 +678,16 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     () => pvisOf(form.road, report?.road ?? null).map((p) => ({ d: parseNumber(p.s) ?? NaN, z: parseNumber(p.z) ?? NaN })),
     [form.road.pvis, report?.road],
   );
+  /** Düşey kurpların uçları; kurbu olmayan somede tutamak somenin iki yanındadır. */
+  const ends = useMemo(() => {
+    const l = report?.road?.pvis ?? [];
+    return l.flatMap((p, i) => {
+      if (!i || i === l.length - 1) return [];
+      const far = Math.max((p.l ?? 0) / 2, Math.min(p.s - l[i - 1].s, l[i + 1].s - p.s) / 12);
+      return ([-1, 1] as const).map((k) => ({ i, d: p.s + k * far, z: p.z + ((l[i + k].z - p.z) / Math.abs(l[i + k].s - p.s)) * far }));
+    });
+  }, [report?.road]);
   const needed = useMemo(() => (road && chart === "sight" ? { label: t("roadSightNeeded"), d: road.sight.d, z: road.sightNeeded } : undefined), [road, chart]);
-  /** gösterilen en kesitin istasyonu, sıyrılmış zemini */
   useEffect(() => setLinked(null), [road]);
   const crossAt = linked?.s ?? report?.road?.cross?.s ?? 0;
   const stripped = useMemo(() => {
@@ -781,156 +699,142 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
     paint();
   };
 
+  /** Kesitte gösterilen yer planda da görünür olur. */
+  const goStation = (d: number) => {
+    setRoadForm({ station: formatPlain(d, 2) });
+    const p = road && chosen().follow && along(road.axis, d, road.stations);
+    if (p) canvas.current?.reveal(p.at, true);
+  };
+  const overStation = (d: number | null) => {
+    hoverAt(d === null || !road ? null : along(road.axis, d, road.stations)?.at ?? null);
+    if (crossing) void follow(d ?? (road?.cross ? null : form.road.base));
+  };
+  const editing = on("grade");
+  const own = settings?.road ?? null;
+  // yenisi istenirken eskisi durur: kesit yok olsaydı boy kesit genişler, sürüklenen nokta zıplardı
+  const crossWas = useRef<Section | null>(null);
+  const cross = linked?.cross ?? road?.cross ?? (road ? crossWas.current : null);
+  crossWas.current = cross;
+  const cell = (v: number) => (Number.isFinite(v) ? v : null);
+  /** Pencerenin çizdiği sayılar: panoya ve dosyaya giden tablo. */
+  const rowsOf = (q: Section, third?: Float64Array): (string | number | null)[][] => Array.from(q.d, (d, i) => [d, cell(q.z[i]), q.reference.length && !q.referenceD ? cell(q.reference[i]) : null, ...(third ? [cell(third[i])] : [])]);
+  const output = (title: string, head: string[], rows: (string | number | null)[][]) => <Output title={title} path={file} head={head} rows={rows} />;
+
   return (
     <>
-    {/* tam ekrandır: panel gizli ya da başka yerdeyken de görünür */}
+    {/* tam ekrandır */}
     {roadView && choices && createPortal(
       <RoadView path={file} form={form.road} report={report?.road ?? null} road={road} ground={!!s || working || !report} surface={`${form.ground}/${form.edits.length}/${revision}`} working={working} set={setRoadForm}
-        onClose={() => onRoadView(false)} onMessage={(m) => m && onMessage(m)} onDrawn={onDrawn} onSheets={onSheets}
-        onTerrain={() => (setTab("surface"), onRoadView(false))} onPanel={() => (setTab("road"), onRoadView(false))}
-        onAxis={() => (setTab("road"), onRoadView(false), choose("road"))} />, document.body)}
-    <aside className="terrain" hidden={!open} aria-label={t("terrain")} onKeyDown={(e) => e.key === "Home" && e.stopPropagation()}>
-      <PanelHead title={t("terrain")} onClose={onClose}>{working && <small role="status"> {t("terrainWorking")}</small>}</PanelHead>
-      {!!choices?.length && (
-        <div className="tabs" role="tablist">
-          {([["surface", "surfaceTab"], ["road", "road"]] as const).map(([k, name]) => (
-            <button key={k} role="tab" aria-selected={tab === k} aria-pressed={tab === k} onClick={() => (choose(null), setTab(k))}>{t(name)}</button>
-          ))}
-        </div>
-      )}
+        onClose={() => onRoadView(false)} onMessage={(m) => m && onMessage(m)} onDrawn={onDrawn} onSheets={onSheets} onRun={(id) => (onRoadView(false), onRun(id))} />, document.body)}
+    <section className="jobform" aria-label={t("terrain")} onKeyDown={(e) => e.key === "Home" && e.stopPropagation()}>
       {error && <p className="warn" role="alert">{error}</p>}
-      {choices?.length === 0 && <p>{t("terrainNone")}</p>}
-      {tab === "road" && !!choices?.length && !s && <p className="hint">{t("roadNeedsGround")}</p>}
-      {tab === "road" && s && routes.length > 0 && <Routes routes={routes} use={takeRoute} close={() => setRoutes([])} />}
-      {tab === "road" && s && (
-        <RoadPanel form={form.road} report={report.road} road={road} working={working} tool={tool} choose={choose} table={table} onSave={() => save(true)}
-          onImport={importRoute} onView={() => onRoadView(true)} set={setRoadForm} />
-      )}
-      {tab === "road" && note && <p className="warn" role="status">{note}</p>}
-      {tab === "surface" && !!choices?.length && (
+      {choices && !able && !on("routes") && <p>{t("terrainNone")}</p>}
+      {on("ground") && able && (
         <>
           <label className="field">
             {t("terrainGround")}
-            <select value={form.ground} onChange={(e) => set({ ground: e.target.value })}>
-              <option value="">{t("terrainOff")}</option>
-              {options}
-            </select>
+            <select value={form.ground} onChange={(e) => set({ ground: e.target.value })}><option value="">{t("terrainOff")}</option>{options}</select>
           </label>
-          {lines > 0 && check("breaklines", t("terrainBreaklines", formatCount(lines)))}
-          {used.length > 0 && number("maxEdge", t("terrainMaxEdge"), positive, t("terrainMaxEdgeTitle"))}
-          {number("interval", t("terrainInterval"), positive, undefined, report?.surface && !form.interval ? formatNumber(report.interval, 2) : "")}
-          {check("showTriangles", t("terrainShowTriangles"))}
-          <label className="field">
-            {t("terrainShade")}
-            <select value={form.shade} onChange={(e) => set({ shade: e.target.value as Shade })}>
-              <option value="none">{t("terrainShadeNone")}</option>
-              <option value="slope">{t("terrainShadeSlope")}</option>
-              <option value="aspect">{t("terrainShadeAspect")}</option>
-            </select>
-          </label>
-          {form.shade !== "none" && report?.surface && (
-            <ul className="legend" aria-label={t("terrainShade")}>
-              {(form.shade === "slope" ? report.surface.slopeAreas : report.surface.aspectAreas).map((a, i) => (
-                <li key={i}>
-                  <i style={{ background: hex((form.shade === "slope" ? report.surface!.slopeColors : report.surface!.aspectColors)[i]) }} />
-                  {form.shade === "slope" ? SLOPES[i] : t("terrainAspects").split(",")[i]}
-                  <span className="end">{m2(a)}</span>
-                </li>
-              ))}
-            </ul>
+          {!isNamed && lines > 0 && check("breaklines", t("terrainBreaklines", formatCount(lines)))}
+          {!isNamed && used.length > 0 && number("maxEdge", t("terrainMaxEdge"), positive, t("terrainMaxEdgeTitle"))}
+          {!isNamed && form.ground && (
+            <>
+              {number("interval", t("terrainInterval"), positive, undefined, s && !form.interval ? formatNumber(report!.interval, 2) : "")}
+              <label className="check"><input type="checkbox" checked={shown.triangles} onChange={(e) => setStyle({ ...shown, triangles: e.target.checked })} />{t("terrainShowTriangles")}</label>
+              <label className="field">
+                {t("terrainShade")}
+                <select value={shown.shade} onChange={(e) => setStyle({ ...shown, shade: e.target.value as Shade })}>
+                  <option value="none">{t("terrainShadeNone")}</option><option value="level">{t("terrainShadeLevel")}</option><option value="slope">{t("terrainShadeSlope")}</option><option value="aspect">{t("terrainShadeAspect")}</option>
+                </select>
+              </label>
+            </>
           )}
           {check("quality", t("terrainQuality"))}
           <label className="field">
             {t("terrainReference")}
-            <select value={form.reference} onChange={(e) => set({ reference: e.target.value })}>
-              <option value="">{t("terrainNoReference")}</option>
-              <option value="level">{t("terrainLevel")}</option>
-              {options}
-            </select>
+            <select value={form.reference} onChange={(e) => set({ reference: e.target.value })}><option value="">{t("terrainNoReference")}</option><option value="level">{t("terrainLevel")}</option>{options}</select>
           </label>
           {form.reference === "level" && number("level", t("terrainLevelValue"), finite)}
-          {form.boundary.length > 0 && (
+          {form.reference && (
             <div className="boundary" title={t("terrainBoundaryHint")}>
-              <span>{t("terrainBoundary", formatCount(form.boundary.length), withUnit("area", Math.abs(signedArea(form.boundary)), 2))}</span>
-              <button onClick={() => set({ boundary: [] })}>{t("terrainBoundaryClear")}</button>
+              <span>{form.boundary.length ? t("terrainBoundary", formatCount(form.boundary.length), m2(Math.abs(signedArea(form.boundary)))) : t("terrainBoundaryNone")}</span>
+              <button onClick={() => void show(pickBoundary)}>{t("jobShow")}</button>
+              {form.boundary.length > 0 && <button onClick={() => set({ boundary: [] })}>{t("terrainBoundaryClear")}</button>}
             </div>
           )}
+          {working && <p className="hint" role="status">{t("terrainWorking")}</p>}
           {report && !s && form.ground && !working && <p className="warn">{t("terrainFailed")}</p>}
           {s && s.duplicates > 0 && <p className="warn">{t("terrainDuplicates", formatCount(s.duplicates))}</p>}
           {s && s.failedBreaklines > 0 && <p className="warn">{t("terrainFailedBreaklines", formatCount(s.failedBreaklines))}</p>}
           {report?.tooManyContours && <p className="warn">{t("terrainTooMany")}</p>}
+          {report && report.skippedEdits.length > 0 && <p className="warn">{t("terrainSkipped", formatCount(report.skippedEdits.length))}</p>}
+          {v && (v.area > 0 ? table([[t("terrainCut"), m3(v.cut)], [t("terrainFill"), m3(v.fill)], [t("terrainNet"), m3(v.cut - v.fill)], [t("terrainCommonArea"), withUnit("area", v.area, 1)]]) : <p className="warn">{t("terrainNoOverlap")}</p>)}
         </>
       )}
-      {tab === "surface" && s && (
+      {on("section") && (sections[0]
+        ? <>
+          {report?.crossArea && table([[t("terrainCutArea"), m2(report.crossArea.cut)], [t("terrainFillArea"), m2(report.crossArea.fill)]])}
+          {output(t("terrainAlong"), [t("terrainStation"), t("terrainGround"), t("roadDesign")], rowsOf(sections[0]))}
+        </>
+        : <p className="hint">{t("sectionNone")}</p>)}
+      {on("routes") && routes && <Routes routes={routes.list} at={routes.at} use={(r) => (setRoutes({ ...routes, at: routes.list.indexOf(r) }), setRoadForm(withRoute(routes.was, r)))} />}
+      {on("grade", "template", "layers", "ditch", "parts", "slopes", "depots", "profile", "sight", "mass") && !form.road.pis.length && <p className="hint">{t("flNoRoad")}</p>}
+      {on("grade", "template", "layers", "ditch", "parts", "slopes", "depots", "profile", "sight", "mass") && !!form.road.pis.length && !s && !working && <p className="hint">{t("roadNeedsGround")}</p>}
+      {form.road.pis.length > 0 && (
         <>
-          <h2>{t("terrainSection")}</h2>
-          <div className="tools">
-            <button aria-pressed={tool === "section"} onClick={() => choose(tool === "section" ? null : "section")}>{t("terrainDraw")}</button>
-            <button disabled={!form.section.length} aria-pressed={tool === "moveSection"} onClick={() => choose(tool === "moveSection" ? null : "moveSection")}>{t("terrainMove")}</button>
-            <button disabled={!form.section.length} onClick={() => set({ section: [], station: "" })}>{t("terrainClear")}</button>
-          </div>
-          {tool === "section" && <p className="hint">{t("terrainDrawHint")}</p>}
-          {tool === "moveSection" && <p className="hint">{t("terrainMoveHint")}</p>}
-          {form.section.length > 0 && (
-            <>
-              {number("station", t("terrainStation"), finite, t("terrainStationTitle"))}
-              {number("half", t("terrainHalf"), positive)}
-            </>
-          )}
-          {report.crossArea && table([[t("terrainCutArea"), withUnit("area", report.crossArea.cut, 2)], [t("terrainFillArea"), withUnit("area", report.crossArea.fill, 2)]])}
+          {(["grade", "template", "layers", "ditch"] as const).filter((k) => on(k)).map((k) => <RoadPanel key={k} part={k} form={form.road} report={report?.road ?? null} road={road} set={setRoadForm} />)}
+          {(["parts", "slopes", "depots"] as const).filter((k) => on(k)).map((k) => <RoadPages key={k} page={k} form={form.road} set={setRoadForm} report={report?.road ?? null} own={own} surfaces={form.surfaces} strip={strip} />)}
+          {on("grade", "template", "layers", "ditch", "parts", "slopes") && road && report?.road && <MoveDiff report={report.road} busy={working} key={form.roadId} />}
         </>
       )}
-      {tab === "surface" && (s || edits > 0) && (
+      {road && report?.road && on("profile") && output(t("roadLongitudinal"), [t("roadStation"), t("terrainGround"), t("roadRed")], rowsOf(road.profile).map(([d, ...l]) => [kmAt(roadStations, d as number), ...l]))}
+      {road && report?.road && on("sight") && output(t("roadSight"), [t("roadStation"), t("roadSightAhead"), t("roadSightBack"), t("roadSightNeeded")], rowsOf(road.sight, road.sightNeeded).map(([d, ...l]) => [kmAt(roadStations, d as number), ...l]))}
+      {road && report?.road && on("mass") && (
         <>
-          <h2>{t("terrainEdit")} {edits > 0 && <small>{t("terrainEdits", formatCount(edits))}</small>}</h2>
-          <div className="tools">
-            {TOOLS.map(([k, name]) => <button key={k} disabled={!s} aria-pressed={tool === k} onClick={() => choose(tool === k ? null : k)}>{t(name)}</button>)}
-            <button disabled={!edits} onClick={undo} title="Ctrl+Z">{t("terrainUndo")}</button>
-            <button disabled={!s} onClick={() => save(false)} title={t("terrainSaveTitle")}>{t("terrainSave")}</button>
-          </div>
-          {hint && !vertex && <p className="hint">{t(hint)}</p>}
-          {vertex && (
-            <form onSubmit={(e) => { e.preventDefault(); applyZ(); }}>
-              <label className="field">
-                {t("terrainNewZ")}
-                <input value={newZ} autoFocus inputMode="decimal" onFocus={(e) => e.target.select()} onChange={(e) => setNewZ(e.target.value)}
-                  aria-invalid={!Number.isFinite(parseNumber(newZ) ?? NaN)} onKeyDown={(e) => e.key === "Escape" && setVertex(null)} />
-              </label>
-              <div className="tools"><button>{t("terrainApply")}</button></div>
-            </form>
-          )}
-          {note && <p className="warn" role="status">{note}</p>}
-          {report && report.skippedEdits.length > 0 && !note && <p className="warn">{t("terrainSkipped", formatCount(report.skippedEdits.length))}</p>}
+          {table([[t("terrainCut"), m3(report.road.cut)], [t("terrainFill"), m3(report.road.fill)], [t(report.road.balance >= 0 ? "roadSurplus" : "roadShortage"), m3(Math.abs(report.road.balance))]])}
+          {output(t("roadMass"), [t("roadStation"), t("roadMassLabel")], rowsOf(road.mass).map(([d, v]) => [kmAt(roadStations, d as number), v]))}
         </>
       )}
-      {dock && s && tab === "road" && road && report.road && createPortal(
+    </section>
+      {dock && s && road && report.road && on("slopes") && createPortal(
+        <SlopeView cross={cross} profile={road.profile} at={crossAt} limits={form.road.more.limits} strip={strip} report={report.road} stations={roadStations} onStation={(s) => setRoadForm({ station: formatPlain(s, 2) })} />, dock)}
+      {dock && s && road && report.road && !on("slopes") && (chart || crossing) && createPortal(
         <>
-          <SectionChart ref={profile} key={chart} title={t(CHARTS[chart][0])} section={road[chart]}
-            labels={{ profile: [t("terrainGround"), t("roadRed")], mass: [t("roadMassLabel")], sight: [t("roadSightAhead"), t("roadSightBack")] }[chart]}
-            third={needed} unit={{ profile: undefined, mass: "m³", sight: "m" }[chart]}
-            extra={(Object.keys(CHARTS) as Chart[]).filter((k) => k !== chart).map((k) => <button key={k} onClick={() => setChart(k)}>{t(CHARTS[k][1])}</button>)}
-            station={parseNumber(form.road.station)}
-            onPick={(d) => {
-              setRoadForm({ station: formatPlain(d, 2) });
-              const p = chosen().follow && along(road.axis, d, road.stations);
-              if (p) canvas.current?.reveal(p.at, true);
-            }}
-            stations={roadStations}
-            points={chart === "profile" ? pvis : undefined}
-            onPoint={(i, d, z) => {
-              const list = pvisOf(form.road, report.road);
-              // uçlar yerinde kalır, aradaki komşusunu geçmez
-              const near = (k: number) => parseNumber(list[k].s) ?? 0;
-              const inner = i > 0 && i < list.length - 1;
-              const s = inner ? formatPlain(Math.min(near(i + 1) - 1, Math.max(near(i - 1) + 1, d)), 1) : list[i].s;
-              setRoadForm({ pvis: movePvi(form.road, report.road, i, { s, z: formatPlain(z, 2) }) });
-            }}
-            onHover={(d) => {
-              hoverAt(d === null ? null : along(road.axis, d, road.stations)?.at ?? null);
-              void follow(d);
-            }} />
-          {road.cross && (
-            <SectionChart title={t("roadCross", kmAt(roadStations, crossAt))} section={linked?.cross ?? road.cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
+          {chart && <div className="roadmain">
+            <SectionChart ref={profile} key={chart} filled={chart === "profile"} wrong={chart === "profile" ? wrong : undefined} title={t(({ profile: "roadLongitudinal", mass: "roadMass", sight: "roadSight" } as const)[chart])} section={road[chart]}
+              labels={{ profile: [t("terrainGround"), t("roadRed")], mass: [t("roadMassLabel")], sight: [t("roadSightAhead"), t("roadSightBack")] }[chart]}
+              third={needed} unit={{ profile: undefined, mass: "m³", sight: "m" }[chart]}
+              station={station} onPick={goStation} stations={roadStations}
+              points={chart === "profile" ? pvis : undefined}
+              ends={editing ? ends : undefined}
+              onEnd={(i, d) => {
+                const p = pvis[i];
+                const free = Math.min(p.d - pvis[i - 1].d, pvis[i + 1].d - p.d);
+                setRoadForm({ pvis: movePvi(form.road, report.road, i, { l: formatPlain(Math.round(2 * Math.min(free, Math.abs(d - p.d))), 1), k: undefined }) });
+              }}
+              tell={(i) => {
+                const l = report.road!.pvis;
+                const g = (k: number) => (l[k] && l[k + 1] ? ((l[k + 1].z - l[k].z) / (l[k + 1].s - l[k].s)) * 100 : null);
+                const [a, b, p] = [g(i - 1), g(i), l[i]];
+                if (!p) return "";
+                return [`${t("terrainHeights")} ${formatNumber(p.z, 2)}`, [a, b].filter((v) => v !== null).map((v) => `%${formatNumber(v!, 2)}`).join(" → "), ...(p.l && a !== null && b !== null && a !== b ? [`L ${formatNumber(p.l, 1)}`, `K ${formatNumber(p.l / Math.abs(b - a), 1)}`] : [])].join("  ·  ");
+              }}
+              onPointMenu={editing ? (i, at) => (setRoadForm({ station: pvisOf(form.road, report.road!)[i]?.s ?? form.road.station }), onVertical(at)) : undefined}
+              onPoint={editing ? (i, d, z) => {
+                const list = pvisOf(form.road, report.road);
+                // uçlar yerinde kalır, aradaki komşusunu geçmez
+                const near = (k: number) => parseNumber(list[k].s) ?? 0;
+                const inner = i > 0 && i < list.length - 1;
+                const s = inner ? formatPlain(Math.min(near(i + 1) - 1, Math.max(near(i - 1) + 1, d)), 1) : list[i].s;
+                setRoadForm({ pvis: movePvi(form.road, report.road, i, { s, z: formatPlain(z, 2) }) });
+              } : undefined}
+              onHover={overStation} />
+            {chart === "profile" && banded && bands.length > 0 && <BandRows bands={bands} report={banded.of} stations={roadStations} station={station} onFix={editing ? (x) => setRoadForm(applyFix(form.road, report.road!, x)) : undefined}
+              onGo={goStation} onHover={(d) => (profile.current?.mark(d), overStation(d))} />}
+            {chart === "profile" && strip && form.road.more.slopeRules.length > 0 && <RuleStrip strip={strip} stations={roadStations} length={report.road.length || 1} />}
+          </div>}
+          {crossing && cross && (
+            <SectionChart filled title={t("roadCross", kmAt(roadStations, crossAt))} section={cross} labels={[t("terrainGround"), t("roadDesign")]} third={stripped}
               onPick={(d) => {
                 const p = chosen().follow && along(road.axis, crossAt, road.stations);
                 if (p) canvas.current?.reveal(aside(p, d), true);
@@ -941,10 +845,10 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
               }} />
           )}
         </>, dock)}
-      {dock && s && tab === "surface" && (sections[0] || sections[1]) && createPortal(
+      {dock && s && on("section") && (sections[0] || sections[1]) && createPortal(
         <>
           {sections[0] && (
-            <SectionChart ref={profile} title={t("terrainAlong")} section={sections[0]} station={station !== null && Number.isFinite(station) ? station : null}
+            <SectionChart ref={profile} title={t("terrainAlong")} section={sections[0]} station={across}
               onPick={(d) => set({ station: formatPlain(d, 2) })} onHover={(d) => {
                 const [at, z] = [d === null ? null : along(form.section, d)?.at ?? null, d === null ? NaN : valueAt(sections[0]!.d, sections[0]!.z, d)];
                 hoverAt(at);
@@ -954,52 +858,11 @@ export function TerrainPanel({ ref, open, onClose, onHeight, onBrief, passive, o
           {sections[1] && (
             <SectionChart title={t("terrainAcrossAt", form.station)} section={sections[1]}
               onHover={(d) => {
-                const p = d !== null && station !== null ? along(form.section, station) : null;
+                const p = d !== null && across !== null ? along(form.section, across) : null;
                 hoverAt(p && aside(p, d!));
               }} />
           )}
         </>, dock)}
-      <div hidden={!s}>
-        <h2>{t("terrainCursor")}</h2>
-        <dl>
-          <dt>{t("terrainZ")}</dt><dd><output ref={z}>–</output></dd>
-          <dt>{t("terrainSlope")}</dt><dd><output ref={slope}>–</output></dd>
-          <dt>{t("terrainAspect")}</dt><dd><output ref={aspect}>–</output></dd>
-        </dl>
-      </div>
-      {tab === "surface" && v && (
-        <>
-          <h2>{t("terrainVolume")}</h2>
-          {v.area > 0
-            ? table([
-                [t("terrainCut"), m3(v.cut)], [t("terrainFill"), m3(v.fill)], [t("terrainNet"), m3(v.cut - v.fill)],
-                [t("terrainCommonArea"), m2(v.area)], [t("terrainCell"), m(v.cell)],
-              ])
-            : <p className="warn">{t("terrainNoOverlap")}</p>}
-        </>
-      )}
-      {tab === "surface" && s && (
-        <>
-          <h2>{t("terrainSurface")}</h2>
-          {table([
-            [t("terrainTriangleCount"), formatCount(s.triangles)], [t("terrainVertexCount"), formatCount(s.vertices)],
-            [t("terrainArea"), m2(s.area)], [t("terrainHeights"), `${formatNumber(s.zMin, 2)} – ${m(s.zMax)}`],
-            [t("terrainContours"), formatCount(report.contours)],
-          ])}
-          <h2>{t("terrainSlopes")}</h2>
-          {table(s.slopeAreas.map((a, i) => [SLOPES[i], m2(a)]))}
-        </>
-      )}
-      {tab === "surface" && q && (
-        <>
-          <h2>{t("terrainIssues")}</h2>
-          {table([
-            [t("terrainLongEdge"), formatCount(q.longEdge)], [t("terrainThin"), formatCount(q.thin)], [t("terrainSpikes"), formatCount(q.spikes)],
-            [t("terrainSteep"), formatCount(q.steep)], [t("terrainFlat"), formatCount(q.flat)],
-          ])}
-        </>
-      )}
-    </aside>
     </>
   );
 }

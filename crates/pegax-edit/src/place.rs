@@ -196,7 +196,7 @@ impl Editor {
     }
 
     /// Nesnenin bu stildeki etiketleri: yazı ve bağı. `source`: nesnenin (olacak) kimliği.
-    fn labels_of(&self, s: &LabelStyle, e: &Entity, source: u32, name: Option<(u32, String)>) -> Vec<(Entity, Link)> {
+    pub(crate) fn labels_of(&self, s: &LabelStyle, e: &Entity, source: u32, name: Option<(u32, String)>) -> Vec<(Entity, Link)> {
         let t = crate::ops::to_track(e);
         let shows: Vec<Shows> = match (s.target, &t) {
             (Target::Point, _) if e.kind == Kind::Point => vec![Shows::Point],
@@ -252,8 +252,17 @@ impl Editor {
         }
         self.commit_flow(vec![], f, &[], Bind::Break)
     }
+    /// Hazır etiketleri bağlarıyla tek adımda ekler.
+    pub(crate) fn commit_labels(&mut self, list: Vec<(Entity, Link)>) -> Result<Vec<u32>, Fault> {
+        let mut f = Flow::new(self.doc.entities.len() as u32, vec![], vec![]);
+        for (e, l) in list {
+            f.links.push((f.list.len(), l));
+            f.list.push(e);
+        }
+        self.commit_flow(vec![], f, &[], Bind::Break)
+    }
     /// Alanın adını veren yazı; bağlı etiket ad olmaz.
-    fn title_in(&mut self, t: &Track) -> Option<(u32, String)> {
+    pub(crate) fn title_in(&mut self, t: &Track) -> Option<(u32, String)> {
         let v = crate::select::outline(t);
         let c = crate::centroid(&v);
         let points = self.point_layers();
@@ -348,9 +357,9 @@ impl Editor {
             let mut add = |q: P2| spots.push((q, [b[0] + q[0] - p[0], b[1] + q[1] - p[1], b[2] + q[0] - p[0], b[3] + q[1] - p[1]]));
             let (w, t) = (b[2] - b[0], b[3] - b[1]);
             match l.shows {
-                Shows::Point => {
+                Shows::Point | Shows::Corner(_) => {
                     // kutunun sol altı, noktanın çevresinde genişleyen halkalarda
-                    let c = [source.f[0], source.f[1]];
+                    let c = if l.shows == Shows::Point { [source.f[0], source.f[1]] } else { [p[0] - d[0] * h, p[1] - d[1] * h] };
                     let corner = [p[0] - b[0], p[1] - b[1]];
                     for ring in 0..12 {
                         let g = h * (0.4 + ring as f64 * 0.7);

@@ -2,6 +2,7 @@
 
 use crate::alignment::{Alignment, Curve, Pi, Problem};
 use crate::profile::{Profile, Pvi};
+use crate::slope::{Limit, SlopeRule, Stratum};
 use crate::standard::{self, at, RoadClass, Super, Topo};
 use crate::station::{self, Equation, Region};
 use serde::{Deserialize, Serialize};
@@ -102,6 +103,79 @@ pub struct Road {
     pub curve_correction: bool,
     /// gösterilen en kesit
     pub station: Option<f64>,
+    /// üst zeminin altındaki tabakalar, yukarıdan aşağı
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub strata: Vec<Stratum>,
+    /// şev kuralları; boşsa `cut_slope`, `fill_slope` ve palye ölçüleri iki kural sayılır ([`Road::rules`])
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub slope_rules: Vec<SlopeRule>,
+    /// kamulaştırma sınırı; aşan yanda duvar
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub limits: Vec<Limit>,
+    pub wall_step: Option<f64>,
+    pub wall_most: Option<f64>,
+    /// banketin dışındaki parçalar, sol ve sağ
+    pub parts: [Vec<Part>; 2],
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub types: Vec<TypeRange>,
+    /// kırmızı çizginin geçmesi gereken noktalar (istasyon, kot)
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub fixed: Vec<[f64; 2]>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub links: Vec<Link>,
+    /// depo ve ariyet yerleri; kütle eğrisine girer
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub depots: Vec<Depot>,
+}
+
+/// Depo (`volume` eksi: yoldan alınır) ya da ariyet (artı: yola gelir), m³.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Depot {
+    pub name: String,
+    pub s: f64,
+    pub volume: f64,
+}
+
+/// Banketten sonra dışarı eklenen parça: kaldırım, otopark, bordür, yeşil bant.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Part {
+    pub kind: String,
+    pub width: f64,
+    /// dışarı doğru enine eğim, %; eksi dışarı alçalır
+    pub slope: f64,
+    /// iç kenarındaki bordürün yüksekliği
+    pub height: f64,
+    /// kendi yapısının kalınlığı (toprak işi bu kadar altındadır)
+    pub depth: f64,
+}
+
+/// Km aralığına atanan tip kesit; verilmeyen ölçü yolunkidir. Aralığın başında `transition` boyunca öncekinden geçilir.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct TypeRange {
+    pub name: String,
+    pub s0: f64,
+    pub s1: f64,
+    pub transition: f64,
+    pub median: Option<f64>,
+    pub lanes: Option<f64>,
+    pub shoulder: Option<f64>,
+    /// sol ve sağ; `None`: yolunkiler
+    pub parts: Option<[Vec<Part>; 2]>,
+}
+
+/// Yolun ucunun bir ana yola bağlanması: uç kotu (ve istenirse eğimi) ana yolun kaplamasını izler.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Link {
+    /// ana yolun kimliği
+    pub road: u32,
+    /// yolun sonu; değilse başı
+    pub end: bool,
+    /// eğimi de sürdürülen boy; 0 yalnız kot
+    pub grade: f64,
 }
 
 impl Default for Road {
@@ -140,6 +214,16 @@ impl Default for Road {
             compaction: None,
             curve_correction: false,
             station: None,
+            strata: vec![],
+            slope_rules: vec![],
+            limits: vec![],
+            wall_step: None,
+            wall_most: None,
+            parts: Default::default(),
+            types: vec![],
+            fixed: vec![],
+            links: vec![],
+            depots: vec![],
         }
     }
 }
@@ -231,6 +315,9 @@ impl Used {
 pub struct Side {
     pub slope: f64,
     pub widening: f64,
+    /// tip kesitten, o istasyondaki
+    pub median: f64,
+    pub shoulder: f64,
 }
 
 /// Kurpun dever geçişi: `runoff[0]` boyunca 0 → tam dever (`full[0]`'da biter), çıkışta `runoff[1]` boyunca tersi.
@@ -275,6 +362,16 @@ pub struct Design {
     pub(crate) layers: Vec<Layer>,
     /// istasyonları yolun başından; kamaları belli
     pub(crate) lane_changes: Vec<LaneChange>,
+    pub(crate) depots: Vec<[f64; 2]>,
+    types: Vec<TypeRange>,
+    /// tipin başladığı yer, geçiş boyu, tip (yoksa yolun kendisi)
+    stretches: Vec<(f64, f64, Option<usize>)>,
+    parts: [Vec<Part>; 2],
+    pub(crate) rules: Vec<SlopeRule>,
+    /// tabakaların üstü; yüzeyle verilenleri [`Design::set_stratum`] bağlar
+    pub(crate) strata: Vec<Top>,
+    pub(crate) limits: Vec<Limit>,
+    pub(crate) walls: [f64; 2],
     bends: Vec<Bend>,
     /// (istasyon, sol eğim, sağ eğim); arada doğrusal
     crossfall: Vec<[f64; 3]>,
@@ -284,7 +381,123 @@ fn round_up(v: f64, step: f64) -> f64 {
     (v / step - 1e-9).ceil() * step
 }
 
+impl Road {
+    /// Uygulanan şev kuralları.
+    pub fn rules(&self, u: &Used) -> Vec<SlopeRule> {
+        if !self.slope_rules.is_empty() {
+            return self.slope_rules.clone();
+        }
+        let rule = |cut, slope, bench_height, bench_width| SlopeRule {
+            cut,
+            slope,
+            bench_height,
+            bench_width,
+            bench_slope: u.bench_slope,
+            ..Default::default()
+        };
+        vec![
+            rule(true, u.cut_slope, u.cut_bench_height, u.cut_bench_width),
+            rule(false, u.fill_slope, u.fill_bench_height, u.fill_bench_width),
+        ]
+    }
+}
+
+/// Tabakanın üstü.
+#[derive(Clone, Debug)]
+pub enum Top {
+    Depth(f64),
+    Surface(std::sync::Arc<pegax_tin::Tin>),
+}
+impl PartialEq for Top {
+    fn eq(&self, o: &Top) -> bool {
+        match (self, o) {
+            (Top::Depth(a), Top::Depth(b)) => a == b,
+            (Top::Surface(a), Top::Surface(b)) => std::sync::Arc::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+fn stretches(types: &[TypeRange], start: f64) -> Vec<(f64, f64, Option<usize>)> {
+    let mut list: Vec<(f64, f64, f64, usize)> = types
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.s1 > t.s0 && t.s0.is_finite() && t.s1.is_finite())
+        .map(|(i, t)| (t.s0 - start, t.s1 - start, if t.transition > 0.0 { t.transition } else { 0.0 }, i))
+        .collect();
+    list.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = vec![(f64::NEG_INFINITY, 0.0, None)];
+    for (k, (a, b, by, i)) in list.iter().enumerate() {
+        out.push((*a, *by, Some(*i)));
+        let next = list.get(k + 1).map_or(f64::INFINITY, |n| n.0);
+        if *b < next {
+            out.push((*b, *by, None));
+        }
+    }
+    out
+}
+
 impl Design {
+    /// `s`'teki iki tip ve ikincinin payı.
+    fn blend(&self, s: f64) -> [(Option<&TypeRange>, f64); 2] {
+        let i = self.stretches.partition_point(|t| t.0 <= s).max(1) - 1;
+        let of = |k: usize| self.stretches[k].2.map(|t| &self.types[t]);
+        let (from, by, _) = self.stretches[i];
+        let f = if by > 0.0 { ((s - from) / by).min(1.0) } else { 1.0 };
+        [(if i > 0 { of(i - 1) } else { None }, 1.0 - f), (of(i), f)]
+    }
+    fn typed(&self, s: f64, own: f64, get: impl Fn(&TypeRange) -> Option<f64>) -> f64 {
+        let value = |t: Option<&TypeRange>| t.and_then(&get).filter(|v| v.is_finite() && *v >= 0.0).unwrap_or(own);
+        let [(a, fa), (b, fb)] = self.blend(s);
+        if fa == 0.0 {
+            value(b)
+        } else {
+            value(a) * fa + value(b) * fb
+        }
+    }
+    /// Banketin dışındaki parçalar, geçişteki genişlikleriyle.
+    pub fn parts(&self, s: f64, side: usize) -> Vec<Part> {
+        fn of<'a>(t: Option<&'a TypeRange>, own: &'a [Vec<Part>; 2], side: usize) -> &'a [Part] {
+            &t.and_then(|t| t.parts.as_ref()).unwrap_or(own)[side]
+        }
+        let good = |p: &&Part| p.width.is_finite() && p.width > 0.0;
+        if self.types.is_empty() {
+            return self.parts[side].iter().filter(good).cloned().collect();
+        }
+        let [(a, fa), (b, fb)] = self.blend(s);
+        let mut out: Vec<Part> = of(b, &self.parts, side)
+            .iter()
+            .filter(good)
+            .map(|p| Part { width: p.width * fb, height: p.height * fb, ..p.clone() })
+            .collect();
+        for (k, p) in of(a, &self.parts, side).iter().filter(good).enumerate().filter(|_| fa > 0.0) {
+            match out.iter_mut().find(|q| q.kind == p.kind) {
+                Some(q) => (q.width, q.height) = (q.width + p.width * fa, q.height + p.height * fa),
+                None => out.insert(k.min(out.len()), Part { width: p.width * fa, height: p.height * fa, ..p.clone() }),
+            }
+        }
+        out.retain(|p| p.width > 1e-9);
+        out
+    }
+    /// Toprak işi platformunun dış kenarı: banket ve parçalar.
+    pub fn outer(&self, s: f64, side: usize, q: &Side) -> f64 {
+        self.half_width(q) + self.parts(s, side).iter().map(|p| p.width).sum::<f64>()
+    }
+    /// `i`. tabakanın üstünü yüzeye bağlar.
+    pub fn set_stratum(&mut self, i: usize, top: std::sync::Arc<pegax_tin::Tin>) {
+        if let Some(s) = self.strata.get_mut(i) {
+            *s = Top::Surface(top);
+        }
+    }
+    pub fn rules(&self) -> &[SlopeRule] {
+        &self.rules
+    }
+    /// Bu yandaki sınırın eksenden uzaklığı.
+    pub(crate) fn limit(&self, s: f64, side: usize) -> Option<f64> {
+        let on = self.limits.iter().filter(|l| l.side == side && s >= l.s0 && s <= l.s1 && l.distance > 0.0);
+        on.map(|l| l.distance).min_by(f64::total_cmp)
+    }
+
     /// `ground(eksen) -> [(istasyon, kot)]`: kırmızı çizgi verilmemişse iki ucunun kotu kullanılır.
     pub fn new(r: &Road, ground: impl Fn(&Alignment) -> Vec<[f64; 2]>) -> Result<Design, Vec<Problem>> {
         let (class, used) = (standard::class(&r.class), Used::new(r));
@@ -305,12 +518,12 @@ impl Design {
             let mut known = g.iter().filter(|p| !p[1].is_nan());
             let first = known.next().ok_or(vec![Problem::NoGround])?;
             let last = known.next_back().unwrap_or(first);
-            let level = |s: f64, p: &[f64; 2]| Pvi { s, z: (p[1] * 100.0).round() / 100.0, l: None };
+            let level = |s: f64, p: &[f64; 2]| Pvi { s, z: (p[1] * 100.0).round() / 100.0, l: None, ..Default::default() };
             pvis = vec![level(0.0, first), level(alignment.length, last)];
         }
         let equations: Vec<_> = r.equations.iter().map(|e| Equation { at: e.at - start, ..*e }).collect();
         let equations = station::within(&equations, 0.0, alignment.length);
-        let profile = Profile::new(&pvis, |g1, g2| {
+        let auto = |g1: f64, g2: f64| {
             let k = at(if g2 < g1 { &standard::K_CREST } else { &standard::K_SAG }, v);
             let a = (g2 - g1).abs() * 100.0;
             // Tablo 3-18 ve Denklem 3-32
@@ -319,7 +532,12 @@ impl Design {
             } else {
                 round_up((k * a).max(0.6 * v), 10.0)
             }
-        })?;
+        };
+        if !r.fixed.is_empty() || pvis.iter().any(|p| p.grade.is_some()) {
+            let fixed: Vec<[f64; 2]> = r.fixed.iter().map(|f| [f[0] - start, f[1]]).collect();
+            pvis = Profile::held(&pvis, &fixed, auto)?;
+        }
+        let profile = Profile::new(&pvis, auto)?;
         let mut d = Design {
             start,
             equations,
@@ -330,6 +548,14 @@ impl Design {
             curve_correction: r.curve_correction,
             layers: r.layers.clone(),
             lane_changes: r.lane_changes.iter().filter_map(|c| lane_change(c, start, v)).collect(),
+            depots: r.depots.iter().filter(|d| (d.s + d.volume).is_finite()).map(|d| [d.s - start, d.volume]).collect(),
+            types: r.types.clone(),
+            stretches: stretches(&r.types, start),
+            parts: r.parts.clone(),
+            rules: r.rules(&used),
+            strata: r.strata.iter().map(|s| Top::Depth(if s.depth.is_finite() { s.depth.max(0.0) } else { 0.0 })).collect(),
+            limits: r.limits.iter().map(|l| Limit { s0: l.s0 - start, s1: l.s1 - start, ..*l }).collect(),
+            walls: [r.wall_step.unwrap_or(0.5), r.wall_most.unwrap_or(8.0)],
             bends: vec![],
             crossfall: vec![],
         };
@@ -353,7 +579,8 @@ impl Design {
         let i = c.partition_point(|n| n[0] <= s).clamp(1, c.len() - 1);
         let (a, b) = (&c[i - 1], &c[i]);
         let f = ((s - a[0]) / (b[0] - a[0]).max(1e-12)).clamp(0.0, 1.0);
-        let mut out = [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0 });
+        let mut out =
+            [1, 2].map(|k| Side { slope: a[k] + (b[k] - a[k]) * f, widening: 0.0, median: self.used.median, shoulder: self.used.shoulder });
         for (i, b) in self.bends.iter().enumerate() {
             let [f0, f1] = b.full;
             let ramp = |d: f64, l: f64| if l > 0.0 { (1.0 - d / l).clamp(0.0, 1.0) } else { (d <= 0.0) as u8 as f64 };
@@ -373,6 +600,17 @@ impl Design {
             let part = (1.0 - (c.s0 - s) / t0).min(1.0 - (s - c.s1) / t1).clamp(0.0, 1.0);
             for (side, w) in out.iter_mut().zip(c.width) {
                 side.widening += w * part;
+            }
+        }
+        if !self.types.is_empty() {
+            let [median, lanes, shoulder] = [
+                self.typed(s, self.used.median, |t| t.median),
+                self.typed(s, self.used.lanes, |t| t.lanes),
+                self.typed(s, self.used.shoulder, |t| t.shoulder),
+            ];
+            for side in &mut out {
+                (side.median, side.shoulder) = (median, shoulder);
+                side.widening += lanes - self.used.lanes;
             }
         }
         for side in &mut out {
@@ -402,10 +640,13 @@ impl Design {
     }
     /// Ek şeritlerin kamalarının uçları.
     pub(crate) fn taper_ends(&self) -> impl Iterator<Item = f64> + '_ {
-        self.lane_changes.iter().flat_map(|c| {
-            let [t0, t1] = c.taper.map(|t| t.unwrap_or(MIN_TAPER));
-            [c.s0 - t0, c.s0, c.s1, c.s1 + t1]
-        })
+        self.lane_changes
+            .iter()
+            .flat_map(|c| {
+                let [t0, t1] = c.taper.map(|t| t.unwrap_or(MIN_TAPER));
+                [c.s0 - t0, c.s0, c.s1, c.s1 + t1]
+            })
+            .chain(self.stretches.iter().skip(1).flat_map(|t| [t.0, t.0 + t.1]))
     }
 
     /// Deverli daireler; çatı eğiminde kalan kurp yoktur.
@@ -449,7 +690,7 @@ impl Design {
 
     /// Platform kenarının eksenden uzaklığı.
     pub fn half_width(&self, side: &Side) -> f64 {
-        self.used.median + self.used.lanes + side.widening + self.used.shoulder
+        side.median + self.used.lanes + side.widening + side.shoulder
     }
 }
 
@@ -570,7 +811,11 @@ mod tests {
 
     pub(crate) fn design(pis: &[(f64, f64, Option<f64>, Option<f64>)], f: impl Fn(&mut Road)) -> Design {
         let pis = pis.iter().map(|p| Pi { x: p.0, y: p.1, r: p.2, ls: p.3, ls2: None, ..Default::default() }).collect();
-        let mut r = Road { pis, pvis: vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 1000.0, z: 110.0, l: None }], ..Default::default() };
+        let mut r = Road {
+            pis,
+            pvis: vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 1000.0, z: 110.0, l: None, ..Default::default() }],
+            ..Default::default()
+        };
         f(&mut r);
         Design::new(&r, |_| vec![]).unwrap()
     }
@@ -678,7 +923,8 @@ mod tests {
         for (r1, r2, lm) in [(250.0, 120.0, 50.0), (120.0, 250.0, 50.0), (250.0, 120.0, 0.0), (120.0, 250.0, 0.0), (120.0, 250.0, 5.0)] {
             let mut pis: Vec<Pi> = [(0.0, 0.0), (600.0, 0.0), (600.0, 700.0)].map(|p| Pi { x: p.0, y: p.1, ..Default::default() }).into();
             pis[1] = Pi { r: Some(r1), r2: Some(r2), ls: Some(50.0), lm: Some(lm), ..pis[1] };
-            let pvis = vec![Pvi { s: 0.0, z: 100.0, l: None }, Pvi { s: 1000.0, z: 110.0, l: None }];
+            let pvis =
+                vec![Pvi { s: 0.0, z: 100.0, l: None, ..Default::default() }, Pvi { s: 1000.0, z: 110.0, l: None, ..Default::default() }];
             let d = Design::new(&Road { pis, pvis, speed: Some(60.0), ..Default::default() }, |_| vec![]).unwrap();
             let c = d.alignment.curves[0];
             let e = |r: f64| standard::superelevation(60.0, r, 8.0, 2.0).0 / 100.0;
@@ -748,7 +994,9 @@ mod tests {
         let shift = |start: f64| {
             design(&pis, |r| {
                 r.start = start;
-                r.pvis = [(0.0, 100.0), (300.0, 104.0), (850.0, 101.0)].map(|p| Pvi { s: start + p.0, z: p.1, l: None }).into();
+                r.pvis = [(0.0, 100.0), (300.0, 104.0), (850.0, 101.0)]
+                    .map(|p| Pvi { s: start + p.0, z: p.1, l: None, ..Default::default() })
+                    .into();
             })
         };
         assert_eq!(shift(12_500.0), Design { start: 12_500.0, ..shift(0.0) });

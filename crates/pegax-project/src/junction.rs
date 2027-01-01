@@ -344,9 +344,14 @@ fn junctions(land: &Land, s: &Settings) -> Result<Vec<Junction>, TaskError> {
         let pairs = (0..arms.len()).flat_map(|i| (0..i).map(move |j| [j, i]));
         let bend = |[i, j]: &[usize; 2]| {
             let width = [*i, *j].iter().map(|k| arms[*k].left + arms[*k].right).sum::<f64>();
-            ((apart(arms[*i].dir, arms[*j].dir) * -100.0).round(), -width)
+            ((apart(arms[*i].dir, arms[*j].dir) * -100.0).round() + 0.0, -width)
         };
-        let main = pairs.min_by(|a, b| bend(a).partial_cmp(&bend(b)).expect("sonlu")).unwrap_or([0, 1]);
+        let main = pairs
+            .min_by(|a, b| {
+                let (p, q) = (bend(a), bend(b));
+                p.0.total_cmp(&q.0).then(p.1.total_cmp(&q.1))
+            })
+            .unwrap_or([0, 1]);
         let yields = (0..arms.len()).map(|i| own(arms[i].dir).and_then(|e| e.yields).unwrap_or(!main.contains(&i))).collect();
         let round = Round {
             outer: edit.outer.unwrap_or(s.outer),

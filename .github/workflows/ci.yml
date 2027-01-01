@@ -44,7 +44,7 @@ jobs:
     strategy:
       fail-fast: false
       # süre sınırına sığsın diye koşut parçalar; her test tam bir parçadadır
-      matrix: { bolum: [ekranlar, cizim, veri] }
+      matrix: { bolum: [ekranlar, cizim, veri, moduller, komutlar] }
     defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
@@ -98,16 +98,29 @@ jobs:
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: DOSYA=BAKLAN_ÇİZİM_ORT_ITRF_KONTROL.NCZ KATMAN=N_DETAY npm test
-        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
         working-directory: app
       - run: DOSYA=sentetik.xml KATMAN=Proje npm test
-        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
         working-directory: app
       - run: sudo apt-get install -y libvulkan1 # WebGPU denemesi için
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
         working-directory: app
       - run: CIZICI=otomatik AYRINTI=1 npm test
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'ekranlar' }}
+        working-directory: app
+      - run: npm run test:v3
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
+        working-directory: app
+      - run: BOLUM=cizim,yuzey,modul,adlar npm run test:v4
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'moduller' }}
+        working-directory: app
+      - run: npm run test:hata
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'komutlar' }}
+        working-directory: app
+      # her modül komutu üç yoldan: ayrı süreçte, ayrı işte
+      - run: BOLUM=yazi,serit,sag npm run test:v4
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'komutlar' }}
         working-directory: app
       - run: MILYON=1 npm run test:adim3
         if: ${{ !cancelled() && steps.hazir.outcome == 'success' && matrix.bolum == 'cizim' }}
@@ -157,6 +170,45 @@ jobs:
       - run: ./basarim.sh | tee -a "$GITHUB_STEP_SUMMARY"
         shell: bash
 
+  # Kurulan program gerçek WebView2 penceresinde sürülür. Yalnız bu işin paketi `deneme` özelliğiyle derlenir ve yayımlanmaz:
+  # dağıtılan pakette hata ayıklama kapısı yoktur (aşağıdaki iş bunu da sınar).
+  program:
+    name: Kurulan program (Windows, WebView2)
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npx tauri build --bundles msi --features deneme
+        working-directory: app
+      - run: cargo build --release --locked -p pegax-io -p pegax-terrain --example ekran --example arazi
+      - shell: pwsh
+        run: |
+          $msi = (Get-ChildItem target/release/bundle/msi/*.msi)[0].FullName
+          $p = Start-Process msiexec -ArgumentList "/i `"$msi`" /qn /l*v kur.log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { Get-Content kur.log -Tail 40; throw "kurulum: $($p.ExitCode)" }
+          $exe = (Get-ChildItem "$env:ProgramFiles\PegaXCad*\pegaxcad.exe")[0].FullName
+          "CANLI=$exe" >> $env:GITHUB_ENV
+          New-Item -ItemType Directory -Force $env:RUNNER_TEMP\ekran | Out-Null
+          "EKRAN=$env:RUNNER_TEMP\ekran" >> $env:GITHUB_ENV
+      - id: hazir
+        run: echo tamam
+      - run: node tests/kurulu.mjs
+        timeout-minutes: 12
+        working-directory: app
+      - run: node tests/v4-davranis.mjs
+        if: ${{ !cancelled() && steps.hazir.outcome == 'success' }}
+        env: { BOLUM: "cizim,yuzey,modul,sag" }
+        timeout-minutes: 20
+        working-directory: app
+      - uses: actions/upload-artifact@v4
+        if: failure()
+        with: { name: program-ekranlari, path: "${{ runner.temp }}/ekran", if-no-files-found: ignore }
+
   windows:
     name: Windows kurulum paketi (.msi)
     runs-on: windows-2022
@@ -186,6 +238,10 @@ jobs:
           $run | Format-List Name, CommandLine
           if (-not $run) { cmd /c "assoc .pegax & ftype PegaXCadPlus.Project"; throw "program dosyayla açılmadı" }
           Stop-Process -Id $run.ProcessId
+          "CANLI=$($run.ExecutablePath)" >> $env:GITHUB_ENV
+      # dağıtılan programda hata ayıklama kapısı açılamaz
+      - run: node tests/kurulu.mjs kapi
+        working-directory: app
       - uses: actions/upload-artifact@v4
         with:
           name: PegaXCad-msi

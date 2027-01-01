@@ -41,9 +41,9 @@ function desk(o) {
       await page.keyboard.press("Control+Alt+s");
       await d.until(() => existsSync(to), `${f} kaydedilmedi`);
       await page.waitForTimeout(120);
-      return JSON.parse(readFileSync(to, "utf8"));
+      return env.readProject(path(f));
     },
-    open: async (f) => { await page.evaluate((p) => (window.sonraki = p), path(f)); await page.keyboard.press("Control+o"); await page.locator(".top .file .name").getByText(f).first().waitFor(); await page.waitForTimeout(150); },
+    open: async (f) => { await page.evaluate((p) => (window.sonraki = p), path(f)); await page.keyboard.press("Control+o"); await page.locator(".files .file .name").getByText(f).first().waitFor(); await page.waitForTimeout(150); },
     message: async (s) => { const m = page.locator(".message", { hasText: s }).first(); await m.waitFor(); return (await m.innerText()).replace(/\s+/g, " "); },
     answer: (s) => page.evaluate((s) => (window.cevap = s), s),
     asked: () => page.evaluate(() => window.soruldu ?? 0),
@@ -100,7 +100,7 @@ async function templates() {
       await d.dialog.getByText("Belediye kaydedildi, sürüm 2.").waitFor(); await d.close();
       // istenmezse değişmez; açık sekmesi kapanır, dosyadan okunur
       await d.answer("Kaydetmeden devam et");
-      await d.open("yeni.pegax"); await page.keyboard.press("Control+w"); await page.locator(".top .file .name").getByText("ilk.pegax").first().waitFor();
+      await d.open("yeni.pegax"); await page.keyboard.press("Control+w"); await page.locator(".files .file .name").getByText("ilk.pegax").first().waitFor();
       await d.answer("Vazgeç");
       const before = await d.asked();
       await d.open("yeni.pegax");
@@ -146,10 +146,10 @@ async function templates() {
       same(samples.length, 4, "örnek sayısı");
       await recent.locator(".item", { hasText: "yeni.pegax" }).click();
       // “yeni.pegax okunuyor…” iletisi değil, açılmış dosyanın adı
-      await page.locator(".top .file .name").getByText("yeni.pegax", { exact: true }).first().waitFor();
+      await page.locator(".files .file .name").getByText("yeni.pegax", { exact: true }).first().waitFor();
       await page.keyboard.press("Control+w"); await page.locator(".empty.start").waitFor();
       await page.getByLabel("Örnek projeler").getByRole("button", { name: /Halihazır harita/ }).click();
-      await page.locator(".top .file .name").getByText("harita.dxf").first().waitFor();
+      await page.locator(".files .file .name").getByText("harita.dxf").first().waitFor();
       same(await page.evaluate(() => window.ornek), "harita", "örnek");
       return { value: `son dosyalar ${names.length}, örnek ${samples.length}, şablondan yeni T12.01'de` };
     });
@@ -166,7 +166,7 @@ async function interfaces() {
       await d.run("Arayüzü düzenle…");
       await d.dialog.getByLabel("Yeni sekmenin adı").fill("Benim"); await d.press("Sekme ekle");
       await add("Benim", "Daire"); await add("Benim", "Kübaj hesapla");
-      await d.dialog.getByLabel("Pafta görünsün").uncheck();
+      await d.dialog.getByLabel("Çıktı görünsün").uncheck();
       await d.dialog.getByRole("tab", { name: "Hızlı erişim" }).click(); await add("Hızlı erişim", "Tümünü göster");
       await d.dialog.getByRole("tab", { name: "Sağ tık" }).click(); await add("Eklenenler", "Daire"); await add("Gizlenenler", "Ayarlar…");
       await d.dialog.getByRole("tab", { name: "Çift tık" }).click(); await add("Daire", "Katmanlar");
@@ -175,7 +175,7 @@ async function interfaces() {
       const tabs = page.locator(".ribbontabs button");
       const check = async () => {
         const l = await tabs.allInnerTexts();
-        need(l.includes("Benim") && !l.includes("Pafta"), `sekmeler ${l}`);
+        need(l.includes("Benim") && !l.includes("Çıktı"), `sekmeler ${l}`);
         await tabs.filter({ hasText: "Benim" }).click();
         same(await page.locator(".ribbon .group button").allInnerTexts().then((l) => l.map((s) => s.trim())), ["Daire", "Kübaj hesapla"], "sekmenin komutları");
         need(await page.locator(".quickbar [data-command=zoomAll]").count(), "hızlı erişim yok");
@@ -193,7 +193,7 @@ async function interfaces() {
       await page.reload(); await o.open(); await check();
       await d.run("Arayüzü düzenle…"); await d.press("Varsayılana döndür"); await d.close();
       const l = await tabs.allInnerTexts();
-      need(!l.includes("Benim") && l.includes("Pafta") && !(await page.locator(".quickbar").count()), `sıfırlanmadı ${l}`);
+      need(!l.includes("Benim") && l.includes("Çıktı") && !(await page.locator(".quickbar").count()), `sıfırlanmadı ${l}`);
       return { value: "beşi de düzenlendi, yeniden açılınca kaldı, sıfırlandı (kısayol: T8.05)" };
     });
     await test("T12.06", "Ayarlar dosyaya, dosyadan temiz kuruluma", async () => {
@@ -256,21 +256,22 @@ async function extensions() {
       const h = await edit({ cmd: "history" });
       need(h.at === before + 1 && h.steps.at(-1).cmd === "extension", `adım ${h.at - before}`);
       await d.run("Alan toplamı");
-      const panel = page.locator("aside.extension");
+      const panel = page.locator('.jobwin[data-job="ext"]');
       await panel.getByLabel("Katsayı").fill("3"); await d.press("Topla", panel);
       await panel.locator("dl").waitFor();
       const got = await panel.locator("dd").allInnerTexts();
       
-      same(got, ["6", (3 * (3 * 1000 + 3 * 25)).toFixed(1)], "panelin sonucu");
+      same(got, ["6", (3 * (3 * 1000 + 3 * 25)).toFixed(1)], "panelin sonucu"); await page.keyboard.press("Escape"); await panel.waitFor({ state: "hidden" });
       // nesne türü: yerleştir, değerini değiştir
-      await d.run("Ağaç"); await panel.getByLabel("Yarıçap").fill("4"); await d.press("Yerleştir", panel);
-      await o.click(30, 60); await d.until(async () => (await o.count()) === 2, "ağaç yerleşmedi");
+      const ok = () => page.locator(".jobwin [data-ok]").click();
+      await d.run("Ağaç"); await panel.getByLabel("Yarıçap").fill("4"); await ok(); await panel.waitFor({ state: "hidden" });
+      await o.click(30, 60); await page.keyboard.press("Enter"); await d.until(async () => (await o.count()) === 2, "ağaç yerleşmedi");
       const size = async () => { const b = await edit({ cmd: "extent", ids: await o.chosen() }); return b ? [b[2] - b[0], (b[0] + b[2]) / 2 - E] : [NaN, NaN]; };
       near(await size(), [8, 30], 0.5, "ağacın boyu ve yeri");
-      await d.until(async () => (await panel.getByRole("button", { name: "Seçileni güncelle" }).isEnabled()), "seçilen ağaç tanınmadı");
+      await d.run("Ağaç"); await panel.waitFor();
       same(await panel.getByLabel("Yarıçap").inputValue(), "4", "değer panele gelmedi");
       const [, x0] = await size();
-      await panel.getByLabel("Yarıçap").fill("6"); await d.press("Seçileni güncelle", panel);
+      await panel.getByLabel("Yarıçap").fill("6"); await ok(); await panel.waitFor({ state: "hidden" });
       await d.until(async () => Math.abs((await size())[0] - 12) < 1e-6, "ağaç güncellenmedi");
       near([(await size())[1]], [x0], 1e-3, "ağacın yeri oynadı");
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/eklenti.png` });
@@ -319,7 +320,7 @@ async function safety() {
       const rows = await d.dialog.locator(".journal tbody tr").allInnerTexts();
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/gunluk.png` });
       need(rows.length > n && rows[0].includes("Çiz"), `satır ${rows.length}/${n}: ${rows[0]}`); await d.close();
-      need((await page.locator(".top .dirty").count()) === 1, "değişiklik görülmedi");
+      need((await page.locator(".files .dirty").count()) === 1, "değişiklik görülmedi");
       return { value: `${n} satır; ${kinds.join(", ")}; yeniden açılınca sürüyor` };
     });
     await test("T12.10", "Yedek alınır, yedekten dönülür", async () => {
@@ -329,6 +330,8 @@ async function safety() {
       const disk = readFileSync(d.file("yedekli.pegax"), "utf8");
       const n = (await o.ids()).length;
       for (let k = 10; k < 15; k++) { await segment(k); await page.waitForTimeout(900); }
+      // son değişikliğin yedeği de alınsın: sonradan alınan yedek, listedeki en eskisini siler
+      await page.waitForTimeout(1800);
       const list = await page.evaluate(() => window.proje("backupList", {}));
       need(list.length === 3, `yedek ${list.length}`);
       same(readFileSync(d.file("yedekli.pegax"), "utf8"), disk, "projenin dosyasına yazıldı");
@@ -336,7 +339,7 @@ async function safety() {
       await d.run("Yedekler…"); await d.dialog.locator(".backups li").first().waitFor(); await d.dialog.locator(".backups li button").last().click();
       await d.message("tarihli yedektir"); await page.waitForTimeout(300);
       const m = (await o.ids()).length; need(m > n && m < n + 5, `yedekteki nesne ${m - n}`);
-      need(await page.locator(".top .dirty").count(), "yedek kaydedilmiş görünüyor");
+      need(await page.locator(".files .dirty").count(), "yedek kaydedilmiş görünüyor");
       return { value: `son 3 yedek tutuldu, proje dosyasına yazılmadı; en eskisinden ${m - n}/5 çizgi döndü (SIGKILL: guvenlik.rs)` };
     });
     await test("T12.12", "Bozuk DWG denetlenir", async () => {
@@ -364,7 +367,7 @@ async function first() {
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/ilk.png` });
       const ink = await g.locator("canvas").evaluate((e) => { const p = e.getContext("2d").getImageData(0, 0, e.width, e.height).data; let n = 0; for (let i = 3; i < p.length; i += 4) n += p[i] > 0; return n / (e.width * e.height); });
       need(ink > 0.05, `boş: ${ink}`); need(took < 1000 * (process.env.CI ? 2 : 1), `${took} ms`);
-      await g.waitFor({ state: "detached", timeout: 15000 }); await page.locator(".top .file .name").getByText("buyuk.dwg").first().waitFor();
+      await g.waitFor({ state: "detached", timeout: 15000 }); await page.locator(".files .file .name").getByText("buyuk.dwg").first().waitFor();
       return { value: `1 000 000 nesnede ${took} ms (test kanalıyla); açılınca kalktı` };
     });
   });
@@ -385,14 +388,16 @@ async function difference() {
       await o.type("l"); await o.type(`${E},${N + 60}`); await o.type(`${E + 30},${N + 60}`); await o.calm();
       need(parcels.length === 3, "parsel");
       await page.evaluate((p) => (window.cizimYeri = p), path("eski.pegax"));
-      await d.run("Revizyon karşılaştırma");
-      const panel = page.locator("aside.compare"); await d.press("Eski revizyonu seç…", panel);
+      await d.run("Revizyon karşılaştırma"); await page.keyboard.press("Enter"); // tolerans önerilen değerde kalır
+      const panel = page.locator('.jobwin[data-job="compareTable"]');
       await panel.locator(".diffrows li").first().waitFor({ timeout: 15000 });
       const counts = await panel.locator(".diffcounts").innerText();
       same([...counts.matchAll(/\d+/g)].map((m) => Number(m[0])), [1, 1, 1], "sayılar");
       const rows = await panel.locator(".diffrows button").evaluateAll((l) => l.map((e) => [e.dataset.what, e.innerText.replace(/\s+/g, " ")]));
       need(rows.some(([w, s]) => w === "changed" && s.includes("taşınmış") && s.includes("5.000 m")), JSON.stringify(rows));
-      // üç renk ekranda
+      // üç renk ekranda; ortada açılan pencere başlığından sola çekilir
+      const head = await panel.locator("header").boundingBox();
+      await page.mouse.move(head.x + 200, head.y + 15); await page.mouse.down(); await page.mouse.move(210, head.y + 15, { steps: 5 }); await page.mouse.up();
       const seen = async (x, y) => { const g = await o.glance(); const [px, py] = g.screen(E + x, N + y).map(Math.round); await page.mouse.move(700, 5); const { pixels } = await import("./adim1-arac.mjs"); const p = await pixels(page, { x: px - 4, y: py - 4, width: 9, height: 9 }, ".decor,.quickplace{visibility:hidden!important}"); let best = [0, 0, 0]; for (let i = 0; i < 9; i++) for (let j = 0; j < 9; j++) { const c = p.get(i, j); if (c[0] + c[1] + c[2] > best[0] + best[1] + best[2]) best = c; } return best; };
       const [green, red, yellow] = [await seen(15, 60), await seen(10, 0), await seen(83, -4)];
       if (process.env.EKRAN) await page.screenshot({ path: `${process.env.EKRAN}/fark.png` });

@@ -159,7 +159,7 @@ export function LayersView({ all, file, seen, onVisible, current, onCurrent, sel
     return rows.filter((l) => found(l.key) && (!filled || l.count > 0) && (!own || own.includes(l.i)) && (!group || group.has(l.name))
       && (!filter || (named(l.key) && filter.states.every((s) => is(l, s)) && (!filter.linetype || filter.linetype.toUpperCase() === l.linetype.toUpperCase()) && (!filter.color || filter.color.toLowerCase() === css(l.color).toLowerCase()))));
   }, [rows, query, filled, own, view, filters, groups, seen, current, wrong]);
-  const page = useRows(shown.length, ROW);
+  const page = useRows(shown.length, ROW, query);
   const one = rows.find((l) => l.name === name);
 
   const plan = useMemo(() => {

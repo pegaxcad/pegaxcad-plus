@@ -73,15 +73,52 @@ export interface Settings {
   who: string;
   /** kritik ayar değişince bildirilir */
   watch: boolean;
+  /** ekran etiketleri (`ui/TagsPanel.tsx`): açık olanlar, yazının ekrandaki boyu, kullanıcının takımları */
+  tags: TagShow;
+  tagSize: number;
+  tagsApart: boolean;
+  tagSets: { name: string; show: TagShow }[];
+  /** seçilen nesne kalın görünür; kalınlığı, piksel */
+  thick: boolean;
+  thickPx: number;
+  /** imlecin çizgisi: kalınlığı (px), görünürlüğü (%), rengi (boş: çizim zeminine göre) */
+  cursorWidth: number;
+  cursorOpacity: number;
+  cursorColor: string;
+  pickColor: string;
+  /** yakalama işaretinin boyu (px) ve rengi */
+  snapMark: number;
+  snapColor: string;
+  /** yanında yüzey kotu */
+  cursorLevel: boolean;
+  /** sonsuz imleç yalnız komut sürerken */
+  cursorQuiet: boolean;
+  /** döndürülmüş görünümde çizimin eksenlerini izler */
+  cursorTurn: boolean;
+  /** sonsuz imleç kapanınca dönülecek boy */
+  cursorBefore: number;
+  cursorSets: { name: string; set: Partial<Settings> }[];
 }
+export const TAGS = ["name", "level", "code", "length", "corner", "bearing", "areaName", "area", "triangle"] as const;
+export type TagKind = (typeof TAGS)[number];
+/** Açık etiketler (`pegax_edit::Tags`). */
+export type TagShow = Record<TagKind, boolean>;
+export const tagShow = (...on: TagKind[]) => Object.fromEntries(TAGS.map((k) => [k, on.includes(k)])) as TagShow;
+/** İmleç panelinin alanları ve ilk değerleri. */
+export const CURSOR_START = {
+  cursor: 0, cursorWidth: 1, cursorOpacity: 70, cursorColor: "", pickBox: 6, pickColor: "", snapReach: 10, snapMark: 12, snapColor: "", badge: true, cursorLevel: false, cursorQuiet: false, cursorTurn: true,
+} satisfies Partial<Settings>;
 /** Varsayılan açık türler ve öncelik (şartname Bölüm 5). */
 export const START_SNAPS: SnapKind[] = ["end", "intersection", "node", "insertion", "center", "mid", "quadrant", "perpendicular", "nearest", "extension"];
-const DEFAULTS: Settings = { theme: "dark", cursor: 0, badge: true, fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: false, pickBox: 6, snapReach: 10, clickNew: false, gripLimit: 1000, shared: true, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15, hiddenLayer: "ask", blockFolders: [], spell: ["tr", "en"], dictionary: [], backup: 5, backupKeep: 10, who: "", watch: true };
+const DEFAULTS: Settings = { ...CURSOR_START, cursorBefore: 0, cursorSets: [], tags: tagShow(), tagSize: 13, tagsApart: true, tagSets: [], thick: false, thickPx: 4, theme: "dark", fade: 40, zoomStep: 1.25, animate: true, pxmm: 0, trueNorth: true, follow: true, map: "", satellite: "", mapPlot: false, digits: 3, angle: "grad", quickRight: true, clickNew: false, gripLimit: 1000, shared: true, pickList: false, pickFill: false, pickInside: true, similarBy: ["layer"], snaps: START_SNAPS, snapOrder: [...SNAP_KINDS], tentative: false, polarStep: 15, hiddenLayer: "ask", blockFolders: [], spell: ["tr", "en"], dictionary: [], backup: 5, backupKeep: 10, who: "", watch: true };
 const KEY = "ayarlar";
+const REV = 4;
 
 const read = (): Settings => {
   try {
-    return { ...DEFAULTS, ...(JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings>) };
+    const own = JSON.parse(localStorage.getItem(KEY) ?? "{}") as Partial<Settings> & { rev?: number };
+    // 0.4: kısa sağ tık Enter'dır; eski kullanıcıda bir kez açılır, sonraki seçim kendisinindir
+    return { ...DEFAULTS, ...own, ...(own.rev === REV ? {} : { quickRight: true }) };
   } catch {
     return DEFAULTS;
   }
@@ -94,7 +131,7 @@ apply();
 export const settings = () => current;
 export function setSettings(change: Partial<Settings>) {
   current = { ...current, ...change };
-  localStorage.setItem(KEY, JSON.stringify(current));
+  localStorage.setItem(KEY, JSON.stringify({ ...current, rev: REV }));
   apply();
   listeners.forEach((f) => f());
 }

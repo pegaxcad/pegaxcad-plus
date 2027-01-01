@@ -8,7 +8,7 @@ import { addPvi, kmAt, movePvi, problemText, pvisOf, ruleText, stationsOf, type 
 import { Facts, Notice, Sec, Slide, Total, Trouble, useActs, useLatest, Workspace, type SpaceProps } from "./Workspace";
 import { signedUnit, withUnit } from "./units";
 
-interface Props extends Omit<SpaceProps, "revision"> {
+interface Props extends Omit<SpaceProps, "revision" | "onTerrain"> {
   form: RoadForm;
   report: RoadReport | null;
   road: Road | null;
@@ -18,10 +18,8 @@ interface Props extends Omit<SpaceProps, "revision"> {
   surface: string;
   working: boolean;
   set(change: Partial<RoadForm>): void;
-  /** paneldeki ayrıntılı ayarlar */
-  onPanel(): void;
-  /** eksen çizme aracı */
-  onAxis(): void;
+  /** ekranı kapatıp komutu çalıştırır: eksen çizme, tip kesit, zemin */
+  onRun(id: string): void;
   /** en kesit paftaları */
   onSheets(): void;
 }
@@ -66,7 +64,7 @@ export const path = (points: Iterable<readonly [number, number]>, x: (v: number)
 };
 const zip = (a: ArrayLike<number>, b: ArrayLike<number>) => Array.from(a, (v, i) => [v, b[i]] as const);
 
-export function RoadView({ path: file, form, report, road, ground, surface, working, set, onPanel, onAxis, onSheets, onClose, onDrawn, onMessage, onTerrain }: Props) {
+export function RoadView({ path: file, form, report, road, ground, surface, working, set, onRun, onSheets, onClose, onDrawn, onMessage }: Props) {
   const [busy, act] = useActs(t("road"), onMessage);
   const [pi, setPi] = useState(1);
   const [pvi, setPvi] = useState(1);
@@ -308,7 +306,7 @@ export function RoadView({ path: file, form, report, road, ground, surface, work
             <Slide label={t("roadCurveLs")} unit="m" digits={0} min={0} max={200} high={5000} step={5} value={parseNumber(own.ls) ?? curve?.ls ?? 0} onChange={(v) => setCurve({ ls: formatPlain(v, 2) })} />
           </>}
           <p className="hint">{t(form.pis.length > 2 ? "roadPiDrag" : form.pis.length ? "roadNoPi" : "roadNoAxis")}</p>
-          <button className="link" onClick={onAxis}>{t(form.pis.length ? "roadRedraw" : "roadDraw")}</button>
+          <button className="link" onClick={() => onRun("roadDraw")}>{t(form.pis.length ? "roadRedraw" : "roadDraw")}</button>
         </div>
         {road && report && <>
           <Sec>{t("roadVertical")}</Sec>
@@ -329,7 +327,7 @@ export function RoadView({ path: file, form, report, road, ground, surface, work
             <p>{lanes}<br />{t("roadTypicalSlope", formatNumber(used!.crossfall, 1))}<br />{t("roadTypicalSides", slope(used!.cutSlope), slope(used!.fillSlope))}</p>
           </div>
         </>}
-        <button className="more" onClick={onPanel}>{t("roadMore")}</button>
+        <button className="more" onClick={() => onRun("roadSection")}>{t("c_roadSection")}…</button>
       </>}
       right={report ? <>
         <section><Sec>{t("spaceChecksLive")}</Sec>{checks.map((c, i) => <Notice key={i} kind={c.kind} title={c.text} />)}</section>
@@ -371,7 +369,7 @@ export function RoadView({ path: file, form, report, road, ground, surface, work
           <span><i className="newline" style={{ borderTop: "2px solid var(--text)" }} />{t("roadLineKey")}</span><span><i className="newline" style={{ borderTop: "2.4px solid var(--accent)" } as CSSProperties} />{t("roadSpiralKey")}</span>
           <span><i className="newline" style={{ borderTop: "2.4px solid var(--select)" }} />{t("roadArcKey")}</span><span><i className="cutbox" /><i className="fillbox" />{t("roadCutFillKey")}</span>
         </div>}
-        <Trouble fault={ground ? "" : t("error_site_no_ground")} code="site_no_ground" onTerrain={onTerrain} />
+        <Trouble fault={ground ? "" : t("error_site_no_ground")} code="site_no_ground" onTerrain={() => onRun("terrain")} />
       </PlanView>
       {road && report && <>
         <Diagram title={t("roadProfileChart")} note={(kx) => t("roadProfileNote", stretch(kx, drag ? drag.high - drag.low : high - low))} height={200} from={from} to={to} step={step}>{profile}</Diagram>

@@ -24,7 +24,7 @@ const plain = () => {
 };
 
 async function selection() {
-  await session({ file: plain() }, async (o) => {
+  await session({ file: plain(), plain: true, viewport: { width: 1480, height: 980 } }, async (o) => {
     const { page, test, type, prompt, log, badge, calm, ids, info, outline, see, click, move, drag, chosen, count, run, clean, menu, edit, at, box } = o;
     const start = await ids();
     const free = start.filter((i) => i !== LOCKED);
@@ -98,12 +98,15 @@ async function selection() {
       kinds.blok = [await d.locator("form").getAttribute("data-kind"), await save(d, "B13")];
       const block = (await chosen())[0];
       same((await info([block])).single.attributes.map((a) => a.slice(1)), [["NO", "B13"]], "öznitelik");
-      await calm(); d = await twice(30, 8);
-      kinds.parsel = [await d.locator("form").getAttribute("data-kind"), await d.locator("input").first().inputValue()];
-      need((await d.innerText()).replace(/\s/g, "").includes("1200.00m²"), "alan yok");
+      // yazısı ve bloğu olmayanın değerleri Özellikler'dedir
+      await calm(); await page.mouse.dblclick(...at(12, 0)); await page.waitForTimeout(300);
+      need(!(await page.getByRole("dialog").count()), "polyline için pencere açıldı");
+      const own = page.locator(".properties");
+      kinds.polyline = ["other", (await own.innerText()).includes("Kapalı polyline") ? "Kapalı polyline" : await own.innerText()];
+      need((await own.innerText()).replace(/\s/g, "").includes("1200.00m²"), "alan yok");
       await clean();
-      same(kinds, { yazı: ["text", "128/4"], blok: ["block", "B12"], parsel: ["parcel", "128/44"] }, "düzenleyici");
-      return { value: "yazıda metin (128/4 → 128/44), blokta öznitelik (NO: B12 → B13), parselde ad ve alan (1200 m²)" };
+      same(kinds, { yazı: ["text", "128/4"], blok: ["block", "B12"], polyline: ["other", "Kapalı polyline"] }, "düzenleyici");
+      return { value: "yazıda metin (128/4 → 128/44), blokta öznitelik (NO: B12 → B13), kapalı polylineda türü ve alanı (1200 m²)" };
     });
 
     const INSIDE = [LOW, HIGH, DIAGONAL, CIRCLE];
@@ -357,12 +360,12 @@ async function selection() {
       await calm(); await page.keyboard.press("Control+a"); await page.waitForTimeout(200);
       const title = await page.locator(".quick strong").first().getAttribute("title");
       const want = await info(free);
-      const word = { Line: "çizgi", Polygon: "poligon", Circle: "daire", Text: "yazı", Insert: "blok", Attrib: "öznitelik" };
+      const word = { Line: "çizgi", Polygon: "kapalı polyline", Circle: "daire", Text: "yazı", Insert: "blok", Attrib: "öznitelik" };
       for (const [k, n] of Object.entries(want.kinds)) need(title.toLocaleLowerCase("tr").includes(`${n} ${word[k]}`), `${title}: ${k} ${n}`);
       need(title.startsWith(`${free.length} nesne`), title);
       await page.locator('aside.edit [data-command="narrow:Polygon"]').click(); await page.waitForTimeout(150);
       same(sorted(await chosen()), [PARCEL, NEXT], "daraltma");
-      return { value: `“${title}”; Poligon'a tıklayınca 2 parsel kaldı` };
+      return { value: `“${title}”; Kapalı polyline'a tıklayınca 2 parsel kaldı` };
     });
   });
 }

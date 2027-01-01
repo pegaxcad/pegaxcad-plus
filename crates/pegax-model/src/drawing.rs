@@ -234,7 +234,7 @@ impl Drawing {
     pub fn from_lines(origin: [f64; 2], layers: Vec<DrawLayer>, lines: Vec<(u32, Vec<[f32; 4]>)>) -> Drawing {
         let mut bounds = Bounds::default();
         let raw = lines.into_iter().map(|(layer, segs)| {
-            let mut b = RawBucket::new(layer, layers[layer as usize].color, 0, 0);
+            let mut b = RawBucket::new(layer, layers[layer as usize].color, layers[layer as usize].lineweight, 0);
             for s in segs {
                 bounds.grow(s[0] as f64 + origin[0], s[1] as f64 + origin[1]);
                 bounds.grow(s[2] as f64 + origin[0], s[3] as f64 + origin[1]);
@@ -411,10 +411,10 @@ pub(crate) fn finish_buckets(raw: Vec<RawBucket>, bounds: &Bounds, origin: [f64;
         let mut parts: Vec<Vec<RawBucket>> = (0..=np).map(|_| vec![new()]).collect();
         for ((((s, f), g), e), c) in b.segs.iter().zip(&b.flags).zip(b.group.iter()).zip(b.source.iter()).zip(b.curve.iter()) {
             let pl = &mut parts[part_of[cell_of(s, x0, y0, w, h, G)]];
-            if pl.last().unwrap().segs.len() >= part_max {
+            if pl.last().expect("her bölümde bir kova var").segs.len() >= part_max {
                 pl.push(new());
             }
-            pl.last_mut().unwrap().add(*s, *f, g, e, c);
+            pl.last_mut().expect("her bölümde bir kova var").add(*s, *f, g, e, c);
         }
         drop(b.segs);
         for p in parts.into_iter().flatten() {

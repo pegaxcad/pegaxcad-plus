@@ -2,6 +2,7 @@
 //!
 //! Dosya yapısı kodu ACadSharp'tan (MIT, © 2021 Albert Domenech) uyarlanmıştır; lisans metni
 //! [`ACADSHARP_LICENSE`] ile her dağıtıma girer. GPL lisanslı kaynaklara (LibreDWG vb.) bakılmaz.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod bits;
 mod codepages;

@@ -8,6 +8,8 @@ export type Tool =
   | "mtext" | "dim" | "leader" | "leg" | "symbol" | "table" | "insert" | "define" | "attribute" | "pin"
   | "offset" | "parallel" | "trim" | "extend" | "corner" | "fillet" | "chamfer" | "split" | "break" | "addVertex" | "above" | "match" | "paste"
   | "measure" | "area" | "azimuth" | "identify" | "angle" | "around"
+  /** modül komutu: istemleri `flow.ts` */
+  | "flow"
   | "fenceRect" | "fencePolygon" | "fenceCircle" | "fenceObject" | "fenceLine" | "fenceMove" | "fenceCopy";
 /** köşe köşe çizilenler */
 export const PATHS: readonly Tool[] = ["segment", "line", "polygon", "measure", "area", "azimuth", "angle", "fencePolygon", "fenceLine"];
@@ -15,6 +17,10 @@ export const PATHS: readonly Tool[] = ["segment", "line", "polygon", "measure", 
 export const BOXED: readonly Tool[] = [...PATHS, "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "move", "copy", "mirror", "stretch", "align", "fenceRect", "fenceCircle", "fenceMove", "fenceCopy", "paste", "point", "text", "identify", "mtext", "dim", "leader", "leg", "symbol", "table", "insert", "define", "attribute", "pin"];
 /** çizime nesne eklemeyenler */
 export const MEASURES: readonly Tool[] = ["measure", "area", "azimuth", "identify", "angle", "around"];
+/** Bitirilene kadar süren komutlar; hepsi tek adımda geri alınır. */
+export const LOOPS: readonly Tool[] = ["copy", "offset", "parallel", "trim", "extend", "split", "break", "corner", "addVertex", "above", "match", "point", "xline", "ray"];
+/** Bir nesne çizince biten komutlar; Enter yeniden başlatır. */
+export const ONCE: readonly Tool[] = ["regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "fillet", "chamfer"];
 export const DRAWS: readonly Tool[] = ["segment", "line", "polygon", "regular", "rect", "circle", "arc", "spline", "ellipse", "cloud", "xline", "ray", "point", "text"];
 /** önce nesne seçimi isteyenler */
 export const ON_SELECTION: readonly Tool[] = ["move", "copy", "rotate", "scale", "mirror", "stretch", "align", "array", "pline", "define"];
@@ -29,7 +35,7 @@ export const CORNERS: readonly Tool[] = ["corner", "fillet", "chamfer"];
 
 /** Seçeneklerin Türkçe ve İngilizce harfleri; ikisi de her dilde geçer. */
 export const LETTERS = {
-  arc: "ya", close: "kc", undo: "gu", copy: "kc", previous: "öp", last: "sl",
+  arc: "ya", close: "kc", undo: "gu", copy: "kc", previous: "öp", last: "sl", layer: "ky", fencePoly: "çw", fenceRun: "gf", remove: "rr", addTo: "ed", all: "ta",
   radius: "yr", diameter: "çd", two: "ie", three: "üp", tangents: "tt", center: "mc", bulge: "yr", tangent: "tt",
   turned: "dt", round: "yr", bevel: "pc", outer: "dc", control: "nv",
   boxed: "dr", corners: "çp", free: "sf", object: "no", horizontal: "yh", vertical: "dv",

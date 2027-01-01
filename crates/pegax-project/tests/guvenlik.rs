@@ -51,12 +51,15 @@ fn a_killed_process_loses_only_the_last_step() {
             .spawn()
             .unwrap();
         let out = child.stdout.take().unwrap();
+        let (first, started) = std::sync::mpsc::channel();
         let reader = std::thread::spawn(move || {
-            let last =
+            let told =
                 BufReader::new(out).lines().map_while(Result::ok).filter_map(|l| l.split("yazıldı ").nth(1)?.trim().parse::<u32>().ok());
-            last.last().unwrap_or(0)
+            told.inspect(|_| _ = first.send(())).last().unwrap_or(0)
         });
-        std::thread::sleep(Duration::from_millis(150 + 23 * round));
+        // yavaş makinede sürecin açılması uzun sürer: süre ilk kopyadan sonra sayılır
+        started.recv_timeout(Duration::from_secs(30)).expect("çocuk hiç yazamadı");
+        std::thread::sleep(Duration::from_millis(23 * round));
         child.kill().unwrap(); // Unix'te SIGKILL
         child.wait().unwrap();
         let told = reader.join().unwrap();

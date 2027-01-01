@@ -105,13 +105,20 @@ fn measure(path: &Path) -> bool {
     let _ = std::fs::remove_file(to);
     let to = path.with_file_name("kayit.pegax");
     let t = Instant::now();
-    pegax_project::save(&to, &work.origin(), state()).expect("proje kaydedilmedi");
-    row("Proje kaydetme", seconds(t), "s", 3.0);
+    work.save_project(&to, state()).expect("proje kaydedilmedi");
+    row("Proje kaydetme, çizimi içinde", seconds(t), "s", 3.0);
     let _ = std::fs::remove_file(to);
     ok
 }
 fn state() -> State {
     serde_json::from_value(json!({"crs": 5254, "visible": [], "terrain": null, "terrainOpen": false})).expect("durum")
+}
+
+/// Açılınca çizimin özgün hali arka planda sıkıştırılır; ölçülen işe karışmasın diye önce o biter.
+fn opened(dwg: &Path, folder: &Path) -> Work {
+    let (w, _) = Work::open(dwg.to_owned()).unwrap();
+    w.save_project(&folder.join("say.pegax"), state()).expect("proje kaydedilmedi");
+    w
 }
 
 /// Sayacın bir işi: hazırlık, sonra ölçülen kısım. İkisinin farkı işin maliyetidir.
@@ -135,8 +142,12 @@ fn count(what: &str, folder: &Path, only_setup: bool) {
                 black_box(pegax_io::save(&folder.join("yaz.dwg"), &d).unwrap());
             });
         }
+        "proje_yaz" => {
+            // açılıştaki sıkıştırma da içindedir
+            work(&|| drop(black_box(opened(&dwg, folder))));
+        }
         "geri_al" => {
-            let (w, _) = Work::open(dwg).unwrap();
+            let w = opened(&dwg, folder);
             edit(&w, line(0));
             work(&|| {
                 for k in 1..200 {
@@ -150,7 +161,7 @@ fn count(what: &str, folder: &Path, only_setup: bool) {
             });
         }
         "sec" => {
-            let (w, _) = Work::open(dwg).unwrap();
+            let w = opened(&dwg, folder);
             edit(&w, line(0));
             work(&|| {
                 for k in 0..50 {

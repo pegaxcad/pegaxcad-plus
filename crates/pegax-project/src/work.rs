@@ -20,9 +20,11 @@ pub struct Work {
     terrain: Arc<Terrain>,
     /// arazi yüzeylerinin kurulduğu çizimin numarası ([`Editor::revision`])
     based: Mutex<u64>,
-    /// dosyası olmayan yeni çizimde boş
-    path: PathBuf,
-    stamp: Stamp,
+    /// çizimin okunduğu dosya: ona kendiliğinden hiçbir şey yazılmaz. Yeni çizimde boş
+    source: PathBuf,
+    /// çizimin kurtarma kopyasında gösterilen yeri ve özeti: proje kaydedilince proje dosyasının kendisidir
+    pub(crate) home: Mutex<(PathBuf, Stamp)>,
+    pub(crate) store: Mutex<crate::file::Store>,
     /// çizimin şimdiki halinin ekran geometrisi, düzenleme numarasıyla
     drawn: Mutex<(u64, Scaled)>,
     pub(crate) refs: Mutex<crate::refs::Open>,
@@ -45,7 +47,7 @@ pub struct SceneQuery {
     pub difference: bool,
 }
 
-fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+pub(crate) fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
 
@@ -56,15 +58,23 @@ pub fn glimpse(path: &Path) -> Vec<u8> {
 
 impl Work {
     /// Çizimi açar; ekran verisini ikili tampon olarak verir (`pegax_model::wire`).
-    pub fn open(path: PathBuf) -> Result<(Work, Vec<u8>), pegax_io::Error> {
+    ///
+    /// Proje dosyası verilirse içindeki çizimdir; düzenlemeleri [`Work::restore`] uygular.
+    pub fn open(path: PathBuf) -> Result<(Work, Vec<u8>), crate::Error> {
+        let inner = pegax_io::with_bytes(&path, |b| crate::container::is_container(b).then(|| crate::file::Inside::read(b)))?;
+        if let Some(inner) = inner {
+            let crate::file::Inside { doc, stamp, store } = inner?;
+            return Ok(Work::new(doc, path, stamp, Some(store)));
+        }
         let (doc, stamp) = Origin::read(&path)?;
-        Ok(Work::new(doc, path, stamp))
+        Ok(Work::new(doc, path, stamp, None))
     }
     /// Boş çizim.
     pub fn blank() -> (Work, Vec<u8>) {
-        Work::new(pegax_edit::blank(), PathBuf::new(), Stamp::default())
+        Work::new(pegax_edit::blank(), PathBuf::new(), Stamp::default(), None)
     }
-    fn new(doc: pegax_model::Document, path: PathBuf, stamp: Stamp) -> (Work, Vec<u8>) {
+    fn new(doc: pegax_model::Document, path: PathBuf, stamp: Stamp, store: Option<crate::file::Store>) -> (Work, Vec<u8>) {
+        let store = store.unwrap_or_else(|| crate::file::Store::start(&doc));
         let (editor, mut drawing) = Editor::new(doc);
         let terrain = Arc::new(Terrain::new(editor.doc(), &mut drawing));
         let bytes = wire::encode(&drawing);
@@ -72,8 +82,9 @@ impl Work {
             editor: Mutex::new(editor),
             terrain,
             based: Mutex::new(0),
-            path,
-            stamp,
+            source: path.clone(),
+            home: Mutex::new((path, stamp)),
+            store: Mutex::new(store),
             drawn: Default::default(),
             refs: Default::default(),
             batch: Default::default(),
@@ -172,19 +183,17 @@ impl Work {
     /// Projeye girecek hali.
     pub fn origin(&self) -> Origin {
         let e = self.editor();
-        Origin {
-            path: self.path.clone(),
-            stamp: self.stamp.clone(),
-            layers: e.doc().layers.iter().map(|l| (l.name.clone(), l.visible)).collect(),
-            changes: e.changes(),
-        }
+        let (path, stamp) = lock(&self.home).clone();
+        Origin { path, stamp, layers: e.doc().layers.iter().map(|l| (l.name.clone(), l.visible)).collect(), changes: e.changes() }
     }
     /// Projedeki düzenlemeleri uygular, çalışmayı çizimin katmanlarına bağlar. Yeni açılmış çizimde çağrılır.
     pub fn restore(&self, p: &Project) -> Restored {
         let skipped = {
+            let inside = lock(&self.store).pending.take().filter(|_| p.embedded);
+            let same = p.drawing.stamp == lock(&self.home).1;
             let mut e = self.editor();
             if e.revision() == 0 {
-                e.restore(&p.edits, p.drawing.stamp == self.stamp)
+                e.restore(inside.as_ref().unwrap_or(&p.edits), same)
             } else {
                 0
             }
@@ -193,7 +202,7 @@ impl Work {
     }
     /// Çizimin açıldığı dosya mı?
     pub(crate) fn is_own(&self, path: &Path) -> bool {
-        std::fs::canonicalize(path).is_ok_and(|p| std::fs::canonicalize(&self.path).is_ok_and(|q| p == q))
+        std::fs::canonicalize(path).is_ok_and(|p| std::fs::canonicalize(&self.source).is_ok_and(|q| p == q))
     }
     /// Çizimi uzantısına göre DWG 2000 ya da NCZ olarak yazar. Düzenlenmiş çizim kendi dosyasının üstüne yazılmaz: proje,
     /// düzenlemeleri o dosyaya göre tutar.

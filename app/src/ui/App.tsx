@@ -1,19 +1,28 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
+import { FLOWS } from "./flows";
+import type { Flow } from "./flow";
+import { roadsOf, withRoads } from "./flows/road";
+import { useFlows, type Session } from "./flows/run";
+import { NOTHING_FOUND, Overlay, type Outcome, type OverlayHandle } from "./Overlay";
+import { ResultPanel, type ResultOf } from "./ResultPanel";
+import { ThingView } from "./ThingView";
+import type { Thing } from "./flows/site";
 import { getVersion } from "@tauri-apps/api/app";
 import { getCurrentWindow } from "@tauri-apps/api/window";
 import type { View } from "../drawing/view";
 import type { Box, Drawing } from "../drawing/wire";
-import { formatCoord, formatCount, formatDegrees, formatNumber, formatSheet, formatTime, inOther, locale, LOCALES, parseNumber, searchKey, t, type MessageKey } from "../i18n";
-import {
-  change, confirmDiscard, crsConvergence, crsPoints, editAround, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, drawingGlimpse, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
-  projectSave, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainSettings,
-  confirmRemove, type Attached, type SheetSetup, confirmDynamic, editInfo, layerLinetypes, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables,
+import { isMessage, formatCoord, formatCount, formatDegrees, formatNumber, formatTime, inOther, locale, LOCALES, parseNumber, searchKey, t, type MessageKey } from "../i18n";
+import { tagJob,
+  change, confirmDiscard, crsConvergence, crsPoints, editAround, editPick, editDetail, editExtent, confirmRecover, crsList, errorText, drawingNotes, fileName, isProject, locate, drawingGlimpse, openDrawing, pickDrawing, pickFile, pickProjectPath, pickSavePath, projectOpen, projectRestore,
+  projectSave, landxmlRoutes, partSave, pickCalcPath, pickPartPath, pickLandXml, terrainSave, confirmConvert, isPart, partRead, partsWaiting, pickPart, type DigSettings, recoveryList, recoveryClear, recoveryOpen, recoveryRelease, savedMessage, saveDrawing, startupFile, tabClose, tabSelect, editAsk, editGroups, editMembers, editNarrow, editPoints, editSets, editSimilar, editView, NO_EDIT, confirmNames, layerJob, layersOf, terrainChoices, type LayerRow, type LayerStyle, type StandardReport, type Change, type Crs, type EditState, type Found, type FoundObject, type Message, type Like, type Angles, type SavedFence, type SavedQuery, type SavedView, type Modules, type TerrainReport, type TerrainSettings,
+  confirmRemove, type Attached, type SheetSetup, confirmDynamic, editInfo, layerLinetypes, measureJob, type NamedPoint, noteAsk, notesJob, NO_TABLES, pickOutput, writeText, type BlockRow, type Info, type LabelStyle, type Tables, terrainHeights, terrainPick, type P2,
 } from "./api";
 import {
-  backupOpen, backupWrite, checkFile, compareClear, comparisonView, compareWith, confirmAct, packageFolder, packageJob, pickCheck, pickOlder, sampleOpen, userName, CORE_SNAPS, editSnaps, type SnapKind,
+  backupOpen, backupWrite, checkFile, comparisonView, compareWith, confirmAct, packageFolder, packageJob, pickCheck, pickOlder, sampleOpen, userName,
   type Act, type Applied, type Backup, type Difference, type DiffRow, type Package, type PackageRow, type Shape,
 } from "./api";
+import { Guard, ranCommand, report, rescueWith, showFaultFile } from "./faults";
 import { useAutosave } from "./autosave";
 import { ComparePanel, WHATS, type What } from "./ComparePanel";
 import { custom, ordered, rereadCustom, useCustom, type MenuKind } from "./custom";
@@ -27,7 +36,8 @@ import { remember } from "./recent";
 import { BackupsDialog, JournalDialog } from "./SafetyDialogs";
 import { StartScreen } from "./StartScreen";
 import { exportSettings, importSettings } from "./transfer";
-import { METRIC, setUnits, UNIT_LIST, type Units } from "./units";
+import { Idle } from "./Properties";
+import { METRIC, setUnits, UNIT_LIST, unitName, type Units } from "./units";
 import { useWatch, type Watched } from "./watch";
 import { Canvas, screenScale, type CanvasHandle, type PaneState } from "./Canvas";
 import { SHOW } from "../render/plan";
@@ -37,7 +47,8 @@ import { CoordView } from "./CoordView";
 import { CrsPicker } from "./CrsPicker";
 import { NameDialog } from "./Dialog";
 import { Calculator, MeasureBox, type Measured } from "./MeasureBox";
-import { DEFAULT_LAYOUT, Dock, DockDrag, DockWindow, normal, Panel, PANEL_IDS, panelTitle, type Layout, type PanelId } from "./docks";
+import { JobPanel, jobOf, JobProvider, JOBS, JobWindow } from "./jobs";
+import { DEFAULT_LAYOUT, Dock, DockDrag, DockWindow, Floats, moved, normal, Panel, PANEL_IDS, panelTitle, Slot, type Layout, type PanelId } from "./docks";
 import { CommandLine, type Again, type Line, type Prompt } from "./CommandLine";
 import { CleanDialog, HistoryDialog, KINDS, ShortcutsDialog } from "./CommandDialogs";
 import { HiddenDialog, MergeDialog } from "./LayerDialogs";
@@ -48,7 +59,7 @@ import { commandsOf, named, suggest, type Command, type Item, type Menu } from "
 import { parseAddress } from "./draft";
 import { EditPanel, OPTIONS, type OptionId, PICKS, quickId, type EditHandle, type MacroStep, type Modes, type Selected, type Tool } from "./EditPanel";
 import { ExportDialog, PointGroupDialog, StakeoutDialog } from "./ExchangeDialogs";
-import { Explorer, NO_TERRAIN } from "./Explorer";
+import { Explorer, LayerPanel, NO_TERRAIN, type LeafKind } from "./Explorer";
 import { ImportView } from "./ImportView";
 import { LayersView } from "./LayersView";
 import { Header } from "./Header";
@@ -57,26 +68,30 @@ import { Palette } from "./Palette";
 import { Calibration, SETTING_GROUPS, settingTitle, SettingsView, ViewsDialog, type SettingName } from "./SettingsView";
 import { StatusBar } from "./StatusBar";
 import { Ribbon, type Look, type RibbonItem, type RibbonTab } from "./Ribbon";
-import { FILE_MORE, QUICK, RENAMED, TABS, type Entry, type Item as SpecItem } from "./ribbonTabs";
+import { FILE_MORE, MODULE_TABS, tabCommands, QUICK, RENAMED, TABS, type Entry, type Item as SpecItem, type Tab as TabSpec } from "./ribbonTabs";
 import { Tips } from "./Tips";
-import { QuantityPane, useTall, ViewHead } from "./ViewHead";
-import { CadastrePanel, type CadastreHandle } from "./CadastrePanel";
-import { UtilityPanel, type UtilityHandle } from "./UtilityPanel";
+import { EarthKey } from "./ViewHead";
+import { CADASTRE_DEFAULTS, CadastrePanel } from "./CadastrePanel";
+import { UtilityPanel } from "./UtilityPanel";
 import { TemplateView } from "./TemplateView";
 import { UtilityView } from "./UtilityView";
-import { JunctionPanel, type JunctionHandle } from "./JunctionPanel";
+import { PointsPanel, POINT_MORE, POINT_STEPS } from "./PointsPanel";
+import { CURSOR_SETS, cursorSetOn, CursorPanel, TAG_SETS, tagSetOn, TagsPanel, toggleEndless } from "./TagsPanel";
+import type { Tag } from "../render/tags";
+import { JunctionPanel } from "./JunctionPanel";
 import { GradingView } from "./GradingView";
 import { PitView } from "./PitView";
 import { VolumeView } from "./VolumeView";
-import { PLOT_DEFAULTS, PlotPanel, plotWords, type PlotHandle } from "./PlotPanel";
-import { SurveyPanel, type SurveyTab } from "./SurveyPanel";
+import { DIG_ACTS, DigPanel, joinDig } from "./DigPanel";
+import { PLOT_DEFAULTS, PlotPanel, plotWords } from "./PlotPanel";
+import { SurveyPanel } from "./SurveyPanel";
 import { PrintDialog } from "./PrintDialog";
 import { RefsPanel, type RefsHandle } from "./RefsPanel";
 import { useReferences } from "./references";
 import { SheetPanel, type SheetHandle } from "./SheetPanel";
 import { fitScale, nameOf, PORT, rectOf, roomOf, scaleOf, SETUP } from "./sheets";
 import { useBatch } from "./batch";
-import { mapSource, rereadSettings, setLanguage, settings, setSettings, useSettings } from "./settings";
+import { mapSource, rereadSettings, setLanguage, settings, setSettings, TAGS, useSettings } from "./settings";
 import { SolidView, VIEW_NAMES, type SolidHandle } from "./SolidView";
 import { TerrainPanel, workOf, type SectionLine, type TerrainHandle } from "./TerrainPanel";
 
@@ -119,8 +134,8 @@ const SNAPS = [["end", ["end", "uc"]], ["mid", ["mid", "ort"]], ["center", ["cen
 /** Kaydedilen komut dizisi. */
 interface Macro { name: string; steps: ({ kind: "command"; id: string } | MacroStep)[] }
 
-/** Kaydedilen ekran düzeni: panellerin yeri, şerit sekmesi, açık panel. */
-interface Workspace { name: string; layout: Layout; ribbon: string; terrain: boolean; road: boolean; tool: ToolName }
+/** Kaydedilen ekran düzeni: paletlerin yeri, şerit sekmesi. */
+interface Workspace { name: string; layout: Layout; ribbon: string }
 const stored = <T,>(key: string, none: T): T => {
   try {
     return (JSON.parse(localStorage.getItem(key) ?? "null") as T) ?? none;
@@ -128,20 +143,59 @@ const stored = <T,>(key: string, none: T): T => {
     return none;
   }
 };
+/** Geçerli özellikler baştan katmandandır. */
+const BY_LAYER: Look = { color: 256, linetype: "ByLayer", lineweight: -1 };
 const store = (key: string, v: unknown) => localStorage.setItem(key, JSON.stringify(v));
 /** Hazır düzenler; adları çevrilir. */
 const WORKSPACES = [
-  { key: "workMap", ribbon: "home", terrain: false, road: false, tool: "" },
-  { key: "workVolume", ribbon: "terrain", terrain: true, road: false, tool: "" },
-  { key: "workRoad", ribbon: "road", terrain: true, road: true, tool: "" },
-  { key: "workUtility", ribbon: "utility", terrain: false, road: false, tool: "utility" },
+  { key: "workMap", ribbon: "home" },
+  { key: "workVolume", ribbon: "surface" },
+  { key: "workRoad", ribbon: "road" },
+  { key: "workUtility", ribbon: "utility" },
 ] as const;
 /** Kayıtlı görünümün tuşu: Alt ile. */
 const VIEW_KEYS = ["1", "2", "3", "4", "5", "6", "7", "8", "9"];
 /** Seçilene yakınlaşınca seçimin ekrandaki payı. */
 const SELECTED_FILL = 0.8;
-/** Sağdaki modül panelleri; ötekiler tam ekran ya da çizimin yerindedir. */
-const TOOL_PANELS: readonly string[] = ["plot", "survey", "cadastre", "utility", "junction", "solid", "blocks", "refs", "sheet", "compare", "ext"];
+/** Bunlar açıkken planda nesne seçilir, çizilir ve değiştirilir; ötekiler planın yerini alır. */
+const BESIDE: readonly string[] = ["edit", "tags", "cursor", "blocks", "compare", "ext", "points", "dig", "plot", "refs", "survey", "cadastre", "utility", "junction", "result"];
+
+/** Yüzey sekmesinin komutları ve öteki programlardaki adları. */
+const SURFACE_ACTS = [
+  ["surfaceNew", "createsurface tin"], ["surfaceAdd", "add surface data"], ["surfacePoints", "edit surface points nokta ekle cikar"], ["surfaceBreak", "breakline kirik hat"], ["surfaceBreakClear", ""], ["surfaceOuter", "boundary sinir"], ["surfaceOuterClear", ""], ["surfaceEdge", "max edge length"], ["surfaceHole", "hole bosluk"], ["surfaceHide", "hide boundary"], ["surfaceHoleClear", ""], ["surfaceFit", "minimize flat areas"], ["surfaceDelete", ""],
+  ["surfaceFlip", "swap edge"], ["surfaceTriangleAdd", "add line"], ["surfaceTriangleRemove", "delete line"], ["surfaceSimplify", "simplify surface"], ["surfaceSetZ", "modify point"], ["surfacePointAdd", "add point"], ["surfacePointRemove", "delete point"], ["surfacePointMove", "move point"], ["surfaceRaise", "raise lower surface"], ["surfaceGrade", "feature line elevation"], ["surfaceMerge", "paste surface"],
+  ["surfaceRepair", "auto repair onarim"], ["surfaceCheck", "audit surface"], ["surfaceSuspect", "outlier"], ["surfaceCompare", "check points stakeout report"], ["surfaceEdits", "definition edits"], ["surfaceContours", "contour esyukselti"], ["surfaceStyle", "surface style"], ["surfaceHalf", "ara egri"], ["surfaceLabels", "contour label"], ["surfaceSmooth", "smooth contours"], ["surfaceDraw", "extract objects"],
+  ["surfaceSlope", "slope analysis"], ["surfaceAspect", "aspect analysis"], ["surfaceLevels", "elevation banding hipsometri"], ["surfaceLegend", "legend table"], ["surfaceWater", "water drop"], ["surfaceStats", "surface statistics"], ["surfaceGo", "zoom to surface yuzeye git"], ["surfaceSave", "export surface"],
+] as const;
+/** Yol sekmesinin komutları; akışları `TerrainPanel` › `roadAct`'tedir. */
+const ROAD_ACTS = [
+  ["roadNew", "create alignment"], ["roadDraw", "alignment guzergah"], ["roadIp", "pi some"], ["roadFromLines", "alignment from objects"], ["roadZero", "sifir cizgisi"], ["roadFit", "best fit alignment"], ["roadImport", "landxml"], ["roadDelete", ""],
+  ["roadCurve", "spiral klotoid kurp"], ["roadCurve2", "compound yumurta"], ["roadThrough", "curve through point"], ["roadSuper", "superelevation dever"], ["roadWidening", "widening"],
+  ["roadGrade", "design profile kirmizi cizgi"], ["roadVertical", "vertical curve"], ["roadProfile", "surface profile boy kesit"], ["roadFixLevel", "kot sabitle"], ["roadBalance", "denge"],
+  ["roadSection", "assembly tip kesit"], ["roadParts", "sidewalk kaldirim otopark bordur"], ["roadSlopes", "daylight sev"], ["roadLanes", "extra lane cep"], ["roadDitch", "ditch hendek palye"], ["roadTypes", "corridor tip"],
+  ["roadLink", "intersection bagla"], ["roadSplit", "split alignment"], ["roadJoin", "join alignment"], ["roadStations", "station equation istasyon"],
+  ["roadCheck", "design check kgm"], ["roadSight", "sight distance"], ["roadOptions", "compare alternatif"], ["roadAsBuilt", "as built yapilmis"],
+  ["roadVolume", "earthwork kubaj"], ["roadDepots", "borrow dump ariyet depo"], ["roadMass", "mass haul"], ["roadPavement", "material volume ustyapi"], ["roadExpropriate", "row right of way kamulastirma"], ["roadSheets", "en kesit pafta cross section sheets"], ["roadSave", "pegaxyol"],
+] as const;
+/** Modüllerin sağ tık menüleri; boş dize ayırıcıdır. */
+const MENUS = {
+  points: ["pointTable", "pointCheck", "taskImport", "tags"],
+  point: ["pointRaise", "pointSame", "pointDrape", "pointNumber", "pointCode", "pointShift", "", "pointOriginal", "pointTable", "tags"],
+  surface: ["surfaceCheck", "surfaceRepair", "", "surfaceStyle", "surfaceSlope", "surfaceDraw", "surfaceSave"],
+  road: ["roadIp", "roadSection", "roadSlopes", "roadLanes", "", "roadCheck", "roadSight", "roadOptions", "", "roadVolume", "roadSplit", "roadSave"],
+  pi: ["roadIp", "roadCurve", "roadCurve2", "roadThrough", "roadSuper", "roadWidening"],
+  pvi: ["roadVertical", "roadFixLevel", "roadGrade", "roadBalance", "", "roadCheck", "roadMass"],
+  dig: ["digPick", "digCorners", "digSlope", "", "digCheck", "digTable", "digSection"],
+  digArea: ["digCorners", "digSlope", "digEdge", "digRamp", "digRaise", "digMove", "", "digStages", "digSection", "digCheck", "digTable"],
+  digEdge: ["digEdge", "digCorners", "digSlope", "digShored", "digRamp", "", "digSection"],
+  node: ["utilityNode", "utilityMove", "utilityTurn", "", "utilityDraw", "utilityDrawOut", "utility"],
+  pipe: ["utilityPipe", "utilityDraw", "", "utilityFlows", "utilityDrawOut", "utilityView", "utility"],
+  junction: ["junction"],
+} as const satisfies Record<string, readonly string[]>;
+/** Zemine dayanan bileşenler: arazi hesabı onlarla birlikte kurulur. */
+const NEEDS_GROUND: ReadonlySet<string> = new Set(["dig", "utility", "points"]);
+/** Ayarları özellikler panelinde duran araçlar. */
+const PANEL_TOOLS: ReadonlySet<string> = new Set(["array", "hatch", "match", "pline", "insert", "define", "attribute", "symbol", "leader", "dim", "text", "mtext", "chamfer", "fillet", "offset", "parallel", "regular", "point"]);
 
 /** Aynı dosyanın yolları: Windows'ta harf büyüklüğü ve ayraç ayırmaz. */
 const pathKey = (p: string) => (/^([a-z]:|\\\\)/i.test(p) ? p.replaceAll("/", "\\").toLowerCase() : p);
@@ -153,7 +207,7 @@ const after = (f: () => void) => void setTimeout(f);
 
 /** Bir nokta grubundan ekranda renklenen en çok üye. */
 const GROUPED = 5000;
-type ToolName = "" | "edit" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks" | "refs" | "sheet" | "compare" | "ext";
+type ToolName = "" | "edit" | "dig" | "coords" | "plot" | "survey" | "cadastre" | "utility" | "junction" | "result" | "solid" | "volume" | "pit" | "grading" | "layers" | "import" | "road" | "sewer" | "template" | "blocks" | "refs" | "sheet" | "compare" | "ext" | "points" | "tags" | "cursor";
 
 /** Arkada duran sekme: dönülünce ekran bıraktığı gibi gelir. Çizimin kendisi ve geri alma geçmişi Rust'tadır (`pegax_project::tabs`). */
 interface Parked {
@@ -176,6 +230,7 @@ interface Parked {
   work: string;
   saved: { work: string | null; state: string; edit: number; modules: string };
   epsg: number;
+  current: Look;
   views: View[];
   /** kurtarma kopyasının içeriği */
   copy: string | null;
@@ -189,6 +244,9 @@ const backedUp = new Map<number, string>();
 const EXT_DATA = "EKLENTI";
 const EXT_PLACE = "EKLENTI_YERI";
 
+const NO_CURVES: readonly { at: number; ts: number; st: number }[] = [];
+/** Son kurulan `App`'in durumu: hata sınırı onu yeniden kurarsa sekmeler buradan gelir, çizimler Rust'tadır. */
+let salvage: (() => { front: Parked; parked: Parked[]; order: number[]; last: number } | null) | null = null;
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
@@ -227,8 +285,8 @@ export function App() {
   const solidView = useRef<SolidHandle>(null);
   /** arazi panelinin kesit hattı; 3B görünümde kesit düzlemi */
   const [sectionLine, setSectionLine] = useState<SectionLine | null>(null);
-  /** çizme ve seçme kipi: başka panel açık değilken de */
-  const editing = tool === "edit" || tool === "blocks" || tool === "compare" || tool === "ext" || (!tool && !terrain);
+  /** çizme ve seçme kipi: bir işin penceresi açıkken de sürer; tam ekran görünümde, paftada ve 3B'de durur */
+  const beside = !tool || BESIDE.includes(tool);
   /** seçili çizim aracı, geçerli katman, kipler */
   const [drawTool, setDrawTool] = useState<Tool>("select");
   const [layer, setLayer] = useState("0");
@@ -236,18 +294,18 @@ export function App() {
   const [log, setLog] = useState<Line[]>([]);
   const [points, setPoints] = useState<[string, number][]>([]);
   const [brief, setBrief] = useState(NO_TERRAIN);
-  const [surveyTab, setSurveyTab] = useState<{ tab: SurveyTab }>({ tab: "points" });
+
   const [bar, setBar] = useState<HTMLDivElement | null>(null);
   const measure = useRef<HTMLOutputElement>(null);
   const commandInput = useRef<HTMLInputElement>(null);
   const height = useRef<HTMLOutputElement>(null);
-  const plotPanel = useRef<PlotHandle>(null);
   /** şablon düzenleyicisi pafta panelinden açıldı; kapanınca oraya dönülür */
   const fromPlot = useRef(false);
-  const cadastrePanel = useRef<CadastreHandle>(null);
-  const utilityPanel = useRef<UtilityHandle>(null);
-  const junctionPanel = useRef<JunctionHandle>(null);
+
+
+
   const refsPanel = useRef<RefsHandle>(null);
+  const [sheetSide, setSheetSide] = useState<HTMLElement | null>(null);
   const sheetPanel = useRef<SheetHandle>(null);
   /** açık pafta */
   const [sheetAt, setSheetAt] = useState(0);
@@ -261,12 +319,10 @@ export function App() {
   /** revizyon karşılaştırması */
   const [diff, setDiff] = useState<{ file: string; result: Difference; drawing: Drawing } | null>(null);
   const [diffShown, setDiffShown] = useState<readonly What[]>(WHATS);
-  const [comparing, setComparing] = useState(false);
   const [tolerance, setTolerance] = useState(1e-4);
   /** açık eklenti paneli, nesnenin değerleri, yerleştirilecek nesne */
   const [extAt, setExtAt] = useState<Spec | null>(null);
   const [extValues, setExtValues] = useState<{ values: Values; ids: number[] } | null>(null);
-  const [placing, setPlacing] = useState<Values | null>(null);
   const [picks, setPicks] = useState(0);
   const settingsFile = useRef<HTMLInputElement>(null);
   const ownParts = useCustom();
@@ -293,18 +349,31 @@ export function App() {
   const northAsked = useRef("");
   const northTurn = chosen.trueNorth ? (north0 ?? 0) : 0;
   const map = useMemo(() => mapSource(chosen), [chosen.map, chosen.satellite]);
-  const [layout, showLayout] = useState(() => normal(stored<Layout | null>("duzen", null)));
+  const [layout, showLayout] = useState(() => {
+    // eski sürümün düzenindeki kalkmış paneller saklanan kayıttan da düşer
+    const [old, l] = [stored<Layout | null>("duzen", null), normal(stored<Layout | null>("duzen", null))];
+    if (old && old.rev !== l.rev) store("duzen", l);
+    return l;
+  });
   const setLayout = useCallback((l: Layout) => {
     store("duzen", l);
     showLayout(l);
   }, []);
   const [workspaces, setWorkspaces] = useState(() => stored<Workspace[]>("calismaAlanlari", []));
-  /** şeridin sekmesi; seçime bağlı sekme öndeyse seçim kalkınca buna dönülür */
+  /** şeridin sekmesi; yalnız kullanıcı değiştirir */
   const [ribbonTab, setRibbonTab] = useState("home");
   /** seçilenin rengi, çizgi tipi, kalınlığı: şeritteki kutular */
   const [look, setLook] = useState<Look | null>(null);
   const [linetypes, setLinetypes] = useState<string[]>([]);
-  const [contextTab, setContextTab] = useState(false);
+  /** yeni nesnenin rengi, çizgi tipi ve kalınlığı */
+  const [current, setCurrent] = useState<Look>(BY_LAYER);
+  /** oklu düğmenin son kullanılan yolu: düğmenin kimliği → komutunki */
+  const [ways, setWays] = useState(() => stored<Record<string, string>>("sonYol", {}));
+  /** arazi panelinin sekmesi */
+  /** yüzey ya da yol komutu verildiğinde seçili olanlar */
+  const kept = useRef<number[]>([]);
+  const [pointDock, setPointDock] = useState<HTMLDivElement | null>(null);
+  const [digDock, setDigDock] = useState<HTMLDivElement | null>(null);
   const [selected, setSelected] = useState<{ kind: Selected; count: number }>({ kind: "", count: 0 });
   const [palette, setPalette] = useState(false);
   /** açık pencere */
@@ -344,6 +413,8 @@ export function App() {
   const main = useRef<HTMLDivElement>(null);
   /** açılan çizim sayısı: her çizimde arazi paneli baştan kurulur */
   const [opened, setOpened] = useState(0);
+  /** yüzey ve yol planda; arazi paneli kapanınca da durur */
+  const [surfaceOn, setSurfaceOn] = useState(true);
   const [overlay, setOverlay] = useState<Drawing | null>(null);
   /** kesit grafiklerinin yeri */
   const [dock, setDock] = useState<HTMLDivElement | null>(null);
@@ -364,7 +435,13 @@ export function App() {
   // sistem değişince harita yeniden oturtulur
   const convert = useCallback((inverse: boolean, points: number[]) => crsPoints(epsg, inverse, points), [epsg]);
   const detail = useCallback((b: Box) => editDetail([b.x0, b.y0, b.x1, b.y1]), []);
+  const viewed = useRef(0);
+  const retag = useRef(() => {});
   const onView = useCallback((v: View) => {
+    if (TAGS.some((k) => settings().tags[k])) {
+      clearTimeout(viewed.current);
+      viewed.current = window.setTimeout(() => retag.current(), 90);
+    }
     if (scaleBox.current && document.activeElement !== scaleBox.current) scaleBox.current.value = formatNumber(screenScale(v), 0);
     scaleText.current = `1:${formatNumber(screenScale(v), 0)}`;
     if (scaleSpan.current) scaleSpan.current.textContent = scaleText.current;
@@ -378,17 +455,7 @@ export function App() {
   /** görünüm başlığındaki ölçek; başlık yeniden kurulunca son değerle gelir */
   const scaleSpan = useRef<HTMLElement | null>(null);
   const scaleText = useRef("");
-  const scaleNote = useCallback((e: HTMLElement | null) => {
-    scaleSpan.current = e;
-    if (e) e.textContent = scaleText.current;
-  }, []);
-  const isTall = useTall();
-  /** alttaki kesit ve metraj bölmeleri elle kapatıldı; arazi paneli açılınca geri gelir */
-  const [lowerShut, setLowerShut] = useState(false);
-  useEffect(() => {
-    if (terrain) setLowerShut(false);
-  }, [terrain]);
-  useEffect(() => void (drawing && look && layerLinetypes().then(setLinetypes, () => {})), [drawing, !!look]);
+  useEffect(() => void (drawing && layerLinetypes().then(setLinetypes, () => {})), [drawing, !!look]);
 
   const applyCrs = useCallback((epsg: number) => {
     setEpsg(epsg);
@@ -401,10 +468,10 @@ export function App() {
   const dirty = !!drawing && (work !== saved.work || edit.revision !== saved.edit || JSON.stringify(modules) !== saved.modules || (!!project && state !== saved.state));
   /** tam ekran hesap ekranı açık */
   const space = tool === "volume" || tool === "pit" || tool === "grading" || tool === "layers" || tool === "import" || tool === "coords" || tool === "road" || tool === "sewer" || tool === "template";
-  const title = !drawing ? "" : project && !path ? fileName(project) : project ? `${fileName(project)} — ${fileName(path)}` : fileName(path);
+  const title = !drawing ? "" : project ? fileName(project) : path && !isProject(path) ? t("imported", fileName(path)) : fileName(path);
   const lastWork = useRef("");
   if (work !== null) lastWork.current = work;
-  const now = { sheetAt, dirty, path, project, epsg, panes, active, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, log, space, modes, who: chosen.who.trim() || user };
+  const now = { sheetAt, extAt, dirty, path, project, epsg, panes, active, terrain, work, drawing, revision: edit.revision, saved, modules, opened, tab, parked, order, title, layers, edit, tool, drawTool, layer, current, log, space, modes, who: chosen.who.trim() || user };
   const latest = useRef(now);
   latest.current = now;
   const who = chosen.who.trim() || user;
@@ -422,11 +489,28 @@ export function App() {
   };
 
   /** Düzenlemeden sonraki hali ekrana getirir. `of`: düzenlenen çizim; bu sırada başka sekmeye geçildiyse gösterilmez, dönünce gelir. */
+  /** Ekran etiketleri: görünen yerden, görünüm durunca ya da çizim değişince aynı karede yeniden bulunur. */
+  const [tags, setTags] = useState<readonly Tag[]>([]);
+  const tagsAsked = useRef(0);
+  const readTags = async (visible: readonly boolean[]) => {
+    const look = settings();
+    if (!canvas.current || !TAGS.some((k) => look.tags[k])) return [];
+    const [x0, y0, x1, y1] = canvas.current.seen();
+    // kaydırınca kenar boş kalmasın diye yanlardan biraz fazlası
+    const [w, h] = [(x1 - x0) * 0.15, (y1 - y0) * 0.15];
+    return tagJob<Tag[]>({ do: "seen", show: look.tags, seen: [x0 - w, y0 - h, x1 + w, y1 + h], pixel: 1 / canvas.current.view().scale, size: look.tagSize, apart: look.tagsApart, visible }).catch((): Tag[] => []);
+  };
+  retag.current = () => {
+    const mine = ++tagsAsked.current;
+    void readTags(latest.current.panes[latest.current.active]?.visible ?? []).then((l) => mine === tagsAsked.current && setTags((was) => (was.length || l.length ? l : was)));
+  };
   const showEdit = async (s: EditState, of?: number) => {
     const left = () => of !== undefined && of !== latest.current.opened;
     if (left()) return;
-    const d = await editView(s.stale);
+    const mine = ++tagsAsked.current;
+    const [d, labels] = await Promise.all([editView(s.stale), readTags(s.layers.map((l, i) => latest.current.panes[latest.current.active]?.visible[i] ?? l.visible))]);
     if (left()) return;
+    if (mine === tagsAsked.current) setTags(labels);
     setLayers(s.layers);
     setLayer((was) => (s.layers.some((l) => l.name === was && !l.gone) ? was : (s.layers.find((l) => l.name === "0" && !l.gone) ?? s.layers.find((l) => !l.gone))?.name ?? "0"));
     setPanes((all) => all.map((p) => ({ ...p, visible: s.layers.map((l, i) => p.visible[i] ?? l.visible) })));
@@ -441,6 +525,9 @@ export function App() {
     if (list.length && latest.current.opened === of) setModules((m) => follow(m, new Map(list)));
     return s;
   }, []);
+
+  // takım, boy, katman ya da yüzey değişince
+  useEffect(() => retag.current(), [chosen.tags, chosen.tagSize, chosen.tagsApart, panes, active, solved, opened, drawing]);
 
   /** Modülün değiştirdiği çizimi ekrana getirir. */
   const refresh = useCallback(async () => {
@@ -467,11 +554,22 @@ export function App() {
     return () => void (live = false);
   }, [opened, edit.revision, !!drawing]);
 
+  const closeNow = useRef<() => Promise<unknown>>(() => Promise.resolve());
   /** Geçerli sekmeyi arkaya alınacak haliyle verir; bekleyen kurtarma kopyası yazılır. */
   const park = async (): Promise<Parked | null> => {
+    await closeNow.current();
+    // çekirdekteki son adım ekrana gelmeden çıkılırsa kurtarma kopyası onu kaçırır
+    if (latest.current.drawing) {
+      await editPanel.current?.settle();
+      const s = await change({ cmd: "state" });
+      if (s.revision !== latest.current.edit.revision) {
+        await showEdit(s);
+        await new Promise((r) => setTimeout(r));
+      }
+    }
     const copy = await autosave.leave();
-    const { drawing, tab: id, title, dirty, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, saved, epsg, sheetAt } = latest.current;
-    return drawing && { id, title, dirty, drawing, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, views: canvas.current!.views(), copy, sheetAt, journal: journal.current };
+    const { drawing, tab: id, title, dirty, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, saved, epsg, sheetAt, current } = latest.current;
+    return drawing && { id, title, dirty, drawing, path, project, layers, panes, active, edit, tool, terrain, drawTool, layer, log, modules, work: lastWork.current, saved, epsg, current, views: canvas.current!.views(), copy, sheetAt, journal: journal.current };
   };
   /** Arkadaki sekmeyi öne getirir; `kept`: yerine arkaya geçen. */
   const show = async (p: Parked, kept: Parked | null) => {
@@ -492,6 +590,7 @@ export function App() {
     setSheetAt(p.sheetAt);
     setDrawTool(p.drawTool);
     setLayer(p.layer);
+    setCurrent(p.current);
     setBrief(NO_TERRAIN);
     setLog(p.log);
     setPath(p.path);
@@ -539,6 +638,7 @@ export function App() {
     }
     // kaydedilmemiş sekme, ne kapandığı görülsün diye öne gelir
     if (other) await show(other, await park());
+    await closeNow.current();
     if (!latest.current.drawing || ((other?.dirty ?? latest.current.dirty) && !(await confirmDiscard()))) return;
     autosave.hold();
     await autosave.clear();
@@ -590,7 +690,9 @@ export function App() {
       if (there) return void (await show(there, await park()));
       const { dirty, path: at, project: of } = latest.current;
       const replace = !shown || holds(latest.current) || (!dirty && !at && !of);
-      if (replace && dirty && !(await confirmDiscard())) return;
+      // üstüne açılan dosyanın açık kutusu önce bırakılır
+      if (replace) await closeNow.current();
+      if (replace && latest.current.dirty && !(await confirmDiscard())) return;
       if (!replace) fresh = ++lastTab.current;
       const tab = fresh || old;
       // çöken çalışma, dosya başlangıç ekranı görülmeden açılınca da önerilir; şimdi bırakılan çalışma önerilmez
@@ -698,7 +800,7 @@ export function App() {
       remember(written);
       setProject(written);
       setSaved({ work, state: JSON.stringify([epsg, panes[0].visible]), edit: revision, modules: JSON.stringify(modules) });
-      if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t("projectSavedText") });
+      if (target !== project) setMessage({ kind: "done", title: t("saved", fileName(written)), text: t(path && !isProject(path) ? "projectSavedImport" : "projectSavedText") });
     } catch (e) {
       setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(e) });
     } finally {
@@ -709,6 +811,19 @@ export function App() {
 
   const logged = useJournal(opened, edit.revision, !!drawing, who, (acts) => void (journal.current = grown(journal.current, ...acts)));
   useEffect(() => void userName().then(setUser, () => {}), []);
+  const lastViews = useRef<View[] | null>(null);
+  useEffect(() => {
+    const old = salvage?.();
+    salvage = () => {
+      const { drawing, tab, parked, order } = latest.current;
+      return drawing && { front: { ...latest.current, drawing, id: tab, work: lastWork.current, views: lastViews.current ?? [], copy: null, journal: journal.current }, parked, order, last: lastTab.current };
+    };
+    if (!old) return;
+    lastTab.current = old.last;
+    setParked(old.parked);
+    setOrder(old.order);
+    void onTabs(() => show(old.front, null));
+  }, []);
 
   /** Çalışmayı yedek klasörüne yazar; son yedekten beri değişmediyse yazmaz. */
   const backup = async (always = false) => {
@@ -721,6 +836,7 @@ export function App() {
   };
   const backupNow = useRef(backup);
   backupNow.current = backup;
+  useEffect(() => rescueWith(() => backupNow.current(true)), []);
   useEffect(() => {
     if (!(chosen.backup > 0)) return;
     const timer = setInterval(() => void backupNow.current().catch((e) => setMessage({ kind: "error", title: t("backupFailed"), text: errorText(e) })), chosen.backup * 60_000);
@@ -730,7 +846,52 @@ export function App() {
   // ekranın gerçek ölçüsü ilk açılışta sorulur
   useEffect(() => void (settings().pxmm || setDialog("ruler")), []);
 
-  useEffect(() => void startupFile().then((path) => (path ? openFile({ path }) : undefined), () => {}), []);
+  /** Yol, yüzey ya da kazı dosyasını açık projeye ekler; proje yoksa yenisi açılır. Sistemi farklıysa sorulur. */
+  const addPart = async (given?: string) => {
+    const path = given ?? (await pickPart());
+    if (!path) return;
+    const name = fileName(path);
+    try {
+      if (!latest.current.drawing) await openFile({ blank: true });
+      // yeni sekme çizilsin: sekmenin ayarları okunan parçayı silmesin
+      await new Promise((r) => setTimeout(r, 50));
+      const { epsg, modules } = latest.current;
+      let p = await partRead(path, epsg, false, modules.shifts ?? []);
+      if (p.differs) {
+        const list = await crsList();
+        const called = (c: number) => list.find((k) => k[0] === c)?.[1] ?? `EPSG:${c}`;
+        if (!(await confirmConvert(name, called(p.epsg), called(epsg)))) return;
+        p = await partRead(path, epsg, true, modules.shifts ?? []);
+      }
+      if (p.layer !== null) await refresh();
+      if (p.kind === "dig") {
+        const read = p.value as Partial<DigSettings>;
+        setModules((m) => ({ ...m, dig: joinDig(m.dig, read) }));
+      } else {
+        setTerrain(true);
+        // arazi çalışması yeni kurulduysa önce kaynakları okunsun
+        for (let k = 0; !terrainPanel.current && k < 50; k++) await new Promise((r) => setTimeout(r, 20));
+        if (p.kind === "surface") setSurfaceOn(true);
+        await flowsNow.current.apply(t("partAdded", p.name), async (site) => site.put(terrainPanel.current!.add(await site.terrain(), p)));
+      }
+      setMessage({ kind: "done", title: t("partAdded", p.name), text: t(`part_${p.kind}`) });
+    } catch (e) {
+      setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(e) });
+    }
+  };
+  const addPartNow = useRef(addPart);
+  addPartNow.current = addPart;
+  useEffect(() => void startupFile().then((path) => (path ? (isPart(path) ? addPartNow.current(path) : openFile({ path })) : undefined), () => {}), []);
+  // başka yerde çift tıklanan parça dosyası bu pencereye düşebilir
+  useEffect(() => {
+    let live = true;
+    const look = async () => {
+      for (const p of await partsWaiting().catch(() => [])) if (live) await addPartNow.current(p);
+      if (live) setTimeout(() => void look(), 1500);
+    };
+    void look();
+    return () => void (live = false);
+  }, []);
 
   // pencere kapanırken kaydedilmemiş çalışma sorulur
   useEffect(() => {
@@ -842,8 +1003,18 @@ export function App() {
     return () => void (live = false);
   }, [opened, edit.revision]);
 
+  // eski dilde yazılmış iletiler kalmaz
+  const spoken = useRef(locale);
+  useEffect(() => {
+    if (spoken.current === locale) return;
+    spoken.current = locale;
+    setLog([]);
+  });
   const addLog = useCallback((text: string, kind?: Line["kind"], again?: Again) => setLog((l) => [...l, { text, kind, again }].slice(-LOG)), []);
-  const showHeight = useCallback((z: number | null) => void (height.current!.value = z === null ? "–" : formatNumber(z, 2)), []);
+  const showHeight = useCallback((z: number | null) => {
+    height.current!.value = z === null ? "–" : formatNumber(z, 2);
+    canvas.current?.level(z === null ? "" : formatNumber(z, 2));
+  }, []);
   const setMode = (change: Partial<Modes>) =>
     setModes((m) => {
       // orto ile kutupsal aynı anda anlamsızdır
@@ -878,8 +1049,8 @@ export function App() {
     editGroups().then((g) => on && setGroups(g), () => {});
     return () => void (on = false);
   }, [opened, edit.revision, edit.groups]);
-  /** içine tıklanınca seçilen alanlar: adından ya da kadastro panelinden */
-  const areas = useMemo(() => layers.map((l) => l.name).filter((n) => /parsel|parcel/i.test(n) || n === modules.cadastre?.parcels), [layers, modules.cadastre]);
+  /** içine tıklanınca seçilen alanlar: yalnız kadastro paneli açıkken onun parselleri */
+  const areas = useMemo(() => layers.map((l) => l.name).filter((n) => tool === "cadastre" && n === modules.cadastre?.parcels), [layers, modules.cadastre, tool]);
   const chosenPick = useRef(chosen.clickNew);
   useEffect(() => {
     if (chosenPick.current === chosen.clickNew) return;
@@ -919,18 +1090,31 @@ export function App() {
   latestPackage.current = applyPackage;
 
   // karşılaştırma başka çizimde geçersizdir
-  useEffect(() => (setDiff(null), setExtAt(null), setPlacing(null)), [opened]);
-  const compare = async (file: string) => {
+  useEffect(() => (setDiff(null), setExtAt(null)), [opened]);
+  /** Tolerans sorulur, eski çizim seçilir, sonuç penceresi açılır. */
+  const compareNow = async () => {
+    if (!beside) flushSync(() => setTool(""));
+    let file: string | null = null;
+    await editPanel.current!.flow(t("compare"), "compare", async (io) => {
+      const v = await io.number(t("compareTolerance"), tolerance, { measure: "none", digits: 4 });
+      if (typeof v !== "number" || v < 0) return;
+      setTolerance(v);
+      file = (await io.wait(pickOlder())) ?? null;
+      if (file && !(await io.wait(compare(file, v)))) file = null;
+    });
+    if (file) void openJob("compareTable");
+  };
+  const compare = async (file: string, tolerance: number) => {
     const of = latest.current.opened;
-    setComparing(true);
     try {
       const result = await compareWith(file, workState(), tolerance);
       const drawing = await comparisonView();
-      if (of === latest.current.opened) setDiff({ file, result, drawing });
+      if (of !== latest.current.opened) return false;
+      setDiff({ file, result, drawing });
+      return true;
     } catch (e) {
       setMessage({ kind: "error", title: t("compare"), text: errorText(e) });
-    } finally {
-      setComparing(false);
+      return false;
     }
   };
   const diffLayers = useMemo(() => diff && diff.drawing.layers.map((l) => diffShown.includes(WHATS[Number(l.name[0])])), [diff, diffShown]);
@@ -978,6 +1162,157 @@ export function App() {
     setSheetAt(sheetAt + by);
   };
 
+  const e = () => editPanel.current;
+  /** Modül komutları (`flows/`): istemleri çizim komutlarınınki, bütünü tek adım. */
+  const [thing, setThing] = useState<Thing | null>(null);
+  const thingNow = useRef(thing);
+  const [result, setResult] = useState<ResultOf | null>(null);
+  thingNow.current = thing;
+  const startAt = useRef<P2 | null>(null);
+  const opens = useRef(new Map<string, () => void>());
+  const flows = useFlows({
+    tab, revision: edit.revision, now: latest, editPanel, terrainPanel, canvas, run: runEdit, refresh, setModules, thing: thingNow,
+    onThing: (v) => ((thingNow.current = v), setThing(v)), onSurface: () => setSurfaceOn(true), onWindow: (id) => windowOf(id), onResult: (r) => (setResult(() => r), setTool("result")),
+    onPick: (p) => overlayer.current?.pick(p, settings().pickBox * canvas.current!.pixel()) ?? null,
+    visible: () => latest.current.panes[latest.current.active]?.visible ?? [], layers: () => latest.current.layers.map((l) => l.name),
+    onStart: () => {
+      if (!beside) flushSync(() => setTool(""));
+    },
+  });
+  const flowsNow = useRef(flows);
+  flowsNow.current = flows;
+  useEffect(() => (setThing(null), setResult(null)), [opened, tab]);
+  /** Açık işin komutu (`jobs.tsx`); bileşeni `tool` ve `terrain` söyler. */
+  const [job, setJob] = useState("");
+  const shownJob = drawing ? jobOf(job, tool) : "";
+  const shownNow = useRef(shownJob);
+  shownNow.current = shownJob;
+  /** 3B görünümdeyken açılan kutu ve sonuç penceresi, görünümü kapatmaz */
+  const [beneath, setBeneath] = useState(false);
+  const in3d = tool === "solid" || (beneath && !!shownJob && JOBS[shownJob].tool === tool);
+  const in3dNow = useRef(in3d);
+  in3dNow.current = in3d;
+  /** Tamam'dan önce bileşenin yapacağı iş. */
+  const [closing, setClosing] = useState(false);
+  const confirmJob = useRef<(() => unknown) | null>(null);
+  const session = useRef<Session | null>(null);
+  const keptJob = useRef(false);
+  const jobQueue = useRef<Promise<unknown>>(Promise.resolve());
+  const queued = (f: () => Promise<unknown>) => (jobQueue.current = jobQueue.current.then(f).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")));
+  const shut = () => {
+    const own = JOBS[shownNow.current]?.tool ?? "";
+    flushSync(() => {
+      setJob("");
+      // 3B görünüm ve pafta, üstlerinde açılan kutu kapanınca da durur
+      if (in3dNow.current) setTool("solid");
+      else if (own && own !== "sheet") setTool("");
+    });
+  };
+  /** Açık pencereyi kapatır: `ok` iken kutudaki değerler tek adım olur, değilse hiçbiri kalmaz. */
+  const closeJob = (ok = false) => queued(async () => {
+    const own = session.current;
+    keptJob.current = false;
+    let then: unknown;
+    if (own && ok) {
+      setClosing(true);
+      then = await Promise.resolve(confirmJob.current?.()).finally(() => setClosing(false));
+      if (then === false) return;
+      if (!(await own.keep())) return void addLog(t("error_invalid"), "error");
+      keptJob.current = true;
+    } else if (own) await own.drop();
+    session.current = null;
+    if (shownNow.current) shut();
+    if (typeof then === "function") then();
+  });
+  /** Şablon düzenleyicisi: kesit paftasının yazılan değerleri kalır, düzenleyici kapanınca kutu döner. */
+  const openTemplate = () => void queued(async () => {
+    await session.current?.keep();
+    session.current = null;
+    keptJob.current = true;
+    shut();
+    fromPlot.current = true;
+    setTool("template");
+  });
+  closeNow.current = () => (session.current || shownNow.current ? closeJob() : Promise.resolve());
+  const wanted = useRef("");
+  /** Komutun penceresini açar; açık iletişim kutusu önce vazgeçilerek kapanır. `then`: bileşen kurulduktan sonra. */
+  const openJob = (id: string, then?: () => void) => {
+    const own = JOBS[id];
+    wanted.current = id;
+    return queued(async () => {
+      if (!latest.current.drawing || wanted.current !== id) return;
+      keptJob.current = false;
+      if (session.current) {
+        await session.current.drop();
+        session.current = null;
+      }
+      if (editPanel.current?.busy()) editPanel.current.choose("select");
+      if (own.tool === "" || NEEDS_GROUND.has(own.tool)) flushSync(() => setTerrain(true));
+      if (own.way === "dialog") session.current = await flows.begin(id === "ext" ? (latest.current.extAt?.title ?? id) : (registry.current.find((c) => c.id === id)?.title.replace(/…$/, "") ?? id));
+      flushSync(() => {
+        setBeneath(in3dNow.current);
+        if (own.tool || latest.current.tool !== "edit") setTool(own.tool as ToolName);
+        setJob(id);
+      });
+      await new Promise((r) => setTimeout(r));
+      then?.();
+    });
+  };
+  /** Başka iş başlıyor: açık iletişim kutusu vazgeçilir. */
+  const leaving = () => !!session.current || (shownNow.current !== "" && JOBS[shownNow.current].way === "dialog");
+  /** kazı, şebeke ve kavşağın son sonucu */
+  const [solution, setSolution] = useState<TerrainReport | null>(null);
+  useEffect(() => setSolution(terrainPanel.current?.report() ?? null), [solved, work, opened]);
+  const [outcome, setOutcome] = useState<Outcome>(NOTHING_FOUND);
+  useEffect(() => setOutcome(NOTHING_FOUND), [opened]);
+  const overlayer = useRef<OverlayHandle>(null);
+  // sonuç penceresi açıkken hesap yenilenirse tablosu da yenilenir
+  const shownResult = useMemo(() => (typeof result === "function" ? result() : result), [result, solution, solved, edit.revision, modules]);
+  /** “Göster”: kutu çekilir, komut satırı sorar; yanıttan sonra ya da Esc'de kutu döner. */
+  const [asking, setAsking] = useState(false);
+  const showFrom = useCallback(async (f: Flow) => {
+    flushSync(() => setAsking(true));
+    try {
+      await editPanel.current!.flow(t("jobShow"), "show", f);
+    } catch (x) {
+      addLog(typeof x === "string" ? x : errorText(x), "error");
+    } finally {
+      setAsking(false);
+    }
+  }, []);
+  /** Tıklanan yerdeki modül nesnesi: planda görünen yüzeyin üçgen kenarı, eğrisi ya da dış sınırı. */
+  /** Seçili yolun tutamağı: some önce seçilir, yeniden tıklanınca taşınır; kurbun ortası yarıçapı değiştirir. */
+  const handleAt = (p: P2, max: number): (() => void) | null => {
+    const g = overlayer.current?.handle(p, max);
+    if (!g) return null;
+    const now = thingNow.current;
+    const same = now?.kind === "pi" && g.thing.kind === "pi" && now.id === g.thing.id && now.at === g.thing.at;
+    return () => {
+      thingNow.current = g.thing;
+      setThing(g.thing);
+      if (g.middle) byId("roadThrough").run();
+      else if (same) runAt("roadIp", p);
+    };
+  };
+  const thingAt = async (p: P2, max: number, inside = false): Promise<(() => void) | null> => {
+    const s = latest.current.work ? (JSON.parse(latest.current.work) as TerrainSettings) : null;
+    const show = (v: Thing) => () => ((thingNow.current = v), setThing(v));
+    const own = overlayer.current?.pick(p, max, inside);
+    if (own) {
+      return show(own);
+    }
+    if (s?.ground.kind === "named" && surfaceOn) {
+      const { id } = s.ground;
+      const own = s.surfaces?.find((x) => x.id === id);
+      const z = await terrainHeights([p, [p[0] - max, p[1]], [p[0] + max, p[1]], [p[0], p[1] - max], [p[0], p[1] + max]]).catch(() => []);
+      const known = z.filter((v) => v !== null);
+      const step = own?.style?.interval ?? terrainPanel.current?.report()?.interval ?? 0;
+      const [a, b] = [Math.min(...(known as number[])), Math.max(...(known as number[]))];
+      const line = step > 0 && Math.floor(a / step) !== Math.floor(b / step);
+      if (known.length && (known.length < z.length || line || (own?.style?.triangles && (await terrainPick("flip", p[0], p[1], max).catch(() => null))))) return show({ kind: "surface", id });
+    }
+    return null;
+  };
   // menüler, şerit, arama ve komut satırı aynı işleri çalıştırır
   const off = !drawing || !!working;
   // bu ekranlar zemine dayanır; yüzey, arazi paneli ilk açıldığında kurulur
@@ -985,39 +1320,109 @@ export function App() {
     if ((["volume", "pit", "grading", "sewer"].includes(tool) || (tool === "template" && work)) && !brief.ground) setTerrain(true);
   }, [tool]);
   const go = (what: typeof tool) => setTool((v) => (v === what ? "" : what));
-  const openSurvey = (tab: SurveyTab) => {
-    setSurveyTab({ tab });
-    setTool("survey");
-  };
-  const openTerrain = (road: boolean, leave = false) => {
-    if (tool === "edit" || leave) setTool("");
+  /** Zemin kutusu: kaynak, karşılaştırma ve sınır. */
+  const openTerrain = () => void openJob("terrain");
+  /** Ağaçta seçilen yüzey ya da yol çalışılan olur. */
+  const pickGround = (v: { kind: "surface" | "road"; id: number }) => {
+    thingNow.current = v;
+    setThing(v);
     setTerrain(true);
-    terrainPanel.current?.show(road ? "road" : "surface");
+    void flows.apply(t("explorer"), async (site) => {
+      const s = await site.terrain();
+      await site.put(v.kind === "surface" ? { ...s, ground: { kind: "named", id: v.id } } : roadsOf(s).some((r) => r.id === v.id) ? withRoads(s, roadsOf(s), v.id) : s);
+    }).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
+  };
+  /** Yüzeyi ya da yolu dosyaya yazar; biçimi dosyanın uzantısı söyler. */
+  const saveCalc = async (kind: "surface" | "road" | "dig") => {
+    setTerrain(true);
+    let name = "";
+    try {
+      if (kind === "dig") {
+        const { dig } = latest.current.modules;
+        if (!dig?.stages.some((q) => q.areas.length || q.roads.length)) return addLog(t("flNoDig"), "error");
+        const title = fileName(project || path).replace(/\.[^.]*$/, "") || t("c_dig");
+        const target = await pickPartPath("dig", title);
+        if (!target) return;
+        name = fileName(target);
+        await partSave(target, "dig", title, epsg, dig);
+        return setMessage({ kind: "done", title: t("saved", name), text: t("partSaved", title) });
+      }
+      const s = await terrainPanel.current?.settings();
+      if (!s) throw t("flBadSettings");
+      const own = s.ground.kind === "named" ? s.surfaces?.find((k) => s.ground.kind === "named" && k.id === s.ground.id) : undefined;
+      const value = kind === "road" ? s.road : { ...(own ?? { name: t("surfNewName", "1") }), edits: s.edits?.filter((x) => JSON.stringify(x.source) === JSON.stringify(s.ground)) ?? [] };
+      if (kind === "road" ? !s.road?.pis.length : !terrainPanel.current!.report()?.surface) return addLog(t(kind === "road" ? "partNoRoad" : "partNoSurface"), "error");
+      const title = kind === "road" ? s.roadName || t("roadUnnamed", String((s.roadId ?? 0) + 1)) : own?.name || t("surfNewName", "1");
+      const target = await pickCalcPath(kind, title);
+      if (!target) return;
+      name = fileName(target);
+      if (isPart(target)) {
+        await partSave(target, kind, title, epsg, value);
+        setMessage({ kind: "done", title: t("saved", name), text: t("partSaved", title) });
+      } else setMessage(savedMessage(name, await terrainSave(target, kind === "road")));
+    } catch (x) {
+      if (typeof x === "string") addLog(x, "error");
+      else setMessage({ kind: "error", title: t("errorSaveTitle", name), text: errorText(x) });
+    }
+  };
+  /** LandXML güzergâhı: tek ve sorunsuzsa hemen alınır, değilse kutuda seçilir. */
+  const importRoute = async () => {
+    let name = "";
+    try {
+      const file = await pickLandXml();
+      if (!file) return;
+      name = fileName(file);
+      const found = await landxmlRoutes(file);
+      if (!found.length) return setMessage({ kind: "error", title: t("errorTitle", name), text: t("roadNoRoutes") });
+      flushSync(() => setTerrain(true));
+      const s = await terrainPanel.current!.settings();
+      const clean = found.length === 1 && !found[0].obstacle && !found[0].remarks.length && !s?.road?.pis.length;
+      const next = clean && terrainPanel.current!.withRoute(found[0]);
+      if (next) await flows.apply(t("c_roadImport"), (site) => site.put(next));
+      else await openJob("roadRoutes", () => terrainPanel.current?.offer(found));
+    } catch (x) {
+      setMessage({ kind: "error", title: t("errorTitle", name), text: errorText(x) });
+    }
   };
   const openRoad = () => {
-    openTerrain(true);
+    setTerrain(true);
     setTool("road");
   };
   const openSolid = () => {
-    if (tool === "solid") return setTool("");
+    if (in3d) return close();
     setTool("solid");
     // yüzey, arazi paneli ilk açıldığında kurulur
     if (!brief.ground) setTerrain(true);
   };
   const pick = (k: Tool) => {
-    if (!editing) setTool("edit");
+    if (!beside) setTool("edit");
     editPanel.current?.choose(k);
   };
   /** Kayda bir iş: `id` ileti anahtarıdır; anahtardan ayrıysa kimlik ve adını veren işlev. */
   const command = (id: MessageKey | readonly [string, () => string], start: () => void, { keys, ...more }: Partial<Omit<Command, "id" | "title" | "other" | "run" | "short">> & { draws?: boolean } = {}): Command => {
     const [name, text] = typeof id === "string" ? [id, () => t(id)] : id;
+    if (FLOWS[name]) opens.current.set(name, start);
     const c: Command = { id: name, title: text(), other: inOther(text), disabled: off, icon: iconOf(name), ...bindings(name, keys), ...more, run: () => exec(c, start) };
     return c;
   };
+  /** Adı `c_`, açıklaması `h_` iletisinde duran komut. */
+  const own = (id: string, start: () => void, names = "", more: Parameters<typeof command>[2] = {}) => {
+    const hint = `h_${id}`;
+    const label = `s_${id}`;
+    return { ...command([id, () => t(`c_${id}` as MessageKey)], start, { names, ...(isMessage(hint) ? { hint: t(hint) } : {}), ...more }), ...(isMessage(label) ? { label: t(label) } : {}) };
+  };
   /** Her iş buradan geçer: son komut, kullanım sayısı, makro kaydı, komut geçmişi. */
-  const exec = (c: Command & { draws?: boolean }, start: () => void) => {
+  const exec = (c: Command & { draws?: boolean }, open: () => void) => {
+    // 3B'de nokta gösterilmez: var olan kesit hattının penceresi görünümün üstünde açılır
+    const cut = c.id === "sectionCut" && in3dNow.current && !!latest.current.work && (JSON.parse(latest.current.work) as TerrainSettings).section.path.length > 1;
+    const flow = cut ? undefined : FLOWS[c.id];
+    const at = startAt.current;
+    const begin = flow ? () => void flows.start(c.id, c.title, flow, at).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")) : JOBS[c.id] ? () => void openJob(c.id, open) : open;
+    // aynı anda tek iletişim kutusu durur: başka komut öncekini vazgeçerek kapatır
+    const start = !leaving() || (!flow && JOBS[c.id]) ? begin : () => void closeJob().then(begin);
     // geri alınacak adım olup olmadığını Rust bilir: arka arkaya basışta ekrandaki durum geridedir
     if (c.disabled && (off || !/^edit(Undo|Redo)$/.test(c.id))) return;
+    ranCommand(c.id);
     const m = ran.current;
     if (!c.silent) {
       m.last = c.id;
@@ -1027,14 +1432,22 @@ export function App() {
       if (!c.draws && !m.typed) addLog(`› ${c.title}`, undefined, { command: c.id });
     }
     if (m.steps && !m.playing && !/^(macro|option:|command[A-Z])/.test(c.id)) m.steps.push({ kind: "command", id: c.id });
-    start();
+    try {
+      start();
+    } catch (e) {
+      // yarıda kalan komut bırakılır; değişiklik yapan istek Rust'ta tek adımdır
+      report("komut", e, { part: "" });
+      editPanel.current?.choose("select");
+    }
   };
   const draw = (k: Tool, names = ""): Command => {
     const key = `edit${k[0].toUpperCase()}${k.slice(1)}`;
     return command(key as MessageKey, () => pick(k), { names, draws: true, silent: k === "select", hint: t(`${key}Hint` as MessageKey) });
   };
+  /** Akışı olan komutun penceresi: ayrıntılar orada durur. */
+  const windowOf = (id: string) => (JOBS[id] ? void openJob(id, opens.current.get(id)) : opens.current.get(id)?.());
   const act = (key: MessageKey, what: Parameters<EditHandle["act"]>[0], names: string, more: Partial<Command> = {}) => command(key, () => editPanel.current?.act(what), { names, ...more });
-  const panel = (key: "plot" | "survey" | "cadastre" | "utility" | "junction" | "volume" | "pit" | "grading", names: string) => command(key, () => go(key), { names, hint: t(`${key}Title`), on: tool === key });
+  const panel = (key: "plot" | "survey" | "cadastre" | "utility" | "junction" | "volume" | "pit" | "grading", names: string) => command(key, JOBS[key] ? () => {} : () => go(key), { names, hint: t(`${key}Title`), on: tool === key });
   const about = async () => setMessage({ kind: "done", title: "PegaXCad+", text: t("helpAboutText", await getVersion().catch(() => "")) });
   const note: NoteRun = async (job, from) => {
     if (!from?.length) return (await editPanel.current?.note(job)) ?? null;
@@ -1065,7 +1478,7 @@ export function App() {
   const onChosen = (f: (ids: number[]) => void) => () => (chosenIds().length ? f(chosenIds()) : addLog(t("editSelectFirst"), "error"));
   /** Aracı kipiyle açar. */
   const bring = (k: Tool, form: Parameters<EditHandle["bring"]>[1], way?: OptionId) => {
-    if (!editing) setTool("edit");
+    if (!beside) setTool("edit");
     editPanel.current?.bring(k, form, way);
   };
   const dimCommands = (["horizontal", "vertical", "aligned", "rotated", "angular", "arcLength", "radial", "diametral", "ordinate", "baseline", "chain"] as const).map((k) => command([`dim:${k}`, () => t("dimNamed", t(`option_${k}`))], () => bring("dim", {}, k), { names: `dim olcu ${({ horizontal: "dimlinear yatay", vertical: "dimlinear dusey", aligned: "dimaligned", rotated: "dimrotated", angular: "dimangular aci", arcLength: "dimarc yay", radial: "dimradius", diametral: "dimdiameter cap", ordinate: "dimordinate koordinat", baseline: "dimbaseline", chain: "dimcontinue zincir" })[k]}`, draws: true }));
@@ -1085,7 +1498,7 @@ export function App() {
     command("noteReconnect", onChosen((ids) => void note({ op: "reconnect", ids }).then((s) => s && addLog(t("reconnected", formatCount(s.notes?.[1] ?? 0)), "result"))), { names: "dimreassociate bagla" }),
   ];
   const blockCommands = [
-    command("blocks", () => go("blocks"), { hint: t("blocksHint"), on: tool === "blocks", names: "blok kutuphanesi sembol adcenter toolpalettes" }),
+    command("blocks", () => {}, { hint: t("blocksHint"), on: tool === "blocks", names: "blok kutuphanesi sembol adcenter toolpalettes" }), own("codesPlace", () => {}, "kod sembol"),
     draw("insert", "insert ekle blok"), draw("define", "block blok tanimla"), draw("attribute", "attdef oznitelik"),
     null, command("blockOpen", onChosen((ids) => void note({ op: "open", id: ids[0] })), { hint: t("blockOpenHint"), names: "refedit bedit yerinde duzenle" }),
     command("blockClose", () => void note({ op: "close", save: true }), { disabled: off || !edit.opened, names: "refclose bclose" }), command("blockDiscard", () => void note({ op: "close", save: false }), { disabled: off || !edit.opened, names: "refclose vazgec" }),
@@ -1096,14 +1509,11 @@ export function App() {
     command("taskImport", () => setTool("import"), { names: "gnss csv txt import" }),
     command("taskArea", () => setTool("cadastre"), { names: "parsel alan listesi" }),
     command("taskVolume", () => setTool("volume"), { names: "volume kazi dolgu" }),
-    command("taskExport", () => setDialog("export"), { hint: t("exportHint"), names: "koordinat ozet export disa aktar csv xlsx kml geojson shapefile" }),
     command("stakeList", () => setDialog("stakeout"), { hint: t("stakeHint"), names: "aplikasyon listesi stakeout" }),
     command("coords", () => setTool("coords"), { hint: t("coordHint"), on: tool === "coords", names: "koordinat donusum datum geoit dilim epsg transform" }),
     command("pointGroup", () => setDialog("pointGroup"), { hint: t("pointGroupHint"), names: "nokta grubu kod kot" }),
   ];
   const sheetOpen = tool === "sheet" && !!sheets[sheetAt];
-  // alttaki bölmeler, zemin varken arazi paneli kapansa da kalır
-  const lower = isTall && !!drawing && !sheetOpen && (terrain || (!!brief.ground && !lowerShut));
   const sheetCommands = [
     command("sheetNew", addSheet, { names: "layout pafta yeni" }),
     command("sheetRename", () => setDialog("sheetName"), { disabled: !sheetOpen, names: "layout pafta ad" }),
@@ -1114,6 +1524,8 @@ export function App() {
     }, { disabled: !sheetOpen, names: "layout pafta kopyala" }),
     command("sheetLeft", () => moveSheet(-1), { disabled: !sheetOpen || !sheetAt, names: "layout pafta sirala" }),
     command("sheetRight", () => moveSheet(1), { disabled: !sheetOpen || sheetAt >= sheets.length - 1, names: "layout pafta sirala" }),
+    ...(["port", "ring", "text"] as const).map((k) => command(({ port: "sheetPort", ring: "sheetPortRing", text: "sheetText" } as const)[k], () => sheetPanel.current?.add(k), { disabled: !sheetOpen, hint: t(({ port: "h_sheetPort", ring: "h_sheetPortRing", text: "h_sheetText" } as const)[k]), names: "layout pafta viewport mview" })),
+    command("sheetSetup", () => {}, { disabled: !sheetOpen, names: "page setup kagit" }), own("sheetTitles", () => {}, "title block antet", { disabled: !sheetOpen }),
     command("sheetRemove", () => void dropSheet(), { disabled: !sheetOpen, names: "layout pafta sil" }),
   ];
   const setSheets = [
@@ -1130,8 +1542,8 @@ export function App() {
     command("printStop", () => batch.stop(), { disabled: !batch.state?.running, names: "toplu cikti iptal", anywhere: true }),
   ];
   const refCommands = [
-    command("refs", () => go("refs"), { hint: t("refsHint"), on: tool === "refs", names: "xref externalreferences dis referans" }),
-    command("refAttach", () => (setTool("refs"), after(() => refsPanel.current?.attach())), { hint: t("refAttachHint"), names: "xattach imageattach pdfattach dis referans goruntu" }),
+    command("refs", () => {}, { hint: t("refsHint"), on: tool === "refs", names: "xref externalreferences dis referans" }),
+    command("refAttach", () => void openJob("refs", () => refsPanel.current?.attach()), { hint: t("refAttachHint"), names: "xattach imageattach pdfattach dis referans goruntu" }),
     command("refReloadAll", () => refs.reload((modules.references ?? []).map((r) => r.id)), { disabled: off || !modules.references?.length, names: "xref reload yenile" }),
   ];
   const zoomSelected = () => {
@@ -1174,15 +1586,10 @@ export function App() {
     setPanes((all) => Array.from({ length: n }, (_, i) => all[i] ?? all[Math.min(active, all.length - 1)]));
     setActive((i) => Math.min(i, n - 1));
   };
-  const arrangement = (name: string): Workspace => ({ name, layout, ribbon: ribbonTab, terrain, road: terrainPanel.current?.tab() === "road", tool });
+  const arrangement = (name: string): Workspace => ({ name, layout, ribbon: ribbonTab });
   const applyWorkspace = (w: Workspace) => {
     setLayout(normal(w.layout));
     setRibbonTab(RENAMED[w.ribbon] ?? w.ribbon);
-    setContextTab(false);
-    if (!drawing) return;
-    setTool(w.tool);
-    setTerrain(w.terrain);
-    terrainPanel.current?.show(w.road ? "road" : "surface");
   };
   const openSetting = (k: SettingName | null) => {
     setSetting(k);
@@ -1221,9 +1628,11 @@ export function App() {
     command("veilEnd", () => void runEdit({ cmd: "unveil" }), { names: "unisolate goster", disabled: off || !edit.veiled }),
   ];
   const panelCommands = [
-    ...(["explorer", "side", "command"] as const).map((p) => command([`panel:${p}`, () => t("panelToggle", panelTitle(p))], () => setLayout({ ...layout, hidden: layout.hidden.includes(p) ? layout.hidden.filter((q) => q !== p) : [...layout.hidden, p] }), { ...always, on: !layout.hidden.includes(p), names: "panel" })),
+    ...(["explorer", "side", "layers", "command"] as const).map((p) => command([`panel:${p}`, () => t("panelToggle", panelTitle(p))], () => setLayout({ ...layout, hidden: layout.hidden.includes(p) ? layout.hidden.filter((q) => q !== p) : [...layout.hidden, p] }), { ...always, on: !layout.hidden.includes(p), names: "panel" })),
     ...PANEL_IDS.map((p) => command([`window:${p}`, () => t("panelWindow", panelTitle(p))], () => setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== p), windows: layout.windows.includes(p) ? layout.windows.filter((q) => q !== p) : [...layout.windows, p] }), { ...always, on: layout.windows.includes(p), names: "panel window ikinci ekran" })),
     command("layoutReset", () => setLayout(DEFAULT_LAYOUT), { ...always, names: "panel layout duzen" }),
+    own("spaceSite", () => setLayout(DEFAULT_LAYOUT), "standart duzen workspace calisma alani", always),
+    own("spaceDraw", () => setLayout({ ...DEFAULT_LAYOUT, hidden: [...new Set([...DEFAULT_LAYOUT.hidden, "side" as const])] }), "genis cizim alani workspace", always),
   ];
   const workspaceCommands = [
     ...WORKSPACES.map((w) => command(w.key, () => applyWorkspace({ ...w, name: "", layout: DEFAULT_LAYOUT }), { ...always, hint: t("workspace"), names: "calisma alani workspace" })),
@@ -1299,7 +1708,10 @@ export function App() {
     if (work && brief.ground) {
       const surfaces = [work.ground, ...(work.reference.kind === "surface" ? [work.reference.source] : [])];
       // katmanı seçilmemiş yüzey, o türün bütün katmanlarından kurulur
-      for (const { source: s, layer } of await terrainChoices()) if (s.kind !== "none" && surfaces.some((o) => o.kind === s.kind && (o.layer === null || o.layer === s.layer))) used.add(layer);
+      for (const { source: s, layer } of await terrainChoices()) {
+        const from = work.surfaces?.flatMap((f) => f.inputs) ?? [];
+        if ((s.kind === "points" || s.kind === "triangles") && [...surfaces, ...from].some((o) => o.kind === s.kind && (o.layer === null || o.layer === s.layer))) used.add(layer);
+      }
     }
     return off.filter((l) => used.has(l.name)).map((l) => l.name);
   };
@@ -1314,7 +1726,7 @@ export function App() {
       const off = how === "keep" ? [] : layers.filter((l, i) => visible[i] && !next[i] && l.count);
       const used = off.length ? await inUse(off) : [];
       if (used.length) await (how === "drop" ? freeze(used) : setDoubted(used));
-    })().catch((x) => addLog(errorText(x), "error"));
+    })().catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
   };
   /** Verilen (yoksa seçili nesnelerin, o da yoksa geçerli) katmandan başkasını gizler ya da soldurur. */
   const isolate = async (fade: boolean, name?: string) => {
@@ -1365,7 +1777,7 @@ export function App() {
       return describe(r.ids);
     },
     add: async (shapes, to) => {
-      if (!Array.isArray(shapes) || !shapes.length) throw new Error(t("extEmpty"));
+      if (!Array.isArray(shapes) || !shapes.length) throw { text: t("extEmpty") };
       return (await runEdit({ cmd: "add", shapes, layer: to || layer })).added;
     },
     remove: async (ids) => void (await runEdit({ cmd: "delete", ids })),
@@ -1388,15 +1800,14 @@ export function App() {
     }
   };
   const openExtension = (s: Spec) => {
-    setExtAt(s);
-    setPlacing(null);
-    setTool("ext");
+    flushSync(() => setExtAt(s));
+    void openJob("ext");
   };
   const extensionCommands = extensions.specs.map((s) => command([`ext:${s.ext}:${s.kind}:${s.id}`, () => s.title], () => (s.kind === "command" ? void asOne(s.title, () => extensions.run(s)).catch((e) => addLog(`${s.title}: ${e instanceof Error ? e.message : errorText(e)}`, "error")) : openExtension(s)), { hint: s.hint || s.ext, names: `eklenti extension ${s.ext}` }));
   /** Eklenti nesnesi: çizilen parçalar bir gruptur, değerleri ek veridedir. `old`: yerine geçtiği nesneler. */
   const build = async (s: Spec, values: Values, at: readonly [number, number], old?: number[]) => {
     const shapes = await extensions.run(s, values, at);
-    if (!Array.isArray(shapes) || !shapes.length) throw new Error(t("extEmpty"));
+    if (!Array.isArray(shapes) || !shapes.length) throw { text: t("extEmpty") };
     const had = old && groups.find((g) => g.ids.some((i) => old.includes(i)))?.name;
     const taken = new Set(groups.map((g) => g.name));
     let name = had ?? "";
@@ -1411,14 +1822,14 @@ export function App() {
       return marked;
     });
     editPanel.current?.select(ids);
-    return ids.length;
+    return ids;
   };
   const updateExtension = async (s: Spec, values: Values) => {
     if (!extValues) return;
     const { ids } = extValues;
     const place = (await editInfo(ids)).data.find((d) => d[0] === EXT_PLACE)?.[1]?.split(",").map(Number);
     const box = await editExtent(ids);
-    if (place?.length !== 4 || !place.every(Number.isFinite) || !box) throw new Error(t("edit_invalid"));
+    if (place?.length !== 4 || !place.every(Number.isFinite) || !box) throw { text: t("edit_invalid") };
     // taşınmışsa bulunduğu yerde yeniden kurulur
     await build(s, values, [place[0] + box[0] - place[2], place[1] + box[1] - place[3]], ids);
   };
@@ -1435,14 +1846,10 @@ export function App() {
     })().catch(() => {});
     return () => void (on = false);
   }, [tool, extAt, picks, edit.revision]);
-  const placeExtension = async (p: { x: number; y: number }) => {
-    const s = extAt!;
-    // uzantı ve paralel, çizim sırasında ekranda bulunur
-    const core = (l: readonly SnapKind[]) => CORE_SNAPS.filter((k) => l.includes(k)).sort((a, b) => l.indexOf(a) - l.indexOf(b));
-    const [q] = modes.snap ? await editSnaps({ x: p.x, y: p.y, max: settings().snapReach * canvas.current!.pixel(), from: null, visible, kinds: core(settings().snaps), order: core(settings().snapOrder), only: null, surface: false }).catch(() => []) : [];
-    const n = await build(s, placing!, q ? [q.x, q.y] : [p.x, p.y]);
-    addLog(t("extDrew", s.title, formatCount(n)), "result");
-    setPlacing(null);
+  const placeExtension = async (s: Spec, values: Values, p: P2) => {
+    const ids = await build(s, values, p);
+    addLog(t("extDrew", s.title, formatCount(ids.length)), "result");
+    return ids;
   };
   /** Dosya denetimi: çizim açılmaz, yalnız neyin okunabildiği söylenir. */
   const checkDrawing = async () => {
@@ -1503,11 +1910,11 @@ export function App() {
   const watch = useWatch(`${opened}/${!!drawing}`, watched, chosen.watch && !!drawing);
   const setupCommands = [
     command("layerStateSave", () => setDialog("layerState"), { silent: true, names: "katman durumu layerstate las" }),
-    ...setups.map((s) => command([`layerState:${s.name}`, () => t("layerStateNamed", s.name)], () => void applySetup(s.name).catch((x) => addLog(errorText(x), "error")), { names: "katman durumu layerstate las" })),
+    ...setups.map((s) => command([`layerState:${s.name}`, () => t("layerStateNamed", s.name)], () => void applySetup(s.name).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")), { names: "katman durumu layerstate las" })),
   ];
   const standardCommands = [
     command("standardShow", () => ((layerView.current = odd ? "s:odd" : ""), setTool("layers")), { silent: true, names: "standart standards checkstandards" }),
-    command("standardFix", () => void conform().then((m) => m && setMessage(m), (x) => addLog(errorText(x), "error")), { disabled: off || !oddCount, names: "standart duzelt laytrans" }),
+    command("standardFix", () => void conform().then((m) => m && setMessage(m), (x) => addLog(typeof x === "string" ? x : errorText(x), "error")), { disabled: off || !oddCount, names: "standart duzelt laytrans" }),
     command("standardSelect", () => odd && found(odd.ids), { silent: true, disabled: off || !odd?.ids.length, names: "standart" }),
   ];
   const isolateCommands = [
@@ -1515,25 +1922,28 @@ export function App() {
     command("layerIsolateFade", () => void isolate(true), { hint: t("layerIsolateHint"), names: "layiso yalit soldur fade" }),
     command("layerIsolateEnd", () => pane.before && setPane({ visible: layers.map((_, i) => pane.before![i] ?? true), faded: undefined, before: undefined }), { disabled: off || !pane.before, names: "layuniso" }),
   ];
+  const pickedLayers = [
+    own("layerOn", () => setVisible(layers.map(() => true)), "layon laythw katman ac"),
+    own("layerFreezePick", () => {}, "layfrz dondur"), own("layerLockPick", () => {}, "laylck kilitle"), own("layerMatch", () => {}, "laymch laymrg katman esle"),
+  ];
   const ofSelection = command("layerOfSelection", () => void (async () => {
     const ids = editPanel.current?.selected() ?? [];
     if (!ids.length) return addLog(t("editSelectFirst"), "error");
     const l = layers[(await layersOf(ids.slice(0, 1)))[0]];
     if (l) setLayer(l.name), addLog(`${t("editLayer")}: ${l.name}`, "result");
-  })().catch((x) => addLog(errorText(x), "error")), { silent: true, hint: t("layerOfSelectionHint"), names: "laymcur gecerli katman" });
+  })().catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")), { silent: true, hint: t("layerOfSelectionHint"), names: "laymcur gecerli katman" });
   const layerCommands = (name: string) => [
     command("layerCurrent", () => setLayer(name), { silent: true, names: "clayer gecerli katman" }),
     command("layerRename", () => (setTarget(name), setDialog("renameLayer")), { silent: true, disabled: off || name === "0", names: "rename" }),
     command("layerMerge", () => (setTarget(name), setDialog("mergeLayer")), { silent: true, disabled: off || listed.length < 2, names: "laymrg" }),
   ];
-  const e = () => editPanel.current;
   /** Menülerde durmayan işler: süren komutunkiler, tutamağınkiler, tek seferlik yakalama. */
   const inCommand = [
     command("commandFinish", () => e()?.finish(), { silent: true }),
     command("commandBack", () => e()?.back(), { silent: true }),
     command("commandCancel", () => e()?.cancel(), { silent: true }),
   ];
-  const optionCommands = OPTIONS.map((k) => command([`option:${k}`, () => t((["rotated", "radial", "diametral"] as string[]).includes(k) ? "optionDim" : "optionNamed", t(`option_${k}`))], () => e()?.optionOf(k), { silent: true }));
+  const optionCommands = OPTIONS.map((k) => command([`option:${k}`, () => k === "addTo" ? t("optionPickAdd") : k === "remove" ? t("optionPickRemove") : t((["rotated", "radial", "diametral"] as string[]).includes(k) ? "optionDim" : "optionNamed", t(`option_${k}`))], () => e()?.optionOf(k), { silent: true }));
   const pickCommands = PICKS.map((k) => command([`pick:${k}`, () => `${t("pickMode")}: ${t(`pick_${k}`)}`], () => setMode({ pick: k }), { silent: true, on: modes.pick === k, names: "pickadd secim" }));
   const fenceCommands = [
     draw("fenceRect", "fence cit"), draw("fencePolygon", "fence cit wp cp"), draw("fenceCircle", "fence cit"), draw("fenceLine", "fence cit"), draw("fenceObject", "fence cit parsel sinir"),
@@ -1558,7 +1968,7 @@ export function App() {
       if (!own.length) return addLog(t("groupNone"), "error");
       void (async () => {
         for (const g of own) await runEdit({ cmd: "group", name: g.name, ids: [] });
-      })().catch((x) => addLog(errorText(x), "error"));
+      })().catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
     }, { names: "ungroup grup coz" }),
     ...groups.map((g) => command([`group:${g.name}`, () => t("groupNamed", g.name, formatCount(g.ids.length))], () => e()?.select(g.ids), { silent: true, names: `grup group ${g.name}` })),
   ];
@@ -1569,16 +1979,60 @@ export function App() {
   const gripCommands = (["move", "add", "delete", "arc", "line"] as const).map((k) => command(`grip_${k}`, () => e()?.atGrip(gripped.current, k), { silent: true }));
   const narrowCommands = KINDS.map((k) => command([`narrow:${k}`, () => t("narrowTo", t(`kind_${k}` as MessageKey))], () => void editNarrow(e()?.selected() ?? [], k).then((l) => e()?.select(l), () => {}), { silent: true }));
   const quickCommands = (["area", "volume", "lengths", "split"] as const).map((k) => command([quickId(k), () => t(k === "area" ? "editLabelArea" : k === "volume" ? "quickVolumeFull" : k === "lengths" ? "editLabelLengths" : "quickSplit")], () => e()?.quick(k)));
-  const extra = [
-    command("editTransform", () => openSurvey("fit"), { hint: t("editTransformHint"), names: "helmert" }),
-    command("editStakeout", () => openSurvey("points"), { hint: t("editStakeoutHint"), names: "stakeout" }),
-    command("sectionCut", () => {
-      if (tool) setTool("");
+  /** Yüzey sekmesinin işleri: arazi panelini açar, kendi sayfasını ya da aracını getirir. */
+  const fileJobs: Record<string, () => void> = {
+    digSave: () => void saveCalc("dig"), surfaceSave: () => void saveCalc("surface"), roadSave: () => void saveCalc("road"), roadImport: () => void importRoute(), roadMenu: openRoad,
+    surfaceGo: () => {
+      setSurfaceOn(true);
       setTerrain(true);
-      terrainPanel.current?.cut();
-    }, { hint: t("sectionCutHint"), names: "kesit hatti section line" }),
+      void terrainPanel.current?.settings().then(() => terrainPanel.current?.goTo());
+    },
+  };
+  /** Akışı ya da penceresi olmayan işlerin yapacağı; ötekiler `exec`'te kendi yoluna gider. */
+  const plain = (id: string) => fileJobs[id] ?? (() => {});
+  const surfaceCommands = [own("surfaceShow", () => setSurfaceOn(!surfaceOn), "show hide surface yuzey gizle goster", { on: surfaceOn }), ...SURFACE_ACTS.map(([id, names]) => own(id, plain(id), names))];
+  /** Nokta işleri: toplu işlem panelini açar, işlem kartını ya da denetimi getirir. */
+  const pointCommands = [...["points", "pointTable", "pointCheck", "pointOriginal"], ...POINT_STEPS.map((s) => s[0]), ...POINT_MORE].map((id) => own(id, plain(id)));
+  const surveyCommands = [own("surveyKnown", plain("surveyKnown"), "bilinen nokta"), own("surveySolve", plain("surveySolve"), "dengeleme"), own("surveyRoute", plain("surveyRoute"), "poligon gecki")];
+  const cadastreCommands = [own("parcelSettings", plain("parcelSettings")), own("parcelSplit", plain("parcelSplit"), "ifraz"), own("parcelMerge", plain("parcelMerge"), "tevhit"), own("parcelTaking", plain("parcelTaking"), "kamulastirma"), own("parcelArrange", plain("parcelArrange"), "18 madde imar dop"), own("parcelShares", plain("parcelShares"), "dagitim cetveli hisse")];
+  const networkCommands = [
+    ...([["utilityDraw", "pipe manhole boru baca hat"], ["utilityMove", "baca tasi"], ["utilityTurn", "akis cikis outlet"], ["utilityNode", "manhole kapak akar"], ["utilityPipe", "cap egim diameter"], ["utilitySewer", "kanalizasyon sewer"],
+      ["utilityStorm", "yagmursuyu storm"], ["utilityWater", "icmesuyu water"], ["utilityFlows", "debi hiz hidrolik"], ["utilityDrawOut", "plan boy kesit ciz"], ["utilityReport", "metraj csv cizelge"], ["utilityProfile", "boy kesit"], ["utilityFreeze", "cap sabitle"], ["utilitySave", "landxml boru agi"]] as const).map(([id, names]) => own(id, plain(id), names)),
+  ];
+  const digCommands = [
+    own("dig", () => {}, "excavation kazi", { disabled: off }),
+    ...([...DIG_ACTS, ["digLevels", "kose kotlari tablo"], ["digShape", "sev tanimi palye"]] as const).map(([id, names]) => own(id, plain(id), names, { disabled: off })),
+    own("digHaul", () => setTool("grading"), "tasima kamyon simulasyon haul truck", { disabled: off }),
+    own("digOne", () => setTool("pit"), "tek alan hacim pit report", { disabled: off }),
+    own("partAdd", () => void addPart(), "pegaxyol pegaxyuzey pegaxkazi"),
+  ];
+  const roadCommands = [...ROAD_ACTS.map(([id, names]) => own(id, plain(id), names)), own("roadRoutes", () => void importRoute(), "landxml")];
+  const looked = settings();
+  const tagCommands = [
+    own("tags", () => {}, "etiket label tag", { on: tool === "tags" }),
+    ...TAG_SETS.map((k) => command([`tagSet:${k.name}`, () => t("tagSetNamed", t(k.name))], () => setSettings({ tags: k.show }), { silent: true, on: tagSetOn(looked, k.show) })),
+    ...looked.tagSets.map((k) => command([`tagSet:=${k.name}`, () => k.name], () => setSettings({ tags: k.show }), { silent: true, on: tagSetOn(looked, k.show) })),
+    ...TAGS.map((k) => command(`tag_${k}`, () => setSettings({ tags: { ...settings().tags, [k]: !settings().tags[k] } }), { silent: true, names: "etiket tag", on: looked.tags[k] })),
+    own("tagsDraw", () => {
+      const ids = e()?.selected() ?? [];
+      if (!ids.length) return addLog(t("tagWriteNone"), "error");
+      const height = looked.tagSize * canvas.current!.pixel();
+      void tagJob<{ ids: number[] }>({ do: "write", show: looked.tags, ids, height, layer }).then(async (r) => (await refresh(), addLog(t("tagWritten", formatCount(r.ids.length)), "result")), (x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
+    }),
+    own("thickPicked", () => setSettings({ thick: !settings().thick }), "", { on: looked.thick, silent: true }),
+    own("cursor", () => {}, "imlec cursor crosshair", { on: tool === "cursor" }),
+    ...CURSOR_SETS.map((k) => command([`cursorSet:${k.name}`, () => t(k.name)], () => setSettings(k.set), { silent: true, on: cursorSetOn(looked, k.set) })),
+    ...looked.cursorSets.map((k) => command([`cursorSet:=${k.name}`, () => k.name], () => setSettings(k.set), { silent: true, on: cursorSetOn(looked, k.set) })),
+    own("cursorEndless", () => toggleEndless(settings()), "", { on: looked.cursor >= 100, silent: true }),
+  ];
+  const extra = [
+    ...pickedLayers, ...surfaceCommands, ...pointCommands, ...tagCommands, ...roadCommands, ...networkCommands, ...digCommands,
+    command("editTransform", plain("editTransform"), { hint: t("editTransformHint"), names: "helmert" }),
+    command("editStakeout", plain("editStakeout"), { hint: t("editStakeoutHint"), names: "stakeout" }),
+    command("sectionCut", () => {}, { hint: t("sectionCutHint"), names: "kesit hatti section line" }),
     command("pan", () => canvas.current?.pan(), { names: "kaydir" }),
-    ...VIEW_NAMES.map((v) => command(`solidView_${v}`, () => solidView.current?.view(v), { silent: true, disabled: off || tool !== "solid" })),
+    own("solidSetup", () => {}, "3b ayar gorunum isik", { disabled: off || !in3d }), own("solidWindow", () => solidView.current?.window(), "3b ayri pencere", { disabled: off || !in3d }),
+    ...VIEW_NAMES.map((v) => command(`solidView_${v}`, () => solidView.current?.view(v), { silent: true, disabled: off || !in3d })),
     ...quickCommands, ...layerCommands(layer), ...inCommand, ...optionCommands, ...pickCommands, ...snapCommands, ...gripCommands, ...narrowCommands,
     command(["commandHistory", () => t("commandLog")], () => setTall((v) => !v), { ...always, anywhere: true, silent: true }),
   ];
@@ -1590,12 +2044,12 @@ export function App() {
       command("projectSave", () => void saveProject(), { anywhere: true, silent: true, hint: t("projectSaveTitle"), names: "kaydet save" }),
       command("projectSaveAs", () => void saveProject(true), { anywhere: true, silent: true, hint: t("projectSaveAsTitle"), }),
       command("packages", () => setDialog("packages"), { hint: t("packagesHint"), names: "sablon template standart paket dwt" }),
-      command("save", () => void saveFile(), { anywhere: true, silent: true, hint: t("saveTitle"), names: "saveas dwg dxf ncz" }),
+      { title: t("menuExport"), sub: [command("save", () => void saveFile(), { anywhere: true, silent: true, hint: t("saveTitle"), names: "saveas dwg dxf ncz landxml disa aktar" }), command("taskExport", () => setDialog("export"), { hint: t("exportHint"), names: "koordinat ozet export disa aktar csv xlsx kml geojson shapefile" })] },
       null,
       ...outputCommands,
       null,
       ...refCommands,
-      command("compare", () => go("compare"), { hint: t("compareHint"), on: tool === "compare", names: "revizyon karsilastir compare drawingcompare fark" }),
+      command("compare", () => void compareNow(), { hint: t("compareHint"), on: tool === "compare", names: "revizyon karsilastir compare drawingcompare fark" }), own("compareTable", () => {}, "fark listesi", { disabled: off || !diff }),
       null,
       command("fileCheck", () => void checkDrawing(), { hint: t("fileCheckHint"), names: "audit recover kurtar bozuk denetle", disabled: !!working }),
       command("backups", () => setDialog("backups"), { hint: t("backupsHint"), names: "yedek backup otomatik kayit", disabled: !!working }),
@@ -1605,8 +2059,8 @@ export function App() {
       command("tabClose", () => void closeTab(tab), { names: "kapat close" }),
     ] },
     { title: t("menuEdit"), items: [
-      act("editUndo", "undo", "undo", { silent: true, disabled: off || !edit.canUndo }),
-      act("editRedo", "redo", "redo", { silent: true, disabled: off || !edit.canRedo }),
+      command("editUndo", () => flows.step(-1) || e()?.act("undo"), { names: "undo", silent: true, disabled: off || !(edit.canUndo || flows.canUndo) }),
+      command("editRedo", () => flows.step(1) || e()?.act("redo"), { names: "redo", silent: true, disabled: off || !(edit.canRedo || flows.canRedo) }),
       null,
       command("historyOpen", () => setDialog("history"), { silent: true, names: "history gecmis undo" }),
       command("journal", () => setDialog("journal"), { silent: true, hint: t("journalHint"), names: "gunluk log kim ne zaman" }),
@@ -1641,13 +2095,13 @@ export function App() {
       null,
       command("layers", () => ((layerView.current = ""), go("layers")), { hint: t("layersHint"), on: tool === "layers", names: "layer katman tabaka" }),
       { title: t("layerTools"), sub: [ofSelection, ...isolateCommands, ...setupCommands, ...standardCommands] },
-      command("solid", openSolid, { hint: t("solidTitle"), on: tool === "solid", names: "3b 3d solid uc boyut" }),
+      command("solid", openSolid, { hint: t("solidTitle"), on: in3d, names: "3b 3d solid uc boyut" }),
       null,
       ...modeCommands,
       { title: t("axis"), sub: axisCommands },
       null,
       { title: t("panels"), sub: panelCommands },
-      { title: t("workspaces"), sub: workspaceCommands },
+      { title: t("workspaces"), sub: workspaceCommands.filter((c) => c !== null) },
       command("settings", () => openSetting(null), { ...always, names: "settings options tercih tema dil" }),
       command("customize", () => setDialog("customize"), { ...always, names: "cui arayuz ozellestir serit menu" }),
       command("settingsExport", saveSettings, { ...always, names: "ayar profil disa aktar" }),
@@ -1668,8 +2122,8 @@ export function App() {
     ] },
     { title: t("menuCalc"), items: [draw("measure", "dist olc"), draw("area", "area"), draw("azimuth", "semt ters hesap"), draw("angle", "aci dimangular"), draw("around", "hizli olc measuregeom"), draw("identify", "id koordinat"), command("calculator", () => setCalc((v) => !v), { hint: t("calculatorHint"), on: calc, names: "hesap makinesi cal quickcalc" }), command("editList", () => editPanel.current?.list(), { hint: t("editListHint"), names: "list liste bilgi" }), null, ...tasks, null, command("roadMenu", openRoad, { hint: t("roadViewTitle"), on: tool === "road", names: "yol guzergah kirmizi kot brukner corridor alignment" }), command("utilityView", () => setTool("sewer"), { hint: t("utilityViewTitle"), on: tool === "sewer", names: "altyapi atiksu yagmur kanal baca boru sewer" }), panel("pit", "hafriyat iksa sev foundation"), panel("grading", "terasman platform tesviye")] },
     { title: t("menuModules"), items: [
-      command("terrain", () => setTerrain(!terrain), { hint: t("terrainTitle"), on: terrain, names: "yol yuzey tin kubaj" }),
-      panel("survey", "gnss poligon dengeleme"), panel("cadastre", "parsel ifraz imar"), panel("utility", "boru kanal"), panel("junction", "donel"), panel("plot", "pdf cikti yazdir plot"), { title: t("sheetList"), sub: [...sheetCommands, ...setSheets] },
+      command("terrain", () => {}, { hint: t("terrainTitle"), names: "yol yuzey tin kubaj" }),
+      panel("survey", "gnss poligon dengeleme"), ...surveyCommands, own("cadastre", plain("cadastre"), "kadastro parsel ada"), ...cadastreCommands, panel("utility", "boru kanal"), panel("junction", "donel"), own("junctionSetup", plain("junctionSetup"), "donel ada"), own("junctionTable", plain("junctionTable")), own("junctionDraw", plain("junctionDraw")), panel("plot", "pdf cikti yazdir plot"), { title: t("sheetList"), sub: [...sheetCommands, ...setSheets] },
       command("template", () => ((fromPlot.current = false), setTool("template")), { hint: t("templateTitle"), on: tool === "template", names: "sablon en kesit bant antet template" }),
       null,
       command("extensions", () => setDialog("extensions"), { ...always, hint: t("extHint"), names: "eklenti plugin appload netload lisp" }),
@@ -1677,29 +2131,59 @@ export function App() {
     ] },
     { title: t("menuHelp"), items: [
       command("helpShortcuts", () => setDialog("keys"), { silent: true, disabled: false, names: "yardim help" }),
+      command("faultFile", () => void showFaultFile().catch((x) => addLog(errorText(x), "error")), { ...always, hint: t("faultFileHint"), names: "hata gunluk error log crash" }),
       command("helpAbout", () => void about(), { disabled: false, names: "lisans surum" }),
     ] },
   ];
   // sık kullanılan görevler Hesap menüsünden gelir
   const settingCommands = Object.values(SETTING_GROUPS).flat().map((k) => command([`setting:${k}`, () => settingTitle(k)], () => openSetting(k), { ...always, silent: true, hint: t(`set_${k}Hint` as MessageKey), names: t(`set_${k}Names` as MessageKey) }));
   const commands = [...commandsOf(menus), ...extra];
+  // “Yükselt, alçalt” yüzeyde de kazıda da vardır: yazınca açık modülünki çalışır
+  const here = { points: "point", dig: "dig", road: "road" }[tool as string] ?? (MODULE_TABS.has(ribbonTab) ? ribbonTab : "");
+  for (const c of commands) {
+    const of = /^(point|surface|road|dig)(?=[A-Z]|$)/.exec(c.id)?.[1];
+    if (of) c.far = of === here ? 0 : 2;
+  }
   registry.current = [...commands, ...settingCommands];
   const byId = (id: string) => registry.current.find((c) => c.id === id)!;
   /** Menüdeki kısa adıyla aynı iş. */
   const as = (id: string, key: MessageKey) => ({ ...byId(id), title: t(key) });
   const view = { title: t("menuView"), sub: [as("zoomWindow", "menuZoom"), as("pan", "menuPan"), as("zoomAll", "menuZoomAll")] };
+  /** Son komutun yinelenmesi: sağ tık menülerinin ilk satırı. */
+  const again = (): Item[] => {
+    const c = registry.current.find((c) => c.id === ran.current.last);
+    return c && !c.disabled ? [{ ...c, on: undefined, title: t("menuRepeat", c.title.replace(/…$/, "")) }, null] : [];
+  };
+  /** Komut, tıklanan yer ilk tıklaması olarak başlar. */
+  const runAt = (id: string, p: P2) => {
+    startAt.current = p;
+    try {
+      byId(id).run();
+    } finally {
+      startAt.current = null;
+    }
+  };
+  const listMenu = (at: { x: number; y: number }, title: string, ids: readonly string[], items: Item[] = []) => setMenu({ ...at, title, items: [...again(), ...items, ...(items.length ? [null] : []), ...ids.flatMap((id) => (id ? known(id) : [null]))] });
   /** Sağ tık: süren komut, tutamak, seçim ya da boş alan menüsü. */
-  const openMenu = (at: { x: number; y: number }, shift: boolean, quick: boolean) => {
+  const openMenu = async (at: { x: number; y: number }, shift: boolean, quick: boolean) => {
     const e = editPanel.current;
     if (!drawing) return;
-    // modül ve arazi panellerinin araçlarında sağ tık bitirir
-    if (tool === "refs") return refsPanel.current?.finish();
-    if (!editing || !e) return void (!tool && terrainPanel.current?.finish());
+    // boştayken sağ tık, altındaki modül nesnesini de seçer
+    if (beside && e && !quick && !shift && !e.busy() && !e.gathering() && !e.selected().length && cursor.current.at) {
+      const p = cursor.current.at;
+      const r = settings().pickBox * canvas.current!.pixel();
+      // yüzeyin köşesi, kurulduğu noktanın tam altındadır
+      const under = await editPick(p.x, p.y, r, visible).catch(() => null);
+      // seçili yolun görünen somesi, baca ve boru, altındaki çizgiden öncedir
+      const corner = ["pi", "node", "pipe", "junction"].includes(overlayer.current?.pick([p.x, p.y], r, true)?.kind ?? "");
+      if (under === null || corner || (await editInfo([under])).kinds.Point) (await thingAt([p.x, p.y], r, true))?.();
+    }
+    if (!beside || !e) return;
     const once = SNAPS.map(([k]) => as(`snap:${k}`, `snap_${k}`));
     if (shift && e.wantsPoint()) return setMenu({ ...at, title: t("menuOnce"), items: once });
-    if ((quick && settings().quickRight) || e.gathering()) return e.finish();
+    if (settings().quickRight ? quick : e.gathering()) return e.finish();
     if (e.busy()) {
-      const options = (promptNow.current?.options ?? []).filter((o) => o.id !== "undo").map((o) => ({ ...byId(`option:${o.id}`), title: o.label }));
+      const options = (promptNow.current?.options ?? []).filter((o) => o.id !== "undo").map((o): Command => ({ ...(known(`option:${o.id}`)[0] ?? byId("commandFinish")), id: `option:${o.id}`, title: o.label, icon: undefined, run: () => e.optionOf(o.id) }));
       return setMenu({ ...at, title: t("menuCommand"), items: [byId("commandFinish"), byId("commandBack"), ...options, ...(e.wantsPoint() ? [{ title: t("menuOnce"), sub: once }] : []), byId("commandCancel")] });
     }
     gripped.current = e.grip();
@@ -1711,21 +2195,47 @@ export function App() {
       const added = add.flatMap(known);
       return [...items.filter((c) => !c || "sub" in c || !hide.includes(c.id)).filter((c, i, l) => c || (i > 0 && l[i - 1])), ...(added.length ? [null, ...added] : [])];
     };
+    // etiketin üstünde etiketin menüsü
+    const p = cursor.current.at;
+    const tag = !ids.length && p && tags.find((g) => Math.hypot(g[2] - p.x, g[3] - p.y) <= 2 * settings().tagSize * canvas.current!.pixel());
+    if (tag) return listMenu(at, t(`tag_${tag[1]}`), ["tags", "tagsDraw"], [{ ...byId("tags"), title: t("menuTagOff", t(`tag_${tag[1]}`)), run: () => setSettings({ tags: { ...settings().tags, [tag[1]]: false } }) }]);
+    /** Modül sekmelerinin bütün komutları; tıklanan yer ilk tıklama olur. */
+    const placed = (id: string, key?: MessageKey): Command[] => known(id).map((c) => ({ ...c, ...(key ? { title: t(key) } : {}), run: () => (p ? runAt(id, [p.x, p.y]) : c.run()) }));
+    const modules: Item[] = [null, ...TABS.filter((k) => MODULE_TABS.has(k.id)).map((k) => ({ title: t(k.title), sub: tabCommands(k).flatMap(known) }))];
+    if (!ids.length) {
+      const own = thingNow.current;
+      if (own) {
+        const list = (m: readonly string[], first: readonly string[] = []): Item[] => m.flatMap((id): Item[] => (id ? (first.includes(id) ? placed(id) : known(id)) : [null]));
+        const props: Command = { ...byId("panel:side"), title: t(own.kind === "surface" ? "menuSurfaceProps" : "properties"), on: undefined, run: () => setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") }) };
+        const items = own.kind === "surface"
+          ? [as("surfacePoints", "c_surfacePoints"), ...placed("surfaceSetZ"), ...placed("surfacePointRemove"), null, ...placed("surfaceFlip"), ...placed("surfaceTriangleRemove"), null, as("surfaceContours", "menuInterval"), as("taskVolume", "menuVolume"), byId("sectionCut"), { title: t("menuMore"), sub: MENUS.surface.flatMap((id) => (id ? known(id) : [])) }]
+          : own.kind === "dig" ? list(MENUS.digArea, ["digCorners", "digEdge", "digRamp"]) : own.kind === "node" || own.kind === "pipe" ? list(MENUS[own.kind]) : list(MENUS[own.kind]);
+        return setMenu({ ...at, title: t(own.kind === "surface" ? "surfaceTab" : own.kind === "dig" ? "menuDigArea" : own.kind === "pi" ? "menuPi" : own.kind === "pvi" ? "menuPvi" : own.kind === "node" ? "utilNode" : own.kind === "pipe" ? "utilPipe" : own.kind === "junction" ? "junction" : "roadMenu"), items: [...again(), ...items, null, props] });
+      }
+    }
     if (!ids.length) return setMenu({ ...at, title: t("menuEmpty"), items: mine("empty", [
       ...ran.current.recent.flatMap((id) => registry.current.find((c) => c.id === id) ?? []), ...(ran.current.recent.length ? [null] : []),
-      as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), view, byId("settings"),
+      as("editPaste", "menuPaste"), byId("selectAll"), as("selectQuery", "menuQuery"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), ...modules, null, view, byId("settings"),
     ]) });
     const { uses } = ran.current;
     const fit = ["editMove", "editCopy", "editRotate", "editOffset", "editMirror", "editScale", "editStretch", "editArray", "editHatch", "editExplode", "editJoin", "editList", "editLabelLengths", "editLabelArea"].map((id) => (id === "editCopy" ? as(id, "menuCopyTo") : byId(id === "editLabelArea" ? "quickArea" : id)));
     // eşitlikte yukarıdaki sıra kalır
     const often = [...fit].sort((a, b) => (uses[b.id] ?? 0) - (uses[a.id] ?? 0));
     setMenu({ ...at, title: t("menuSelection"), items: mine("selection", [
-      ...often.slice(0, 6), { title: t("menuMore"), sub: often.slice(6) }, null,
+      ...often.slice(0, 6), { title: t("menuMore"), sub: often.slice(6) }, ...modules, null,
       as("clipCopy", "menuCopy"), byId("clipCut"), byId("editDelete"), null,
       byId("selectSimilar"), ...(queryCommands.length ? [{ title: t("querySaved"), sub: queryCommands }] : []), { title: t("menuNarrow"), sub: Object.keys(e.kinds()).map((k) => as(`narrow:${k}`, `kind_${k}` as MessageKey)) },
       as("veilOnly", "menuIsolate"), as("veilHide", "menuHide"), { title: t("groupOrder"), sub: orderCommands },
       { ...byId("panel:side"), title: t("properties"), on: undefined, run: () => layout.hidden.includes("side") && setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") }) },
     ]) });
+  };
+  /** Planda tıklama: fareyi bekleyen kutunundur; beklemiyorsa nesne seçer. */
+  const planClick = (p: { x: number; y: number }, keys: { shift: boolean; ctrl: boolean }, turn: number) => {
+    const e = editPanel.current;
+    if (!beside || !e) return;
+    // açık kesit penceresi tıklanan yerin kesitini gösterir
+    terrainPanel.current?.click(p);
+    e.click(p, keys, turn);
   };
   /** Basılan tuşun komutu. */
   hotKey.current = (ev) => {
@@ -1740,13 +2250,13 @@ export function App() {
     if (!c) return false;
     if (space && !c.anywhere) return false;
     // çizim işleri, sağdaki başka panel açıkken o panelin kendi tuşlarına karışmaz
-    if (!editing && !(tool === "refs" && /^edit(Undo|Redo)$/.test(c.id)) && /^(edit|clip|select)/.test(c.id)) return false;
+    if (!beside && !(["refs", "points", "tags", "cursor", "dig"].includes(tool ?? "") && /^edit(Undo|Redo)$/.test(c.id)) && /^(edit|clip|select)/.test(c.id)) return false;
     c.run();
     return true;
   };
   const known = (id: string): Command[] => registry.current.filter((c) => c.id === id);
   /** `ribbonTabs.ts`'teki satırlar kayıttan çözülür; boş öbek ve art arda ayırıcı kalmaz. */
-  const several = (ids: readonly string[]): Command[] => ids.flatMap((id) => (id.endsWith(":*") ? registry.current.filter((c) => c.id.startsWith(id.slice(0, -1))) : known(id)));
+  const several = (ids: readonly string[]): Command[] => ids.flatMap((id) => (id.endsWith("*") ? registry.current.filter((c) => c.id.startsWith(id.slice(0, -1))) : known(id)));
   const entries = (list: readonly Entry[]): Item[] => {
     const all = list.flatMap((v): Item[] => {
       if (!v) return [null];
@@ -1757,14 +2267,27 @@ export function App() {
     return all.filter((c, i) => c || (i > 0 && all[i - 1] && i < all.length - 1));
   };
   /** Süren çizim aracının komutu; düğmesi seçili durur. */
-  const underway = editing ? `edit${drawTool[0].toUpperCase()}${drawTool.slice(1)}` : "";
+  const underway = flows.running ? flows.running : beside ? `edit${drawTool[0].toUpperCase()}${drawTool.slice(1)}` : "";
   const ribbonItem = (v: string | SpecItem): RibbonItem[] => {
     const i: SpecItem = typeof v === "string" ? { id: v } : v;
     const c = i.id ? known(i.id)[0] : undefined;
-    if (i.id && !c) return [];
-    return [{ id: i.id ?? "", label: i.label ? t(i.label) : (c?.title ?? "").replace(/…$/, ""), icon: i.icon ?? c?.icon, big: i.big, later: i.later, more: entries(i.more ?? []), command: c && { ...c, on: c.on ?? (c.id === underway || undefined) } }];
+    // 3B bakışları görünüm açılınca kayda girer; boş menü açan düğme durmaz
+    if ((i.id && !c) || (!i.id && !i.later && !entries(i.more ?? []).length)) return [];
+    // listesi kendisiyle başlayan düğme yollar arasında seçim yapar: son kullanılan yol yüzünde durur
+    const chooses = !!i.id && i.more?.[0] === i.id;
+    const put = (id: string) => setWays((w) => {
+      const next = { ...w, [i.id!]: id };
+      store("sonYol", next);
+      return next;
+    });
+    const track = (c: Command): Command => ({ ...c, run: () => (/Clear$/.test(c.id) || put(c.id), c.run()) });
+    const more = entries(i.more ?? []).map((m): Item => (!chooses || !m ? m : "sub" in m ? { ...m, sub: m.sub.map(track) } : track(m)));
+    const last = chooses && ways[i.id!] !== i.id ? commandsOf([{ title: "", items: entries(i.more!) }]).find((m) => m.id === ways[i.id!]) : undefined;
+    const face = last ?? c;
+    return [{ id: i.id ?? "", label: i.label && !last ? t(i.label) : face?.label ?? (face?.title ?? "").replace(/…$/, ""), icon: (last ? undefined : i.icon) ?? face?.icon, big: i.big, bare: i.bare, later: i.later, more, command: face && { ...face, on: face.on ?? (face.id === underway || undefined) } }];
   };
-  const ready: RibbonTab[] = TABS.filter((k) => !k.context || k.id === selected.kind).map((k) => ({ id: k.id, title: t(k.title), context: k.context, groups: k.groups.map((g) => ({ title: t(g.title), items: g.items.flatMap(ribbonItem), rest: entries(g.rest ?? []), boxes: g.boxes })) }));
+  const shape = (k: TabSpec): RibbonTab => ({ id: k.id, title: t(k.title), module: MODULE_TABS.has(k.id), groups: k.groups.map((g) => ({ title: t(g.title), items: g.items.flatMap(ribbonItem), rest: entries(g.rest ?? []), boxes: g.boxes, icons: g.icons })).filter((g) => g.items.length) });
+  const ready: RibbonTab[] = TABS.map(shape);
   // kullanıcının düzenlediği şerit: komut kimlikleri kayıttan çözülür, hazır sekmedeki düğme menüsüyle birlikte gelir
   const drawn = (k: (typeof ownParts.tabs)[number]) => k.groups.map((g) => {
     const base = ready.find((o) => o.id === k.id)?.groups;
@@ -1772,18 +2295,14 @@ export function App() {
   });
   const tabs: RibbonTab[] = ordered([
     ...ready.map((k) => {
-      const own = !k.context && k.id !== "home" && ownParts.tabs.find((o) => o.id === k.id);
+      const own = k.id !== "home" && ownParts.tabs.find((o) => o.id === k.id);
       return own ? { ...k, groups: drawn(own) } : k;
     }),
     ...ownParts.tabs.filter((k) => !ready.some((o) => o.id === k.id)).map((k) => ({ id: k.id, title: k.title, groups: drawn(k) })),
   ], ownParts.order).filter((k) => k.id === "home" || !ownParts.hidden.includes(k.id));
-  const onTab = (id: string) => {
-    setContextTab(id === "parcel");
-    if (id !== "parcel") setRibbonTab(id);
-  };
   const findObject = async (o: FoundObject) => {
     const id = o.point ? o.id : ((await editAround(o.x, o.y).catch(() => null)) ?? o.id);
-    if (!editing) setTool("");
+    if (!beside) setTool("edit");
     editPanel.current?.choose("select");
     editPanel.current?.select([id]);
     await zoomTo([id]);
@@ -1791,9 +2310,10 @@ export function App() {
   /** Komut satırına yazılan: süren çizime değer ya da bir işin adı. */
   const runCommand = (text: string) => {
     const e = editPanel.current;
-    if (!text) return editing ? e?.enter("") : repeat();
-    if (drawing && editing) {
+    if (!text) return beside ? e?.enter("") : repeat();
+    if (drawing && beside) {
       if (e?.option(text)) return;
+      if (e?.wantsText()) return e.enter(text);
       const once = e?.wantsPoint() && SNAPS.find(([, words]) => (words as readonly string[]).includes(searchKey(text)));
       if (once) return e!.once(once[0]);
     }
@@ -1803,7 +2323,7 @@ export function App() {
     // adı rakamla başlayan işler de vardır: "3B görünüm"
     if ((/^[@<\d+\-.,(]/.test(text) && !(c && /\p{L}/u.test(text))) || (e?.wantsPoint() && (!c || /^(wgs|ileri|geri|forward|fwd|back)[\s\d]/i.test(text)) && parseAddress(text) && !LATER[text.toLowerCase()])) {
       addLog(`› ${text}`, undefined, { input: text });
-      return drawing ? editing ? e?.enter(text) : undefined : addLog(t("commandClosed"), "error");
+      return drawing ? beside ? e?.enter(text) : undefined : addLog(t("commandClosed"), "error");
     }
     if (c && !c.disabled) {
       addLog(`› ${c.title}`, undefined, { command: c.id });
@@ -1831,21 +2351,22 @@ export function App() {
   };
 
   const segments = drawing ? (drawing.segments.length + (edit.additions?.segments.length ?? 0) - 4 * edit.hidden.segments.reduce((n, r) => n + r[1], 0)) / 4 : 0;
-  const summary = (
+  const settled = useMemo(() => (work ? (JSON.parse(work) as TerrainSettings) : null), [work]);
+  const layerNames = useMemo(() => layers.map((l) => (l.gone ? "" : l.name)), [layers]);
+  const groupNames = useMemo(() => edit.sets.map((q) => q.name), [edit.sets]);
+  const summary = thing ? (
+    <ThingView thing={thing} work={settled} modules={modules} report={solution} found={outcome} layers={layerNames} groups={groupNames} onRun={(id) => byId(id).run()} onWindow={windowOf} onThing={setThing}
+      apply={(title, f) => void flows.apply(title, f).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"))} />
+  ) : (
     <>
-      <h2 className="sec">{t("properties")} · {t("propertiesDrawing")}</h2>
-      <dl className="kv numbers">
-        <dt>{t("propFile")}</dt><dd title={path}>{fileName(path)}</dd>
-        <dt>{t("layers")}</dt><dd>{formatCount(layers.length)}</dd>
-        <dt>{t("propObjects")}</dt><dd>{formatCount(objects)}</dd>
-        <dt>{t("propSegments")}</dt><dd>{formatCount(segments)}</dd>
-        <dt>{t("propRenderer")}</dt><dd>{renderer}</dd>
-      </dl>
+      <Idle key={edit.revision} layers={listed} layer={layer} look={current} onLayer={setLayer} onLook={(v) => setCurrent({ ...current, ...v })} facts={[
+        [t("propUnit"), unitName("length")], [t("propCrs"), systems.find((c) => c[0] === epsg)?.[1] ?? `EPSG:${epsg}`], [t("propScale"), `1:${formatCount(tables.scale ?? 1000)}`],
+        [t("propFile"), fileName(path)], [t("layers"), formatCount(layers.length)], [t("propObjects"), formatCount(objects)], [t("propSegments"), formatCount(segments)], [t("propRenderer"), renderer],
+      ]} />
       <p className="hint">{t("editSelectHint")}</p>
     </>
   );
-  const close = () => setTool("");
-  const plotOn = tool === "plot";
+  const close = () => (setBeneath(false), setTool(""));
   const exchanging = { path: project || path, epsg, visible, selection: chosenIds(), shifts: modules.shifts ?? [], onMessage: setMessage, onClose: () => setDialog("") };
   /** arazi çalışmasının sınırı ve karşılaştırması: kübajın başlangıç değerleri */
   const limits = useMemo(() => {
@@ -1854,21 +2375,52 @@ export function App() {
   }, [work]);
 
   /** şimdi gösterecek bir şeyi olan paneller */
-  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", ...(terrain ? ["terrain"] : []), ...(TOOL_PANELS.includes(tool) ? ["tool"] : []), ...(editing ? ["side"] : [])] as PanelId[]) : [])]);
+  const dockings = useMemo(() => [["", setDock], ["points", setPointDock], ["dig", setDigDock], ["utility", setProfileDock]] as const, []);
+  const present = new Set<PanelId>(["command", ...(drawing ? (["explorer", "layers", "side"] as PanelId[]) : [])]);
   const layoutNow = useRef(layout);
   layoutNow.current = layout;
   const docking = { layout, present, onLayout: setLayout };
+  const showPanel = (id: PanelId, on: boolean) => setLayout({ ...layoutNow.current, hidden: [...layoutNow.current.hidden.filter((q) => q !== id), ...(on ? [] : [id])] });
+  /** Paletin iğnesi (kenarda ya da çizimin üstünde pencere) ve kapatması. */
+  const pinButtons = (id: PanelId) => {
+    const pinned = !layout.floats.includes(id);
+    return (
+      <>
+        <button className="ib" aria-label={t(pinned ? "panelUnpin" : "panelPin")} title={t(pinned ? "panelUnpin" : "panelPin")} aria-pressed={pinned} onClick={() => setLayout(moved(layoutNow.current, id, pinned ? { float: null } : { side: "left" }))}><Icon name="pin" /></button>
+        <button className="ib" aria-label={t("panelHide", panelTitle(id))} title={t("panelHide", panelTitle(id))} onClick={() => showPanel(id, false)}><Icon name="kapat" /></button>
+      </>
+    );
+  };
+  // ayarı palette duran araç, kapalı Özellikler'i çizimin üstüne getirir
+  const forced = !!drawing && !sheetOpen && beside && layout.hidden.includes("side") && PANEL_TOOLS.has(drawTool);
+  /** Ağaç satırının sağ tık menüsü; ilk satır son komutun yinelenmesidir. */
+  const leafMenu = (kind: LeafKind, id: number, at: { x: number; y: number }) => {
+    const ids: Record<LeafKind, string[]> = {
+      surface: ["surfaceNew", "surfaceAdd", "surfaceRepair", "surfaceCheck", "surfaceStyle", "taskVolume", "surfaceSave", "surfaceDelete"], road: ["roadNew", "roadDraw", "roadSection", "roadSlopes", "roadCheck", "roadVolume", "roadSave", "roadDelete"], dig: ["dig", "digStages", "digCheck", "digTable", "digSave"],
+      points: ["points", "pointTable", "pointCheck", "pointGroup", "taskImport", "taskExport"], group: ["pointGroup", "points"], section: ["sectionCut", "solid"], sheet: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", "sheetRemove", "print"],
+    };
+    if (kind === "sheet" && id >= 0) openSheet(id);
+    after(() => setMenu({ ...at, title: t("explorer"), items: [...again(), ...ids[kind].flatMap(known)] }));
+  };
   const notice = message && (
     <div className={`message ${message.kind}`} role={message.kind === "error" ? "alert" : "status"}>
       <div><strong>{message.title}</strong><p>{message.text}</p></div>
       <button onClick={() => setMessage(null)}>{t("dismiss")}</button>
     </div>
   );
-  const calculation = { path: project || path, revision: `${solved}/${edit.revision}`, onClose: close, onDrawn: refresh, onMessage: setMessage, onTerrain: () => openTerrain(false, true) };
+  // kısa adı: kutunun başlığı komutun adıdır
+  const jobTitle = shownJob === "ext" ? (extAt?.title ?? "") : shownJob && shownJob !== "result" ? (registry.current.find((c) => c.id === shownJob)?.title ?? "").replace(/…$/, "") : (shownResult?.title ?? "");
+  const shared = useMemo(() => ({ parts: new Set(JOBS[shownJob]?.parts.map((p) => `${JOBS[shownJob].tool}/${p}`) ?? []), confirm: confirmJob, show: showFrom, kept: keptJob }), [shownJob]);
+  const calculation = { path: project || path, revision: `${solved}/${edit.revision}`, onClose: close, onDrawn: refresh, onMessage: setMessage, onTerrain: openTerrain };
 
   return (
     <>
-      <Header fixed={QUICK.flatMap(known)} quick={ownParts.quick.flatMap(known)} search={byId("search")}>
+      <JobProvider value={shared}>
+      <Header search={byId("search")} fixed={QUICK.flatMap(known)} quick={ownParts.quick.flatMap(known)} title={working || title} />
+      <Guard part="ribbon"><Ribbon tabs={tabs} tab={ribbonTab} onTab={setRibbonTab} file={[...menus[0].items, ...entries(FILE_MORE)]} disabled={off} layers={listed} layer={layer} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)}
+        look={selected.count ? look : current} onLook={(v) => (selected.count ? editPanel.current?.prop(v) : setCurrent({ ...current, ...v }))} linetypes={linetypes} /></Guard>
+      <Tips find={(id) => registry.current.find((c) => c.id === id)} />
+      <div className="files" role="toolbar" aria-label={t("fileTabs")}>
         {order.map((id) => {
           const p = parked.find((p) => p.id === id);
           const close = <button className="shut" aria-label={t("tabClose")} title={t("tabClose")} onClick={() => void closeTab(id)} />;
@@ -1887,53 +2439,39 @@ export function App() {
             </div>
           );
         })}
-      </Header>
-      <Ribbon tabs={tabs} tab={contextTab && selected.kind === "parcel" ? "parcel" : ribbonTab} onTab={onTab} file={[...menus[0].items, ...entries(FILE_MORE)]} disabled={off} layers={listed} layer={layer} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)}
-        look={editing && selected.count ? look : null} onLook={(v) => editPanel.current?.prop(v)} linetypes={linetypes} />
-      <Tips find={(id) => registry.current.find((c) => c.id === id)} />
+        {drawing && !working && <button className="filenew" aria-label={t("fileNew")} title={t("fileNew")} data-command="new" onClick={() => byId("new").run()}>+</button>}
+      </div>
       <div className="work" ref={main}>
-      <main>
+      <main data-steps={flows.at}>
         <Dock side="left" {...docking} />
-        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} layers={layers} visible={visible} onVisible={setVisible} points={points} odd={odd} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief} epsg={epsg} tasks={tasks} search={byId("search")} onTerrain={openTerrain} section={!!sectionLine}
-          layer={layer} onLayer={setLayer} onLock={(name, locked) => void runEdit({ cmd: "layer", name, locked }).catch((e) => addLog(errorText(e), "error"))} onNewLayer={(name) => editPanel.current?.addLayer(name, 0xffffff)}
-          sheets={sheets.map((_, i) => nameOf(sheets, i))} onSheet={openSheet} onLayers={() => ((layerView.current = ""), setTool("layers"))}
+        {drawing && <Panel id="explorer"><Explorer name={fileName(project || path).replace(/\.[^.]*$/, "")} points={points} pointTotal={points.reduce((n, p) => n + p[1], 0)} onPoints={() => byId("pointTable").run()} sets={edit.sets} onSet={(name) => (setTool("edit"), void editMembers(name).then(found, () => {}))} terrain={brief}
+          focus={ribbonTab === "road" ? { kind: "road", id: brief.roadId } : ribbonTab === "surface" ? { kind: "surface", id: brief.surfaceId } : null} onSurface={(id, part) => {
+            setSurfaceOn(true);
+            pickGround({ kind: "surface", id });
+            if (part === "edits") after(() => byId("surfaceEdits").run());
+          }} onRoad={(id) => pickGround({ kind: "road", id })} digs={modules.dig ? modules.dig.stages.map((q, i) => `${i + 1}. ${q.name}`) : []} onDig={(stage) => (thingNow.current = { kind: "dig", stage, at: 0 }, setThing(thingNow.current))} onMenu={leafMenu} section={!!sectionLine} onSection={() => byId("sectionCut").run()}
+          epsg={epsg} tasks={tasks} search={byId("search")} onTerrain={openTerrain} sheets={sheets.map((_, i) => nameOf(sheets, i))} onSheet={openSheet} onClose={() => showPanel("explorer", false)}
           modules={(["volume", "pit", "grading", "survey", "cadastre", "utility", "junction"] as const).filter((k) => modules[k]).map((k) => command([`open:${k}`, () => t(k)], () => setTool(k)))} place={{ lat, lon, geoid }} /></Panel>}
+        {drawing && <Panel id="layers"><LayerPanel layers={layers} visible={visible} onVisible={setVisible} odd={odd} layer={layer} onLayer={setLayer} onLock={(name, locked) => void runEdit({ cmd: "layer", name, locked }).catch((e) => addLog(errorText(e), "error"))} onNewLayer={(name) => editPanel.current?.addLayer(name, 0xffffff)}
+          onLayers={() => ((layerView.current = ""), setTool("layers"))}>{pinButtons("layers")}</LayerPanel></Panel>}
         <div className="center">
         {drawing && (measured || calc) && <div className="floats">
           {measured && <MeasureBox value={measured} onClose={() => setMeasured(null)} />}
           {calc && <Calculator picked={picked} onPick={(what) => {
             calcWant.current = what;
-            setTool("edit");
+            if (!beside) setTool("edit");
             editPanel.current?.choose(what === "distance" ? "azimuth" : "identify");
           }} onSend={runCommand} onClose={() => (setCalc(false), void (calcWant.current = null))} />}
         </div>}
-        {drawing && (
-          <ViewHead title={sheetOpen ? nameOf(sheets, sheetAt) : tool === "solid" ? t("solid") : t("viewPlan")} note={sheetOpen ? t("sheetPanel") : tool === "solid" ? "" : t("viewTop")} scale={sheetOpen || tool === "solid" ? undefined : scaleNote}
-            legend={terrain && !!brief.volume} solid={byId("solid")} panes={paneCommands} all={byId("zoomAll")}>
-            <div className="sheets" role="group" aria-label={t("sheets")}>
-              <button aria-pressed={!plotOn && !sheetOpen && tool !== "solid"} onClick={() => (plotOn || sheetOpen || tool === "solid") && close()}>{t("model")}</button>
-              {plotOn && <button aria-pressed>{t("sheetQuick", String((modules.plot ?? PLOT_DEFAULTS).scale))}</button>}
-              {sheets.map((s, i) => (
-                <button key={i} aria-pressed={sheetOpen && i === sheetAt} onClick={() => openSheet(i)} onDoubleClick={() => setDialog("sheetName")} onContextMenu={(e) => {
-                  e.preventDefault();
-                  openSheet(i);
-                  const { clientX: x, clientY: y } = e;
-                  after(() => setMenu({ x, y, title: t("sheetPanel"), items: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", "sheetRemove", "print"].map((id) => registry.current.find((c) => c.id === id)!) }));
-                }}>{nameOf(sheets, i)}{scaleOf(s) ? ` · 1:${scaleOf(s)}` : ""}</button>
-              ))}
-              <button aria-label={t("sheetNew")} title={t("sheetNew")} data-command="sheetNew" onClick={() => byId("sheetNew").run()}>+</button>
-              <button aria-pressed={tool === "solid"} title={t("solidTitle")} onClick={() => tool !== "solid" && openSolid()}>{t("solidTab")}</button>
-            </div>
-          </ViewHead>
-        )}
         <div className="stage" ref={setStage}>
-          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : terrain ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} onCursor={showCursor} onRenderer={setRenderer}
+          <Guard part="canvas" className="whole"><Canvas ref={canvas} kept={lastViews} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={beside} overlay={diffOn ? diff.drawing : (terrain || work) && surfaceOn ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} tags={tags} onCursor={showCursor} onRenderer={setRenderer}
             onDouble={(p) => editPanel.current?.double(p, (kind) => {
               const own = known(custom().double[kind] ?? "")[0];
               own?.run();
               return !!own;
-            })} onClick={(p, keys, turn) => (tool === "ext" && placing ? void placeExtension(p).catch((e) => addLog(e instanceof Error ? e.message : errorText(e), "error")) : editing ? editPanel.current?.click(p, keys, turn) : tool === "plot" ? plotPanel.current?.click(p) : tool === "refs" ? refsPanel.current?.click(p, turn) : tool === "cadastre" ? cadastrePanel.current?.click(p) : tool === "utility" ? utilityPanel.current?.click(p) : tool === "junction" ? junctionPanel.current?.click(p) : terrainPanel.current?.click(p))} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
-          {outdated && terrain && <p className="outdated" role="status"><Icon name="saat" />{t("terrainOutdated")}</p>}
+            })} onClick={(p, keys, turn) => void planClick(p, keys, turn)} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} /></Guard>
+          {surfaceOn && !!work && !!brief.volume && !sheetOpen && !in3d && <EarthKey />}
+          {outdated && <p className="outdated" role="status"><Icon name="saat" />{t("terrainOutdated")}</p>}
           <div ref={setBar} className="quickplace" />
           {edit.opened && (
             <div className="quick blockbar" role="toolbar" aria-label={t("blockOpened", edit.opened)}>
@@ -1960,35 +2498,33 @@ export function App() {
             </div>
           )}
         </div>
-        <div ref={setProfileDock} className="dock" hidden={tool !== "utility"} />
-        <div className="bottom" data-tall={lower || undefined} hidden={!terrain && !lower}>
-          <div ref={setDock} className="dock" />
-          {lower && <div className="paneempty"><div className="panehead"><b>{t("paneSection")}</b><span>{t("paneSectionNote")}</span></div><p className="none">{t("paneSectionEmpty")}</p></div>}
-          {lower && <QuantityPane brief={brief} all={byId("taskVolume")} onClose={terrain ? undefined : () => setLowerShut(true)} />}
+        <Panel id="command"><Guard part="command"><CommandLine log={log} input={commandInput} measure={measure} prompt={prompt} fault={fault} tall={tall} commands={registry.current} uses={() => ran.current.uses} onSubmit={runCommand} onOption={(l) => editPanel.current?.option(l)} onAgain={(a) => ("input" in a ? runCommand(a.input) : registry.current.find((c) => c.id === a.command)?.run())} /></Guard></Panel>
         </div>
-        <Panel id="command"><CommandLine log={log} input={commandInput} measure={measure} prompt={prompt} fault={fault} tall={tall} commands={registry.current} uses={() => ran.current.uses} onSubmit={runCommand} onOption={(l) => editPanel.current?.option(l)} onAgain={(a) => ("input" in a ? runCommand(a.input) : registry.current.find((c) => c.id === a.command)?.run())} /></Panel>
-        </div>
-        <Dock side="right" {...docking} />
+        {forced && <div className="peek" data-panel="side"><Slot id="side" hidden={false} /></div>}
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
+        <Floats {...docking} area={() => stage} />
+        {drawing && <Overlay key={`o${opened}`} ref={overlayer} canvas={canvas} work={settled} modules={modules} road={() => terrainPanel.current?.road() ?? null} curves={solution?.road?.curves ?? NO_CURVES} thing={thing} revision={`${solved}/${edit.revision}`} ground={!!brief.ground} busy={tool} found={outcome} onFound={setOutcome} />}
+        <JobWindow busy={closing} id={shownJob} title={jobTitle} away={asking} idle={() => !editPanel.current?.busy() && !editPanel.current?.gathering() && !editPanel.current?.selected().length} docks={dockings} onOk={() => void closeJob(true)} onClose={() => void closeJob()} />
         <DockDrag layout={layout} onLayout={setLayout} area={() => main.current!.getBoundingClientRect()} />
         {/* kapanınca ayarlar korunur; yeni çizimde sıfırlanır */}
-        {drawing && <Panel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} passive={!!tool} onArm={close} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage}
-          roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
-          onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
-        {drawing && <Panel id="side"><EditPanel key={-opened} ref={editPanel} open={editing} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
+        {drawing && <JobPanel id="terrain"><TerrainPanel key={opened} ref={terrainPanel} open={terrain} onRun={(id) => byId(id).run()} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)}
+          revision={edit.revision} frozen={frozen} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
+          onSheets={() => byId("roadSheets").run()} initial={initial} onWork={setWork} /></JobPanel>}
+        {drawing && <Panel id="side"><div className="ph"><h2>{t("properties")}</h2>{pinButtons("side")}</div><div className="sheetside" ref={setSheetSide} hidden={!sheetOpen} /><Guard part="properties"><EditPanel key={-opened} ref={editPanel} open={beside} covered={sheetOpen} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} current={current} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} tables={tables} broken={edit.notes[1]} run={runEdit} revision={edit.revision} onPrompt={(p) => ((promptNow.current = p), setPrompt(p))} onFault={() => setFault((n) => n + 1)} onRepeat={() => repeat()} onStep={(s) => void (ran.current.steps && !ran.current.playing && ran.current.steps.push(s))}
+          onOnly={(names) => setPane(names ? { faded: layers.map((l) => !names.includes(l.name)) } : { faded: undefined })}
           onBoundary={(p) => {
             terrainPanel.current?.boundary(p);
-            openTerrain(false);
           }}
           onSplitArea={(name, at) => {
-            setTool("cadastre");
-            cadastrePanel.current?.split(name, at);
+            changeModule("cadastre")({ ...CADASTRE_DEFAULTS, ...modules.cadastre, parcels: name });
+            startAt.current = at;
+            byId("parcelSplit").run();
           }}
-          onSelected={(kind, count, info) => {
+          onEmpty={thingAt} onHandle={handleAt} onProperties={() => layout.hidden.includes("side") && setLayout({ ...layout, hidden: layout.hidden.filter((q) => q !== "side") })} onNothing={() => ((thingNow.current = null), setThing(null))} onSelected={(kind, count, info) => {
+            if (count || !flows.running) setThing(null);
             setLook(info && { color: info.color, linetype: info.linetype, lineweight: info.lineweight });
             setSelected((s) => (s.kind === kind && s.count === count ? s : { kind, count }));
-            setContextTab(kind === "parcel");
             setPicks((n) => n + 1);
           }}
           onMeasured={(m) => {
@@ -2000,31 +2536,35 @@ export function App() {
             setPicked((p) => ({ value: String(Number(v.toFixed(6))), count: (p?.count ?? 0) + 1 }));
             editPanel.current?.choose("select");
           }}
-          onStakeout={() => setDialog("stakeout")} /></Panel>}
-        {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} layers={layers} settings={modules.plot}
-          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} map={map} convert={convert} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
-        {drawing && <Panel id="tool"><RefsPanel key={`r${opened}`} ref={refsPanel} open={tool === "refs"} onClose={close} canvas={canvas} epsg={epsg} systems={systems} visible={visible} list={modules.references ?? NO_REFS} onChange={changeModule("references")}
+          onStakeout={() => setDialog("stakeout")} /></Guard></Panel>}
+        {drawing && <JobPanel id="tool"><PlotPanel key={`p${opened}`} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} layers={layers} settings={modules.plot}
+          onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} map={map} convert={convert} utility={modules.utility} onTemplate={openTemplate} /></JobPanel>}
+        {drawing && <JobPanel id="tool"><RefsPanel key={`r${opened}`} ref={refsPanel} canvas={canvas} epsg={epsg} systems={systems} list={modules.references ?? NO_REFS} onChange={changeModule("references")}
           rows={refs.rows} changed={refs.changed} onReload={refs.reload} onMessage={setMessage} onBound={async (hidden) => {
             const s = await change({ cmd: "state" });
             await showEdit(s, opened);
             if (hidden.length) setPanes((all) => all.map((p) => ({ ...p, visible: s.layers.map((l, i) => (p.visible[i] ?? l.visible) && !hidden.includes(l.name)) })));
-          }} /></Panel>}
-        {drawing && sheets[sheetAt] && <Panel id="tool"><SheetPanel key={`h${opened}`} ref={sheetPanel} open={sheetOpen} onClose={close} stage={stage} canvas={canvas} list={sheets} index={sheetAt} onIndex={setSheetAt} onList={changeModule("sheets")} setups={modules.setups ?? NO_SETUPS} onSetups={changeModule("setups")}
-          settings={modules.plot ?? PLOT_DEFAULTS} onSettings={changeModule("plot")} words={words} epsg={epsg} shifts={shifts} layers={layers} extent={extent} revision={`${solved}/${edit.revision}/${JSON.stringify(modules.references ?? 0)}/${refs.rows.map((r) => r.state).join()}`} onPrint={() => setDialog("print")} onMessage={setMessage} /></Panel>}
+          }} /></JobPanel>}
+        {drawing && sheets[sheetAt] && <JobPanel id="tool"><SheetPanel key={`h${opened}`} ref={sheetPanel} open={sheetOpen} side={sheetSide} onRun={(id) => byId(id).run()} onStep={(by) => byId(by < 0 ? "editUndo" : "editRedo").run()} stage={stage} canvas={canvas} list={sheets} index={sheetAt} onIndex={setSheetAt} onList={changeModule("sheets")} setups={modules.setups ?? NO_SETUPS} onSetups={changeModule("setups")}
+          settings={modules.plot ?? PLOT_DEFAULTS} onSettings={changeModule("plot")} words={words} epsg={epsg} shifts={shifts} layers={layers} extent={extent} revision={`${solved}/${edit.revision}/${JSON.stringify(modules.references ?? 0)}/${refs.rows.map((r) => r.state).join()}`} onMessage={setMessage} /></JobPanel>}
         {drawing && tool === "template" && <TemplateView key={`t${opened}`} revision={`${solved}/${edit.revision}`} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} plot={modules.plot} utility={modules.utility}
-          onPlot={changeModule("plot")} onClose={() => setTool(fromPlot.current ? "plot" : "")} onMessage={setMessage} />}
-        {drawing && <Panel id="tool"><SurveyPanel key={`s${opened}`} open={tool === "survey"} onClose={close} goto={surveyTab} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey}
-          onChange={changeModule("survey")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
-        {drawing && <Panel id="tool"><CadastrePanel key={`c${opened}`} ref={cadastrePanel} open={tool === "cadastre"} onClose={close} canvas={canvas} path={project || path} layers={listed} revision={edit.revision} settings={modules.cadastre}
-          onChange={changeModule("cadastre")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
-        {drawing && <Panel id="tool"><UtilityPanel key={`u${opened}`} ref={utilityPanel} open={tool === "utility"} onClose={close} canvas={canvas} dock={profileDock} path={project || path} layers={listed} revision={edit.revision} results={overlay} settings={modules.utility}
-          onChange={changeModule("utility")} onDrawn={refresh} onMessage={setMessage} onView={() => setTool("sewer")} /></Panel>}
-        {drawing && tool === "sewer" && <UtilityView key={`n${opened}`} {...calculation} layers={listed} settings={modules.utility} onChange={changeModule("utility")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} onPanel={() => setTool("utility")} />}
-        {drawing && <Panel id="tool"><JunctionPanel key={`j${opened}`} ref={junctionPanel} open={tool === "junction"} onClose={close} canvas={canvas} path={project || path} layers={listed} revision={edit.revision} results={overlay} settings={modules.junction}
-          onChange={changeModule("junction")} onDrawn={refresh} onMessage={setMessage} /></Panel>}
-        {drawing && tool === "solid" && <Panel id="tool"><SolidView key={`b${opened}`} ref={solidView} onClose={close} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
+          onPlot={changeModule("plot")} onClose={() => (setTool(""), fromPlot.current && byId("roadSheets").run())} onMessage={setMessage} />}
+        {drawing && tool === "survey" && <JobPanel id="tool"><SurveyPanel key={`s${opened}`} canvas={canvas} path={project || path} epsg={epsg} visible={visible} settings={modules.survey} onChange={changeModule("survey")} onDrawn={refresh} onMessage={setMessage} /></JobPanel>}
+        {drawing && tool === "cadastre" && <JobPanel id="tool"><CadastrePanel key={`c${opened}`} layers={listed} settings={modules.cadastre} onChange={changeModule("cadastre")} /></JobPanel>}
+        {drawing && tool === "utility" && <JobPanel id="tool"><UtilityPanel key={`u${opened}`} dock={profileDock} layers={listed} revision={edit.revision} results={overlay} thing={thing?.kind === "node" || thing?.kind === "pipe" ? thing : null} settings={modules.utility} onChange={changeModule("utility")} /></JobPanel>}
+        {drawing && tool === "sewer" && <UtilityView key={`n${opened}`} {...calculation} layers={listed} settings={modules.utility} onChange={changeModule("utility")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} onPanel={() => byId("utility").run()} />}
+        {drawing && tool === "tags" && <JobPanel id="tool"><TagsPanel weights={!!byId("show_weights").on} onWeights={() => byId("show_weights").run()} picked={selected.count} onWrite={() => byId("tagsDraw").run()} /></JobPanel>}
+        {drawing && tool === "cursor" && <JobPanel id="tool"><CursorPanel /></JobPanel>}
+        {drawing && tool === "points" && <JobPanel id="tool"><PointsPanel key={`n${opened}`} canvas={canvas} dock={pointDock} picked={() => e()?.selected() ?? []} picks={picks} onPick={(ids) => ((kept.current = ids), editPanel.current?.select(ids))} visible={visible}
+          surfaces={brief.surfaces} revision={edit.revision} path={project || path} onDrawn={refresh} onMessage={setMessage} /></JobPanel>}
+        {drawing && tool === "dig" && <JobPanel id="tool"><DigPanel key={`z${opened}`} dock={digDock} canvas={canvas} settings={modules.dig} onChange={changeModule("dig")} revision={`${solved}/${edit.revision}`} ground={!!brief.ground} surfaces={brief.surfaces}
+          thing={thing?.kind === "dig" ? thing : null} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} path={project || path} onDrawn={refresh} onMessage={setMessage} /></JobPanel>}
+        {drawing && tool === "junction" && <JobPanel id="tool"><JunctionPanel key={`j${opened}`} layers={listed} settings={modules.junction} onChange={changeModule("junction")} /></JobPanel>}
+        {drawing && tool === "result" && shownResult && <JobPanel id="tool"><ResultPanel result={shownResult} path={project || path} onGo={(p) => canvas.current?.reveal(p)}
+          apply={(title, f) => void flows.apply(title, f).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"))} /></JobPanel>}
+        {drawing && in3d && <JobPanel id="tool"><SolidView key={`b${opened}`} ref={solidView} stage={stage} revision={`${solved}/${edit.revision}`} visible={visible} work={work} utility={modules.utility}
           layers={listed.map((l) => l.name)} buildings={modules.buildings} onBuildings={changeModule("buildings")} section={sectionLine} onSection={(path) => terrainPanel.current?.section(path)}
-          onPoint={showPoint} onTerrain={() => openTerrain(false)} onMessage={setMessage} /></Panel>}
+          onPoint={showPoint} onTerrain={openTerrain} onMessage={setMessage} /></JobPanel>}
         {drawing && tool === "volume" && <VolumeView key={`v${opened}`} {...calculation} settings={modules.volume} onChange={changeModule("volume")} boundary={limits.boundary} compared={limits.compared} />}
         {drawing && tool === "pit" && <PitView key={`k${opened}`} {...calculation} settings={modules.pit} onChange={changeModule("pit")} plot={modules.plot} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} />}
         {drawing && tool === "grading" && <GradingView key={`g${opened}`} {...calculation} settings={modules.grading} onChange={changeModule("grading")} />}
@@ -2039,15 +2579,13 @@ export function App() {
             ...layerCommands(name).map((c, i) => ({ ...c, title: t((["layerCurrentShort", "layerRenameShort", "editJoin"] as const)[i]) })).toSpliced(1, 0, { ...as("layerIsolate", "menuIsolate"), run: () => void isolate(false, name) }), null,
             { ...as("layerIsolateFade", "menuFade"), run: () => void isolate(true, name) }, as("layerIsolateEnd", "menuIsolateEnd"),
           ] })} />}
-        {drawing && tool === "compare" && <Panel id="tool"><ComparePanel key={`d${opened}`} open onClose={close} file={diff?.file ?? ""} result={diff?.result ?? null} shown={diffShown} onShown={setDiffShown} busy={comparing} tolerance={tolerance} onTolerance={setTolerance}
-          onPick={() => void pickOlder().then((p) => (p ? compare(p) : undefined))} onAgain={() => diff && void compare(diff.file)} onClear={() => (setDiff(null), void compareClear().catch(() => {}))} onRow={showDiff}
-          onReport={() => diff && saveText(`-${t("compare")}`, [[t("compareShow"), t("propKind"), t("editLayer"), "E", "N", "Δ m", "m²", "m²"], ...diff.result.rows.map((r) => [t(`diff_${r.what}`), t(`kind_${r.kind}` as MessageKey), r.layer, formatSheet((r.box[0] + r.box[2]) / 2, 3), formatSheet((r.box[1] + r.box[3]) / 2, 3), r.shift ? formatSheet(r.shift, 4) : "", ...(r.area ? r.area.map((a) => formatSheet(a, 2)) : ["", ""])])].map((l) => l.map((v) => `"${(/^[=@\t]/.test(v) ? `'${v}` : v).replaceAll('"', '""')}"`).join(";")).join("\r\n"))} /></Panel>}
-        {drawing && tool === "ext" && extAt && <Panel id="tool"><ExtensionPanel key={`${extAt.ext}:${extAt.kind}:${extAt.id}`} open spec={extAt} start={extValues?.values ?? startValues(extAt)} editing={!!extValues} placing={!!placing} onClose={() => (setPlacing(null), close())}
-          onRun={(button, values) => asOne(extAt.title, () => extensions.run(extAt, button, values))} onPlace={(v) => setPlacing(placing ? null : v)} onUpdate={(v) => updateExtension(extAt, v)} /></Panel>}
-        {drawing && tool === "blocks" && <Panel id="tool"><BlockPanel key={`q${opened}`} revision={edit.revision} run={note} selection={chosenIds} layer={layer} rules={modules.codeRules} onRules={changeModule("codeRules")} onClose={close}
-          onPick={(p) => bring("insert", { block: p.name, from: p.from ? JSON.stringify(p.from) : "", values: p.tags.length ? JSON.stringify(Object.fromEntries(p.tags.map((g) => [g, ""]))) : "" })} onDrop={(on) => editPanel.current?.drop(on)}
-          onTable={(name) => (setListing(name), setDialog("attributes"))} onSaid={(s) => addLog(s, "result")} /></Panel>}
-        {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} shifts={modules.shifts ?? []} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={() => openSurvey("points")}
+        {drawing && tool === "compare" && <JobPanel id="tool"><ComparePanel key={`d${opened}`} path={project || path} file={diff?.file ?? ""} result={diff?.result ?? null} shown={diffShown} onShown={setDiffShown} onRow={showDiff} /></JobPanel>}
+        {drawing && tool === "ext" && extAt && <JobPanel id="tool"><ExtensionPanel onPick={(ids) => editPanel.current?.select(ids)} key={`${extAt.ext}:${extAt.kind}:${extAt.id}`} spec={extAt} start={extValues?.values ?? startValues(extAt)} editing={!!extValues}
+          onRun={(button, values) => asOne(extAt.title, () => extensions.run(extAt, button, values))} onPlace={(v, p) => placeExtension(extAt, v, p)} onUpdate={(v) => updateExtension(extAt, v)} /></JobPanel>}
+        {drawing && tool === "blocks" && <JobPanel id="tool"><BlockPanel key={`q${opened}`} revision={edit.revision} run={note} selection={chosenIds} layer={layer} rules={modules.codeRules} onRules={changeModule("codeRules")}
+          onPick={(p) => void closeJob(true).then(() => bring("insert", { block: p.name, from: p.from ? JSON.stringify(p.from) : "", values: p.tags.length ? JSON.stringify(Object.fromEntries(p.tags.map((g) => [g, ""]))) : "" }))} onDrop={(on) => void jobQueue.current.then(() => after(() => editPanel.current?.drop(on)))}
+          onTable={(name) => (setListing(name), setDialog("attributes"))} onSaid={(s) => addLog(s, "result")} /></JobPanel>}
+        {drawing && tool === "import" && <ImportView target={fileName(path || project)} epsg={epsg} systems={systems} shifts={modules.shifts ?? []} settings={modules.survey} onChange={changeModule("survey")} onClose={close} onMessage={setMessage} onInstrument={plain("editStakeout")}
           onDrawn={async (at) => {
             await refresh();
             if (at.length) canvas.current?.frame(at);
@@ -2072,13 +2610,28 @@ export function App() {
       </main>
       <Dock side="bottom" {...docking} />
       </div>
-      <StatusBar weights={byId("show_weights")} picked={editing ? selected.count : 0} batch={batch.state} onStop={() => byId("printStop").run()} changedRefs={refs.changed.length} onRefs={() => refs.reload(refs.changed)} angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} odd={odd && oddCount} onOdd={() => byId("standardShow").run()} onLayer={() => !off && byId("layers").run()} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
+      <StatusBar sheets={drawing ? (
+            <div className="sheets" role="group" aria-label={t("sheets")}>
+              <button aria-pressed={!sheetOpen && !in3d} onClick={() => (sheetOpen || in3d) && close()}>{t("model")}</button>
+              {sheets.map((s, i) => (
+                <button key={i} aria-pressed={sheetOpen && i === sheetAt} onClick={() => openSheet(i)} onDoubleClick={() => setDialog("sheetName")} onContextMenu={(e) => {
+                  e.preventDefault();
+                  openSheet(i);
+                  const { clientX: x, clientY: y } = e;
+                  after(() => setMenu({ x, y, title: t("sheetPanel"), items: ["sheetRename", "sheetCopy", "sheetLeft", "sheetRight", "sheetRemove", "print"].map((id) => registry.current.find((c) => c.id === id)!) }));
+                }}>{nameOf(sheets, i)}{scaleOf(s) ? ` · 1:${scaleOf(s)}` : ""}</button>
+              ))}
+              <button aria-label={t("sheetNew")} title={t("sheetNew")} data-command="sheetNew" onClick={() => byId("sheetNew").run()}>+</button>
+              <button aria-pressed={in3d} title={t("solidTitle")} onClick={() => !in3d && openSolid()}>{t("solidTab")}</button>
+            </div>
+      ) : null} weights={byId("show_weights")} picked={beside ? selected.count : 0} batch={batch.state} onStop={() => byId("printStop").run()} changedRefs={refs.changed.length} onRefs={() => refs.reload(refs.changed)} angles={angles} fence={fence?.mode ?? null} onFence={(mode) => fence && setFence({ ...fence, mode })} renderer={renderer} modes={modes} onModes={setMode} scaleBox={scaleBox} onScale={(n) => canvas.current?.zoomScale(n)} layer={layer} odd={odd && oddCount} onOdd={() => byId("standardShow").run()} onLayer={() => !off && byId("layers").run()} command={(k) => byId(`mode${k[0].toUpperCase()}${k.slice(1)}`)} onSetting={openSetting}
         place={<span className="coord">
           {t("east")} <output ref={east}>–</output> {t("north")} <output ref={north}>–</output> Z <output ref={height}>–</output>
         </span>}>
         <CrsPicker list={systems} epsg={epsg} onChange={changeCrs} />
         <span className="outside" ref={outside} title={t("outsideTitle")} hidden>{t("outside")}</span>
       </StatusBar>
+      <Guard part="dialog" onFall={() => (setDialog(""), setPalette(false), setMenu(null))}>
       <Palette open={palette} onOpen={setPalette} commands={commands} settings={settingCommands} layers={drawing ? listed : []} onLayer={setLayer} onObject={(o) => void findObject(o)} />
       {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
       {(dialog === "print" || dialog === "printAll") && drawing && <PrintDialog path={project || path} sheets={sheets} index={sheetOpen ? sheetAt : null} all={dialog === "printAll"} settings={modules.plot ?? PLOT_DEFAULTS} words={words} epsg={epsg} shifts={shifts} setups={modules.setups ?? NO_SETUPS} extent={extent} fence={fence} canvas={canvas} onStarted={batch.watch} onClose={() => setDialog("")} />}
@@ -2137,7 +2690,7 @@ export function App() {
       {doubted.length > 0 && <HiddenDialog names={doubted} onDone={(drop, always) => {
         if (always) setSettings({ hiddenLayer: drop ? "drop" : "keep" });
         setDoubted([]);
-        if (drop) void freeze(doubted).catch((x) => addLog(errorText(x), "error"));
+        if (drop) void freeze(doubted).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error"));
       }} />}
       {dialog === "mergeLayer" && <MergeDialog names={[target]} layers={listed} onClose={() => setDialog("")} onMerge={(to) => void runEdit({ cmd: "mergeLayer", name: target, to }).then(() => layer === target && setLayer(to), (e) => setMessage({ kind: "error", title: t("layerMerge"), text: errorText(e) }))} />}
       {dialog === "packages" && <PackageDialog modules={modules} crs={epsg} onApply={applyPackage} onClose={() => setDialog("")} />}
@@ -2159,6 +2712,8 @@ export function App() {
         const g = parseNumber(text.replace(/\s/g, ""));
         if (g !== null && Number.isFinite(g)) canvas.current?.turn((g * Math.PI) / 200);
       }} />}
+      </Guard>
+    </JobProvider>
     </>
   );
 }

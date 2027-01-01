@@ -25,7 +25,8 @@ export function Tips({ find }: { find(id: string): Command | undefined }) {
       if (!next) return;
       on = next;
       timer = window.setTimeout(() => {
-        const r = next.getBoundingClientRect();
+        // `display: contents` olanın kutusu yoktur
+        const r = [next, next.firstElementChild ?? next].map((e) => e.getBoundingClientRect()).find((r) => r.width) ?? next.getBoundingClientRect();
         if (next.isConnected) setAt({ x: r.left, y: r.bottom + 6, id: (next as HTMLElement).dataset.tip!, text: (next as HTMLElement).dataset.tipText ?? "" });
       }, DELAY);
     };

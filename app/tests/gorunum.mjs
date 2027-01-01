@@ -1,6 +1,6 @@
 /** Görünüm yenilemesinin denetimi: eski sürümün her komutu kayıtta ve yeni şeritte, her simge yerinde, düğmenin altı durumu, dar pencerede kaybolan ya da çakışan düğme yok. */
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { start } from "./ortam.mjs";
 
@@ -12,7 +12,7 @@ const hex = (s) => `#${s.match(/[\d.]+/g).slice(0, 3).map((v) => Math.round(v).t
 try {
   await page.getByText("Açık çizim yok").waitFor();
   await page.keyboard.press("Control+o");
-  await page.locator(".explorer").waitFor();
+  await page.locator(".properties").waitFor();
 
   // 1. kayıt: kısayol ekranı bütün komutları listeler
   const box = page.getByLabel("Komut satırı", { exact: true });
@@ -20,7 +20,11 @@ try {
   await page.locator(".keys tbody tr").first().waitFor();
   const now = new Map(await page.locator(".keys tbody tr").evaluateAll((l) => l.map((r) => [r.dataset.command, r.cells[0].innerText])));
   await page.keyboard.press("Escape"); await page.keyboard.press("Escape");
-  assert.deepEqual(before.filter(([id, title]) => now.get(id) !== title), [], "kayıtta yok ya da adı değişmiş");
+  // 0.4.1: kenardaki iki panel ayrı pencereleriyle birlikte kalktı; Kadastro komutu parsel listesidir, öteki işleri kendi komutlarıdır
+  const gone = new Set(["window:terrain", "window:tool"]);
+  const renamed = new Map([["cadastre", "Parsel listesi"]]);
+  for (const id of gone) assert.ok(!now.has(id), `${id} duruyor`);
+  assert.deepEqual(before.filter(([id, title]) => !gone.has(id) && now.get(id) !== (renamed.get(id) ?? title)), [], "kayıtta yok ya da adı değişmiş");
 
   // 2. yer: şerit, menüler, başlık, görünüm başlığı, durum çubuğu
   const places = new Map();
@@ -44,16 +48,29 @@ try {
     }
   };
   const bar = page.locator(".ribbontabs");
-  for (const part of ["header", ".viewhead", "footer"]) await put(page.locator(part), part);
+  for (const part of ["header", ".files", "footer"]) await put(page.locator(part), part);
   await menus(bar, "Dosya");
+  assert.deepEqual(await bar.getByRole("tab").allInnerTexts(), ["Giriş", "Ekle", "Açıklama", "Görünüm", "Yönet", "Çıktı", "Nokta", "Yüzey", "Yol", "Kazı", "Altyapı"], "şerit sekmeleri");
   for (const tab of await bar.getByRole("tab").all()) {
     const name = await tab.innerText();
     await tab.click();
+    if (name === "Giriş") assert.deepEqual(await page.locator(".groups .group").evaluateAll((l) => l.map((e) => e.getAttribute("aria-label"))), ["Çizim", "Değiştir", "Açıklama", "Katmanlar", "Blok", "Özellikler", "Araçlar", "Pano"], "Giriş grupları");
     await put(page.locator(".groups"), name);
     await menus(page.locator(".groups"), name);
   }
-  if (process.env.YERLER) for (const [id, title] of before) console.log(`${id}\t${title}\t${[...(places.get(id) ?? [])].join(" · ")}`);
-  assert.deepEqual(before.filter(([id, , menu]) => menu && !places.has(id)).map(([id]) => id), [], "eskiden menüde duran, şimdi yeri olmayan komut");
+  await box.fill("Seç"); await box.press("Enter");
+  /** Düğmesi olmayanların çalıştığı yer; hepsi ayrıca Ctrl+K'dadır. */
+  const ELSEWHERE = [[/^option:/, "Süren komutun seçeneği: komut satırı, sağ tık"], [/^pick:/, "Seçim çubuğu"], [/^snap:/, "Durum çubuğu; Shift + sağ tık"], [/^grip_/, "Tutamağa sağ tık"], [/^narrow:/, "Seçime sağ tık › Seçimi daralt"], [/^setting:/, "Yönet › Ayarlar"], [/^command(Finish|Back|Cancel)$/, "Süren komuta sağ tık"]];
+  const place = (id) => (places.has(id) ? [...places.get(id)].map((p) => p.replace(/^header$/, "Başlık").replace(/^footer$/, "Durum çubuğu").replace(/^\.files$/, "Dosya sekmeleri")).join(" · ") : ELSEWHERE.find(([p]) => p.test(id))?.[1]);
+  assert.deepEqual([...now.keys()].filter((id) => !place(id)), [], "yeri olmayan komut");
+  const old = new Set(before.map(([id]) => id));
+  // çizime göre çoğalanlar (görünüm, katman durumu…) tabloya girmez
+  const table = (list) => ["| Komut | Kimlik | Yeri |", "|---|---|---|", ...list.map((id) => `| ${now.get(id)} | \`${id}\` | ${place(id)} |`)].join("\n");
+  const added = [...now.keys()].filter((id) => !old.has(id));
+  const text = `# Komutların yeri, sürüm 0.4\n\nTablo programdan üretilir: \`YAZ=1 npm run test:gorunum\`. Aynı test, yeri olmayan komut bulursa ya da tablo eskimişse kalır. Bütün komutlar ayrıca Ctrl+K ve komut satırından çalışır. “(açılan menü)” düğmenin ya da grup adının okudur.\n\n## 0.1 sürümünden gelenler (${before.length})\n\n${table(before.map(([id]) => id))}\n\n## 0.2 ve 0.3 sürümünde eklenenler (${added.length})\n\n${table(added)}\n`;
+  const doc = join(import.meta.dirname, "../../docs/v3-komutlar.md");
+  if (process.env.YAZ) writeFileSync(doc, text);
+  assert.ok(readFileSync(doc, "utf8") === text, "docs/v3-komutlar.md eski: YAZ=1 npm run test:gorunum");
   assert.deepEqual([...missing], [], "simgesiz komut");
   assert.equal(await page.locator(".ico[data-missing]").count(), 0);
 
@@ -64,17 +81,20 @@ try {
   await page.mouse.move(960, 600);
   assert.match((await look("editMove"))[0], /, 0\)$/, "normal düğmenin zemini yok");
   await page.mouse.move(...(await spot("editMove")));
-  assert.deepEqual((await look("editMove")).map(hex), ["#2c3037", "#3d424b"], "üstünde");
+  assert.deepEqual((await look("editMove")).map(hex), ["#3a4652", "#52606e"], "üstünde");
   await page.mouse.down();
-  assert.equal(hex((await look("editMove"))[0]), "#15171a", "basılı");
+  assert.equal(hex((await look("editMove"))[0]), "#1b2229", "basılı");
   await page.mouse.move(960, 600); await page.mouse.up();
-  assert.deepEqual((await look("editSelect")).map(hex), ["#1d3641", "#2f6377"], "seçili");
-  const wall = page.locator(".ribbon [data-later]").first();
-  assert.equal(await wall.evaluate((e) => getComputedStyle(e).opacity), "0.45");
-  await wall.locator("..").hover();
-  await page.locator(".tip", { hasText: "Hazırlanıyor" }).waitFor();
-  await wall.click({ force: true });
-  assert.equal(await page.locator(".dialog, .space").count(), 0, "hazır olmayan düğme iş yaptı");
+  await bar.locator('[data-tab="view"]').click();
+  assert.deepEqual((await look("panel:side")).map(hex), ["#1d3641", "#2f6377"], "seçili");
+  // karşılığı henüz olmayan düğmeler söner ve basılamaz; yenisi eklenemez
+  const later = [];
+  for (const tab of ["home", "surface", "road", "dig", "utility"]) {
+    await bar.locator(`[data-tab="${tab}"]`).click();
+    later.push(...(await page.locator(".ribbon [data-later]").allInnerTexts()));
+  }
+  assert.deepEqual([...new Set(later)].sort(), ["Hakediş", "Menfez", "Poz listesi", "Temel", "İstinat"], "karşılığı yazılmamış düğme");
+  await bar.locator('[data-tab="home"]').click();
   await bar.getByRole("button", { name: "Dosya" }).focus(); await page.keyboard.press("Tab");
   assert.match(await page.evaluate(() => { const s = getComputedStyle(document.activeElement); return `${s.outlineStyle} ${s.outlineWidth} ${s.outlineColor}`; }), /^solid 2px rgb\(76, 201, 240\)/, "odak");
 

@@ -7,8 +7,8 @@ const env = await start({ file: "yol/baglanti.dxf", port: Number(process.env.POR
 const { page, ask, copies, until, problems } = env;
 const shots = process.env.EKRAN;
 const run = menu(page);
-const active = async (name) => page.waitForFunction((n) => document.querySelector("header .file")?.innerText.replace(/^•\s*/, "") === n, name);
-const others = () => page.locator("header .parked").allInnerTexts();
+const active = async (name) => page.waitForFunction((n) => document.querySelector(".files .file")?.innerText.replace(/^•\s*/, "") === n, name);
+const others = () => page.locator(".files .parked").allInnerTexts();
 const answer = (v) => page.evaluate((v) => Object.assign(window, v), v);
 const count = async () => (await ask({ cmd: "edit", request: { cmd: "state" } })).layers.reduce((n, l) => n + l.count, 0);
 const settle = async (n) => {
@@ -19,7 +19,7 @@ const settle = async (n) => {
 };
 const type = async (...lines) => {
   for (const s of lines) {
-    await page.getByLabel("Komut satırı").fill(s);
+    await page.getByLabel("Komut satırı", { exact: true }).fill(s);
     await page.keyboard.press("Enter");
   }
 };
@@ -34,7 +34,7 @@ const middle = async () => {
 try {
   await page.locator(".empty").waitFor();
   await page.keyboard.press("Control+o");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   const all = await count();
   // yakınlaştırılan yer sekmeyle kalır
   const b = await page.locator(".stage").boundingBox();
@@ -44,7 +44,7 @@ try {
 
   await page.keyboard.press("Control+n");
   await active("adsız");
-  assert.deepEqual(await others(), ["baglanti.dxf"]);
+  assert.deepEqual(await others(), ["baglanti.dxf (içe aktarıldı)"]);
   assert.equal(await count(), 0);
   await type("çizgi", "0,0", "10,0", "10,10");
   await page.keyboard.press("Escape");
@@ -56,11 +56,11 @@ try {
 
   // sekme değişince bekleyen kurtarma kopyası beklemeden yazılır
   await page.keyboard.press("Control+Tab");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.equal(copies().length, 1);
   assert.equal(await count(), all);
   assert.equal(await middle(), place);
-  assert.equal(await page.locator("header .parked").getByRole("img", { name: "Kaydedilmemiş sekme" }).count(), 1);
+  assert.equal(await page.locator(".files .parked").getByRole("img", { name: "Kaydedilmemiş sekme" }).count(), 1);
   if (shots) await page.screenshot({ path: join(shots, "sekmeler.png") });
 
   // geri alma her sekmede kendi adımlarını alır
@@ -79,7 +79,7 @@ try {
   await page.keyboard.press("Control+y");
   await settle(drawn);
   await page.keyboard.press("Control+Tab");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.equal(await count(), less);
   await page.keyboard.press("Control+z");
   await settle(all);
@@ -94,7 +94,7 @@ try {
   await active("adsız");
   await answer({ sonraki: "C:\\Projeler\\yol/baglanti.dxf" });
   await page.keyboard.press("Control+o");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.equal((await others()).length, 1);
 
   // tam ekran işteyken kısayol sekme değiştirmez
@@ -114,7 +114,7 @@ try {
   assert.equal(await count(), drawn);
   await answer({ cevap: "Kaydetmeden devam et" });
   await page.keyboard.press("Control+w");
-  await active("baglanti.dxf");
+  await active("baglanti.dxf (içe aktarıldı)");
   assert.deepEqual(await others(), []);
   assert.equal(await count(), all);
   await until((c) => !c.length, "kapanan sekmenin kopyası");

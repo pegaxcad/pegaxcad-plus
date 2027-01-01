@@ -3,7 +3,7 @@
 //! Kullanım: `arazi <çizim> [kurtarma klasörü]`; standart girdide satır başına bir istek (JSON), çıktıda satır başına bir yanıt (JSON):
 //! `{"cmd":"open"}`, `{"cmd":"choices"}`, `{"cmd":"update","settings":{…}}`, `{"cmd":"overlay","path":"çıktı.bin"}`, `{"cmd":"sections","path":"çıktı.bin"}`,
 //! `{"cmd":"road","path":"çıktı.bin"}`, `{"cmd":"scene","query":{"visible":[…]},"path":"çıktı.bin"}`,
-//! `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
+//! `{"cmd":"openFile","drawing":…,"path":…}`, `{"cmd":"blank","path":…}`, `{"cmd":"edit","request":{…}}`, `{"cmd":"view","redraw":false,"path":…}`, `{"cmd":"saveDrawing","path":…}`,
 //! `{"cmd":"detail","area":[…],"path":…}`, `{"cmd":"glow","ids":[…],"path":…}`, `{"cmd":"references","path":…}`, `comparison`, `crsPoints` (`epsg`, `inverse`, `points`), `crsConvergence`,
 //! `{"cmd":"task","task":{…}}` (`pegax_project::Task`),
 //! `{"cmd":"save","path":…,"road":true}`, `{"cmd":"notes"}`, `{"cmd":"routes","path":…}`,
@@ -33,6 +33,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 tabs.put(tab, Work::open((&path).into())?.0);
                 json!(true)
             }
+            Some("openFile") => match Work::open(serde_json::from_value(q["drawing"].take())?) {
+                Ok((new, bytes)) => {
+                    std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
+                    tabs.put(tab, new);
+                    json!(true)
+                }
+                Err(e) => json!({ "code": "io", "detail": e.to_string() }),
+            },
             Some("blank") => {
                 let (new, bytes) = Work::blank();
                 std::fs::write(q["path"].as_str().ok_or("path")?, bytes)?;
@@ -97,7 +105,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(e) => json!({ "code": e.code, "detail": e.detail }),
             },
             Some("choices") => serde_json::to_value(w.current_terrain().choices())?,
-            Some("update") => serde_json::to_value(w.current_terrain().update(&serde_json::from_value(q["settings"].take())?))?,
+            Some("update") => serde_json::to_value(w.update_terrain(&serde_json::from_value(q["settings"].take())?))?,
             Some("overlay") => {
                 std::fs::write(q["path"].as_str().ok_or("path")?, pegax_model::wire::encode(&w.terrain().overlay()))?;
                 json!(true)
@@ -129,17 +137,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 Err(_) => json!({ "code": "not_landxml", "detail": "" }),
             },
             Some("projectSave") => {
-                let path = pegax_project::save(
-                    q["path"].as_str().ok_or("path")?.as_ref(),
-                    &w.origin(),
-                    serde_json::from_value(q["work"].clone())?,
-                )?;
+                let work = serde_json::from_value(q["work"].clone())?;
+                let path = w.save_project(q["path"].as_str().ok_or("path")?.as_ref(), work)?;
                 serde_json::to_value(path)?
             }
             Some("projectOpen") => match pegax_project::open(q["path"].as_str().ok_or("path")?.as_ref()) {
                 Ok(p) => serde_json::to_value(p)?,
                 Err(e) => json!({ "code": "project_corrupt", "detail": e.to_string() }),
             },
+            Some("projectJson") => serde_json::to_value(pegax_project::file::describe(q["path"].as_str().ok_or("path")?.as_ref())?)?,
             Some("projectRestore") => serde_json::to_value(w.restore(&serde_json::from_value(q["project"].take())?))?,
             Some("recoveryWrite") => {
                 recovery.write(

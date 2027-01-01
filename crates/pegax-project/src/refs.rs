@@ -160,8 +160,8 @@ fn geographic(epsg: i32) -> bool {
     matches!(epsg, 4326 | 4258 | 4979 | 4937 | 5252 | 5250)
 }
 /// Dosyanın sisteminden projeninkine.
-type Turn = Box<dyn Fn(P2) -> P2>;
-fn turn(from: i32, to: i32, shifts: &[i32]) -> Result<Turn, TaskError> {
+pub(crate) type Turn = Box<dyn Fn(P2) -> P2>;
+pub(crate) fn turn(from: i32, to: i32, shifts: &[i32]) -> Result<Turn, TaskError> {
     let b: Crs = system(to, shifts)?;
     if geographic(from) {
         return Ok(Box::new(move |p| b.forward(p[1], p[0])));
@@ -201,13 +201,17 @@ fn read_document(path: &Path, trail: &mut Vec<PathBuf>) -> Result<(Document, Opt
 }
 fn read_project(path: &Path, trail: &mut Vec<PathBuf>) -> Result<(Document, Option<i32>), String> {
     let o = crate::open(path).map_err(|e| e.to_string())?;
-    let (doc, stamp) = match &o.drawing {
-        Some(d) => crate::Origin::read(d).map_err(|e| format!("{e:?}"))?,
-        None if o.blank => (blank(), Default::default()),
+    let outside = |(doc, stamp): (Document, crate::Stamp)| {
+        let mut e = Editor::new(doc).0;
+        e.restore(&o.project.edits, o.project.drawing.stamp == stamp);
+        e
+    };
+    let mut e = match &o.drawing {
+        Some(_) if o.project.embedded => crate::file::editor(path).map_err(|e| e.to_string())?,
+        Some(d) => outside(crate::Origin::read(d).map_err(|e| format!("{e:?}"))?),
+        None if o.blank => outside((blank(), Default::default())),
         None => return Err(o.wanted),
     };
-    let mut e = Editor::new(doc).0;
-    e.restore(&o.project.edits, o.project.drawing.stamp == stamp);
     let to = o.project.crs;
     let shifts = &o.project.modules.shifts;
     for r in o.project.modules.references.iter().filter(|r| !r.overlay && r.visible && r.valid()) {

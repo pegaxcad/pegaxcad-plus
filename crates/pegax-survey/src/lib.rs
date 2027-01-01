@@ -1,6 +1,8 @@
 //! Ölçü ve nokta işleri: nokta listeleri, ölçü defteri ve Leica GSI, kutupsal hesap, poligon, en küçük kareler ağ dengelemesi,
 //! iki boyutlu dönüşüm. Koordinat [sağa (doğu), yukarı (kuzey)] m; açı radyan, kuzeyden saat yönünde.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
+pub mod batch;
 pub mod book;
 pub mod gsi;
 pub mod lsq;

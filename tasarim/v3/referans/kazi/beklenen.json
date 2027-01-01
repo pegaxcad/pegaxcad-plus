@@ -1,0 +1,37 @@
+{
+ "dogal_zeminden_tek_tek": {
+  "motor": [
+   4218.7,
+   3569.61,
+   3183.71,
+   2123.32,
+   3977.28,
+   2917.76
+  ],
+  "plan_izgarasi": [
+   4219.42,
+   3570.18,
+   3184.44,
+   2124.01,
+   3977.92,
+   2918.49
+  ]
+ },
+ "terasman_kazi": 8591.8,
+ "terasman_dolgu": 1108.7,
+ "temel_tek_tek": {
+  "A": 2364.5,
+  "B": 2118.2,
+  "C": 2865.7,
+  "D": 2159.7,
+  "E": 2973.9,
+  "F": 3015.3
+ },
+ "temel_birlesik": 15459.3,
+ "ortak_yer": 38.0,
+ "yapi_hacmi": 12287.1,
+ "geri_dolgu": 3172.2,
+ "F_dogu_kenari_iksali_temel": 15343.7,
+ "F_parsel_tasmasi_m": 0.52,
+ "asamasiz_yanlis_temel": 19947.5
+}

@@ -48,7 +48,7 @@ fn main() {
         let e = t.pick(tool, q[0] + 50.0 * k as f64 + 1.0, q[1] + 1.0, 10.0).expect("eleman yok");
         let find = ms(start);
         let z = (tool == Tool::SetZ).then_some(e.z + 1.0);
-        s.edits.push(SourceEdit { source: ground, edit: Edit { tool, x: e.x, y: e.y, z } });
+        s.edits.push(SourceEdit { source: ground, edit: Edit::new(tool, e.x, e.y, z) });
         let start = Instant::now();
         let r = t.update(&s);
         assert!(r.skipped_edits.is_empty());

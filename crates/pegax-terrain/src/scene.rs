@@ -328,14 +328,13 @@ impl Slice {
             let p = at.aside(o);
             [p[0], p[1], z]
         };
-        let m = d.used.median;
         let hinge = [0, 1].map(|i| {
-            let w = d.half_width(&sides[i]);
+            let (w, m) = (d.half_width(&sides[i]), sides[i].median);
             [if i == 0 { -w } else { w }, z + sides[i].slope * (w - m)]
         });
-        let top = [hinge[0], [-m, z], [m, z], hinge[1]].map(world).to_vec();
+        let top = [hinge[0], [-sides[0].median, z], [sides[1].median, z], hinge[1]].map(world).to_vec();
         let lanes = [0, 1].map(|i| {
-            let sign = if i == 0 { -1.0 } else { 1.0 };
+            let (sign, m) = (if i == 0 { -1.0 } else { 1.0 }, sides[i].median);
             [m + d.used.lanes + sides[i].widening, m].map(|w| world([sign * w, z + sides[i].slope * (w - m)]))
         });
         let slope = |i: usize| {
@@ -405,7 +404,7 @@ fn road(d: &Design, t: &Tin) -> (Vec<Mesh>, Footprint) {
         .map(|i| {
             let s = l * i as f64 / n as f64;
             let p = d.alignment.at(s).aside(off);
-            [p[0], p[1], d.profile.z(s) + d.sides(s)[1].slope * (off - d.used.median)]
+            [p[0], p[1], d.profile.z(s) + d.sides(s)[1].slope * (off - d.sides(s)[1].median)]
         })
         .collect();
     (vec![top, cut, fill, drive, marks], Footprint::new(&quads))

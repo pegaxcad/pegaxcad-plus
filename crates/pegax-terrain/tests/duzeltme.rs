@@ -38,7 +38,7 @@ fn picks(t: &Terrain, tool: Tool, n: usize) -> Vec<Pick> {
 }
 
 fn add(s: &mut Settings, tool: Tool, p: &Pick, z: Option<f64>) {
-    s.edits.push(SourceEdit { source: s.ground, edit: Edit { tool, x: p.x, y: p.y, z } });
+    s.edits.push(SourceEdit { source: s.ground, edit: Edit::new(tool, p.x, p.y, z) });
 }
 
 #[test]
@@ -107,7 +107,7 @@ fn flipped_edge_keeps_the_area_and_impossible_flips_are_reported() {
 #[test]
 fn incremental_replay_equals_full_replay() {
     let (t, mut s, _) = open();
-    s.edits.push(SourceEdit { source: Source::Points { layer: None }, edit: Edit { tool: Tool::SetZ, x: 0.0, y: 0.0, z: Some(1.0) } });
+    s.edits.push(SourceEdit { source: Source::Points { layer: None }, edit: Edit::new(Tool::SetZ, 0.0, 0.0, Some(1.0)) });
     let tools = [Tool::SetZ, Tool::Flip, Tool::RemoveVertex, Tool::RemoveTriangle];
     let mut last = None;
     for k in 0..16 {

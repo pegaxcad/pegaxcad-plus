@@ -116,7 +116,7 @@ impl Works {
             for (i, q) in sides.iter().enumerate() {
                 let w = d.half_width(q);
                 let p = at.aside(if i == 0 { -w } else { w });
-                lines[i + 1].push([p[0], p[1], z + q.slope * (w - d.used.median)]);
+                lines[i + 1].push([p[0], p[1], z + q.slope * (w - q.median)]);
             }
         }
         let table = earthwork::table(d, t);

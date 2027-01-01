@@ -1,10 +1,11 @@
 /** Eklentilerin yönetimi ve eklenti paneli. */
 import { useEffect, useRef, useState } from "react";
 import { parseNumber, t } from "../i18n";
-import { confirmAct, errorText } from "./api";
+import { confirmAct, errorText, type P2 } from "./api";
 import { Dialog } from "./Dialog";
 import { readExtension, type Spec, type useExtensions } from "./extensions";
-import { Field as Labelled, PanelHead } from "./form";
+import { Field as Labelled } from "./form";
+import { useConfirm, useShow } from "./jobs";
 
 type Extensions = ReturnType<typeof useExtensions>;
 export type Values = Record<string, string | number>;
@@ -42,10 +43,10 @@ export function ExtensionsDialog({ extensions, onClose }: { extensions: Extensio
 }
 
 /** Eklentinin alanları ve düğmeleri; nesne türünde yerleştirme düğmesi. `editing`: seçili eklenti nesnesinin değerleri. */
-export function ExtensionPanel({ open, spec, start, editing, placing, onRun, onPlace, onUpdate, onClose }: {
-  open: boolean; spec: Spec; start: Values; editing: boolean; placing: boolean;
-  onRun(button: string, values: Values): Promise<unknown>; onPlace(values: Values): void; onUpdate(values: Values): Promise<unknown>; onClose(): void;
+export function ExtensionPanel({ spec, start, editing, onRun, onPlace, onUpdate, onPick }: {
+  spec: Spec; start: Values; editing: boolean; onRun(button: string, values: Values): Promise<unknown>; onPlace(values: Values, p: P2): Promise<number[]>; onPick(ids: number[]): void; onUpdate(values: Values): Promise<unknown>;
 }) {
+  const show = useShow();
   const [text, setText] = useState<Record<string, string>>({});
   const [rows, setRows] = useState<[string, string][]>([]);
   const [error, setError] = useState("");
@@ -62,22 +63,35 @@ export function ExtensionPanel({ open, spec, start, editing, placing, onRun, onP
       if (Array.isArray(list)) setRows(list.slice(0, 1000).flatMap((l) => (Array.isArray(l) ? [[String(l[0] ?? ""), String(l[1] ?? "")] as [string, string]] : [])));
     }, (e) => setError(e instanceof Error ? e.message : errorText(e))).finally(() => setBusy(false));
   };
+  // nesne: seçiliyse yenilenir, değilse gösterilen yerlere konur
+  useConfirm(spec.kind === "object", async () => {
+    if (bad) return false;
+    try {
+      if (editing) await onUpdate(values());
+      else {
+        // son konan nesne, kutu kapanınca seçili kalır
+        let last: number[] = [];
+        await show(async (io) => {
+          for (;;) {
+            const a = await io.point(t("extPlaceHint"));
+            if (!a || !("p" in a)) return;
+            last = await onPlace(values(), a.p);
+          }
+        });
+        return () => last.length && onPick(last);
+      }
+    } catch (e) {
+      setError(e instanceof Error ? e.message : errorText(e));
+      return false;
+    }
+  });
   return (
-    <aside className="terrain extension" hidden={!open} aria-label={spec.title}>
-      <PanelHead title={spec.title} onClose={onClose} />
+    <section className="jobform extension" aria-label={spec.title}>
       {spec.hint && <p className="hint">{spec.hint}</p>}
       {spec.fields.map((f) => <Labelled key={f.name} label={f.title}><input value={text[f.name] ?? ""} aria-invalid={typeof f.value === "number" && parseNumber(text[f.name] ?? "") === null} onChange={(e) => setText((s) => ({ ...s, [f.name]: e.target.value }))} /></Labelled>)}
-      <div className="tools">
-        {spec.kind === "object"
-          ? <>
-            <button className="primary" aria-pressed={placing} disabled={busy || bad} onClick={() => onPlace(values())}>{t("extPlace")}</button>
-            <button disabled={busy || bad || !editing} onClick={() => act(() => onUpdate(values()))}>{t("extUpdate")}</button>
-          </>
-          : spec.buttons.map((b) => <button key={b.name} disabled={busy || bad} onClick={() => act(() => onRun(b.name, values()))}>{b.title}</button>)}
-      </div>
-      {placing && <p className="hint" role="status">{t("extPlaceHint")}</p>}
+      {spec.kind !== "object" && <div className="tools">{spec.buttons.map((b) => <button key={b.name} disabled={busy || bad} onClick={() => act(() => onRun(b.name, values()))}>{b.title}</button>)}</div>}
       {error && <p className="warn" role="alert">{error}</p>}
       {rows.length > 0 && <dl className="kv" aria-label={t("extResult")}>{rows.map(([a, b], i) => [<dt key={`${i}a`}>{a}</dt>, <dd key={`${i}b`}>{b}</dd>])}</dl>}
-    </aside>
+    </section>
   );
 }

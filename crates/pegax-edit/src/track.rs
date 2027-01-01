@@ -163,7 +163,7 @@ impl Track {
             let t = e.nearest(p);
             (i as f64 + t, dist(p, e.at(t)))
         });
-        each.min_by(|a, b| a.1.total_cmp(&b.1)).expect("boş yol")
+        each.min_by(|a, b| a.1.total_cmp(&b.1)).unwrap_or((0.0, f64::INFINITY))
     }
     pub fn z_at(&self, t: f64) -> f64 {
         let i = (t as usize).min(self.els.len() - 1);
@@ -191,7 +191,7 @@ impl Track {
                     }
                     out.z.push(self.z_at(i as f64 + v.min(1.0 - f64::EPSILON)).min(f64::MAX));
                     if v == 1.0 {
-                        *out.z.last_mut().unwrap() = self.z[i + 1];
+                        *out.z.last_mut().expect("az önce eklendi") = self.z[i + 1];
                     }
                 }
             }
@@ -283,7 +283,7 @@ fn join(els: &[(El, usize)], closed: bool) -> (Vec<(El, usize)>, Option<usize>) 
             El::Seg(..) => t,
             El::Arc(k) => {
                 let turn = TAU / k.sweep.abs();
-                [t - turn, t, t + turn].into_iter().min_by(|x, y| (x - end).abs().total_cmp(&(y - end).abs())).unwrap()
+                [t - turn, t, t + turn].into_iter().min_by(|x, y| (x - end).abs().total_cmp(&(y - end).abs())).expect("üç aday")
             }
         };
         let hits = a.meets(b).into_iter().map(|(s, t)| (near(a, s, 1.0), near(b, t, 0.0)));
