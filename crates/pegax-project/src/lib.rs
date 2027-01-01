@@ -5,6 +5,7 @@
 //!
 //! Yüzey kaynakları çalışırken katman sırasıyla, dosyada katman adıyla bağlanır: çizim başka bir programda değişince katmanların
 //! sırası kayar, adı kalır.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod aim;
 mod cadastre;
@@ -12,6 +13,7 @@ pub mod compare;
 pub mod container;
 mod dig;
 pub mod exchange;
+pub mod faults;
 pub mod file;
 mod junction;
 mod layers;

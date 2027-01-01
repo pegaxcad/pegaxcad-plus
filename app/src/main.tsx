@@ -5,6 +5,10 @@ import "./ui/tema.css";
 import "./ui/style.css";
 import { App } from "./ui/App";
 import { tabsReset } from "./ui/api";
+import { Guard, report, watchFaults } from "./ui/faults";
 import { fontsReady } from "./ui/theme";
 
-void Promise.all([fontsReady(), tabsReset().catch(() => {})]).then(() => createRoot(document.getElementById("root")!).render(<App />));
+watchFaults();
+// sınırın yakaladığını sınır yazar; hiçbir sınırın yakalamadığı da günlüğe girer
+const root = createRoot(document.getElementById("root")!, { onUncaughtError: (e) => report("arayüz", e), onCaughtError: () => {} });
+void Promise.all([fontsReady(), tabsReset().catch(() => {})]).then(() => root.render(<Guard part="app" className="whole"><App /></Guard>));

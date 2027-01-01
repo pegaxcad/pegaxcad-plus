@@ -13,6 +13,7 @@
 //! ```
 //!
 //! Düzeltmeler kaynağa aittir: aynı kaynak zemin de olsa karşılaştırma da olsa düzeltilmiş haliyle kullanılır.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod edit;
 pub mod road;

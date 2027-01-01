@@ -1,4 +1,5 @@
 //! Görüntü: altlık olarak gelen TIFF, PNG, JPEG ve PDF sayfası; çıktı olarak PDF sayfasının PNG, TIFF ve SVG'si.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 use hayro::hayro_interpret::InterpreterSettings;
 use hayro::hayro_syntax::Pdf;

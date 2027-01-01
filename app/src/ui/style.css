@@ -1541,3 +1541,8 @@ footer .oddcount { color: var(--accent); }
 .stationtable .digareas th, .stationtable .digareas td { padding-left: 4px; padding-right: 4px; }
 .terrain .ready { margin: 10px 12px; padding: 10px 12px; border: 1px solid var(--control); border-radius: var(--radius-small); }
 .terrain .ready p { margin: 4px 0 8px; }
+.fallen { padding: 12px; display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.fallen.whole { position: absolute; inset: 0; align-items: center; justify-content: center; }
+.faultbox { position: fixed; z-index: 1000; left: 50%; top: 50%; transform: translate(-50%, -50%); width: min(460px, calc(100vw - 32px)); padding: 16px; display: grid; gap: 8px; background: var(--context); border: 1px solid var(--bad); border-radius: var(--radius); box-shadow: 0 12px 40px #0009; }
+.faultbox p { margin: 0; } .faultbox .what { max-height: 90px; overflow: auto; font-family: var(--mono); font-size: 11px; color: var(--muted); overflow-wrap: anywhere; }
+.faultbox .acts { display: flex; gap: 8px; justify-content: flex-end; flex-wrap: wrap; }

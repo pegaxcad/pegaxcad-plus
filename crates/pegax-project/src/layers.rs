@@ -180,7 +180,9 @@ impl Work {
                 let mut next = z.values();
                 let done = self.editor().edit(&ids, |e| {
                     let before = e.clone();
-                    pegax_edit::set_z(e, *next.next().expect("her nesneye bir kot"));
+                    if let Some(z) = next.next() {
+                        pegax_edit::set_z(e, *z);
+                    }
                     *e != before
                 });
                 match done {

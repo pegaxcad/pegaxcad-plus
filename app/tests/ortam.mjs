@@ -158,6 +158,12 @@ export async function start({ file, engine = "webgl2", port, viewport, scale = 1
           if (cmd === "tab_select") return void (await window.arazi({ cmd: "tabSelect", tab: args.tab }));
           if (cmd === "tab_close") return void (await window.arazi({ cmd: "tabClose", tab: args.tab }));
           if (cmd === "tabs_reset") return void (await window.arazi({ cmd: "tabsReset" }));
+          if (cmd.startsWith("fault_")) {
+            ((window.hatalar ??= {})[cmd] ??= []).push(args);
+            // her testte: beklenmeyen hata testi düşürür
+            if (cmd === "fault_write" && !window.hataBekleniyor) console.error("hata günlüğü", JSON.stringify(args).slice(0, 2000));
+            return;
+          }
           if (cmd === "project_save") return window.proje("projectSave", args);
           if (cmd === "project_restore") return window.proje("projectRestore", args);
           if (cmd.startsWith("recovery_")) {

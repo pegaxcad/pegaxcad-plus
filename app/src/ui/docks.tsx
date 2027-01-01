@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { t } from "../i18n";
+import { Guard } from "./faults";
 
 /** Taşınabilen paneller. `side`: özellikler, `tool`: açık modülün paneli. */
 export type PanelId = "explorer" | "terrain" | "tool" | "side" | "layers" | "command";
@@ -77,7 +78,7 @@ export function hostOf(id: PanelId): HTMLDivElement {
   return host;
 }
 /** Panelin içeriği; nerede durduğu `Dock`'un işidir. */
-export const Panel = ({ id, children }: { id: PanelId; children: ReactNode }) => createPortal(children, hostOf(id));
+export const Panel = ({ id, children }: { id: PanelId; children: ReactNode }) => createPortal(<Guard part="panel">{children}</Guard>, hostOf(id));
 
 export const panelTitle = (id: PanelId) => t(({ explorer: "explorer", terrain: "terrain", tool: "panelTool", side: "properties", layers: "layers", command: "command" } as const)[id]);
 

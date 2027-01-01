@@ -3,6 +3,7 @@
 //!
 //! Yüzey ve nokta okumasının, yüzey yazmasının şartnamesi `kaynak/kotlin/LandXml.kt`'dir. Dosyada nokta "kuzey doğu kot"
 //! sırasındadır; burada bütün noktalar [doğu, kuzey, kot] ve bütün boylar metredir. Kotu olmayan noktanın kotu NaN'dır.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod document;
 mod read;

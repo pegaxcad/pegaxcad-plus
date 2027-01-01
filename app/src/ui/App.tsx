@@ -20,6 +20,7 @@ import {
   backupOpen, backupWrite, checkFile, compareClear, comparisonView, compareWith, confirmAct, packageFolder, packageJob, pickCheck, pickOlder, sampleOpen, userName, CORE_SNAPS, editSnaps, type SnapKind,
   type Act, type Applied, type Backup, type Difference, type DiffRow, type Package, type PackageRow, type Shape,
 } from "./api";
+import { Guard, ranCommand, report, rescueWith, showFaultFile } from "./faults";
 import { useAutosave } from "./autosave";
 import { ComparePanel, WHATS, type What } from "./ComparePanel";
 import { custom, ordered, rereadCustom, useCustom, type MenuKind } from "./custom";
@@ -242,6 +243,8 @@ const EXT_DATA = "EKLENTI";
 const EXT_PLACE = "EKLENTI_YERI";
 
 const NO_CURVES: readonly { at: number; ts: number; st: number }[] = [];
+/** Son kurulan `App`'in durumu: hata sınırı onu yeniden kurarsa sekmeler buradan gelir, çizimler Rust'tadır. */
+let salvage: (() => { front: Parked; parked: Parked[]; order: number[]; last: number } | null) | null = null;
 export function App() {
   const [drawing, setDrawing] = useState<Drawing | null>(null);
   const [path, setPath] = useState("");
@@ -804,6 +807,19 @@ export function App() {
 
   const logged = useJournal(opened, edit.revision, !!drawing, who, (acts) => void (journal.current = grown(journal.current, ...acts)));
   useEffect(() => void userName().then(setUser, () => {}), []);
+  const lastViews = useRef<View[] | null>(null);
+  useEffect(() => {
+    const old = salvage?.();
+    salvage = () => {
+      const { drawing, tab, parked, order } = latest.current;
+      return drawing && { front: { ...latest.current, drawing, id: tab, work: lastWork.current, views: lastViews.current ?? [], copy: null, journal: journal.current }, parked, order, last: lastTab.current };
+    };
+    if (!old) return;
+    lastTab.current = old.last;
+    setParked(old.parked);
+    setOrder(old.order);
+    void onTabs(() => show(old.front, null));
+  }, []);
 
   /** Çalışmayı yedek klasörüne yazar; son yedekten beri değişmediyse yazmaz. */
   const backup = async (always = false) => {
@@ -816,6 +832,7 @@ export function App() {
   };
   const backupNow = useRef(backup);
   backupNow.current = backup;
+  useEffect(() => rescueWith(() => backupNow.current(true)), []);
   useEffect(() => {
     if (!(chosen.backup > 0)) return;
     const timer = setInterval(() => void backupNow.current().catch((e) => setMessage({ kind: "error", title: t("backupFailed"), text: errorText(e) })), chosen.backup * 60_000);
@@ -1236,6 +1253,7 @@ export function App() {
     const start = flow ? () => void flows.start(c.id, c.title, flow, startAt.current).catch((x) => addLog(typeof x === "string" ? x : errorText(x), "error")) : open;
     // geri alınacak adım olup olmadığını Rust bilir: arka arkaya basışta ekrandaki durum geridedir
     if (c.disabled && (off || !/^edit(Undo|Redo)$/.test(c.id))) return;
+    ranCommand(c.id);
     const m = ran.current;
     if (!c.silent) {
       m.last = c.id;
@@ -1245,7 +1263,13 @@ export function App() {
       if (!c.draws && !m.typed) addLog(`› ${c.title}`, undefined, { command: c.id });
     }
     if (m.steps && !m.playing && !/^(macro|option:|command[A-Z])/.test(c.id)) m.steps.push({ kind: "command", id: c.id });
-    start();
+    try {
+      start();
+    } catch (e) {
+      // yarıda kalan komut bırakılır; değişiklik yapan istek Rust'ta tek adımdır
+      report("komut", e, { part: "" });
+      editPanel.current?.choose("select");
+    }
   };
   const draw = (k: Tool, names = ""): Command => {
     const key = `edit${k[0].toUpperCase()}${k.slice(1)}`;
@@ -1965,6 +1989,7 @@ export function App() {
     ] },
     { title: t("menuHelp"), items: [
       command("helpShortcuts", () => setDialog("keys"), { silent: true, disabled: false, names: "yardim help" }),
+      command("faultFile", () => void showFaultFile().catch((x) => addLog(errorText(x), "error")), { ...always, hint: t("faultFileHint"), names: "hata gunluk error log crash" }),
       command("helpAbout", () => void about(), { disabled: false, names: "lisans surum" }),
     ] },
   ];
@@ -2276,8 +2301,8 @@ export function App() {
   return (
     <>
       <Header search={byId("search")} fixed={QUICK.flatMap(known)} quick={ownParts.quick.flatMap(known)} title={working || title} />
-      <Ribbon tabs={tabs} tab={ribbonTab} onTab={setRibbonTab} file={[...menus[0].items, ...entries(FILE_MORE)]} disabled={off} layers={listed} layer={layer} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)}
-        look={selected.count ? look : current} onLook={(v) => (selected.count ? editPanel.current?.prop(v) : setCurrent({ ...current, ...v }))} linetypes={linetypes} />
+      <Guard part="ribbon"><Ribbon tabs={tabs} tab={ribbonTab} onTab={setRibbonTab} file={[...menus[0].items, ...entries(FILE_MORE)]} disabled={off} layers={listed} layer={layer} onLayer={setLayer} onChangeLayer={(name, color) => editPanel.current?.addLayer(name, color)}
+        look={selected.count ? look : current} onLook={(v) => (selected.count ? editPanel.current?.prop(v) : setCurrent({ ...current, ...v }))} linetypes={linetypes} /></Guard>
       <Tips find={(id) => registry.current.find((c) => c.id === id)} />
       <div className="files" role="toolbar" aria-label={t("fileTabs")}>
         {order.map((id) => {
@@ -2323,12 +2348,12 @@ export function App() {
           }} onSend={runCommand} onClose={() => (setCalc(false), void (calcWant.current = null))} />}
         </div>}
         <div className="stage" ref={setStage}>
-          <Canvas ref={canvas} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : (terrain || work) && surfaceOn ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} tags={tags} onCursor={showCursor} onRenderer={setRenderer}
+          <Guard part="canvas" className="whole"><Canvas ref={canvas} kept={lastViews} drawing={drawing} start={views} opened={opened} additions={edit.additions} hidden={edit.hidden} selecting={editing} overlay={diffOn ? diff.drawing : (terrain || work) && surfaceOn ? overlay : null} overlayLayers={diffOn ? diffLayers : null} panes={panesShown} active={active} onActive={setActive} locked={locked} grid={modes.grid || modes.mesh} outdated={outdated} northTurn={northTurn} map={map} references={refs.shown} convert={convert} detail={detail} onView={onView} tags={tags} onCursor={showCursor} onRenderer={setRenderer}
             onDouble={(p) => editPanel.current?.double(p, (kind) => {
               const own = known(custom().double[kind] ?? "")[0];
               own?.run();
               return !!own;
-            })} onClick={(p, keys, turn) => void planClick(p, keys, turn)} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} />
+            })} onClick={(p, keys, turn) => void planClick(p, keys, turn)} onWindow={(path, done, keys, turn) => editPanel.current?.window(path, done, keys, turn)} onMenu={openMenu} /></Guard>
           {terrain && !!brief.volume && !sheetOpen && tool !== "solid" && <EarthKey />}
           {outdated && terrain && <p className="outdated" role="status"><Icon name="saat" />{t("terrainOutdated")}</p>}
           <div ref={setBar} className="quickplace" />
@@ -2363,7 +2388,7 @@ export function App() {
         <div className="bottom" hidden={!terrain || tool === "dig"}>
           <div ref={setDock} className="dock" />
         </div>
-        <Panel id="command"><CommandLine log={log} input={commandInput} measure={measure} prompt={prompt} fault={fault} tall={tall} commands={registry.current} uses={() => ran.current.uses} onSubmit={runCommand} onOption={(l) => editPanel.current?.option(l)} onAgain={(a) => ("input" in a ? runCommand(a.input) : registry.current.find((c) => c.id === a.command)?.run())} /></Panel>
+        <Panel id="command"><Guard part="command"><CommandLine log={log} input={commandInput} measure={measure} prompt={prompt} fault={fault} tall={tall} commands={registry.current} uses={() => ran.current.uses} onSubmit={runCommand} onOption={(l) => editPanel.current?.option(l)} onAgain={(a) => ("input" in a ? runCommand(a.input) : registry.current.find((c) => c.id === a.command)?.run())} /></Guard></Panel>
         </div>
         {forced && <div className="peek" data-panel="side"><Slot id="side" hidden={false} /></div>}
         {layout.windows.filter((p) => present.has(p)).map((p) => <DockWindow key={p} id={p} onClose={() => setLayout({ ...layoutNow.current, windows: layoutNow.current.windows.filter((q) => q !== p) })} />)}
@@ -2374,7 +2399,7 @@ export function App() {
         {drawing && <Panel id="terrain"><TerrainPanel onRun={(id) => byId(id).run()} key={opened} ref={terrainPanel} epsg={epsg} open={terrain} onClose={() => setTerrain(false)} onHeight={showHeight} onBrief={setBrief} onVertical={(at) => listMenu(at, t("menuPvi"), MENUS.pvi)} passive={!!tool} onArm={close} onHold={onHold} onSection={setSectionLine} onSpot={(p) => solidView.current?.spot(p)} revision={edit.revision} frozen={frozen} path={path} canvas={canvas} dock={dock} onOverlay={setOverlay} onUpdate={() => setSolved((n) => n + 1)} onOutdated={setOutdated} onMessage={setMessage} onTab={setTerrainTab} layers={layerNames} groups={groupNames}
           picked={() => (e()?.selected().length ? e()!.selected() : kept.current)} roadView={tool === "road"} onRoadView={(on) => setTool(on ? "road" : "")} onDrawn={refresh} file={project || path}
           onSheets={() => (plotPanel.current?.show("cross"), setTool("plot"))} initial={initial} onWork={setWork} /></Panel>}
-        {drawing && <Panel id="side"><div className="ph"><h2>{t("properties")}</h2>{pinButtons("side")}</div><EditPanel key={-opened} ref={editPanel} open={editing} held={beside && !!held} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} current={current} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
+        {drawing && <Panel id="side"><div className="ph"><h2>{t("properties")}</h2>{pinButtons("side")}</div><Guard part="properties"><EditPanel key={-opened} ref={editPanel} open={editing} held={beside && !!held} canvas={canvas} layers={listed} fields={modules.dataFields} onFields={changeModule("dataFields")} linetypeScale={edit.linetypeScale} visible={visible} modes={modes} onModes={setMode} angles={angles} epsg={epsg} fence={fence} onFence={setFence} areas={areas} groups={edit.groups} layer={layer} current={current} onLayer={setLayer} onTool={setDrawTool} onLog={addLog}
           bar={bar} measure={measure} commandInput={commandInput} surface={brief.ground} summary={summary} tables={tables} broken={edit.notes[1]} run={runEdit} revision={edit.revision} onPrompt={(p) => ((promptNow.current = p), setPrompt(p))} onFault={() => setFault((n) => n + 1)} onRepeat={() => repeat()} onStep={(s) => void (ran.current.steps && !ran.current.playing && ran.current.steps.push(s))}
           onOnly={(names) => setPane(names ? { faded: layers.map((l) => !names.includes(l.name)) } : { faded: undefined })}
           onBoundary={(p) => {
@@ -2400,7 +2425,7 @@ export function App() {
             setPicked((p) => ({ value: String(Number(v.toFixed(6))), count: (p?.count ?? 0) + 1 }));
             editPanel.current?.choose("select");
           }}
-          onStakeout={() => setDialog("stakeout")} /></Panel>}
+          onStakeout={() => setDialog("stakeout")} /></Guard></Panel>}
         {drawing && <Panel id="tool"><PlotPanel key={`p${opened}`} ref={plotPanel} open={plotOn} onClose={close} onHold={onHold} canvas={canvas} path={project || path} system={systems.find((c) => c[0] === epsg)?.[1] ?? ""} visible={visible} layers={layers} settings={modules.plot}
           onChange={changeModule("plot")} revision={edit.revision} results={overlay} onMessage={setMessage} map={map} convert={convert} utility={modules.utility} onTemplate={() => ((fromPlot.current = true), setTool("template"))} /></Panel>}
         {drawing && <Panel id="tool"><RefsPanel key={`r${opened}`} ref={refsPanel} open={tool === "refs"} onClose={close} onHold={onHold} canvas={canvas} epsg={epsg} systems={systems} visible={visible} list={modules.references ?? NO_REFS} onChange={changeModule("references")}
@@ -2505,6 +2530,7 @@ export function App() {
         <CrsPicker list={systems} epsg={epsg} onChange={changeCrs} />
         <span className="outside" ref={outside} title={t("outsideTitle")} hidden>{t("outside")}</span>
       </StatusBar>
+      <Guard part="dialog" onFall={() => (setDialog(""), setPalette(false), setMenu(null))}>
       <Palette open={palette} onOpen={setPalette} commands={commands} settings={settingCommands} layers={drawing ? listed : []} onLayer={setLayer} onObject={(o) => void findObject(o)} />
       {menu && <ContextMenu at={menu} onClose={() => setMenu(null)} />}
       {(dialog === "print" || dialog === "printAll") && drawing && <PrintDialog path={project || path} sheets={sheets} index={sheetOpen ? sheetAt : null} all={dialog === "printAll"} settings={modules.plot ?? PLOT_DEFAULTS} words={words} epsg={epsg} shifts={shifts} setups={modules.setups ?? NO_SETUPS} extent={extent} fence={fence} canvas={canvas} onStarted={batch.watch} onClose={() => setDialog("")} />}
@@ -2585,6 +2611,7 @@ export function App() {
         const g = parseNumber(text.replace(/\s/g, ""));
         if (g !== null && Number.isFinite(g)) canvas.current?.turn((g * Math.PI) / 200);
       }} />}
+      </Guard>
     </>
   );
 }

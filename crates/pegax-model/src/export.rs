@@ -589,7 +589,7 @@ fn bulges(v: impl Iterator<Item = f64>) -> Vec<f64> {
 
 /// MTEXT'in düz metni: biçim kodları silinir, paragraf sonu boşluk olur.
 fn clean_mtext(s: &str) -> String {
-    static CODES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[fFHWQTACcp][^;]*;|\\[LlOoKkNn]|[{}]").unwrap());
+    static CODES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\\[fFHWQTACcp][^;]*;|\\[LlOoKkNn]|[{}]").expect("kalıp sabittir"));
     CODES.replace_all(&s.replace("\\P", " "), "").replace("\\~", " ")
 }
 

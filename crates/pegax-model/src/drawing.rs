@@ -411,10 +411,10 @@ pub(crate) fn finish_buckets(raw: Vec<RawBucket>, bounds: &Bounds, origin: [f64;
         let mut parts: Vec<Vec<RawBucket>> = (0..=np).map(|_| vec![new()]).collect();
         for ((((s, f), g), e), c) in b.segs.iter().zip(&b.flags).zip(b.group.iter()).zip(b.source.iter()).zip(b.curve.iter()) {
             let pl = &mut parts[part_of[cell_of(s, x0, y0, w, h, G)]];
-            if pl.last().unwrap().segs.len() >= part_max {
+            if pl.last().expect("her bölümde bir kova var").segs.len() >= part_max {
                 pl.push(new());
             }
-            pl.last_mut().unwrap().add(*s, *f, g, e, c);
+            pl.last_mut().expect("her bölümde bir kova var").add(*s, *f, g, e, c);
         }
         drop(b.segs);
         for p in parts.into_iter().flatten() {

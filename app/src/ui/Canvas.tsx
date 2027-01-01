@@ -1,4 +1,4 @@
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
+import { useEffect, useImperativeHandle, useRef, useState, type Ref, type RefObject } from "react";
 import { denominator, fit, pan, projector, reach, same, scaleOf, toWorld, VIEW, zoomTo, type View } from "../drawing/view";
 import type { Box, Drawing } from "../drawing/wire";
 import { t } from "../i18n";
@@ -106,6 +106,8 @@ interface Props {
   drawing: Drawing | null;
   /** `opened` değişince gösterilecek yerler; yoksa bütün çizim */
   start: View[] | null;
+  /** hata sonrası yeniden kurulunca kaldığı yer */
+  kept: RefObject<View[] | null>;
   /** değişince bütün çizim gösterilir; `drawing` yalnız yenilenince görünüm oynamaz */
   opened: number;
   /** düzenlemede eklenenler ve çizimin gizlenen parçaları */
@@ -529,6 +531,7 @@ export function Canvas(props: Props) {
     size.observe(host.current!);
     return () => {
       live = false;
+      c.props.kept.current = c.views.slice();
       size.disconnect();
       for (const x of texts) {
         x.removeEventListener("contextlost", textLost);
@@ -574,8 +577,10 @@ export function Canvas(props: Props) {
   }, [drawing, hidden]);
 
   useEffect(() => {
+    const at = props.kept.current ?? start;
+    props.kept.current = null;
     place().forEach((r, i) => {
-      const from = start?.[i] ?? start?.[0];
+      const from = at?.[i] ?? at?.[0];
       c.views[i] = from ? { ...from, ...r } : whole({ ...VIEW, ...r });
       [c.back[i], c.ahead[i], c.moved[i], c.glides[i]] = [[], [], -Infinity, null];
     });

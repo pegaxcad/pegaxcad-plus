@@ -29,7 +29,7 @@ impl BitWriter {
         if self.used == 0 {
             self.buf.push(v as u8);
         } else {
-            *self.buf.last_mut().unwrap() |= (v >> self.used) as u8;
+            *self.buf.last_mut().expect("yarım bayt var") |= (v >> self.used) as u8;
             if self.used + n > 8 {
                 self.buf.push((v << (8 - self.used)) as u8);
             }

@@ -11,6 +11,7 @@
 //! - [`pit`]: temel kazısı; [`grading`]: platformlu arazi düzenleme ve toprak taşıma; [`raster`]: ikisinin ızgarası
 //!
 //! Uzunluklar m, istasyonlar yatay eksen boyunca. En kesitte uzaklık eksenden: sol −, sağ +.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 pub mod alignment;
 pub mod bands;

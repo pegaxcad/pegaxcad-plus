@@ -87,12 +87,19 @@ impl From<pegax_edit::Fault> for TaskError {
     }
 }
 
+/// Panikleyen iş programı düşürmez: `None`. Çizimi değiştiren adımları [`pegax_edit::Editor::commit`] kendisi geri sarar.
+pub(crate) fn safely<T>(f: impl FnOnce() -> T) -> Option<T> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).ok()
+}
 pub(crate) fn value(v: impl Serialize) -> Result<Value, TaskError> {
     serde_json::to_value(v).map_err(|e| TaskError { code: "internal", detail: e.to_string() })
 }
 
 impl Work {
     pub fn run(&self, task: Task) -> Result<Value, TaskError> {
+        safely(|| self.perform(task)).unwrap_or_else(|| Err(TaskError::new("edit", "broken")))
+    }
+    fn perform(&self, task: Task) -> Result<Value, TaskError> {
         match task {
             Task::Plot { job, path } if job.view == View::Cross && job.settings.template.is_some() => {
                 value(self.plot_template(&job, path.as_deref())?)

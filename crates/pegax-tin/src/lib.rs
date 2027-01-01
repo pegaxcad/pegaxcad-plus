@@ -6,6 +6,7 @@
 //! - [`delaunay`], [`surface`]: noktalardan yüzey, kırıklık hatları, kalite denetimi ve düzeltme
 //!
 //! Şartname: `kaynak/kotlin/TinModel.kt`, `TinAnalysis.kt`, `SurfaceCore.kt`.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 pub mod analysis;
 pub mod delaunay;

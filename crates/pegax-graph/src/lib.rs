@@ -3,6 +3,7 @@
 //! - Yeni değer eskisine eşitse zincir orada kesilir (değişmeyen sonuç aşağı yayılmaz).
 //! - Düğüm yalnız var olan düğümlere bağlanabilir; [`Graph::rewire`] döngüyü reddeder. Graf hep döngüsüzdür.
 //! - Hesap tembeldir: [`Graph::set`] yalnız işaretler, [`Graph::update`] hesaplar. Art arda değişiklikler tek geçişte işlenir.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 use std::cmp::Reverse;
 use std::collections::BinaryHeap;

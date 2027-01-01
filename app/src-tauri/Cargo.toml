@@ -14,6 +14,11 @@ workspace = true
 [build-dependencies]
 tauri-build = { version = "2", features = [] }
 
+[features]
+# kurulan programı Windows'ta süren testler içindir (`app/tests/canli.mjs`): tarayıcı bileşeninin hata ayıklama kapısını açtırır.
+# Dağıtılan paket bu özellik olmadan derlenir; kod içinde hiç bulunmaz.
+deneme = []
+
 [dependencies]
 pegax-edit.workspace = true
 pegax-crs.workspace = true

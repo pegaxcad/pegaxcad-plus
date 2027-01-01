@@ -1,7 +1,9 @@
 // Sürüm derlemesinde Windows'ta ek konsol penceresi açılmasın.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 use pegax_edit::Request;
+use pegax_project::faults::FaultLog;
 use pegax_project::recovery::{Backup, Found, Recovered, Recovery};
 use pegax_project::tabs::Tabs;
 use pegax_project::{Opened, Project, Restored, State, Task, TaskError, Work};
@@ -104,7 +106,49 @@ struct Saved {
 
 /// Uzun iş arayüzü durdurmasın.
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T, CommandError> + Send + 'static) -> Result<T, CommandError> {
-    tauri::async_runtime::spawn_blocking(f).await.map_err(|e| CommandError { code: "internal", detail: e.to_string() })?
+    tauri::async_runtime::spawn_blocking(f).await.map_err(|_| broken())?
+}
+/// Panik: ayrıntısı hata günlüğündedir.
+fn broken() -> CommandError {
+    CommandError { code: "internal", detail: String::new() }
+}
+/// Arayüzün iş parçacığında çalışan kısa komut: paniği pencereyi kapatmasın.
+fn guarded<T>(f: impl FnOnce() -> Result<T, CommandError>) -> Result<T, CommandError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(f)).unwrap_or_else(|_| Err(broken()))
+}
+
+/// Yakalanmamış arayüz hatası.
+#[tauri::command]
+async fn fault_write(kind: String, message: String, trace: String, log: tauri::State<'_, Arc<FaultLog>>) -> Result<(), CommandError> {
+    let log = log.inner().clone();
+    blocking(move || log.write(&kind, &message, &trace).map_err(write_error)).await
+}
+/// Çalışan komutun kimliği.
+#[tauri::command]
+fn fault_command(id: String, log: tauri::State<'_, Arc<FaultLog>>) {
+    log.command(&id);
+}
+/// Ekran kartı ve tarayıcı bileşeni.
+#[tauri::command]
+fn fault_screen(text: String, log: tauri::State<'_, Arc<FaultLog>>) {
+    log.screen(&text);
+}
+/// Hata dosyasını sistemin metin görüntüleyicisinde açar.
+#[tauri::command]
+fn fault_show(log: tauri::State<'_, Arc<FaultLog>>) -> Result<(), CommandError> {
+    show_output(log.ensure().map_err(write_error)?)
+}
+/// Rust paniği de günlüğe yazılır.
+fn watch_panics(log: Arc<FaultLog>) {
+    let before = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        let p = info.payload();
+        let text = p.downcast_ref::<String>().map(String::as_str).or_else(|| p.downcast_ref::<&str>().copied()).unwrap_or("?");
+        let at = info.location().map(ToString::to_string).unwrap_or_default();
+        // yazılamayan günlük, hatanın üstüne ikinci bir hata çıkarmasın
+        let _ = log.write("panik", &format!("{at}\n{text}"), &std::backtrace::Backtrace::force_capture().to_string());
+        before(info);
+    }));
 }
 
 /// Programla birlikte açılacak dosya; yalnız ilk soruşta verilir (arayüz yeniden yüklenirse dosya yeniden açılmaz).
@@ -151,7 +195,7 @@ async fn drawing_glimpse(path: PathBuf) -> Result<Response, CommandError> {
 /// Sekmeye geçer.
 #[tauri::command]
 fn tab_select(tab: u32, state: tauri::State<'_, Open>) -> Result<(), CommandError> {
-    state.tabs().select(tab).then_some(()).ok_or_else(no_drawing)
+    guarded(|| state.tabs().select(tab).then_some(()).ok_or_else(no_drawing))
 }
 
 #[tauri::command]
@@ -391,8 +435,10 @@ async fn terrain_update(settings: Settings, state: tauri::State<'_, Open>) -> Re
 /// Süren arazi hesabını bıraktırır: ayar değişti, yenisi gelecek.
 #[tauri::command]
 fn terrain_interrupt(state: tauri::State<'_, Open>) -> Result<(), CommandError> {
-    state.get()?.terrain().interrupt();
-    Ok(())
+    guarded(|| {
+        state.get()?.terrain().interrupt();
+        Ok(())
+    })
 }
 
 /// Eşyükseltiler ve üçgenler: çizimle aynı ikili biçim.
@@ -405,7 +451,7 @@ async fn terrain_overlay(state: tauri::State<'_, Open>) -> Result<Response, Comm
 /// İmlecin altındaki yüzey kotu, eğimi, bakısı.
 #[tauri::command]
 fn terrain_at(x: f64, y: f64, state: tauri::State<'_, Open>) -> Result<Option<Spot>, CommandError> {
-    Ok(state.get()?.terrain().at(x, y))
+    guarded(|| Ok(state.get()?.terrain().at(x, y)))
 }
 
 /// Zeminin verilen yerlerdeki kotu.
@@ -464,7 +510,7 @@ async fn terrain_save(path: PathBuf, road: bool, state: tauri::State<'_, Open>) 
 /// Çizim okunurken çıkan notlar: (kod, metindeki yerler).
 #[tauri::command]
 fn drawing_notes(state: tauri::State<'_, Open>) -> Result<Vec<(&'static str, Vec<String>)>, CommandError> {
-    Ok(state.get()?.editor().doc().notes.iter().map(|n| (n.code, n.args.clone())).collect())
+    guarded(|| Ok(state.get()?.editor().doc().notes.iter().map(|n| (n.code, n.args.clone())).collect()))
 }
 
 /// LandXML dosyasındaki güzergâhlar, yol ayarı olarak.
@@ -529,7 +575,35 @@ async fn locate(epsg: i32, east: f64, north: f64) -> Result<Option<Place>, Comma
     .await
 }
 
+/// Yalnız test derlemesinde: kapı ve ekran ölçeği `PEGAX_DENEME` değişkenindedir.
+#[cfg(feature = "deneme")]
+fn for_test<'a>(
+    b: tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle>,
+) -> tauri::WebviewWindowBuilder<'a, tauri::Wry, tauri::AppHandle> {
+    // ilk üçü wry'nin kendi bayraklarıdır
+    let more = std::env::var("PEGAX_DENEME").unwrap_or_default();
+    b.additional_browser_args(&format!("--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection {more}"))
+}
+/// Panik denemesi: günlük ve sürdürme, kurulan programda sınanır.
+#[cfg(feature = "deneme")]
+#[tauri::command]
+async fn fault_try(here: bool) -> Result<(), CommandError> {
+    if here {
+        return guarded(|| panic!("deneme `gizli ad`"));
+    }
+    blocking(|| panic!("deneme `gizli ad`")).await
+}
+/// Dağıtılan programda ortam değişkeniyle tarayıcı bileşenine bayrak (hata ayıklama kapısı) verilemez.
+#[cfg(not(feature = "deneme"))]
+fn shut_doors() {
+    for name in ["WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS", "WEBVIEW2_PIPE_FOR_SCRIPT_DEBUGGER", "WEBVIEW2_WAIT_FOR_SCRIPT_DEBUGGER"] {
+        std::env::remove_var(name);
+    }
+}
+
 fn main() {
+    #[cfg(not(feature = "deneme"))]
+    shut_doors(); // başka iş parçacığı başlamadan
     let file = std::env::args_os().nth(1).filter(|a| !a.is_empty()).map(PathBuf::from);
     let file = file.map(|f| std::path::absolute(&f).unwrap_or(f));
     tauri::Builder::default()
@@ -537,6 +611,10 @@ fn main() {
         .manage(Startup(Mutex::new(file)))
         .setup(|app| {
             let data = app.path().app_local_data_dir()?;
+            let system = format!("PegaXCad+ {} · {} {}", app.package_info().version, std::env::consts::OS, std::env::consts::ARCH);
+            let log = Arc::new(FaultLog::new(data.join("hata"), &system));
+            watch_panics(log.clone());
+            app.manage(log);
             // çift tıklanan parça (yol, yüzey, kazı) açık pencereye gider; pencere yoksa burada açılır
             let first = app.state::<Startup>().0.lock().unwrap_or_else(|e| e.into_inner()).clone();
             let inbox = data.join("gelen");
@@ -547,7 +625,10 @@ fn main() {
             let folder = data.join("kurtarma");
             app.manage(Open(Arc::new(Mutex::new(Tabs::new(folder)))));
             // panellerin ayrı penceresi boş sayfadır, içini ana pencere doldurur; başka adres açılmaz
-            tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?
+            let window = tauri::WebviewWindowBuilder::from_config(app.handle(), &app.config().app.windows[0])?;
+            #[cfg(feature = "deneme")]
+            let window = for_test(window);
+            window
                 .on_new_window(|url, _| match url.as_str() {
                     "about:blank" | "" => tauri::webview::NewWindowResponse::Allow,
                     _ => tauri::webview::NewWindowResponse::Deny,
@@ -562,6 +643,12 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            #[cfg(feature = "deneme")]
+            fault_try,
+            fault_write,
+            fault_command,
+            fault_screen,
+            fault_show,
             startup_file,
             parts_waiting,
             open_drawing,

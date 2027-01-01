@@ -405,7 +405,7 @@ impl EntityTable {
     }
     /// Açık nesnenin (henüz kapanmamış) sayıları.
     pub fn open_f(&mut self) -> &mut [f64] {
-        &mut self.f[*self.f_at.last().unwrap() as usize..]
+        &mut self.f[*self.f_at.last().expect("dizi 0 ile başlar") as usize..]
     }
     /// Açık nesneyi kapatır; sırasını döndürür. `source`: dosyadaki kayıt sırası.
     pub fn finish(&mut self, kind: Kind, c: &Common, source: u32) -> u32 {

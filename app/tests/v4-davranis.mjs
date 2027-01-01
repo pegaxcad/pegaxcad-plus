@@ -432,7 +432,7 @@ async function registry() {
   const { createServer } = await import("vite");
   const any = new Proxy(function () {}, { get: (_, k) => (k === Symbol.toPrimitive ? () => "" : any), apply: () => any, construct: () => any, set: () => true });
   Object.assign(globalThis, { document: any, window: globalThis, localStorage: { getItem: () => null, setItem() {} }, addEventListener() {}, matchMedia: () => any });
-  const s = await createServer({ root: new URL("..", import.meta.url).pathname, server: { middlewareMode: true, hmr: false }, logLevel: "silent", appType: "custom", optimizeDeps: { noDiscovery: true } });
+  const s = await createServer({ root: `${import.meta.dirname}/..`, server: { middlewareMode: true, hmr: false }, logLevel: "silent", appType: "custom", optimizeDeps: { noDiscovery: true } });
   try {
     const load = (p) => s.ssrLoadModule(`/src/${p}`);
     const [{ FLOWS }, { TABS, MODULE_TABS, tabCommands }, { bindings }, i18n] = await Promise.all([load("ui/flows/index.ts"), load("ui/ribbonTabs.ts"), load("ui/keymap.ts"), load("i18n.ts")]);

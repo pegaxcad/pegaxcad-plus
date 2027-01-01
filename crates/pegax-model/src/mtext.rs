@@ -8,7 +8,7 @@ use std::sync::{Arc, LazyLock};
 
 macro_rules! re {
     ($n:ident, $p:literal) => {
-        static $n: LazyLock<Regex> = LazyLock::new(|| Regex::new($p).unwrap());
+        static $n: LazyLock<Regex> = LazyLock::new(|| Regex::new($p).expect("kalıp sabittir"));
     };
 }
 re!(STACK, r"\\S([^;]*?)[\^/#]([^;]*?);");
@@ -282,7 +282,7 @@ fn scan_para_states(t: &str, n: usize) -> ParaStates {
                 rest = next;
             }
             '\\' if !next.is_empty() => {
-                let k = next.chars().next().unwrap();
+                let k = next.chars().next().expect("boş değil");
                 let body = &next[k.len_utf8()..];
                 match k {
                     'P' => {

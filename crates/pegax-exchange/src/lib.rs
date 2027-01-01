@@ -1,6 +1,7 @@
 //! Alışveriş biçimleri. Hepsi aynı ara türe ([`Feature`]) okunur ve ondan yazılır; çizimle bağı `pegax_project::exchange`,
 //! dosya açma `pegax_io`'dadır. Koordinat dosyadaki gibidir: coğrafi biçimlerde [boylam, enlem], ötekilerde
 //! [sağa, yukarı].
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 pub mod geojson;
 pub mod kml;

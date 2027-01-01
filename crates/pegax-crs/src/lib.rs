@@ -3,6 +3,7 @@
 //! İki kaynak vardır: yerleşik sistemler (TUREF 3° TM, WGS84 UTM; [`tm::Tm`]) ve EPSG veri tabanından üretilmiş metre
 //! birimli ~4000 sistemlik kütüphane (`kaynak/data/crslib.bin`; [`library`], [`proj`]). Coğrafi koordinat WGS84 enlem ve
 //! boylamdır (derece), ızgara koordinatı sağa (doğu) ve yukarı (kuzey) değerdir (m).
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 pub mod area;
 pub mod datum;

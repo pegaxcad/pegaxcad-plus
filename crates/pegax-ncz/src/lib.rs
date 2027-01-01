@@ -2,6 +2,7 @@
 //!
 //! Biçim yalnız örnek dosyalardan çözülmüştür, dış kod kullanılmamıştır. Dosya, `önek (1 bayt), uzunluk (u32), içerik`
 //! kayıtlarının zinciridir; sayılar küçük uçludur, koordinat sırası (kuzey, doğu) çiftidir. Alanlar için bkz. [`write`].
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod color;
 mod read;

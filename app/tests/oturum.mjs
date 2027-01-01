@@ -1,7 +1,10 @@
 /** Şartname testlerinin (Adım 3, Adım 4) ortak oturumu: açılmış çizim, tıklama ve yazma, sonuçlar. */
 import { screen } from "./ekran.mjs";
 import { frames, held, need, table, tools } from "./adim1-arac.mjs";
-import { plain, start } from "./ortam.mjs";
+import { plain, start as fake } from "./ortam.mjs";
+
+/** `CANLI` verilirse kurulan programın kendisi sürülür. */
+const start = process.env.CANLI ? (await import("./canli.mjs")).start : fake;
 
 const PORT = Number(process.env.PORT ?? 4391);
 /** çalıştırılacak test ya da bölüm */

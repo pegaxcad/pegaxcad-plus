@@ -7,6 +7,7 @@
 //!
 //! `pegax-diff --ncz <hakem klasörü> <dosya>…`: her çizimi `<ad>.rust.ncz` olarak yazar. Hakem bunları da okur; böylece
 //! yazıcı hakemin okuyucusuyla, okuyucu da gerçek dosyalarda geçmeyen durumlarla sınanır.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 mod canonical;
 mod compare;

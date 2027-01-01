@@ -1,4 +1,5 @@
 //! Çizim dosyası açma: biçim dosyanın imzasından tanınır (uzantıya bakılmaz), dosya belleğe eşlenir.
+#![cfg_attr(not(test), warn(clippy::unwrap_used))] // kalan `expect`lerin iletisi neden güvenli olduğunu söyler
 
 pub mod exchange;
 

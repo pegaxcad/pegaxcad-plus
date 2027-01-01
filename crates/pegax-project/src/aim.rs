@@ -1,5 +1,6 @@
 //! Çizimin dışından gelen yakalamalar ve seçim: yol ekseninin km'si, yüzeyin kotu, `eksen`'e göre sorgu, çitin dışa aktarılması.
 
+use crate::task::safely;
 use crate::{TaskError, Work};
 use pegax_edit::prims::El;
 use pegax_edit::{Fault, Fence, FenceMode, Height, Query, Request, Seek, Snap, SnapKind, Track};
@@ -21,6 +22,9 @@ pub fn km(v: f64) -> String {
 impl Work {
     /// Düzenleyicinin isteği; yolu ya da yüzeyi ilgilendiren kısmı burada tamamlanır.
     pub fn edit(&self, r: Request) -> Result<Value, Fault> {
+        safely(|| self.answer(r)).unwrap_or(Err(Fault::Broken))
+    }
+    fn answer(&self, r: Request) -> Result<Value, Fault> {
         match &r {
             Request::Station { at, side } => return self.station(*at, *side),
             Request::Snaps { .. } => return Ok(self.aimed(r)),
@@ -34,7 +38,7 @@ impl Work {
             }
             _ => {}
         }
-        self.editor().call(r)
+        self.editor().guarded(|e| e.call(r)).unwrap_or(Err(Fault::Broken))
     }
     /// `eksen` geçen sorgular için yolun şimdiki ekseni.
     fn bind_axis(&self, list: &[&String]) {
